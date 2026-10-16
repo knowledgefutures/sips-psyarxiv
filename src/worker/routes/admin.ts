@@ -1,6 +1,399 @@
-/** Admin: people, message set, taxonomy, email log, data. */
+/**
+ * Admin: people and roles, the moderators' message set, the subject taxonomy (crum S7), the
+ * email log, the bulk dumps, and the moderation numbers (M15).
+ */
+import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { z } from 'zod'
 
-import type { AppEnv } from '../env'
+import * as schema from '~/db/schema'
+
+import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
+import { db } from '../db'
+import type { AppContext, AppEnv } from '../env'
+import { HttpError, intParam, now, readBody } from '../http'
+import { requireRole } from '../middleware'
+
+const Languages = z
+  .array(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z]{2,3}$/),
+  )
+  .max(20)
+
+const NewUser = z.object({
+  email: z.email().transform((e) => e.trim().toLowerCase()),
+  name: z.string().trim().optional(),
+  role: z.enum(schema.ROLES),
+})
+
+const PatchUser = z.object({
+  role: z.enum(schema.ROLES).optional(),
+  status: z.enum(schema.USER_STATUSES).optional(),
+  languages: Languages.optional(),
+  name: z.string().trim().min(1).optional(),
+})
+
+const Template = z.object({
+  kind: z.enum(schema.TEMPLATE_KINDS),
+  title: z.string().trim().min(1),
+  publicReason: z.string().trim().nullable().optional(),
+  body: z.string().trim().min(1),
+  active: z.boolean().optional(),
+})
+
+const SubjectIn = z.object({
+  name: z.string().trim().min(1).max(120),
+  parentId: z.string().nullable().optional(),
+})
+
+const SubjectPatch = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  active: z.boolean().optional(),
+})
+
+/** Rewrite the FTS `subject` column for preprints tagged with any of these subjects. */
+async function refreshSubjectIndex(c: AppContext, subjectIds: string[]) {
+  const ids = JSON.stringify(subjectIds)
+  const { results } = await c.env.DB.prepare(
+    `SELECT p.seq, p.id FROM preprints p WHERE p.id IN (
+       SELECT preprint_id FROM preprint_subjects WHERE subject_id IN (SELECT value FROM json_each(?)))`,
+  )
+    .bind(ids)
+    .all<{ seq: number; id: string }>()
+  // Batches of 200 statements: one D1 round trip each, each statement two parameters.
+  for (let i = 0; i < results.length; i += 200) {
+    const slice = results.slice(i, i + 200)
+    await c.env.DB.batch(
+      slice.map((r) =>
+        c.env.DB.prepare(
+          `UPDATE preprints_fts SET subject = (
+             SELECT group_concat(s.name, '; ') FROM preprint_subjects ps
+             JOIN subjects s ON s.id = ps.subject_id WHERE ps.preprint_id = ?)
+           WHERE rowid = ?`,
+        ).bind(r.id, r.seq),
+      ),
+    )
+  }
+  return results.length
+}
 
 export const adminRoutes = new Hono<AppEnv>()
+  .use('*', requireRole('admin'))
+
+  // --- People ----------------------------------------------------------------
+
+  .get('/users', async (c) => {
+    const q = c.req.query('q')?.trim()
+    const role = c.req.query('role')
+    const where: string[] = []
+    const binds: unknown[] = []
+    if (q) {
+      where.push('(u.email LIKE ? OR u.name LIKE ?)')
+      binds.push(`%${q}%`, `%${q}%`)
+    }
+    if (role && schema.ROLES.includes(role as schema.Role)) {
+      where.push('u.role = ?')
+      binds.push(role)
+    }
+    const { results } = await c.env.DB.prepare(
+      `SELECT u.id, u.email, u.name, u.role, u.status, u.orcid, u.languages,
+         u.last_seen_at AS lastSeenAt, u.created_at AS createdAt,
+         (SELECT count(*) FROM submissions s WHERE s.submitter_id = u.id AND s.state != 'draft') AS submissions,
+         (SELECT count(*) FROM events e WHERE e.actor_id = u.id
+            AND e.kind IN ('accept','request_revisions','reject','decline')) AS decisions
+       FROM users u ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, u.name
+       LIMIT 500`,
+    )
+      .bind(...binds)
+      .all<Record<string, unknown>>()
+    return c.json({
+      users: results.map((u) => ({
+        ...u,
+        languages: JSON.parse((u['languages'] as string) ?? '[]'),
+        // Added by an admin and not yet signed in: the id is ours, not KF's.
+        invited: !u['lastSeenAt'],
+      })),
+    })
+  })
+
+  .post('/users', async (c) => {
+    const body = await readBody(c, NewUser)
+    const d = db(c)
+    const [existing] = await d.select().from(schema.users).where(eq(schema.users.email, body.email))
+    if (existing) {
+      await d
+        .update(schema.users)
+        .set({ role: body.role, updatedAt: now() })
+        .where(eq(schema.users.id, existing.id))
+      return c.json({ id: existing.id, updated: true })
+    }
+    const [row] = await d
+      .insert(schema.users)
+      .values({ email: body.email, name: body.name || body.email.split('@')[0]!, role: body.role })
+      .returning()
+    return c.json({ id: row!.id, created: true }, 201)
+  })
+
+  .patch('/users/:id', async (c) => {
+    const body = await readBody(c, PatchUser)
+    const id = c.req.param('id')
+    const me = c.get('user')
+    if (id === me.id && ((body.role && body.role !== 'admin') || body.status === 'blocked')) {
+      throw new HttpError(422, "You can't remove your own admin access. Ask another admin.")
+    }
+    const d = db(c)
+    const set: Partial<typeof schema.users.$inferInsert> = { updatedAt: now() }
+    if (body.role) set.role = body.role
+    if (body.status) set.status = body.status
+    if (body.languages) set.languages = body.languages
+    if (body.name) set.name = body.name
+    const res = await d.update(schema.users).set(set).where(eq(schema.users.id, id)).returning()
+    if (!res.length) throw new HttpError(404, 'No such user')
+    return c.json(res[0])
+  })
+
+  // --- Message set -----------------------------------------------------------
+
+  .get('/templates', async (c) => {
+    const rows = await db(c)
+      .select()
+      .from(schema.messageTemplates)
+      .orderBy(schema.messageTemplates.kind, schema.messageTemplates.position)
+    return c.json({ templates: rows })
+  })
+
+  .post('/templates', async (c) => {
+    const body = await readBody(c, Template)
+    const d = db(c)
+    const max = await c.env.DB.prepare(
+      'SELECT coalesce(max(position), -1) AS m FROM message_templates WHERE kind = ?',
+    )
+      .bind(body.kind)
+      .first<{ m: number }>()
+    const [row] = await d
+      .insert(schema.messageTemplates)
+      .values({
+        kind: body.kind,
+        title: body.title,
+        publicReason: body.publicReason ?? null,
+        body: body.body,
+        active: body.active ?? true,
+        position: (max?.m ?? -1) + 1,
+      })
+      .returning()
+    return c.json(row, 201)
+  })
+
+  .put('/templates/:id', async (c) => {
+    const body = await readBody(c, Template.partial())
+    const set: Partial<typeof schema.messageTemplates.$inferInsert> = { updatedAt: now() }
+    if (body.kind) set.kind = body.kind
+    if (body.title) set.title = body.title
+    if (body.publicReason !== undefined) set.publicReason = body.publicReason
+    if (body.body) set.body = body.body
+    if (body.active !== undefined) set.active = body.active
+    const res = await db(c)
+      .update(schema.messageTemplates)
+      .set(set)
+      .where(eq(schema.messageTemplates.id, c.req.param('id')))
+      .returning()
+    if (!res.length) throw new HttpError(404, 'No such template')
+    return c.json(res[0])
+  })
+
+  .post('/templates/reorder', async (c) => {
+    const { ids } = await readBody(c, z.object({ ids: z.array(z.string()).min(1).max(200) }))
+    await c.env.DB.batch(
+      ids.map((id, i) =>
+        c.env.DB.prepare('UPDATE message_templates SET position = ? WHERE id = ?').bind(i, id),
+      ),
+    )
+    return c.json({ ok: true })
+  })
+
+  .delete('/templates/:id', async (c) => {
+    await db(c)
+      .delete(schema.messageTemplates)
+      .where(eq(schema.messageTemplates.id, c.req.param('id')))
+    return c.json({ ok: true })
+  })
+
+  // --- Subjects --------------------------------------------------------------
+
+  .get('/subjects', async (c) => {
+    const [subjects, counts] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        'SELECT id, name, parent_id AS parentId, depth, position, active FROM subjects ORDER BY depth, position, name',
+      ),
+      c.env.DB.prepare(
+        'SELECT subject_id AS id, count(*) AS n FROM preprint_subjects GROUP BY subject_id',
+      ),
+    ])
+    const n = new Map((counts!.results as { id: string; n: number }[]).map((r) => [r.id, r.n]))
+    return c.json({
+      subjects: (subjects!.results as Record<string, unknown>[]).map((s) => ({
+        ...s,
+        active: !!s['active'],
+        count: n.get(s['id'] as string) ?? 0,
+      })),
+    })
+  })
+
+  .post('/subjects', async (c) => {
+    const body = await readBody(c, SubjectIn)
+    const d = db(c)
+    let depth = 0
+    if (body.parentId) {
+      const [parent] = await d
+        .select()
+        .from(schema.subjects)
+        .where(eq(schema.subjects.id, body.parentId))
+      if (!parent) throw new HttpError(404, 'No such parent subject')
+      depth = parent.depth + 1
+    }
+    const max = await c.env.DB.prepare(
+      `SELECT coalesce(max(position), -1) AS m FROM subjects WHERE ${body.parentId ? 'parent_id = ?' : 'parent_id IS NULL'}`,
+    )
+      .bind(...(body.parentId ? [body.parentId] : []))
+      .first<{ m: number }>()
+    const [row] = await d
+      .insert(schema.subjects)
+      .values({
+        id: `px-${crypto.randomUUID().slice(0, 12)}`,
+        name: body.name,
+        parentId: body.parentId ?? null,
+        depth,
+        position: (max?.m ?? -1) + 1,
+      })
+      .returning()
+    return c.json(row, 201)
+  })
+
+  .patch('/subjects/:id', async (c) => {
+    const body = await readBody(c, SubjectPatch)
+    const id = c.req.param('id')
+    const d = db(c)
+    const [before] = await d.select().from(schema.subjects).where(eq(schema.subjects.id, id))
+    if (!before) throw new HttpError(404, 'No such subject')
+    await d
+      .update(schema.subjects)
+      .set({
+        ...(body.name ? { name: body.name } : {}),
+        ...(body.active !== undefined ? { active: body.active } : {}),
+      })
+      .where(eq(schema.subjects.id, id))
+    let reindexed = 0
+    if (body.name && body.name !== before.name) reindexed = await refreshSubjectIndex(c, [id])
+    return c.json({ ok: true, reindexed })
+  })
+
+  .post('/subjects/reorder', async (c) => {
+    const { ids } = await readBody(c, z.object({ ids: z.array(z.string()).min(1).max(300) }))
+    await c.env.DB.batch(
+      ids.map((id, i) =>
+        c.env.DB.prepare('UPDATE subjects SET position = ? WHERE id = ?').bind(i, id),
+      ),
+    )
+    return c.json({ ok: true })
+  })
+
+  // --- Email log -------------------------------------------------------------
+
+  .get('/email', async (c) => {
+    const q = c.req.query('q')?.trim()
+    const page = intParam(c.req.query('page'), 1, 10_000) || 1
+    const per = 50
+    const where = q ? 'WHERE to_address LIKE ? OR subject LIKE ?' : ''
+    const binds = q ? [`%${q}%`, `%${q}%`] : []
+    const [rows, count] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT id, to_address AS toAddress, subject, body, template_name AS templateName,
+           entity_type AS entityType, entity_id AS entityId, status, error, sent_at AS sentAt
+         FROM email_log ${where} ORDER BY sent_at DESC LIMIT ? OFFSET ?`,
+      ).bind(...binds, per, (page - 1) * per),
+      c.env.DB.prepare(`SELECT count(*) AS n FROM email_log ${where}`).bind(...binds),
+    ])
+    return c.json({
+      results: rows!.results,
+      total: (count!.results[0] as { n: number } | undefined)?.n ?? 0,
+      page,
+      perPage: per,
+      transport: c.env.EMAIL_TRANSPORT,
+    })
+  })
+
+  // --- Data ------------------------------------------------------------------
+
+  .get('/dumps', async (c) =>
+    c.json({ dumps: await listDumps(c.env), years: await dumpYears(c.env) }),
+  )
+
+  .post('/dumps/:year', async (c) => {
+    const year = Number(c.req.param('year'))
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new HttpError(400, 'Bad year')
+    return c.json(await buildDump(c.env, year, c.env.APP_URL))
+  })
+
+  // --- Numbers (M15) ---------------------------------------------------------
+
+  .get('/stats', async (c) => {
+    const [queue, flow, kinds, median, mods, recent] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT
+           (SELECT count(*) FROM submissions WHERE state = 'pending') AS pending,
+           (SELECT min(submitted_at) FROM submissions WHERE state = 'pending') AS oldestPending,
+           (SELECT count(*) FROM submissions WHERE state = 'revisions_requested') AS withAuthors,
+           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending') AS withdrawalsPending,
+           (SELECT count(*) FROM users WHERE role IN ('moderator','admin') AND status = 'active') AS moderators,
+           (SELECT count(*) FROM users) AS accounts`,
+      ),
+      c.env.DB.prepare(
+        `SELECT
+           sum(submitted_at >= datetime('now','-7 days')) AS submitted7,
+           sum(submitted_at >= datetime('now','-30 days')) AS submitted30,
+           sum(decided_at >= datetime('now','-7 days')) AS decided7,
+           sum(decided_at >= datetime('now','-30 days')) AS decided30
+         FROM submissions WHERE state != 'draft'`,
+      ),
+      c.env.DB.prepare(
+        `SELECT kind, count(*) AS n FROM events WHERE entity_type = 'submission'
+           AND kind IN ('accept','request_revisions','reject','decline')
+           AND created_at >= datetime('now','-30 days') GROUP BY kind`,
+      ),
+      // Hours from submission to the first decision, for decisions in the last 30 days.
+      c.env.DB.prepare(
+        `SELECT (julianday(e.created_at) - julianday(s.submitted_at)) * 24 AS hours
+         FROM events e JOIN submissions s ON s.id = e.entity_id
+         WHERE e.entity_type = 'submission' AND e.kind IN ('accept','request_revisions','reject','decline')
+           AND e.created_at >= datetime('now','-30 days') AND s.submitted_at IS NOT NULL
+         ORDER BY hours`,
+      ),
+      c.env.DB.prepare(
+        `SELECT u.id, u.name, count(*) AS n FROM events e JOIN users u ON u.id = e.actor_id
+         WHERE e.kind IN ('accept','request_revisions','reject','decline')
+           AND e.created_at >= datetime('now','-30 days')
+         GROUP BY u.id ORDER BY n DESC`,
+      ),
+      c.env.DB.prepare(
+        `SELECT date(submitted_at) AS day, count(*) AS n FROM submissions
+         WHERE submitted_at >= datetime('now','-30 days') GROUP BY day ORDER BY day`,
+      ),
+    ])
+    const hours = (median!.results as { hours: number }[]).map((r) => r.hours)
+    const mid = hours.length ? hours[Math.floor(hours.length / 2)]! : null
+    return c.json({
+      queue: queue!.results[0],
+      flow: flow!.results[0],
+      decisions: Object.fromEntries(
+        (kinds!.results as { kind: string; n: number }[]).map((k) => [k.kind, k.n]),
+      ),
+      medianHoursToDecision: mid,
+      activeModerators: mods!.results,
+      submissionsByDay: recent!.results,
+    })
+  })

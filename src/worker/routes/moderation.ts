@@ -1,6 +1,766 @@
-/** Moderator side: queue, decisions, flags, discussion, withdrawals. */
+/**
+ * Moderator side: the queue, the review screen's data, decisions, flags, discussion, the soft
+ * lock, the Crossref preview, withdrawal requests and moderator-initiated withdrawals.
+ *
+ * Every write checks the state machine (`canTake`, src/shared/workflow.ts) and lands in the
+ * event log, and every decision notifies all of the submission's authors.
+ */
+import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { z } from 'zod'
 
-import type { AppEnv } from '../env'
+import * as schema from '~/db/schema'
+import { ACTIONS, CHECKLIST, canTake, type SubmissionAction } from '~/shared/workflow'
+
+import { getPreprint } from '../catalog/search'
+import { db } from '../db'
+import type { AppContext, AppEnv } from '../env'
+import { logEvent } from '../events'
+import { HttpError, now, readBody } from '../http'
+import { requireRole } from '../middleware'
+import { crossrefXml } from '../moderation/crossref'
+import { publishSubmission, versionDoi } from '../moderation/publish'
+import { claimIsLive, loadSubmission, reviewPayload } from '../moderation/review'
+import { notifyAuthors, notifyOne } from '../notify'
+
+const DECISION_SUBJECT: Record<string, (title: string) => string> = {
+  accept: (t) => `Accepted on PsyArXiv: ${t}`,
+  request_revisions: (t) => `Revisions requested: ${t}`,
+  reject: (t) => `Not accepted on PsyArXiv: ${t}`,
+  decline: (t) => `Not accepted on PsyArXiv: ${t}`,
+}
+
+const Checklist = z
+  .record(z.string(), z.enum(['pass', 'fail', 'na']))
+  .refine((c) => Object.keys(c).every((k) => CHECKLIST.some((i) => i.key === k)), {
+    message: 'Unknown checklist item',
+  })
+
+const Decision = z.object({
+  action: z.enum(['accept', 'request_revisions', 'reject', 'decline']),
+  message: z.string().trim().min(1, 'Write a message to the authors'),
+  privateNote: z.string().trim().optional(),
+  checklist: Checklist.default({}),
+  templateId: z.string().optional(),
+})
+
+const Bulk = z.object({
+  ids: z.array(z.string()).min(1).max(50),
+  action: z.enum(['reject', 'decline']),
+  message: z.string().trim().min(1, 'Write a message to the authors'),
+  privateNote: z.string().trim().optional(),
+})
+
+const Flag = z.object({
+  kind: z.enum(schema.FLAG_KINDS),
+  value: z.string().trim().max(8).optional(),
+  note: z.string().trim().max(500).optional(),
+})
+
+const WithdrawalDecision = z.object({
+  action: z.enum(['approve', 'decline']),
+  publicReason: z.string().trim().optional(),
+  message: z.string().trim().min(1, 'Write a message to the requester'),
+  privateNote: z.string().trim().optional(),
+  templateId: z.string().optional(),
+})
+
+const Withdraw = z.object({
+  publicReason: z.string().trim().min(3, 'Give the public reason shown on the tombstone'),
+  message: z.string().trim().optional(),
+  privateNote: z.string().trim().optional(),
+  templateId: z.string().optional(),
+})
+
+const nonEmpty = (s: string | undefined) => (s && s.length ? s : null)
+
+async function bumpTemplate(c: AppContext, templateId: string | undefined) {
+  if (!templateId) return
+  await c.env.DB.prepare('UPDATE message_templates SET usage_count = usage_count + 1 WHERE id = ?')
+    .bind(templateId)
+    .run()
+}
+
+/** The oldest pending submission other than `exceptId` that nobody else has open. */
+async function nextPending(c: AppContext, exceptId: string | null): Promise<string | null> {
+  const me = c.get('user').id
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, claimed_by, claimed_at FROM submissions WHERE state = 'pending' AND id != ?
+     ORDER BY submitted_at, id LIMIT 25`,
+  )
+    .bind(exceptId ?? '')
+    .all<{ id: string; claimed_by: string | null; claimed_at: string | null }>()
+  const free = results.find(
+    (r) => !r.claimed_by || r.claimed_by === me || !claimIsLive(r.claimed_at),
+  )
+  return free?.id ?? results[0]?.id ?? null
+}
+
+/**
+ * Take a decision on one submission: state change, publish on accept, event, authors told.
+ * Shared by the single and bulk endpoints.
+ */
+async function decide(
+  c: AppContext,
+  id: string,
+  action: SubmissionAction,
+  message: string,
+  privateNote: string | null,
+  checklist: Record<string, string>,
+  templateId: string | undefined,
+  extra: Record<string, unknown> = {},
+) {
+  const user = c.get('user')
+  const sub = await loadSubmission(c.env, id)
+  if (!canTake(action, sub.state as schema.SubmissionState)) {
+    throw new HttpError(
+      409,
+      `This submission is ${sub.state.replace('_', ' ')}, so "${ACTIONS[action].label}" isn't available. Someone may have decided it already.`,
+    )
+  }
+  const to = ACTIONS[action].to!
+  let published: Awaited<ReturnType<typeof publishSubmission>> | null = null
+  if (action === 'accept') published = await publishSubmission(c.env, id)
+
+  // A new preprint has no address until it is published, so the SPA leaves a placeholder in
+  // the message for us to fill.
+  const link = published
+    ? `${c.env.APP_URL}/preprint/${published.preprintId}`
+    : `${c.env.APP_URL}/my/${id}`
+  message = message.replace(/\{\{\s*url\s*\}\}|\[link to the preprint\]/g, link)
+
+  const stamp = now()
+  // The state guard in the WHERE makes a race between two moderators lose cleanly.
+  const res = await c.env.DB.prepare(
+    `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = NULL,
+       claimed_at = NULL, updated_at = ? WHERE id = ? AND state = ?`,
+  )
+    .bind(to, stamp, user.id, stamp, id, sub.state)
+    .run()
+  if (!res.meta.changes) throw new HttpError(409, 'Someone decided this submission a moment ago')
+
+  const d = db(c)
+  await logEvent(d, {
+    entityType: 'submission',
+    entityId: id,
+    actorId: user.id,
+    kind: action,
+    fromState: sub.state,
+    toState: to,
+    publicMessage: message,
+    privateNote,
+    data: {
+      checklist,
+      ...(templateId ? { templateId } : {}),
+      ...(published
+        ? { preprintId: published.preprintId, version: published.version, doi: published.doi }
+        : {}),
+      ...extra,
+    },
+  })
+  if (published) {
+    await logEvent(d, {
+      entityType: 'preprint',
+      entityId: published.preprintId,
+      actorId: user.id,
+      kind: published.isNew ? 'published' : 'version_published',
+      toState: 'published',
+      data: { version: published.version, doi: published.doi, submissionId: id },
+    })
+  }
+  await bumpTemplate(c, templateId)
+  await notifyAuthors(d, c.env, id, {
+    subject: DECISION_SUBJECT[action]!(sub.title),
+    body: message,
+    link: published ? `/preprint/${published.preprintId}` : `/my/${id}`,
+    templateName: `decision:${action}`,
+  })
+  return { state: to, published }
+}
+
+async function withdrawPreprint(
+  c: AppContext,
+  preprintId: string,
+  publicReason: string,
+): Promise<void> {
+  const stamp = now()
+  const res = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE preprints SET state = 'withdrawn', withdrawn_at = ?, withdrawal_reason = ?,
+         modified_at = ?, updated_at = ? WHERE id = ? AND state = 'published'`,
+    ).bind(stamp, publicReason, stamp, stamp, preprintId),
+    c.env.DB.prepare(
+      `UPDATE preprint_versions SET state = 'withdrawn', withdrawn_at = ?, updated_at = ?
+       WHERE preprint_id = ? AND state = 'published'`,
+    ).bind(stamp, stamp, preprintId),
+  ])
+  if (!res[0]!.meta.changes) throw new HttpError(409, 'This preprint is not published')
+}
+
+/** The submission an accepted preprint came from, for telling all of its authors. */
+async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<string | null> {
+  const row = await c.env.DB.prepare(
+    `SELECT id FROM submissions WHERE preprint_id = ? AND state = 'accepted'
+     ORDER BY decided_at DESC LIMIT 1`,
+  )
+    .bind(preprintId)
+    .first<{ id: string }>()
+  return row?.id ?? null
+}
 
 export const moderationRoutes = new Hono<AppEnv>()
+  .use('*', requireRole('moderator'))
+
+  /** Header counts for the moderation area. */
+  .get('/summary', async (c) => {
+    const row = await c.env.DB.prepare(
+      `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending') AS pending,
+              (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending') AS withdrawals`,
+    ).first<{ pending: number; withdrawals: number }>()
+    return c.json(row ?? { pending: 0, withdrawals: 0 })
+  })
+
+  .get('/queue', async (c) => {
+    const q = (k: string) => c.req.query(k)?.trim() || undefined
+    const where = ["s.state = 'pending'"]
+    const binds: unknown[] = []
+    const flag = q('flag')
+    if (flag) {
+      if (!schema.FLAG_KINDS.includes(flag as schema.FlagKind))
+        throw new HttpError(400, 'Unknown flag')
+      where.push(
+        'EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.kind = ? AND f.resolved_at IS NULL)',
+      )
+      binds.push(flag)
+    }
+    if (q('unflagged')) {
+      where.push(
+        'NOT EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL)',
+      )
+    }
+    const language = q('language')
+    if (language === 'non-en') where.push("s.language != 'en'")
+    else if (language) {
+      where.push('s.language = ?')
+      binds.push(language)
+    }
+    const submitter = q('submitter')
+    if (submitter) {
+      where.push('s.submitter_id = ?')
+      binds.push(submitter)
+    }
+    const authors = q('authors')
+    if (authors === 'solo')
+      where.push('(SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) = 1')
+    if (authors === 'multi')
+      where.push('(SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) > 1')
+    const type = q('type')
+    if (type === 'version') where.push('s.preprint_id IS NOT NULL')
+    if (type === 'new') where.push('s.preprint_id IS NULL')
+    const text = q('q')
+    if (text) {
+      where.push(
+        `(s.title LIKE ? OR EXISTS (SELECT 1 FROM submission_authors a WHERE a.submission_id = s.id AND a.name LIKE ?))`,
+      )
+      binds.push(`%${text}%`, `%${text}%`)
+    }
+    const order =
+      {
+        newest: 's.submitted_at DESC',
+        authors_asc: 'author_count ASC, s.submitted_at',
+        authors_desc: 'author_count DESC, s.submitted_at',
+      }[q('sort') ?? ''] ?? 's.submitted_at ASC'
+
+    const [rows, counts] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT s.id, s.title, s.language, s.version, s.preprint_id AS preprintId,
+           s.submitted_at AS submittedAt, s.submitter_id AS submitterId, s.claimed_at AS claimedAt,
+           s.change_note AS changeNote,
+           u.name AS submitterName, u.created_at AS submitterSince, u.orcid AS submitterOrcid,
+           cu.name AS claimedByName, s.claimed_by AS claimedBy,
+           (SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) AS author_count,
+           (SELECT json_group_array(name) FROM (SELECT name FROM submission_authors a
+              WHERE a.submission_id = s.id ORDER BY position LIMIT 5)) AS authorNames,
+           (SELECT count(*) FROM submissions o WHERE o.submitter_id = s.submitter_id
+              AND o.state = 'pending' AND o.id != s.id) AS otherPending,
+           (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'value', f.value))
+              FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL) AS flags
+         FROM submissions s
+         LEFT JOIN users u ON u.id = s.submitter_id
+         LEFT JOIN users cu ON cu.id = s.claimed_by
+         WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 200`,
+      ).bind(...binds),
+      c.env.DB.prepare(
+        `SELECT
+           (SELECT count(*) FROM submissions WHERE state = 'pending') AS all_,
+           (SELECT count(*) FROM submissions WHERE state = 'pending' AND preprint_id IS NOT NULL) AS versions,
+           (SELECT count(*) FROM submissions WHERE state = 'pending' AND language != 'en') AS nonEnglish,
+           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending') AS withdrawals`,
+      ),
+    ])
+    const flagCounts = await c.env.DB.prepare(
+      `SELECT f.kind, count(DISTINCT f.submission_id) AS n FROM submission_flags f
+       JOIN submissions s ON s.id = f.submission_id
+       WHERE s.state = 'pending' AND f.resolved_at IS NULL GROUP BY f.kind`,
+    ).all<{ kind: string; n: number }>()
+    const cnt = counts!.results[0] as Record<string, number>
+    return c.json({
+      results: (rows!.results as Record<string, unknown>[]).map((r) => ({
+        ...r,
+        authorCount: r['author_count'],
+        author_count: undefined,
+        authorNames: JSON.parse((r['authorNames'] as string) ?? '[]'),
+        flags: JSON.parse((r['flags'] as string) ?? '[]'),
+        claimLive: claimIsLive(r['claimedAt'] as string | null),
+      })),
+      counts: {
+        all: cnt['all_'] ?? 0,
+        versions: cnt['versions'] ?? 0,
+        nonEnglish: cnt['nonEnglish'] ?? 0,
+        withdrawals: cnt['withdrawals'] ?? 0,
+        flags: Object.fromEntries(flagCounts.results.map((f) => [f.kind, f.n])),
+      },
+    })
+  })
+
+  .get('/next', async (c) => c.json({ id: await nextPending(c, c.req.query('after') ?? null) }))
+
+  .get('/submissions/:id', async (c) =>
+    c.json(await reviewPayload(c.env, c.req.param('id'), c.get('user').id)),
+  )
+
+  .post('/submissions/:id/decision', async (c) => {
+    const body = await readBody(c, Decision)
+    const id = c.req.param('id')
+    const result = await decide(
+      c,
+      id,
+      body.action,
+      body.message,
+      nonEmpty(body.privateNote),
+      body.checklist,
+      body.templateId,
+    )
+    return c.json({ ...result, nextId: await nextPending(c, id) })
+  })
+
+  .post('/submissions/bulk-decision', async (c) => {
+    const body = await readBody(c, Bulk)
+    const done: string[] = []
+    const failed: { id: string; error: string }[] = []
+    for (const id of body.ids) {
+      try {
+        await decide(c, id, body.action, body.message, nonEmpty(body.privateNote), {}, undefined, {
+          bulk: body.ids.length,
+        })
+        done.push(id)
+      } catch (err) {
+        failed.push({ id, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    return c.json({ done, failed })
+  })
+
+  .post('/submissions/:id/flags', async (c) => {
+    const body = await readBody(c, Flag)
+    const id = c.req.param('id')
+    await loadSubmission(c.env, id)
+    if (body.kind === 'language' && !body.value) throw new HttpError(422, 'Choose the language')
+    const d = db(c)
+    const [flag] = await d
+      .insert(schema.submissionFlags)
+      .values({
+        submissionId: id,
+        kind: body.kind,
+        value: body.value ?? null,
+        note: body.note ?? null,
+        createdBy: c.get('user').id,
+      })
+      .returning()
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: id,
+      actorId: c.get('user').id,
+      kind: 'flagged',
+      privateNote: body.note ?? null,
+      data: { flag: body.kind, value: body.value ?? null },
+    })
+    return c.json(flag, 201)
+  })
+
+  .delete('/flags/:flagId', async (c) => {
+    const d = db(c)
+    const [flag] = await d
+      .select()
+      .from(schema.submissionFlags)
+      .where(eq(schema.submissionFlags.id, c.req.param('flagId')))
+    if (!flag) throw new HttpError(404, 'No such flag')
+    await d
+      .update(schema.submissionFlags)
+      .set({ resolvedAt: now(), updatedAt: now() })
+      .where(eq(schema.submissionFlags.id, flag.id))
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: flag.submissionId,
+      actorId: c.get('user').id,
+      kind: 'unflagged',
+      data: { flag: flag.kind, value: flag.value },
+    })
+    return c.json({ ok: true })
+  })
+
+  .post('/submissions/:id/comments', async (c) => {
+    const { body } = await readBody(c, z.object({ body: z.string().trim().min(1).max(5000) }))
+    const id = c.req.param('id')
+    await loadSubmission(c.env, id)
+    await logEvent(db(c), {
+      entityType: 'submission',
+      entityId: id,
+      actorId: c.get('user').id,
+      kind: 'comment',
+      privateNote: body,
+    })
+    return c.json({ ok: true }, 201)
+  })
+
+  .post('/submissions/:id/claim', async (c) => {
+    const id = c.req.param('id')
+    const sub = await loadSubmission(c.env, id)
+    const me = c.get('user').id
+    // Advisory: opening a claimed item tells you who has it, and only takes it over once
+    // their claim has gone stale.
+    if (sub.claimed_by && sub.claimed_by !== me && claimIsLive(sub.claimed_at)) {
+      return c.json({ claimed: false, by: sub.claimed_by })
+    }
+    if (sub.state !== 'pending') return c.json({ claimed: false })
+    await c.env.DB.prepare('UPDATE submissions SET claimed_by = ?, claimed_at = ? WHERE id = ?')
+      .bind(me, now(), id)
+      .run()
+    return c.json({ claimed: true })
+  })
+
+  .post('/submissions/:id/release', async (c) => {
+    await c.env.DB.prepare(
+      'UPDATE submissions SET claimed_by = NULL, claimed_at = NULL WHERE id = ? AND claimed_by = ?',
+    )
+      .bind(c.req.param('id'), c.get('user').id)
+      .run()
+    return c.json({ ok: true })
+  })
+
+  .get('/submissions/:id/crossref', async (c) => {
+    const id = c.req.param('id')
+    const sub = await loadSubmission(c.env, id)
+    const { results: authors } = await c.env.DB.prepare(
+      'SELECT name, orcid, affiliation FROM submission_authors WHERE submission_id = ? ORDER BY position',
+    )
+      .bind(id)
+      .all<{ name: string; orcid: string | null; affiliation: string | null }>()
+    const license = await c.env.DB.prepare('SELECT url FROM licenses WHERE id = ?')
+      .bind(sub.license_id ?? '')
+      .first<{ url: string | null }>()
+    let preprintId = sub.preprint_id
+    let version = sub.version
+    if (!preprintId) {
+      preprintId = 'xxxxx'
+      version = 1
+    } else if (!version) {
+      const p = await c.env.DB.prepare('SELECT current_version FROM preprints WHERE id = ?')
+        .bind(preprintId)
+        .first<{ current_version: number }>()
+      version = (p?.current_version ?? 0) + 1
+    }
+    const previous =
+      sub.preprint_id && version > 1
+        ? await c.env.DB.prepare(
+            'SELECT doi FROM preprint_versions WHERE preprint_id = ? AND version < ? ORDER BY version DESC LIMIT 1',
+          )
+            .bind(sub.preprint_id, version)
+            .first<{ doi: string | null }>()
+        : null
+    const xml = crossrefXml({
+      doi: versionDoi(preprintId, version),
+      url: `${c.env.APP_URL}/preprint/${preprintId}`,
+      title: sub.title,
+      abstract: sub.abstract || null,
+      postedAt:
+        sub.decided_at && sub.state === 'accepted'
+          ? new Date(sub.decided_at.replace(' ', 'T') + 'Z')
+          : new Date(),
+      authors,
+      licenseUrl: license?.url ?? null,
+      previousDoi: previous?.doi ?? null,
+      publicationDoi: sub.publication_doi,
+      batchId: `psyarxiv-${id}`,
+    })
+    return c.text(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
+  })
+
+  .get('/templates', async (c) => {
+    const kind = c.req.query('kind')
+    const { results } = await c.env.DB.prepare(
+      `SELECT id, kind, title, public_reason AS publicReason, body, usage_count AS usageCount
+       FROM message_templates WHERE active = 1 ${kind ? 'AND kind = ?' : ''}
+       ORDER BY kind, position, title`,
+    )
+      .bind(...(kind ? [kind] : []))
+      .all()
+    return c.json({ templates: results })
+  })
+
+  // --- Withdrawals -------------------------------------------------------
+
+  .get('/withdrawals', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT w.id, w.preprint_id AS preprintId, w.reason, w.state, w.created_at AS createdAt,
+         w.decided_at AS decidedAt, p.title, p.state AS preprintState, u.name AS requesterName,
+         du.name AS decidedByName
+       FROM withdrawal_requests w
+       LEFT JOIN preprints p ON p.id = w.preprint_id
+       LEFT JOIN users u ON u.id = w.requester_id
+       LEFT JOIN users du ON du.id = w.decided_by
+       ORDER BY (w.state = 'pending') DESC, w.created_at DESC LIMIT 200`,
+    ).all()
+    return c.json({ results })
+  })
+
+  .get('/withdrawals/:id', async (c) => {
+    const id = c.req.param('id')
+    const w = await c.env.DB.prepare(
+      `SELECT w.*, u.name AS requester_name, u.email AS requester_email, du.name AS decided_by_name
+       FROM withdrawal_requests w LEFT JOIN users u ON u.id = w.requester_id
+       LEFT JOIN users du ON du.id = w.decided_by WHERE w.id = ?`,
+    )
+      .bind(id)
+      .first<Record<string, string | null>>()
+    if (!w) throw new HttpError(404, 'No such withdrawal request')
+    const preprint = await getPreprint(c.env, w['preprint_id']!)
+    const { results: events } = await c.env.DB.prepare(
+      `SELECT e.id, e.kind, e.public_message AS publicMessage, e.private_note AS privateNote,
+         e.from_state AS fromState, e.to_state AS toState, e.data, e.created_at AS createdAt,
+         u.name AS actorName, e.actor_id AS actorId
+       FROM events e LEFT JOIN users u ON u.id = e.actor_id
+       WHERE e.entity_type = 'withdrawal' AND e.entity_id = ? ORDER BY e.created_at, e.rowid`,
+    )
+      .bind(id)
+      .all()
+    return c.json({
+      request: {
+        id: w['id'],
+        preprintId: w['preprint_id'],
+        reason: w['reason'],
+        state: w['state'],
+        createdAt: w['created_at'],
+        decidedAt: w['decided_at'],
+        decidedByName: w['decided_by_name'],
+        requesterId: w['requester_id'],
+        requesterName: w['requester_name'],
+        requesterEmail: w['requester_email'],
+      },
+      preprint,
+      events,
+    })
+  })
+
+  .post('/withdrawals/:id/decision', async (c) => {
+    const body = await readBody(c, WithdrawalDecision)
+    const id = c.req.param('id')
+    const user = c.get('user')
+    const w = await c.env.DB.prepare(
+      `SELECT w.*, u.email AS requester_email, p.title FROM withdrawal_requests w
+       LEFT JOIN users u ON u.id = w.requester_id LEFT JOIN preprints p ON p.id = w.preprint_id
+       WHERE w.id = ?`,
+    )
+      .bind(id)
+      .first<{
+        id: string
+        preprint_id: string
+        state: string
+        requester_email: string | null
+        title: string
+      }>()
+    if (!w) throw new HttpError(404, 'No such withdrawal request')
+    if (w.state !== 'pending') throw new HttpError(409, 'This request has already been decided')
+    if (body.action === 'approve' && !body.publicReason) {
+      throw new HttpError(422, 'Give the public reason shown on the tombstone')
+    }
+    if (body.action === 'approve') await withdrawPreprint(c, w.preprint_id, body.publicReason!)
+    const to = body.action === 'approve' ? 'approved' : 'declined'
+    // The requester's reason stays on the row, whatever the outcome (W3).
+    await c.env.DB.prepare(
+      `UPDATE withdrawal_requests SET state = ?, decided_by = ?, decided_at = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+      .bind(to, user.id, now(), now(), id)
+      .run()
+    const d = db(c)
+    await logEvent(d, {
+      entityType: 'withdrawal',
+      entityId: id,
+      actorId: user.id,
+      kind: body.action === 'approve' ? 'approved' : 'declined',
+      fromState: 'pending',
+      toState: to,
+      publicMessage: body.message,
+      privateNote: nonEmpty(body.privateNote),
+      data: { publicReason: body.publicReason ?? null, templateId: body.templateId ?? null },
+    })
+    if (body.action === 'approve') {
+      await logEvent(d, {
+        entityType: 'preprint',
+        entityId: w.preprint_id,
+        actorId: user.id,
+        kind: 'withdrawn',
+        fromState: 'published',
+        toState: 'withdrawn',
+        publicMessage: body.publicReason ?? null,
+        data: { withdrawalRequestId: id, byRequest: true },
+      })
+    }
+    await bumpTemplate(c, body.templateId)
+    if (w.requester_email) {
+      await notifyOne(
+        d,
+        c.env,
+        w.requester_email,
+        {
+          subject:
+            body.action === 'approve'
+              ? `Withdrawal approved: ${w.title}`
+              : `Withdrawal request declined: ${w.title}`,
+          body: body.message,
+          link: `/preprint/${w.preprint_id}`,
+          templateName: `withdrawal:${body.action}`,
+        },
+        { type: 'withdrawal', id },
+      )
+    }
+    return c.json({ state: to })
+  })
+
+  .post('/withdrawals/:id/reply', async (c) => {
+    const { message } = await readBody(c, z.object({ message: z.string().trim().min(1).max(5000) }))
+    const id = c.req.param('id')
+    const w = await c.env.DB.prepare(
+      `SELECT w.id, w.preprint_id, u.email AS requester_email, p.title FROM withdrawal_requests w
+       LEFT JOIN users u ON u.id = w.requester_id LEFT JOIN preprints p ON p.id = w.preprint_id
+       WHERE w.id = ?`,
+    )
+      .bind(id)
+      .first<{ id: string; preprint_id: string; requester_email: string | null; title: string }>()
+    if (!w) throw new HttpError(404, 'No such withdrawal request')
+    const d = db(c)
+    await logEvent(d, {
+      entityType: 'withdrawal',
+      entityId: id,
+      actorId: c.get('user').id,
+      kind: 'moderator_reply',
+      publicMessage: message,
+    })
+    if (w.requester_email) {
+      await notifyOne(
+        d,
+        c.env,
+        w.requester_email,
+        {
+          subject: `About your withdrawal request: ${w.title}`,
+          body: message,
+          link: `/my`,
+          templateName: 'withdrawal:reply',
+        },
+        { type: 'withdrawal', id },
+      )
+    }
+    return c.json({ ok: true }, 201)
+  })
+
+  /** Internal note on a withdrawal request, moderators only. */
+  .post('/withdrawals/:id/comments', async (c) => {
+    const { body } = await readBody(c, z.object({ body: z.string().trim().min(1).max(5000) }))
+    await logEvent(db(c), {
+      entityType: 'withdrawal',
+      entityId: c.req.param('id'),
+      actorId: c.get('user').id,
+      kind: 'comment',
+      privateNote: body,
+    })
+    return c.json({ ok: true }, 201)
+  })
+
+  // --- Published preprints -------------------------------------------------
+
+  .get('/preprints/:id', async (c) => {
+    const id = c.req.param('id')
+    const preprint = await getPreprint(c.env, id)
+    if (!preprint) throw new HttpError(404, 'No such preprint')
+    const [events, requests, subs] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT e.id, e.kind, e.public_message AS publicMessage, e.private_note AS privateNote,
+           e.from_state AS fromState, e.to_state AS toState, e.data, e.created_at AS createdAt,
+           u.name AS actorName
+         FROM events e LEFT JOIN users u ON u.id = e.actor_id
+         WHERE e.entity_type = 'preprint' AND e.entity_id = ? ORDER BY e.created_at, e.rowid`,
+      ).bind(id),
+      c.env.DB.prepare(
+        `SELECT w.id, w.state, w.reason, w.created_at AS createdAt, u.name AS requesterName
+         FROM withdrawal_requests w LEFT JOIN users u ON u.id = w.requester_id
+         WHERE w.preprint_id = ? ORDER BY w.created_at DESC`,
+      ).bind(id),
+      c.env.DB.prepare(
+        `SELECT id, state, version, title, submitted_at AS submittedAt, decided_at AS decidedAt
+         FROM submissions WHERE preprint_id = ? AND state != 'draft' ORDER BY created_at DESC`,
+      ).bind(id),
+    ])
+    return c.json({
+      preprint,
+      events: events!.results,
+      withdrawalRequests: requests!.results,
+      submissions: subs!.results,
+    })
+  })
+
+  .post('/preprints/:id/withdraw', async (c) => {
+    const body = await readBody(c, Withdraw)
+    const id = c.req.param('id')
+    const user = c.get('user')
+    const preprint = await getPreprint(c.env, id)
+    if (!preprint) throw new HttpError(404, 'No such preprint')
+    await withdrawPreprint(c, id, body.publicReason)
+    const d = db(c)
+    await logEvent(d, {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'withdrawn',
+      fromState: 'published',
+      toState: 'withdrawn',
+      publicMessage: body.publicReason,
+      privateNote: nonEmpty(body.privateNote),
+      data: {
+        message: body.message ?? null,
+        templateId: body.templateId ?? null,
+        byModerator: true,
+      },
+    })
+    await bumpTemplate(c, body.templateId)
+    // Close any pending author request for it: the preprint is withdrawn either way.
+    await c.env.DB.prepare(
+      `UPDATE withdrawal_requests SET state = 'approved', decided_by = ?, decided_at = ?
+       WHERE preprint_id = ? AND state = 'pending'`,
+    )
+      .bind(user.id, now(), id)
+      .run()
+    let notified = 0
+    if (body.message) {
+      const subId = await latestSubmissionFor(c, id)
+      if (subId) {
+        notified = await notifyAuthors(d, c.env, subId, {
+          subject: `Withdrawn from PsyArXiv: ${preprint.title}`,
+          body: body.message,
+          link: `/preprint/${id}`,
+          templateName: 'withdrawal:moderator',
+        })
+      }
+    }
+    return c.json({ ok: true, notified })
+  })

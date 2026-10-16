@@ -1,0 +1,12 @@
+/** How each triage flag looks, everywhere it appears. */
+import type { Flag } from './types'
+
+export const FLAG_STYLE: Record<Flag['kind'], { label: string; tone: string }> = {
+  tricky: { label: 'Tricky', tone: 'border-amber-300 bg-amber-50 text-amber-900' },
+  language: { label: 'Language', tone: 'border-sky-300 bg-sky-50 text-sky-900' },
+  second_opinion: {
+    label: 'Second opinion',
+    tone: 'border-violet-300 bg-violet-50 text-violet-900',
+  },
+  spam: { label: 'Possible spam', tone: 'border-accent-400 bg-accent-50 text-accent-700' },
+}

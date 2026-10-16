@@ -1,0 +1,302 @@
+import type { WorkerEnv } from '../env'
+/**
+ * Accept → the catalog. Turns an accepted submission into a public preprint version.
+ *
+ * A new paper gets a new preprint (an OSF-style 5-character id) at version 1. A new version of
+ * an existing paper updates the preprint in place — current version, its metadata, the version
+ * date — and leaves `first_posted_at` alone, so year counts keep the paper where it started
+ * (crum Q1). Either way a `preprint_versions` row records the version with its own DOI (V1).
+ *
+ * All catalog writes go in one D1 batch, which D1 runs as a transaction: a half-published
+ * preprint (row but no authors, or no search entry) can't happen.
+ */
+import { HttpError } from '../http'
+
+/** OSF guids avoid easily confused characters; ours follow suit so ids look alike. */
+const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
+
+export function versionDoi(preprintId: string, version: number): string {
+  return `10.31234/osf.io/${preprintId}_v${version}`
+}
+
+async function newPreprintId(env: WorkerEnv): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(5))
+    const id = [...bytes].map((b) => ID_ALPHABET[b % ID_ALPHABET.length]).join('')
+    const taken = await env.DB.prepare('SELECT 1 FROM preprints WHERE id = ?').bind(id).first()
+    if (!taken) return id
+  }
+  throw new HttpError(500, 'Could not allocate a preprint id')
+}
+
+interface SubmissionRow {
+  id: string
+  preprint_id: string | null
+  version: number | null
+  submitter_id: string
+  title: string
+  abstract: string
+  license_id: string | null
+  has_coi: number | null
+  coi_statement: string | null
+  data_status: string | null
+  data_links: string
+  prereg_status: string | null
+  prereg_links: string
+  materials_status: string | null
+  materials_links: string
+  tags: string
+  language: string
+  publication_doi: string | null
+  file_hash: string | null
+  file_name: string | null
+}
+
+interface AuthorRow {
+  id: string
+  position: number
+  name: string
+  email: string | null
+  orcid: string | null
+  user_id: string | null
+  person_id: string | null
+}
+
+export interface Published {
+  preprintId: string
+  version: number
+  doi: string
+  isNew: boolean
+}
+
+/** Find or create the catalog person for each author; returns person ids in author order. */
+async function resolvePeople(
+  env: WorkerEnv,
+  authors: AuthorRow[],
+): Promise<{ ids: string[]; inserts: D1PreparedStatement[] }> {
+  const ids: string[] = []
+  const inserts: D1PreparedStatement[] = []
+  for (const a of authors) {
+    let id = a.person_id
+    if (!id && a.orcid) {
+      const p = await env.DB.prepare('SELECT id FROM people WHERE orcid = ? LIMIT 1')
+        .bind(a.orcid)
+        .first<{ id: string }>()
+      id = p?.id ?? null
+    }
+    if (!id && a.user_id) {
+      const p = await env.DB.prepare('SELECT id FROM people WHERE user_id = ? LIMIT 1')
+        .bind(a.user_id)
+        .first<{ id: string }>()
+      id = p?.id ?? null
+    }
+    if (!id) {
+      id = crypto.randomUUID()
+      inserts.push(
+        env.DB.prepare('INSERT INTO people (id, name, orcid, user_id) VALUES (?, ?, ?, ?)').bind(
+          id,
+          a.name,
+          a.orcid,
+          a.user_id,
+        ),
+      )
+    } else {
+      // The same person (by ORCID or account): take the name as they gave it on this
+      // submission, and fill in identifiers we didn't have — never replace one we did.
+      inserts.push(
+        env.DB.prepare(
+          'UPDATE people SET name = ?, user_id = coalesce(user_id, ?), orcid = coalesce(orcid, ?) WHERE id = ?',
+        ).bind(a.name, a.user_id, a.orcid, id),
+      )
+    }
+    inserts.push(
+      env.DB.prepare('UPDATE submission_authors SET person_id = ? WHERE id = ?').bind(id, a.id),
+    )
+    ids.push(id)
+  }
+  return { ids, inserts }
+}
+
+export async function publishSubmission(env: WorkerEnv, submissionId: string): Promise<Published> {
+  const sub = await env.DB.prepare('SELECT * FROM submissions WHERE id = ?')
+    .bind(submissionId)
+    .first<SubmissionRow>()
+  if (!sub) throw new HttpError(404, 'No such submission')
+  if (!sub.file_hash) throw new HttpError(422, 'The submission has no manuscript file')
+
+  const { results: authors } = await env.DB.prepare(
+    'SELECT * FROM submission_authors WHERE submission_id = ? ORDER BY position',
+  )
+    .bind(submissionId)
+    .all<AuthorRow>()
+  if (!authors.length) throw new HttpError(422, 'The submission has no authors')
+
+  const { results: subjects } = await env.DB.prepare(
+    `SELECT s.id, s.name FROM submission_subjects ss JOIN subjects s ON s.id = ss.subject_id
+     WHERE ss.submission_id = ?`,
+  )
+    .bind(submissionId)
+    .all<{ id: string; name: string }>()
+
+  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ')
+  let preprintId: string
+  let seq: number
+  let version: number
+  const isNew = !sub.preprint_id
+
+  if (sub.preprint_id) {
+    const p = await env.DB.prepare('SELECT seq, state, current_version FROM preprints WHERE id = ?')
+      .bind(sub.preprint_id)
+      .first<{ seq: number; state: string; current_version: number }>()
+    if (!p) throw new HttpError(409, 'The preprint this version belongs to no longer exists')
+    if (p.state !== 'published') {
+      throw new HttpError(409, 'The preprint has been withdrawn; it cannot take a new version')
+    }
+    preprintId = sub.preprint_id
+    seq = p.seq
+    // Contiguous numbering (V2): the version fixed at submit, unless something else has been
+    // accepted since, in which case this one follows it.
+    version = Math.max(sub.version ?? p.current_version + 1, p.current_version + 1)
+  } else {
+    preprintId = await newPreprintId(env)
+    const max = await env.DB.prepare('SELECT coalesce(max(seq), 0) AS m FROM preprints').first<{
+      m: number
+    }>()
+    seq = (max?.m ?? 0) + 1
+    version = 1
+  }
+
+  const doi = versionDoi(preprintId, version)
+  const { ids: personIds, inserts: personStmts } = await resolvePeople(env, authors)
+  const stmts: D1PreparedStatement[] = [...personStmts]
+
+  if (isNew) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at,
+           version_posted_at, modified_at, license_id, publication_doi, has_coi, coi_statement,
+           data_status, data_links, prereg_status, prereg_links, materials_status, materials_links,
+           tags, language, author_count, first_author, source, submitter_id)
+         VALUES (?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'native', ?)`,
+      ).bind(
+        preprintId,
+        seq,
+        sub.title,
+        sub.abstract,
+        version,
+        stamp,
+        stamp,
+        stamp,
+        sub.license_id,
+        sub.publication_doi,
+        sub.has_coi,
+        sub.coi_statement,
+        sub.data_status,
+        sub.data_links,
+        sub.prereg_status,
+        sub.prereg_links,
+        sub.materials_status,
+        sub.materials_links,
+        sub.tags,
+        sub.language,
+        authors.length,
+        authors[0]!.name,
+        sub.submitter_id,
+      ),
+    )
+  } else {
+    stmts.push(
+      env.DB.prepare(
+        `UPDATE preprints SET title = ?, abstract = ?, current_version = ?, version_posted_at = ?,
+           modified_at = ?, license_id = ?, publication_doi = coalesce(?, publication_doi),
+           has_coi = ?, coi_statement = ?, data_status = ?, data_links = ?, prereg_status = ?,
+           prereg_links = ?, materials_status = ?, materials_links = ?, tags = ?, language = ?,
+           author_count = ?, first_author = ?, updated_at = ?
+         WHERE id = ?`,
+      ).bind(
+        sub.title,
+        sub.abstract,
+        version,
+        stamp,
+        stamp,
+        sub.license_id,
+        sub.publication_doi,
+        sub.has_coi,
+        sub.coi_statement,
+        sub.data_status,
+        sub.data_links,
+        sub.prereg_status,
+        sub.prereg_links,
+        sub.materials_status,
+        sub.materials_links,
+        sub.tags,
+        sub.language,
+        authors.length,
+        authors[0]!.name,
+        stamp,
+        preprintId,
+      ),
+    )
+  }
+
+  stmts.push(
+    env.DB.prepare(
+      `INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at,
+         state, file_hash, file_name, submission_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)`,
+    ).bind(
+      crypto.randomUUID(),
+      preprintId,
+      version,
+      sub.title,
+      sub.abstract,
+      doi,
+      stamp,
+      sub.file_hash,
+      sub.file_name,
+      submissionId,
+    ),
+    env.DB.prepare('DELETE FROM preprint_authors WHERE preprint_id = ?').bind(preprintId),
+    env.DB.prepare('DELETE FROM preprint_subjects WHERE preprint_id = ?').bind(preprintId),
+    // One statement per author keeps each well under D1's 100-parameter cap, whatever the
+    // author count.
+    ...personIds.map((pid, i) =>
+      env.DB.prepare(
+        'INSERT OR IGNORE INTO preprint_authors (preprint_id, person_id, position) VALUES (?, ?, ?)',
+      ).bind(preprintId, pid, i),
+    ),
+    ...subjects.map((s) =>
+      env.DB.prepare(
+        'INSERT OR IGNORE INTO preprint_subjects (preprint_id, subject_id) VALUES (?, ?)',
+      ).bind(preprintId, s.id),
+    ),
+    env.DB.prepare('DELETE FROM preprints_fts WHERE rowid = ?').bind(seq),
+    env.DB.prepare(
+      'INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject) VALUES (?, ?, ?, ?, ?, ?)',
+    ).bind(
+      seq,
+      sub.title,
+      sub.abstract,
+      authors.map((a) => a.name).join('; '),
+      safeList(sub.tags).join('; '),
+      subjects.map((s) => s.name).join('; '),
+    ),
+    env.DB.prepare('UPDATE submissions SET preprint_id = ?, version = ? WHERE id = ?').bind(
+      preprintId,
+      version,
+      submissionId,
+    ),
+  )
+
+  await env.DB.batch(stmts)
+  return { preprintId, version, doi, isNew }
+}
+
+function safeList(s: string | null): string[] {
+  try {
+    const v = JSON.parse(s ?? '[]')
+    return Array.isArray(v) ? v.map(String) : []
+  } catch {
+    return []
+  }
+}

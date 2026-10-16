@@ -1,0 +1,152 @@
+/** Shapes returned by /api/moderation (src/worker/routes/moderation.ts, moderation/review.ts). */
+import type { ChecklistValue } from '~/shared/workflow'
+
+export interface Flag {
+  id: string
+  kind: 'tricky' | 'language' | 'second_opinion' | 'spam'
+  value: string | null
+  note?: string | null
+  createdAt?: string
+  createdByName?: string | null
+}
+
+export interface QueueRow {
+  id: string
+  title: string
+  language: string
+  version: number | null
+  preprintId: string | null
+  submittedAt: string | null
+  submitterId: string
+  submitterName: string | null
+  submitterSince: string | null
+  submitterOrcid: string | null
+  claimedBy: string | null
+  claimedByName: string | null
+  claimedAt: string | null
+  claimLive: boolean
+  changeNote: string | null
+  authorCount: number
+  authorNames: string[]
+  otherPending: number
+  flags: Flag[]
+}
+
+export interface QueueResponse {
+  results: QueueRow[]
+  counts: {
+    all: number
+    versions: number
+    nonEnglish: number
+    withdrawals: number
+    flags: Partial<Record<Flag['kind'], number>>
+  }
+}
+
+export interface TimelineEvent {
+  id: string
+  kind: string
+  actorId?: string | null
+  actorName: string | null
+  actorRole?: string | null
+  fromState: string | null
+  toState: string | null
+  publicMessage: string | null
+  privateNote: string | null
+  data: Record<string, unknown> | string | null
+  createdAt: string
+}
+
+export interface OrcidRecord {
+  orcid: string
+  name: string | null
+  worksCount: number | null
+  works: { title: string; year: number | null }[]
+  error: string | null
+  fetchedAt: string
+}
+
+export interface Review {
+  submission: {
+    id: string
+    state: string
+    preprintId: string | null
+    version: number | null
+    title: string
+    abstract: string
+    language: string
+    tags: string[]
+    hasCoi: boolean | null
+    coiStatement: string | null
+    dataStatus: string | null
+    dataLinks: string[]
+    preregStatus: string | null
+    preregLinks: string[]
+    materialsStatus: string | null
+    materialsLinks: string[]
+    publicationDoi: string | null
+    changeNote: string | null
+    submittedAt: string | null
+    decidedAt: string | null
+    createdAt: string
+  }
+  file: { url: string; name: string | null; size: number | null; mime: string | null } | null
+  license: { id: string; name: string; shortName: string | null; url: string | null } | null
+  authors: {
+    id: string
+    position: number
+    name: string
+    email: string | null
+    orcid: string | null
+    affiliation: string | null
+    userId: string | null
+    catalogPreprints: number
+  }[]
+  subjects: { id: string; name: string; parentId: string | null; parentName: string | null }[]
+  submitter: {
+    id: string
+    name: string
+    email: string
+    orcid: string | null
+    affiliation: string | null
+    createdAt: string
+    status: string
+  } | null
+  trust: {
+    accountCreatedAt: string | null
+    submitterOrcid: string | null
+    orcid: OrcidRecord | null
+    soloAuthor: boolean
+    authorsWithOrcid: number
+    history: Record<string, number>
+    priorWithdrawals: number
+    otherPending: { id: string; title: string; submittedAt: string | null }[]
+    submitterBlocked: boolean
+  }
+  version: null | {
+    preprintId: string
+    currentVersion: number
+    title: string
+    abstract: string | null
+    authors: string[]
+    state: string
+    changes: { title: boolean; abstract: boolean; authors: boolean }
+  }
+  events: TimelineEvent[]
+  lastChecklist: Record<string, ChecklistValue> | null
+  lastDecision: { kind: string; actorName: string | null; createdAt: string } | null
+  flags: Flag[]
+  claim: { userId: string; name: string; at: string | null; mine: boolean } | null
+  moderators: { id: string; name: string; languages: string[] }[]
+  queue: { position: number | null; total: number; prevId: string | null; nextId: string | null }
+  plannedDoi: string | null
+}
+
+export interface Template {
+  id: string
+  kind: string
+  title: string
+  publicReason: string | null
+  body: string
+  usageCount?: number
+}

@@ -1,0 +1,359 @@
+import { db } from '../db'
+/**
+ * Everything the review screen needs about one submission, in one response: the metadata to
+ * compare with the manuscript, the trust signals, the version diff, the record of what earlier
+ * moderators did, and the soft lock.
+ *
+ * Trust signals are the ones the team's moderators use by hand today and are about to lose with
+ * OSF (findings §1.2): how old the submitter's account is, whether their ORCID has works and in
+ * what, their history here, other things they have in the queue right now (a batch is often
+ * spam, M11), and solo authorship.
+ */
+import type { WorkerEnv } from '../env'
+import { HttpError } from '../http'
+import { orcidRecord, type OrcidRecord } from './orcid'
+import { versionDoi } from './publish'
+
+export const CLAIM_MINUTES = 30
+
+const parseList = (s: string | null): string[] => {
+  try {
+    const v = JSON.parse(s ?? '[]')
+    return Array.isArray(v) ? v.map(String) : []
+  } catch {
+    return []
+  }
+}
+
+export interface SubmissionRow {
+  id: string
+  preprint_id: string | null
+  version: number | null
+  submitter_id: string
+  state: string
+  title: string
+  abstract: string
+  license_id: string | null
+  has_coi: number | null
+  coi_statement: string | null
+  data_status: string | null
+  data_links: string
+  prereg_status: string | null
+  prereg_links: string
+  materials_status: string | null
+  materials_links: string
+  tags: string
+  language: string
+  publication_doi: string | null
+  file_hash: string | null
+  file_name: string | null
+  file_size: number | null
+  file_mime: string | null
+  change_note: string | null
+  submitted_at: string | null
+  decided_at: string | null
+  decided_by: string | null
+  claimed_by: string | null
+  claimed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export async function loadSubmission(env: WorkerEnv, id: string): Promise<SubmissionRow> {
+  const sub = await env.DB.prepare('SELECT * FROM submissions WHERE id = ?')
+    .bind(id)
+    .first<SubmissionRow>()
+  if (!sub || sub.state === 'draft') throw new HttpError(404, 'No such submission')
+  return sub
+}
+
+export function claimIsLive(claimedAt: string | null): boolean {
+  if (!claimedAt) return false
+  const t = new Date(claimedAt.replace(' ', 'T') + 'Z').getTime()
+  return Date.now() - t < CLAIM_MINUTES * 60 * 1000
+}
+
+export interface AuthorOut {
+  id: string
+  position: number
+  name: string
+  email: string | null
+  orcid: string | null
+  affiliation: string | null
+  userId: string | null
+  /** Public PsyArXiv preprints carrying this ORCID (imported and native). */
+  catalogPreprints: number
+}
+
+export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string) {
+  const sub = await loadSubmission(env, id)
+  const d = db({ env })
+
+  const [
+    authorsR,
+    subjectsR,
+    submitterR,
+    licenseR,
+    eventsR,
+    flagsR,
+    historyR,
+    otherR,
+    withdrawnR,
+    claimR,
+    modsR,
+    neighboursR,
+  ] = await env.DB.batch([
+    env.DB.prepare(
+      'SELECT * FROM submission_authors WHERE submission_id = ? ORDER BY position',
+    ).bind(id),
+    env.DB.prepare(
+      `SELECT s.id, s.name, s.parent_id AS parentId, p.name AS parentName FROM submission_subjects ss
+         JOIN subjects s ON s.id = ss.subject_id LEFT JOIN subjects p ON p.id = s.parent_id
+         WHERE ss.submission_id = ? ORDER BY s.depth, s.name`,
+    ).bind(id),
+    env.DB.prepare(
+      'SELECT id, name, email, orcid, affiliation, created_at AS createdAt, status FROM users WHERE id = ?',
+    ).bind(sub.submitter_id),
+    env.DB.prepare('SELECT id, name, short_name AS shortName, url FROM licenses WHERE id = ?').bind(
+      sub.license_id ?? '',
+    ),
+    env.DB.prepare(
+      `SELECT e.*, u.name AS actor_name, u.role AS actor_role FROM events e
+         LEFT JOIN users u ON u.id = e.actor_id
+         WHERE e.entity_type = 'submission' AND e.entity_id = ? ORDER BY e.created_at, e.rowid`,
+    ).bind(id),
+    env.DB.prepare(
+      `SELECT f.id, f.kind, f.value, f.note, f.created_at AS createdAt, u.name AS createdByName
+         FROM submission_flags f LEFT JOIN users u ON u.id = f.created_by
+         WHERE f.submission_id = ? AND f.resolved_at IS NULL ORDER BY f.created_at`,
+    ).bind(id),
+    env.DB.prepare(
+      `SELECT state, count(*) AS n FROM submissions WHERE submitter_id = ? AND id != ?
+           AND state != 'draft' GROUP BY state`,
+    ).bind(sub.submitter_id, id),
+    env.DB.prepare(
+      `SELECT id, title, submitted_at AS submittedAt FROM submissions
+         WHERE submitter_id = ? AND id != ? AND state = 'pending' ORDER BY submitted_at`,
+    ).bind(sub.submitter_id, id),
+    env.DB.prepare(
+      `SELECT count(*) AS n FROM preprints WHERE submitter_id = ? AND state = 'withdrawn'`,
+    ).bind(sub.submitter_id),
+    env.DB.prepare('SELECT id, name FROM users WHERE id = ?').bind(sub.claimed_by ?? ''),
+    env.DB.prepare(
+      `SELECT id, name, languages FROM users WHERE role IN ('moderator', 'admin')
+           AND status = 'active' AND languages != '[]'`,
+    ),
+    env.DB.prepare(`SELECT id FROM submissions WHERE state = 'pending' ORDER BY submitted_at, id`),
+  ])
+
+  const authorRows = authorsR!.results as {
+    id: string
+    position: number
+    name: string
+    email: string | null
+    orcid: string | null
+    affiliation: string | null
+    user_id: string | null
+  }[]
+  const orcids = authorRows.map((a) => a.orcid).filter((o): o is string => !!o)
+  const counts = new Map<string, number>()
+  if (orcids.length) {
+    const { results } = await env.DB.prepare(
+      `SELECT pe.orcid, count(DISTINCT pa.preprint_id) AS n FROM people pe
+       JOIN preprint_authors pa ON pa.person_id = pe.id
+       JOIN preprints p ON p.id = pa.preprint_id AND p.state = 'published'
+       WHERE pe.orcid IN (SELECT value FROM json_each(?)) GROUP BY pe.orcid`,
+    )
+      .bind(JSON.stringify(orcids))
+      .all<{ orcid: string; n: number }>()
+    for (const r of results) counts.set(r.orcid, r.n)
+  }
+  const authors: AuthorOut[] = authorRows.map((a) => ({
+    id: a.id,
+    position: a.position,
+    name: a.name,
+    email: a.email,
+    orcid: a.orcid,
+    affiliation: a.affiliation,
+    userId: a.user_id,
+    catalogPreprints: a.orcid ? (counts.get(a.orcid) ?? 0) : 0,
+  }))
+
+  const submitter = submitterR!.results[0] as
+    | {
+        id: string
+        name: string
+        email: string
+        orcid: string | null
+        affiliation: string | null
+        createdAt: string
+        status: string
+      }
+    | undefined
+
+  // The submitter's ORCID record: theirs if they gave one on their profile, else the ORCID on
+  // their own author entry.
+  const submitterOrcid =
+    submitter?.orcid ?? authorRows.find((a) => a.user_id === sub.submitter_id)?.orcid ?? null
+  let orcid: OrcidRecord | null = null
+  if (submitterOrcid) orcid = await orcidRecord(d, submitterOrcid)
+
+  // Versions: the published preprint and what changed.
+  let version: null | {
+    preprintId: string
+    currentVersion: number
+    title: string
+    abstract: string | null
+    authors: string[]
+    state: string
+    changes: { title: boolean; abstract: boolean; authors: boolean }
+  } = null
+  if (sub.preprint_id) {
+    const p = await env.DB.prepare(
+      'SELECT id, title, abstract, current_version, state FROM preprints WHERE id = ?',
+    )
+      .bind(sub.preprint_id)
+      .first<{
+        id: string
+        title: string
+        abstract: string | null
+        current_version: number
+        state: string
+      }>()
+    if (p) {
+      const { results } = await env.DB.prepare(
+        `SELECT pe.name FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
+         WHERE pa.preprint_id = ? ORDER BY pa.position`,
+      )
+        .bind(p.id)
+        .all<{ name: string }>()
+      const names = results.map((r) => r.name)
+      version = {
+        preprintId: p.id,
+        currentVersion: p.current_version,
+        title: p.title,
+        abstract: p.abstract,
+        authors: names,
+        state: p.state,
+        changes: {
+          title: p.title.trim() !== sub.title.trim(),
+          abstract: (p.abstract ?? '').trim() !== sub.abstract.trim(),
+          authors: names.join('|') !== authorRows.map((a) => a.name).join('|'),
+        },
+      }
+    }
+  }
+
+  const events = (eventsR!.results as Record<string, unknown>[]).map((e) => ({
+    id: e['id'] as string,
+    kind: e['kind'] as string,
+    actorId: e['actor_id'] as string | null,
+    actorName: (e['actor_name'] as string | null) ?? null,
+    actorRole: (e['actor_role'] as string | null) ?? null,
+    fromState: e['from_state'] as string | null,
+    toState: e['to_state'] as string | null,
+    publicMessage: e['public_message'] as string | null,
+    privateNote: e['private_note'] as string | null,
+    data: e['data'] ? (JSON.parse(e['data'] as string) as Record<string, unknown>) : null,
+    createdAt: e['created_at'] as string,
+  }))
+  const lastDecision = [...events].reverse().find((e) => e.data && 'checklist' in e.data)
+
+  const queue = (neighboursR!.results as { id: string }[]).map((r) => r.id)
+  const at = queue.indexOf(id)
+  const claimant = claimR!.results[0] as { id: string; name: string } | undefined
+
+  const history: Record<string, number> = {}
+  for (const r of historyR!.results as { state: string; n: number }[]) history[r.state] = r.n
+
+  const license = licenseR!.results[0] as
+    | { id: string; name: string; shortName: string | null; url: string | null }
+    | undefined
+
+  return {
+    submission: {
+      id: sub.id,
+      state: sub.state,
+      preprintId: sub.preprint_id,
+      version: sub.version,
+      title: sub.title,
+      abstract: sub.abstract,
+      language: sub.language,
+      tags: parseList(sub.tags),
+      hasCoi: sub.has_coi == null ? null : !!sub.has_coi,
+      coiStatement: sub.coi_statement,
+      dataStatus: sub.data_status,
+      dataLinks: parseList(sub.data_links),
+      preregStatus: sub.prereg_status,
+      preregLinks: parseList(sub.prereg_links),
+      materialsStatus: sub.materials_status,
+      materialsLinks: parseList(sub.materials_links),
+      publicationDoi: sub.publication_doi,
+      changeNote: sub.change_note,
+      submittedAt: sub.submitted_at,
+      decidedAt: sub.decided_at,
+      createdAt: sub.created_at,
+    },
+    file: sub.file_hash
+      ? {
+          url: `/files/${sub.file_hash}/${encodeURIComponent(sub.file_name ?? 'manuscript')}`,
+          name: sub.file_name,
+          size: sub.file_size,
+          mime: sub.file_mime,
+        }
+      : null,
+    license: license ?? null,
+    authors,
+    subjects: subjectsR!.results as {
+      id: string
+      name: string
+      parentId: string | null
+      parentName: string | null
+    }[],
+    submitter: submitter ?? null,
+    trust: {
+      accountCreatedAt: submitter?.createdAt ?? null,
+      submitterOrcid,
+      orcid,
+      soloAuthor: authors.length === 1,
+      authorsWithOrcid: authors.filter((a) => a.orcid).length,
+      history,
+      priorWithdrawals: (withdrawnR!.results[0] as { n: number } | undefined)?.n ?? 0,
+      otherPending: otherR!.results as { id: string; title: string; submittedAt: string | null }[],
+      submitterBlocked: submitter?.status === 'blocked',
+    },
+    version,
+    events,
+    lastChecklist:
+      (lastDecision?.data?.['checklist'] as Record<string, string> | undefined) ?? null,
+    lastDecision: lastDecision
+      ? {
+          kind: lastDecision.kind,
+          actorName: lastDecision.actorName,
+          createdAt: lastDecision.createdAt,
+        }
+      : null,
+    flags: flagsR!.results,
+    claim:
+      claimant && claimIsLive(sub.claimed_at)
+        ? {
+            userId: claimant.id,
+            name: claimant.name,
+            at: sub.claimed_at,
+            mine: claimant.id === viewerId,
+          }
+        : null,
+    moderators: (modsR!.results as { id: string; name: string; languages: string }[]).map((m) => ({
+      id: m.id,
+      name: m.name,
+      languages: parseList(m.languages),
+    })),
+    queue: {
+      position: at >= 0 ? at + 1 : null,
+      total: queue.length,
+      prevId: at > 0 ? queue[at - 1]! : null,
+      nextId: at >= 0 ? (queue[at + 1] ?? null) : (queue[0] ?? null),
+    },
+    plannedDoi: sub.preprint_id && sub.version ? versionDoi(sub.preprint_id, sub.version) : null,
+  }
+}
