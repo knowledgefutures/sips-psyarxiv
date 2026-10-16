@@ -1,0 +1,77 @@
+/** The cite box and share links on a preprint page (crum E1). */
+import { Check, Copy, Link2, Mail, Quote, Share2 } from 'lucide-react'
+import { useState } from 'react'
+
+import { apaAuthors, doiUrl, type PreprintRecord } from '~/lib/catalog'
+
+function useCopy() {
+  const [copied, setCopied] = useState<string | null>(null)
+  return {
+    copied,
+    copy: async (key: string, text: string) => {
+      await navigator.clipboard.writeText(text)
+      setCopied(key)
+      setTimeout(() => setCopied(null), 2000)
+    },
+  }
+}
+
+export function CiteBox({ p }: { p: PreprintRecord }) {
+  const { copied, copy } = useCopy()
+  const year = p.firstPostedAt?.slice(0, 4) ?? 'n.d.'
+  const link = p.doi ? doiUrl(p.doi) : `${window.location.origin}/preprint/${p.id}`
+  const apa = `${apaAuthors(p.authors)} (${year}). ${p.title}${/[.?!]$/.test(p.title) ? '' : '.'} PsyArXiv. ${link}`
+  return (
+    <div className="card p-4">
+      <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">
+        <Quote className="h-4 w-4 text-brand-500" aria-hidden="true" /> Cite
+      </h2>
+      <p className="text-xs leading-relaxed text-ink-soft">{apa}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy('apa', apa)}>
+          {copied === 'apa' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied === 'apa' ? 'Copied' : 'Copy APA'}
+        </button>
+        <a className="btn btn-secondary btn-sm" href={`/api/v1/preprints/${p.id}?format=ris`} download>
+          RIS
+        </a>
+        <a className="btn btn-secondary btn-sm" href={`/api/v1/preprints/${p.id}?format=bibtex`} download>
+          BibTeX
+        </a>
+      </div>
+    </div>
+  )
+}
+
+export function ShareLinks({ p }: { p: PreprintRecord }) {
+  const { copied, copy } = useCopy()
+  const url = `${window.location.origin}/preprint/${p.id}`
+  const text = `${p.title}`
+  const enc = encodeURIComponent
+  const links: [string, string][] = [
+    ['Bluesky', `https://bsky.app/intent/compose?text=${enc(`${text} ${url}`)}`],
+    ['Mastodon', `https://mastodonshare.com/?text=${enc(text)}&url=${enc(url)}`],
+    ['LinkedIn', `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`],
+  ]
+  return (
+    <div className="card p-4">
+      <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">
+        <Share2 className="h-4 w-4 text-brand-500" aria-hidden="true" /> Share
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {links.map(([name, href]) => (
+          <a key={name} href={href} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+            {name}
+          </a>
+        ))}
+        <a className="btn btn-secondary btn-sm" href={`mailto:?subject=${enc(text)}&body=${enc(url)}`}>
+          <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Email
+        </a>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy('link', url)}>
+          {copied === 'link' ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+          {copied === 'link' ? 'Copied' : 'Copy link'}
+        </button>
+      </div>
+    </div>
+  )
+}

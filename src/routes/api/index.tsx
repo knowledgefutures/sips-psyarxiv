@@ -1,0 +1,436 @@
+/**
+ * API documentation for programmers and metascientists (crum Q10): endpoints, the search
+ * syntax, exports, worked examples in curl / Python / R, a live "try it", and the bulk files.
+ */
+import { Download, ExternalLink, Play } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
+
+import { CodeBlock, CodeTabs } from '~/components/public/CodeTabs'
+import { formatDate, PageHeader } from '~/components/ui'
+import { formatBytes, formatNumber, useDumps } from '~/lib/catalog'
+
+const ENDPOINTS: [string, string][] = [
+  ['/api/v1/preprints', 'Search and list preprints. Filters, sorting, pagination, facets, exports.'],
+  ['/api/v1/preprints/{id}', 'One preprint with all its versions. Add ?format=ris|bibtex|csv|jsonl to export it.'],
+  ['/api/v1/preprints/{id}/versions', 'Version history; each version has its own DOI and date.'],
+  ['/api/v1/authors/{id}', 'An author with frequent coauthors and subjects. List their work with /preprints?author={id}.'],
+  ['/api/v1/subjects', 'The subject taxonomy (three levels) with counts.'],
+  ['/api/v1/licenses', 'Licenses with counts.'],
+  ['/api/v1/stats', 'Catalog totals, per-year and per-month series.'],
+  ['/api/v1/dumps', 'Bulk files: the whole catalog as gzipped JSON Lines, one file per year.'],
+  ['/api/v1/openapi.json', 'OpenAPI 3.1 description, for generating clients or loading into Postman.'],
+]
+
+const PARAMS: [string, string][] = [
+  ['q', 'Search query (syntax below).'],
+  ['subject', 'Subject id; repeat or comma-separate for several. Includes subjects beneath it.'],
+  ['license', 'License id(s).'],
+  ['year_from, year_to', 'First-posted year range, inclusive.'],
+  ['from, to', 'First-posted date range, YYYY-MM-DD, inclusive.'],
+  ['has_data, has_prereg', 'true to keep only preprints with open data or a preregistration.'],
+  ['author', 'Author id.'],
+  ['language', 'ISO 639-1 code, e.g. de.'],
+  ['state', 'published (default), withdrawn, or all.'],
+  ['sort', 'relevance (default with q), newest (default without), oldest, title.'],
+  ['page, per_page', 'Pagination. per_page up to 100 for JSON, up to 1000 with format=.'],
+  ['facets', 'true to include counts by year, subject, license, data and preregistration.'],
+  ['format', 'json (default), ris, bibtex, csv or jsonl.'],
+]
+
+function TryIt({ origin }: { origin: string }) {
+  const [path, setPath] = useState('/api/v1/preprints?q=ti:replication AND priming&per_page=2')
+  const [out, setOut] = useState<string | null>(null)
+  const [status, setStatus] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    if (!path.startsWith('/api/v1/')) {
+      setStatus('Paths start with /api/v1/')
+      return
+    }
+    setBusy(true)
+    const t = performance.now()
+    try {
+      const res = await fetch(path)
+      const text = await res.text()
+      setStatus(`${res.status} ${res.statusText} · ${Math.round(performance.now() - t)} ms`)
+      try {
+        setOut(JSON.stringify(JSON.parse(text), null, 2).slice(0, 20000))
+      } catch {
+        setOut(text.slice(0, 20000))
+      }
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : 'Request failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card p-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run()
+        }}
+        className="flex flex-col gap-2 sm:flex-row"
+      >
+        <label htmlFor="try-path" className="sr-only">
+          Request path
+        </label>
+        <div className="flex flex-1 items-center rounded-[var(--radius-button)] border border-line bg-surface focus-within:border-brand-400">
+          <span className="pl-3 font-mono text-xs text-muted">GET {origin}</span>
+          <input
+            id="try-path"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            spellCheck={false}
+            className="w-full min-w-0 bg-transparent px-1 py-2 font-mono text-sm focus:outline-none"
+          />
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          <Play className="h-4 w-4" aria-hidden="true" /> {busy ? 'Running…' : 'Send'}
+        </button>
+      </form>
+      {status ? (
+        <p className="mt-2 text-xs text-muted" aria-live="polite">
+          {status}
+        </p>
+      ) : null}
+      {out ? (
+        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-brand-900 p-3 text-xs text-brand-50">
+          <code>{out}</code>
+        </pre>
+      ) : null}
+    </div>
+  )
+}
+
+function Bulk() {
+  const { data, isLoading } = useDumps()
+  if (isLoading) return <p className="text-sm text-muted">Loading…</p>
+  if (!data?.length)
+    return (
+      <div className="card px-4 py-6 text-center text-sm text-muted">
+        Bulk files are being prepared. Until they're published, page through /api/v1/preprints or export up to 1,000
+        records per request.
+      </div>
+    )
+  const total = data.reduce((n, d) => n + d.records, 0)
+  return (
+    <div className="card overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <caption className="sr-only">Bulk download files</caption>
+        <thead className="border-b border-line bg-paper text-xs text-muted">
+          <tr>
+            <th scope="col" className="px-4 py-2">
+              File
+            </th>
+            <th scope="col" className="px-4 py-2 text-right">
+              Preprints
+            </th>
+            <th scope="col" className="px-4 py-2 text-right">
+              Size
+            </th>
+            <th scope="col" className="px-4 py-2">
+              Built
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((d) => (
+            <tr key={d.name} className="border-b border-line last:border-0">
+              <td className="px-4 py-2">
+                <a href={d.url} className="link inline-flex items-center gap-1 font-mono text-xs" download>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" /> {d.name}
+                </a>
+              </td>
+              <td className="px-4 py-2 text-right tabular-nums">{formatNumber(d.records)}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{formatBytes(d.size)}</td>
+              <td className="px-4 py-2 text-muted">{formatDate(d.builtAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-line text-xs text-muted">
+            <td className="px-4 py-2">All years</td>
+            <td className="px-4 py-2 text-right tabular-nums">{formatNumber(total)}</td>
+            <td colSpan={2} />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+
+export default function ApiDocs() {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [hash])
+
+  const curl = `# Preprints with "working memory" in the title and open data, newest first
+curl "${origin}/api/v1/preprints?q=ti:%22working%20memory%22&has_data=true&sort=newest&per_page=5"
+
+# One preprint, and its citation as RIS
+curl "${origin}/api/v1/preprints/28j7s"
+curl -o 28j7s.ris "${origin}/api/v1/preprints/28j7s?format=ris"
+
+# A systematic-review search exported as CSV (up to 1,000 rows per request)
+curl -o results.csv "${origin}/api/v1/preprints?q=(anxiety%20OR%20worry)%20AND%20sleep&format=csv&per_page=1000"`
+
+  const python = `import requests
+import pandas as pd
+
+BASE = "${origin}/api/v1"
+
+# Every preprint with open data first posted since 2023, into a DataFrame.
+rows, page = [], 1
+while True:
+    r = requests.get(f"{BASE}/preprints", params={
+        "has_data": "true", "from": "2023-01-01",
+        "sort": "oldest", "per_page": 100, "page": page,
+    })
+    r.raise_for_status()
+    data = r.json()
+    rows += data["results"]
+    if not data["links"]["next"]:
+        break
+    page += 1
+
+df = pd.json_normalize(rows)
+print(len(df), "preprints")
+print(df[["id", "title", "firstPostedAt", "doi"]].head())`
+
+  const r = `library(httr2)
+library(dplyr)
+
+base <- "${origin}/api/v1"
+
+# Count preprints per year for a search, using the facets.
+resp <- request(base) |>
+  req_url_path_append("preprints") |>
+  req_url_query(q = 'replicat* AND (priming OR "ego depletion")',
+                facets = "true", per_page = 1) |>
+  req_perform() |>
+  resp_body_json(simplifyVector = TRUE)
+
+resp$total
+as_tibble(resp$facets$years)
+
+# Or read a whole year from the bulk files.
+tmp <- tempfile(fileext = ".jsonl.gz")
+download.file(paste0(base, "/dumps/psyarxiv-2024.jsonl.gz"), tmp, mode = "wb")
+df <- jsonlite::stream_in(gzfile(tmp))`
+
+  return (
+    <div className="page py-8">
+      <PageHeader
+        eyebrow="API & data"
+        title="The PsyArXiv API"
+        subtitle="Read access to the whole catalog. No key, no sign-up, open to any origin. The site itself is built on these same endpoints."
+        actions={
+          <>
+            <a href="/api/v1/openapi.json" className="btn btn-secondary">
+              OpenAPI <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+            <Link to="/api/osf" className="btn btn-secondary">
+              Coming from the OSF API
+            </Link>
+          </>
+        }
+      />
+
+      <div className="grid gap-10 lg:grid-cols-[13rem_1fr]">
+        <nav aria-label="On this page" className="hidden lg:block">
+          <ul className="sticky top-20 space-y-1 text-sm">
+            {[
+              ['start', 'Quick start'],
+              ['endpoints', 'Endpoints'],
+              ['search', 'Searching'],
+              ['params', 'Parameters'],
+              ['responses', 'Responses and paging'],
+              ['exports', 'Exports'],
+              ['examples', 'Examples'],
+              ['try', 'Try it'],
+              ['bulk', 'Bulk downloads'],
+              ['policy', 'Stability and citing'],
+            ].map(([id, label]) => (
+              <li key={id}>
+                <a href={`#${id}`} className="text-ink-soft hover:text-brand-700">
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="prose-body min-w-0 max-w-3xl [&_h2]:scroll-mt-20">
+          <h2 id="start">Quick start</h2>
+          <p>
+            The base URL is <code>{origin}/api/v1</code>. Every endpoint is a GET that returns JSON. There is no
+            authentication and CORS is open, so you can call it from a script, a notebook or a browser page.
+          </p>
+          <CodeBlock code={`curl "${origin}/api/v1/preprints?q=priming&per_page=3"`} />
+
+          <h2 id="endpoints">Endpoints</h2>
+          <div className="card overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">API endpoints</caption>
+              <tbody>
+                {ENDPOINTS.map(([p, d]) => (
+                  <tr key={p} className="border-b border-line align-top last:border-0">
+                    <th scope="row" className="px-4 py-2.5 font-mono text-xs font-medium whitespace-nowrap text-ink">
+                      {p.includes('{') ? p : <a href={p} className="text-brand-700 hover:underline">{p}</a>}
+                    </th>
+                    <td className="px-4 py-2.5 text-ink-soft">{d}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Ids are stable. Preprints that came from OSF keep their OSF guid (for example <code>28j7s</code>), so scripts
+            keyed on OSF ids keep working. Author ids from OSF look like <code>osf:kp6rt</code>.
+          </p>
+
+          <h2 id="search">Searching</h2>
+          <p>
+            <code>q</code> takes the same syntax as the search page. Words are combined with AND unless you say otherwise.
+            The full reference, with examples for systematic reviews, is on the <Link to="/help/search">search syntax</Link> page.
+          </p>
+          <ul>
+            <li>
+              <code>"working memory"</code> — exact phrase; <code>memor*</code> — truncation (there is no automatic stemming)
+            </li>
+            <li>
+              <code>anxiety OR depression</code>, <code>anxiety NOT depression</code> or <code>anxiety -depression</code>,
+              and <code>( … )</code> to group
+            </li>
+            <li>
+              Fields: <code>title:</code> <code>abstract:</code> <code>author:</code> <code>tag:</code>{' '}
+              <code>subject:</code>, or <code>ti:</code> <code>ab:</code> <code>au:</code> <code>kw:</code> <code>su:</code>
+            </li>
+          </ul>
+          <p>
+            Each response includes <code>interpreted</code>, the query as the search engine read it. A malformed query
+            returns <code>400</code> with an explanation in <code>error</code>.
+          </p>
+
+          <h2 id="params">Parameters for /preprints</h2>
+          <div className="card overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Query parameters</caption>
+              <tbody>
+                {PARAMS.map(([p, d]) => (
+                  <tr key={p} className="border-b border-line align-top last:border-0">
+                    <th scope="row" className="px-4 py-2 font-mono text-xs font-medium whitespace-nowrap text-ink">
+                      {p}
+                    </th>
+                    <td className="px-4 py-2 text-ink-soft">{d}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Dates: <code>firstPostedAt</code> is when version 1 went public and never changes; <code>versionPostedAt</code>{' '}
+            is when the current version went public. Year and date filters use the first, so a 2024 paper revised in 2026
+            still counts as 2024.
+          </p>
+
+          <h2 id="responses">Responses and paging</h2>
+          <CodeBlock
+            code={`{
+  "total": 54,
+  "page": 1,
+  "perPage": 20,
+  "interpreted": "title : \\"working memory\\" AND \\"child\\"*",
+  "results": [
+    {
+      "id": "28j7s",
+      "title": "…",
+      "abstract": "…",
+      "snippet": "… <mark>working memory</mark> …",
+      "state": "published",
+      "version": 1,
+      "doi": "10.31234/osf.io/28j7s",
+      "publicationDoi": null,
+      "firstPostedAt": "2024-08-23 17:00:34",
+      "versionPostedAt": "2024-08-23 17:00:34",
+      "license": { "id": "…", "name": "CC BY 4.0" },
+      "authors": [{ "id": "osf:kp6rt", "name": "Keisuke Fukuda", "orcid": null }],
+      "authorCount": 4,
+      "subjects": [{ "id": "…", "name": "Memory" }],
+      "tags": [],
+      "hasData": true,
+      "hasPrereg": false,
+      "language": "en",
+      "url": "/preprint/28j7s"
+    }
+  ],
+  "links": { "self": "…", "first": "…", "last": "…", "next": "…?page=2", "prev": null }
+}`}
+          />
+          <p>
+            Follow <code>links.next</code> until it is <code>null</code>. Timestamps are UTC. Responses are cached for five
+            minutes, so a just-accepted preprint can take that long to appear.
+          </p>
+
+          <h2 id="exports">Exports</h2>
+          <p>
+            Add <code>format=ris</code>, <code>bibtex</code>, <code>csv</code> or <code>jsonl</code> to any search or
+            record to get a file instead of JSON, with up to 1,000 records per request. RIS imports into EndNote, Zotero,
+            Covidence and Rayyan; CSV opens in Excel (UTF-8 with a byte-order mark) and R. The search page's Export menu
+            uses exactly these links.
+          </p>
+
+          <h2 id="examples">Examples</h2>
+          <CodeTabs
+            samples={[
+              { label: 'curl', code: curl },
+              { label: 'Python', code: python },
+              { label: 'R', code: r },
+            ]}
+          />
+
+          <h2 id="try">Try it</h2>
+          <p>Edit the path and send it. Requests go to this site.</p>
+          <div>
+            <TryIt origin={origin} />
+          </div>
+
+          <h2 id="bulk">Bulk downloads</h2>
+          <p>
+            For the whole catalog at once, download the yearly files: gzipped JSON Lines, one preprint per line, the same
+            record shape as the API. Files are grouped by the year a preprint was first posted and include withdrawn
+            records (with <code>state: "withdrawn"</code>).
+          </p>
+          <div>
+            <Bulk />
+          </div>
+
+          <h2 id="policy">Stability and citing</h2>
+          <ul>
+            <li>
+              <strong>Versioned.</strong> v1 changes only by addition: new fields and endpoints may appear, existing ones
+              keep their meaning. A breaking change would be v2, announced on the blog first.
+            </li>
+            <li>
+              <strong>Fair use.</strong> There is no key and no hard limit today. For large jobs, prefer the bulk files to
+              paging through everything.
+            </li>
+            <li>
+              <strong>Licensing.</strong> Metadata is free to reuse. Each preprint carries its own license, shown in{' '}
+              <code>license</code>.
+            </li>
+            <li>
+              <strong>Citing the data.</strong> Cite individual preprints by their version DOI. For a dataset drawn from the
+              catalog, cite PsyArXiv with the date you retrieved it and the query or bulk files you used.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  )
+}

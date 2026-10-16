@@ -1,0 +1,204 @@
+/**
+ * The submission state machine, rendered from src/shared/workflow.ts — the same table the
+ * Worker enforces and the buttons are drawn from (crum V7).
+ */
+import { ArrowRight } from 'lucide-react'
+import { Link } from 'react-router'
+
+import { PageHeader, StateBadge } from '~/components/ui'
+import {
+  ACTIONS,
+  CHECKLIST,
+  PREPRINT_ACTIONS,
+  STATES,
+  type SubmissionAction,
+  type SubmissionState,
+} from '~/shared/workflow'
+
+const ORDER: SubmissionState[] = ['draft', 'pending', 'revisions_requested', 'accepted', 'rejected', 'declined', 'canceled']
+
+const DECISION_LABEL = {
+  accepted: 'Accept',
+  revisions_requested: 'Request revisions',
+  rejected: 'Reject',
+  declined: 'Decline',
+} as const
+
+function Box({ state }: { state: SubmissionState }) {
+  return (
+    <div className="card flex min-w-[8.5rem] flex-col items-center gap-1 px-3 py-2 text-center">
+      <StateBadge state={state} />
+    </div>
+  )
+}
+
+function Arrow({ label }: { label: string }) {
+  return (
+    <div className="flex w-28 shrink-0 flex-col items-center px-1 text-[11px] text-muted" aria-hidden="true">
+      <span className="whitespace-nowrap">{label}</span>
+      <ArrowRight className="h-4 w-4" />
+    </div>
+  )
+}
+
+/** The main path drawn as boxes and arrows; the full set of transitions is in the table below. */
+function Diagram() {
+  return (
+    <figure className="card overflow-x-auto p-5">
+      <figcaption className="sr-only">
+        Diagram: a draft is submitted and becomes awaiting moderation. A moderator then accepts it, requests revisions,
+        rejects it, or declines it. Revisions return it to the author, who resubmits. The author can cancel at any point
+        before a decision.
+      </figcaption>
+      <div className="flex min-w-max items-center gap-1">
+        <Box state="draft" />
+        <Arrow label="Submit" />
+        <Box state="pending" />
+        <div className="flex flex-col gap-2 pl-1">
+          {(['accepted', 'revisions_requested', 'rejected', 'declined'] as const).map((s) => (
+            <div key={s} className="flex items-center gap-1">
+              <Arrow label={DECISION_LABEL[s]} />
+              <Box state={s} />
+              {s === 'revisions_requested' ? <span className="ml-2 text-[11px] text-muted">→ Resubmit returns it to the queue</span> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="mt-4 text-xs text-muted" aria-hidden="true">
+        From Draft, Awaiting moderation or Revisions requested, the author may cancel: <StateBadge state="canceled" />
+      </p>
+    </figure>
+  )
+}
+
+export default function Workflow() {
+  const actions = Object.entries(ACTIONS) as [SubmissionAction, (typeof ACTIONS)[SubmissionAction]][]
+  return (
+    <div className="page max-w-4xl py-8">
+      <PageHeader
+        eyebrow="About"
+        title="How moderation works"
+        subtitle="Every state a submission can be in, every action that moves it, and who may take it. The site enforces exactly this table."
+      />
+
+      <Diagram />
+
+      <section className="mt-10">
+        <h2 className="mb-3 text-2xl">States</h2>
+        <dl className="card divide-y divide-line">
+          {ORDER.map((s) => (
+            <div key={s} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
+              <dt className="sm:w-48">
+                <StateBadge state={s} />
+              </dt>
+              <dd className="text-sm text-ink-soft">
+                {STATES[s].description}
+                {STATES[s].terminal ? <span className="ml-1 text-muted">(final)</span> : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="mb-3 text-2xl">Actions</h2>
+        <div className="card overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <caption className="sr-only">Actions on a submission</caption>
+            <thead className="border-b border-line bg-paper text-xs text-muted">
+              <tr>
+                <th scope="col" className="px-4 py-2">
+                  Action
+                </th>
+                <th scope="col" className="px-4 py-2">
+                  Who
+                </th>
+                <th scope="col" className="px-4 py-2">
+                  From
+                </th>
+                <th scope="col" className="px-4 py-2">
+                  To
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {actions.map(([key, a]) => (
+                <tr key={key} className="border-b border-line align-top last:border-0">
+                  <th scope="row" className="px-4 py-3 font-medium">
+                    {a.label}
+                    <div className="mt-0.5 text-xs font-normal text-muted">{a.hint}</div>
+                  </th>
+                  <td className="px-4 py-3 capitalize">{a.actor}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1">
+                      {a.from.map((s) => (
+                        <StateBadge key={s} state={s} />
+                      ))}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">{a.to ? <StateBadge state={a.to} /> : <span className="text-muted">No change</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="mb-3 text-2xl">After publication</h2>
+        <ul className="card divide-y divide-line">
+          {Object.values(PREPRINT_ACTIONS).map((a) => (
+            <li key={a.label} className="px-4 py-3 text-sm">
+              <span className="font-medium">{a.label}</span> <span className="text-muted">({a.actor})</span>
+              <div className="text-ink-soft">{a.hint}</div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="mb-3 text-2xl">What a moderator checks</h2>
+        <p className="mb-3 text-sm text-ink-soft">
+          Each decision records which of these the moderator confirmed and which failed, so whoever looks at a resubmission
+          starts from what was wrong rather than from scratch.
+        </p>
+        <ol className="card list-decimal space-y-1 py-3 pr-4 pl-9 text-sm">
+          {CHECKLIST.map((c) => (
+            <li key={c.key}>{c.label}</li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="mt-10 prose-body">
+        <h2>Decisions this design makes</h2>
+        <ul>
+          <li>
+            <strong>Two ways to say no.</strong> <em>Reject</em> means "not in this form; you may submit again".{' '}
+            <em>Decline</em> means "please do not send this back", and closes the work to resubmission.
+          </li>
+          <li>
+            <strong>Revisions stay in one submission.</strong> A request for changes goes back to the author in the same
+            submission, with the moderator's notes and checklist, rather than starting over.
+          </li>
+          <li>
+            <strong>Cancelling is not withdrawing.</strong> An author who pulls a submission before it is decided cancels it.
+            Only a public preprint can be withdrawn, so withdrawal figures count real retractions.
+          </li>
+          <li>
+            <strong>Versions come only from a published preprint.</strong> A new version is moderated like a new submission,
+            numbered next in sequence when it is submitted, one at a time. Nothing can be versioned on top of a rejected
+            submission.
+          </li>
+          <li>
+            <strong>No decision is preselected.</strong> Accept, request revisions, reject and decline are equal choices;
+            nothing is published by pressing Enter.
+          </li>
+        </ul>
+        <p>
+          Questions about this workflow can go to <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>.
+          Authors can start at <Link to="/submit">Submit a preprint</Link>.
+        </p>
+      </section>
+    </div>
+  )
+}

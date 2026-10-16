@@ -61,7 +61,9 @@ app.route('/api/admin', adminRoutes)
 app.route('/', pages)
 
 app.notFound(async (c) => {
-  if (c.req.path.startsWith('/api/')) {
+  // /api/* reaches the Worker first, but /api (the docs) and /api/osf are SPA pages: only the
+  // real API prefixes answer JSON.
+  if (/^\/api\/(v1|context|me|submissions|moderation|admin|health)(\/|$)/.test(c.req.path)) {
     return c.json(
       { error: `No such API route: ${c.req.method} ${c.req.path}`, statusCode: 404 },
       404,

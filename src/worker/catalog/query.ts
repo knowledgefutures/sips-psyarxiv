@@ -12,6 +12,7 @@
  *   title:priming               one field: title, abstract, author, tag, subject
  *   ti: ab: au: kw: su:         the same, as PsycINFO-style abbreviations
  *   title:"growth mindset"      a field with a phrase
+ *   ti:(anxiety OR worry)       a field applied to a group
  *
  * Bare words are quoted before they reach FTS5, so punctuation in them ("self-report",
  * "COVID-19", "o'clock") is searched as text instead of read as syntax. Operators are matched
@@ -41,7 +42,7 @@ const FIELD_ALIASES: Record<string, Field> = {
 export class QuerySyntaxError extends Error {}
 
 type Token =
-  | { t: 'lparen' }
+  | { t: 'lparen'; field: Field | null }
   | { t: 'rparen' }
   | { t: 'op'; v: 'AND' | 'OR' | 'NOT' }
   | { t: 'term'; v: string; field: Field | null; phrase: boolean; prefix: boolean; negate: boolean }
@@ -61,7 +62,7 @@ export function tokenize(input: string): Token[] {
       continue
     }
     if (ch === '(') {
-      out.push({ t: 'lparen' })
+      out.push({ t: 'lparen', field: null })
       i++
       continue
     }
@@ -83,6 +84,13 @@ export function tokenize(input: string): Token[] {
     if (fm && FIELD_ALIASES[fm[1]!.toLowerCase()]) {
       field = FIELD_ALIASES[fm[1]!.toLowerCase()]!
       i += fm[0].length
+    }
+
+    // ti:(anxiety OR worry) — the field applies to the whole group.
+    if (field && s[i] === '(' && !negate) {
+      out.push({ t: 'lparen', field })
+      i++
+      continue
     }
 
     if (s[i] === '"') {
@@ -161,7 +169,7 @@ export function toFts(input: string): string | null {
       parts.push(tok.v)
     } else if (tok.t === 'lparen') {
       if (!needsOperand()) parts.push('AND')
-      parts.push('(')
+      parts.push(tok.field ? `${tok.field} : (` : '(')
       depth++
     } else {
       if (depth === 0) throw new QuerySyntaxError('A closing parenthesis has no opening one')

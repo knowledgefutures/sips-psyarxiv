@@ -1,0 +1,71 @@
+/** One subject: where it sits in the taxonomy, its children, and its preprints (descendants included). */
+import { ChevronRight } from 'lucide-react'
+import { Link, useParams } from 'react-router'
+
+import { MoreLink } from '~/components/public/bits'
+import { PreprintList } from '~/components/public/PreprintList'
+import { ErrorNote, Loading } from '~/components/ui'
+import { formatNumber, useSubjects } from '~/lib/catalog'
+
+export default function SubjectPage() {
+  const { id = '' } = useParams()
+  const { data, error, isLoading } = useSubjects()
+  if (isLoading) return <Loading />
+  if (error || !data)
+    return (
+      <div className="page py-8">
+        <ErrorNote error={error} />
+      </div>
+    )
+  const subject = data.find((s) => s.id === id)
+  if (!subject)
+    return (
+      <div className="page py-24 text-center">
+        <h1 className="text-2xl">Subject not found</h1>
+        <Link to="/subjects" className="btn btn-primary mt-6">
+          All subjects
+        </Link>
+      </div>
+    )
+  const byId = new Map(data.map((s) => [s.id, s]))
+  const trail = []
+  for (let s = byId.get(subject.parentId ?? ''); s; s = byId.get(s.parentId ?? '')) trail.unshift(s)
+  const children = data.filter((s) => s.parentId === id).sort((a, b) => b.count - a.count)
+
+  return (
+    <div className="page py-8">
+      <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1 text-sm text-muted">
+        <Link to="/subjects" className="hover:text-brand-700">
+          Subjects
+        </Link>
+        {trail.map((t) => (
+          <span key={t.id} className="flex items-center gap-1">
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <Link to={`/subjects/${t.id}`} className="hover:text-brand-700">
+              {t.name}
+            </Link>
+          </span>
+        ))}
+      </nav>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl">{subject.name}</h1>
+          <p className="mt-1 text-ink-soft">{formatNumber(subject.count)} published preprints</p>
+        </div>
+        <MoreLink to={`/search?subject=${id}`}>Search within this subject</MoreLink>
+      </div>
+      {children.length ? (
+        <ul className="mb-8 flex flex-wrap gap-2">
+          {children.map((c) => (
+            <li key={c.id}>
+              <Link to={`/subjects/${c.id}`} className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300">
+                {c.name} <span className="text-muted">{formatNumber(c.count)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <PreprintList filter={{ subject: id }} emptyText="No published preprints in this subject yet." />
+    </div>
+  )
+}

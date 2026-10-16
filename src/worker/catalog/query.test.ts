@@ -21,6 +21,10 @@ describe('toFts', () => {
     expect(toFts('(anxiety OR worry) sleep')).toBe('( "anxiety" OR "worry" ) AND "sleep"')
   })
 
+  it('applies a field to a group', () => {
+    expect(toFts('ti:(anxiety OR worry) sleep')).toBe('title : ( "anxiety" OR "worry" ) AND "sleep"')
+  })
+
   it('searches punctuation as text', () => {
     expect(toFts('self-report COVID-19')).toBe('"self-report" AND "COVID-19"')
   })

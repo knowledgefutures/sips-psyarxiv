@@ -1,0 +1,239 @@
+/**
+ * The search sidebar: subjects as a tree (crum Q5), first-posted years in date order (Q1, Q2),
+ * all three licenses (Q6), and the open-data / preregistration assertions. Counts are for the
+ * current query and filters.
+ */
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+import type { Facets as FacetData } from '~/lib/catalog'
+import { formatNumber } from '~/lib/catalog'
+
+type Setter = (key: string, values: string[] | string | null) => void
+
+interface Props {
+  facets: FacetData | undefined
+  loading: boolean
+  params: URLSearchParams
+  set: Setter
+}
+
+function FacetGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="border-b border-line py-4 first:pt-0 last:border-0">
+      <legend className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{title}</legend>
+      {children}
+    </fieldset>
+  )
+}
+
+function CheckRow({
+  label,
+  count,
+  checked,
+  onChange,
+  indent = 0,
+}: {
+  label: string
+  count: number | undefined
+  checked: boolean
+  onChange: (on: boolean) => void
+  indent?: number
+}) {
+  return (
+    <label
+      className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-sm hover:bg-brand-50"
+      style={{ paddingLeft: `${0.25 + indent * 1.1}rem` }}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 accent-[var(--brand)]"
+      />
+      <span className="flex-1 leading-snug text-ink">{label}</span>
+      {count != null ? <span className="text-xs text-muted tabular-nums">{formatNumber(count)}</span> : null}
+    </label>
+  )
+}
+
+function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
+  const selected = params.getAll('subject').flatMap((s) => s.split(','))
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [all, setAll] = useState(false)
+
+  const { roots, children } = useMemo(() => {
+    const list = facets?.subjects ?? []
+    const ids = new Set(list.map((s) => s.id))
+    const children = new Map<string, typeof list>()
+    const roots: typeof list = []
+    for (const s of list) {
+      if (s.parentId && ids.has(s.parentId)) {
+        const arr = children.get(s.parentId) ?? []
+        arr.push(s)
+        children.set(s.parentId, arr)
+      } else if (!s.parentId) roots.push(s)
+    }
+    for (const arr of children.values()) arr.sort((a, b) => b.count - a.count)
+    roots.sort((a, b) => b.count - a.count)
+    return { roots, children }
+  }, [facets])
+
+  const toggle = (id: string, on: boolean) =>
+    set('subject', on ? [...selected, id] : selected.filter((s) => s !== id))
+
+  const shown = all ? roots : roots.slice(0, 10)
+  const render = (s: (typeof roots)[number], depth: number): React.ReactNode => {
+    const kids = children.get(s.id) ?? []
+    const isOpen = open[s.id] ?? kids.some((k) => selected.includes(k.id))
+    return (
+      <li key={s.id}>
+        <div className="flex items-start">
+          {kids.length ? (
+            <button
+              type="button"
+              onClick={() => setOpen((o) => ({ ...o, [s.id]: !isOpen }))}
+              aria-expanded={isOpen}
+              aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${s.name}`}
+              className="mt-1 rounded p-0.5 text-muted hover:text-ink"
+              style={{ marginLeft: `${depth * 1.1}rem` }}
+            >
+              {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            </button>
+          ) : (
+            <span className="inline-block w-[1.125rem] shrink-0" style={{ marginLeft: `${depth * 1.1}rem` }} />
+          )}
+          <div className="min-w-0 flex-1">
+            <CheckRow label={s.name} count={s.count} checked={selected.includes(s.id)} onChange={(on) => toggle(s.id, on)} />
+          </div>
+        </div>
+        {kids.length && isOpen ? <ul>{kids.map((k) => render(k, depth + 1))}</ul> : null}
+      </li>
+    )
+  }
+
+  if (!facets) return <p className="text-sm text-muted">Counting…</p>
+  if (!roots.length) return <p className="text-sm text-muted">No subjects for this search.</p>
+  return (
+    <>
+      <ul>{shown.map((s) => render(s, 0))}</ul>
+      {roots.length > 10 ? (
+        <button type="button" className="mt-1 text-xs font-medium text-brand-600 hover:underline" onClick={() => setAll((a) => !a)}>
+          {all ? 'Show fewer' : `Show all ${roots.length}`}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
+function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
+  const years = facets?.years ?? []
+  const max = Math.max(1, ...years.map((y) => y.count))
+  const from = params.get('year_from')
+  const to = params.get('year_to')
+  const active = (y: number) => from === String(y) && to === String(y)
+  return (
+    <>
+      <p className="mb-2 text-xs text-muted">By the year version 1 was first posted.</p>
+      <ul className="space-y-0.5">
+        {years.map((y) => (
+          <li key={y.year}>
+            <button
+              type="button"
+              aria-pressed={active(y.year)}
+              onClick={() => {
+                if (active(y.year)) {
+                  set('year_from', null)
+                  set('year_to', null)
+                } else {
+                  set('year_from', String(y.year))
+                  set('year_to', String(y.year))
+                }
+              }}
+              className={`group flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-brand-50 ${active(y.year) ? 'font-semibold text-brand-700' : 'text-ink'}`}
+            >
+              <span className="w-10 tabular-nums">{y.year}</span>
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-brand-50">
+                <span className="block h-full rounded-full bg-brand-400" style={{ width: `${(y.count / max) * 100}%` }} />
+              </span>
+              <span className="w-12 text-right text-xs text-muted tabular-nums">{formatNumber(y.count)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <label className="text-xs text-muted">
+          From year
+          <input
+            type="number"
+            inputMode="numeric"
+            min={2016}
+            max={2100}
+            className="input mt-0.5 px-2 py-1"
+            defaultValue={from ?? ''}
+            key={`f-${from}`}
+            onBlur={(e) => set('year_from', e.target.value || null)}
+          />
+        </label>
+        <label className="text-xs text-muted">
+          To year
+          <input
+            type="number"
+            inputMode="numeric"
+            min={2016}
+            max={2100}
+            className="input mt-0.5 px-2 py-1"
+            defaultValue={to ?? ''}
+            key={`t-${to}`}
+            onBlur={(e) => set('year_to', e.target.value || null)}
+          />
+        </label>
+      </div>
+    </>
+  )
+}
+
+export function FacetSidebar({ facets, loading, params, set }: Props) {
+  const licenses = params.getAll('license').flatMap((s) => s.split(','))
+  return (
+    <div aria-busy={loading} className={loading && !facets ? 'opacity-60' : ''}>
+      <FacetGroup title="Open science">
+        <CheckRow
+          label="Has open data"
+          count={facets?.hasData}
+          checked={params.get('has_data') === '1'}
+          onChange={(on) => set('has_data', on ? '1' : null)}
+        />
+        <CheckRow
+          label="Preregistered"
+          count={facets?.hasPrereg}
+          checked={params.get('has_prereg') === '1'}
+          onChange={(on) => set('has_prereg', on ? '1' : null)}
+        />
+        <CheckRow
+          label="Include withdrawn"
+          count={undefined}
+          checked={params.get('state') === 'all'}
+          onChange={(on) => set('state', on ? 'all' : null)}
+        />
+      </FacetGroup>
+      <FacetGroup title="Subject">
+        <SubjectFacet facets={facets} params={params} set={set} />
+      </FacetGroup>
+      <FacetGroup title="Year first posted">
+        <YearFacet facets={facets} params={params} set={set} />
+      </FacetGroup>
+      <FacetGroup title="License">
+        {(facets?.licenses ?? []).map((l) => (
+          <CheckRow
+            key={l.id}
+            label={l.name}
+            count={l.count}
+            checked={licenses.includes(l.id)}
+            onChange={(on) => set('license', on ? [...licenses, l.id] : licenses.filter((x) => x !== l.id))}
+          />
+        ))}
+      </FacetGroup>
+    </div>
+  )
+}

@@ -1,0 +1,165 @@
+/** Small presentational pieces for the public pages. */
+import { ArrowRight, ChevronLeft, ChevronRight, Database, FileCheck2 } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+
+import type { AuthorRef } from '~/lib/catalog'
+
+export function SectionTitle({
+  title,
+  subtitle,
+  action,
+  id,
+}: {
+  title: string
+  subtitle?: string
+  action?: ReactNode
+  id?: string
+}) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 id={id} className="text-2xl">
+          {title}
+        </h2>
+        {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
+      </div>
+      {action}
+    </div>
+  )
+}
+
+export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700"
+    >
+      {children} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+    </Link>
+  )
+}
+
+export function DataBadge() {
+  return (
+    <span className="badge border-emerald-200 bg-emerald-50 text-emerald-800">
+      <Database className="h-3 w-3" aria-hidden="true" /> Open data
+    </span>
+  )
+}
+
+export function PreregBadge() {
+  return (
+    <span className="badge border-amber-200 bg-amber-50 text-amber-900">
+      <FileCheck2 className="h-3 w-3" aria-hidden="true" /> Preregistered
+    </span>
+  )
+}
+
+export function WithdrawnBadge() {
+  return <span className="badge border-accent-400 bg-accent-50 text-accent-700">Withdrawn</span>
+}
+
+export function OrcidLink({ orcid, name }: { orcid: string; name: string }) {
+  return (
+    <a
+      href={`https://orcid.org/${orcid}`}
+      target="_blank"
+      rel="noreferrer"
+      title={`ORCID ${orcid}`}
+      aria-label={`ORCID record for ${name}`}
+      className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-600 align-[-1px] text-[8px] font-bold text-white no-underline"
+    >
+      iD
+    </a>
+  )
+}
+
+/** Author names linked to their pages, truncated with "+N more". */
+export function AuthorLinks({
+  authors,
+  total,
+  max = 6,
+  orcid = false,
+}: {
+  authors: AuthorRef[]
+  total?: number
+  max?: number
+  orcid?: boolean
+}) {
+  const shown = authors.slice(0, max)
+  const more = (total ?? authors.length) - shown.length
+  return (
+    <>
+      {shown.map((a, i) => (
+        <span key={`${a.id}-${i}`}>
+          <Link to={`/authors/${encodeURIComponent(a.id)}`} className="hover:text-brand-700 hover:underline">
+            {a.name}
+          </Link>
+          {orcid && a.orcid ? <OrcidLink orcid={a.orcid} name={a.name} /> : null}
+          {i < shown.length - 1 ? ', ' : ''}
+        </span>
+      ))}
+      {more > 0 ? <span className="text-muted"> +{more} more</span> : null}
+    </>
+  )
+}
+
+export function Pagination({
+  page,
+  total,
+  perPage,
+  onPage,
+}: {
+  page: number
+  total: number
+  perPage: number
+  onPage: (p: number) => void
+}) {
+  const last = Math.max(1, Math.ceil(total / perPage))
+  if (last <= 1) return null
+  const pages = new Set([1, page - 1, page, page + 1, last].filter((p) => p >= 1 && p <= last))
+  const list = [...pages].sort((a, b) => a - b)
+  return (
+    <nav aria-label="Pagination" className="mt-8 flex flex-wrap items-center justify-center gap-1">
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        disabled={page <= 1}
+        onClick={() => onPage(page - 1)}
+      >
+        <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous
+      </button>
+      {list.map((p, i) => (
+        <span key={p} className="flex items-center gap-1">
+          {i > 0 && p - list[i - 1]! > 1 ? <span className="px-1 text-muted">…</span> : null}
+          <button
+            type="button"
+            aria-current={p === page ? 'page' : undefined}
+            className={`btn btn-sm ${p === page ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => onPage(p)}
+          >
+            {p.toLocaleString('en-US')}
+          </button>
+        </span>
+      ))}
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        disabled={page >= last}
+        onClick={() => onPage(page + 1)}
+      >
+        Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </nav>
+  )
+}
+
+export function MetaRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 border-b border-line py-2.5 text-sm last:border-0">
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-right font-medium break-words text-ink">{children}</dd>
+    </div>
+  )
+}

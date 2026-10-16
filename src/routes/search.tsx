@@ -1,0 +1,354 @@
+/**
+ * Search and browse (crum Q11, Q12, Q1, Q2, Q5–Q8, A5). Built for systematic reviewers: Boolean
+ * and field syntax, a readout of how the query was read, facets, exports of the result set,
+ * and the API URL for the same search. Every setting lives in the URL, so a search is a link.
+ *
+ * Results and facets are separate requests: facets over a broad query take longer, and the
+ * results should not wait for them.
+ */
+import { Check, Copy, Download, HelpCircle, Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+
+import { FacetSidebar } from '~/components/public/Facets'
+import { Pagination } from '~/components/public/bits'
+import { PreprintCard, PreprintListSkeleton } from '~/components/public/PreprintCard'
+import { SEARCH_IN, scopeQuery, type SearchIn } from '~/components/public/searchQuery'
+import { apiQuery, formatNumber, useFacets, useSearch, useSubjects } from '~/lib/catalog'
+
+const SORT_LABELS: Record<string, string> = {
+  relevance: 'Relevance',
+  newest: 'Newest version',
+  oldest: 'Oldest first posted',
+  title: 'Title A–Z',
+}
+
+const EXAMPLES = [
+  '"working memory" AND child*',
+  'ti:replication AND (priming OR "ego depletion")',
+  'au:"Simine Vazire"',
+  'anxiety -depression',
+]
+
+function useScopedParams(params: URLSearchParams): URLSearchParams {
+  return useMemo(() => {
+    const p = new URLSearchParams(params)
+    const field = (p.get('in') ?? 'all') as SearchIn
+    const q = p.get('q')
+    if (q) p.set('q', scopeQuery(q, field))
+    p.delete('in')
+    return p
+  }, [params])
+}
+
+function ExportMenu({ query, total }: { query: URLSearchParams; total: number }) {
+  const [copied, setCopied] = useState(false)
+  const ref = useRef<HTMLDetailsElement>(null)
+  const link = (format: string) => `/api/v1/preprints?${apiQuery(query, { format, per_page: '1000', page: '1' })}`
+  const apiUrl = `${window.location.origin}/api/v1/preprints?${apiQuery(query)}`
+  const formats: [string, string, string][] = [
+    ['ris', 'RIS', 'EndNote, Zotero, Covidence, Rayyan'],
+    ['bibtex', 'BibTeX', 'LaTeX, JabRef'],
+    ['csv', 'CSV', 'Excel, R, SPSS'],
+    ['jsonl', 'JSON Lines', 'Scripts'],
+  ]
+  return (
+    <details ref={ref} className="relative">
+      <summary className="btn btn-secondary btn-sm cursor-pointer list-none">
+        <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export
+      </summary>
+      <div className="card absolute right-0 z-30 mt-2 w-72 p-2 text-sm shadow-lg">
+        <p className="px-2 pt-1 pb-2 text-xs text-muted">
+          {total > 1000
+            ? `Exports the first 1,000 of ${formatNumber(total)} results, in the current order. For everything, use the API or the bulk files.`
+            : `Exports all ${formatNumber(total)} results.`}
+        </p>
+        {formats.map(([f, label, hint]) => (
+          <a
+            key={f}
+            href={link(f)}
+            download
+            className="flex items-baseline justify-between gap-2 rounded px-2 py-1.5 text-ink no-underline hover:bg-brand-50"
+          >
+            <span className="font-medium">{label}</span>
+            <span className="text-xs text-muted">{hint}</span>
+          </a>
+        ))}
+        <div className="my-1 border-t border-line" />
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-brand-50"
+          onClick={async () => {
+            await navigator.clipboard.writeText(apiUrl)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2000)
+          }}
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
+          <span>{copied ? 'API URL copied' : 'Copy API URL for this search'}</span>
+        </button>
+        <Link to="/api" className="block px-2 py-1 text-xs text-brand-600 hover:underline">
+          About the API
+        </Link>
+      </div>
+    </details>
+  )
+}
+
+export default function SearchPage() {
+  const [params, setParams] = useSearchParams()
+  const scoped = useScopedParams(params)
+  const [draft, setDraft] = useState(params.get('q') ?? '')
+  const [field, setField] = useState<SearchIn>((params.get('in') as SearchIn) ?? 'all')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+
+  // Back/forward or a link changes the URL: the box follows it (React's "adjust state when a
+  // prop changes" pattern, during render rather than in an effect).
+  const urlKey = `${params.get('q') ?? ''}\u0000${params.get('in') ?? ''}`
+  const [seenKey, setSeenKey] = useState(urlKey)
+  if (urlKey !== seenKey) {
+    setSeenKey(urlKey)
+    setDraft(params.get('q') ?? '')
+    setField((params.get('in') as SearchIn) ?? 'all')
+  }
+
+  const page = Number(params.get('page') ?? 1) || 1
+  const perPage = Number(params.get('per_page') ?? 20) || 20
+  const resultQuery = apiQuery(scoped)
+  const facetQuery = apiQuery(scoped, { per_page: '1', page: '1', facets: '1', sort: 'newest' })
+  const results = useSearch(resultQuery)
+  const facets = useFacets(facetQuery)
+  const subjects = useSubjects()
+
+  const set = (key: string, value: string[] | string | null) => {
+    const next = new URLSearchParams(params)
+    next.delete(key)
+    if (Array.isArray(value)) value.forEach((v) => next.append(key, v))
+    else if (value) next.set(key, value)
+    if (key !== 'page') next.delete('page')
+    setParams(next)
+  }
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const next = new URLSearchParams(params)
+    if (draft.trim()) next.set('q', draft.trim())
+    else next.delete('q')
+    if (field !== 'all') next.set('in', field)
+    else next.delete('in')
+    next.delete('page')
+    if (!draft.trim()) next.delete('sort')
+    setParams(next)
+  }
+
+  const subjectName = (id: string) => subjects.data?.find((s) => s.id === id)?.name ?? id
+  const chips: { label: string; clear: () => void }[] = []
+  for (const s of params.getAll('subject').flatMap((x) => x.split(',')))
+    chips.push({ label: subjectName(s), clear: () => set('subject', params.getAll('subject').filter((x) => x !== s)) })
+  for (const l of params.getAll('license').flatMap((x) => x.split(',')))
+    chips.push({
+      label: facets.data?.licenses.find((x) => x.id === l)?.name ?? 'License',
+      clear: () => set('license', params.getAll('license').filter((x) => x !== l)),
+    })
+  const yf = params.get('year_from')
+  const yt = params.get('year_to')
+  if (yf || yt)
+    chips.push({
+      label: yf === yt ? `First posted ${yf}` : `First posted ${yf ?? '…'}–${yt ?? '…'}`,
+      clear: () => {
+        const next = new URLSearchParams(params)
+        next.delete('year_from')
+        next.delete('year_to')
+        next.delete('page')
+        setParams(next)
+      },
+    })
+  if (params.get('has_data')) chips.push({ label: 'Has open data', clear: () => set('has_data', null) })
+  if (params.get('has_prereg')) chips.push({ label: 'Preregistered', clear: () => set('has_prereg', null) })
+  if (params.get('state') === 'all') chips.push({ label: 'Including withdrawn', clear: () => set('state', null) })
+
+  const err = results.error
+  const data = results.data
+  const sort = params.get('sort') ?? (params.get('q') ? 'relevance' : 'newest')
+
+  return (
+    <div className="page py-8">
+      <h1 className="sr-only">Search preprints</h1>
+      <form role="search" onSubmit={submit} className="card p-3 sm:p-4">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <label className="sr-only" htmlFor="search-in">
+            Search in
+          </label>
+          <select
+            id="search-in"
+            value={field}
+            onChange={(e) => setField(e.target.value as SearchIn)}
+            className="input sm:w-40"
+          >
+            {SEARCH_IN.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <div className="relative flex-1">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+            <label htmlFor="q" className="sr-only">
+              Search query
+            </label>
+            <input
+              id="q"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder='Try: "working memory" AND child*'
+              className="input pl-9 font-mono text-[0.95rem]"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          <button type="submit" className="btn btn-primary">
+            Search
+          </button>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <Link to="/help/search" className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline">
+            <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" /> Search syntax
+          </Link>
+          <span>AND · OR · NOT · "exact phrase" · truncat* · ti: ab: au: kw: su:</span>
+        </div>
+        {!params.get('q') ? (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted">Examples:</span>
+            {EXAMPLES.map((ex) => (
+              <button
+                key={ex}
+                type="button"
+                onClick={() => {
+                  const next = new URLSearchParams(params)
+                  next.set('q', ex)
+                  next.delete('in')
+                  next.delete('page')
+                  setParams(next)
+                }}
+                className="rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-ink-soft hover:border-brand-300 hover:text-ink"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </form>
+
+      {err ? (
+        <div role="alert" className="mt-4 rounded-md border border-accent-400 bg-accent-50 px-4 py-3 text-sm text-accent-700">
+          <strong className="font-semibold">That search couldn't be read.</strong> {err.message}{' '}
+          <Link to="/help/search" className="underline">
+            See the syntax
+          </Link>
+          .
+        </div>
+      ) : null}
+
+      <div className="mt-6 grid gap-8 lg:grid-cols-[17rem_1fr]">
+        <aside aria-label="Filters" className="lg:block">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mb-3 w-full lg:hidden"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((o) => !o)}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {filtersOpen ? 'Hide filters' : 'Filters'}
+          </button>
+          <div className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
+            <FacetSidebar facets={facets.data} loading={facets.isFetching} params={params} set={set} />
+          </div>
+        </aside>
+
+        <section aria-labelledby="results-heading" aria-busy={results.isFetching}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 id="results-heading" className="font-sans text-base font-semibold" aria-live="polite">
+              {data ? `${formatNumber(data.total)} ${data.total === 1 ? 'preprint' : 'preprints'}` : 'Searching…'}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-sm text-muted">
+                Sort
+                <select value={sort} onChange={(e) => set('sort', e.target.value)} className="input w-auto py-1 text-sm">
+                  {Object.entries(SORT_LABELS)
+                    .filter(([k]) => k !== 'relevance' || params.get('q'))
+                    .map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 text-sm text-muted">
+                Show
+                <select value={perPage} onChange={(e) => set('per_page', e.target.value)} className="input w-auto py-1 text-sm">
+                  {[20, 50, 100].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {data ? <ExportMenu query={scoped} total={data.total} /> : null}
+            </div>
+          </div>
+
+          {data?.interpreted ? (
+            <p className="mb-3 text-xs text-muted">
+              Searched as <code className="rounded bg-brand-50 px-1 py-0.5 font-mono text-ink-soft">{data.interpreted}</code>
+              {sort === 'relevance' ? ' · ranked by relevance (title and authors weigh most)' : null}
+            </p>
+          ) : null}
+
+          {chips.length ? (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {chips.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  onClick={c.clear}
+                  className="badge border-brand-200 bg-brand-50 text-brand-700 hover:border-brand-400"
+                  aria-label={`Remove filter: ${c.label}`}
+                >
+                  {c.label} <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ))}
+              <button
+                type="button"
+                className="text-xs text-muted underline hover:text-ink"
+                onClick={() => {
+                  const next = new URLSearchParams()
+                  if (params.get('q')) next.set('q', params.get('q')!)
+                  if (params.get('in')) next.set('in', params.get('in')!)
+                  setParams(next)
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : null}
+
+          <div className={`card px-5 py-5 transition-opacity ${results.isFetching && data ? 'opacity-60' : ''}`}>
+            {!data && results.isLoading ? <PreprintListSkeleton /> : null}
+            {data && data.results.length === 0 ? (
+              <div className="py-10 text-center">
+                <p className="font-medium">No preprints match.</p>
+                <p className="mt-1 text-sm text-muted">
+                  Try fewer words, truncation (memor*), OR between synonyms, or removing a filter.
+                </p>
+              </div>
+            ) : null}
+            {data?.results.map((p) => <PreprintCard key={p.id} p={p} />)}
+          </div>
+
+          {data ? (
+            <Pagination page={page} perPage={data.perPage} total={data.total} onPage={(p) => set('page', String(p))} />
+          ) : null}
+        </section>
+      </div>
+    </div>
+  )
+}

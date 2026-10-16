@@ -1,0 +1,124 @@
+/**
+ * Search syntax reference, with systematic-review examples (crum Q11, Q12, Q8). Mirrors the
+ * grammar in src/worker/catalog/query.ts and the ranking weights in catalog/search.ts.
+ */
+import { Link } from 'react-router'
+
+import { PageHeader } from '~/components/ui'
+
+const SYNTAX: [string, string][] = [
+  ['working memory', 'Both words, anywhere in the record. AND is implied between terms.'],
+  ['"working memory"', 'The exact phrase.'],
+  ['memor*', 'Truncation: memory, memories, memorize, memorial… There is no automatic stemming.'],
+  ['anxiety OR worry', 'Either term.'],
+  ['anxiety NOT depression', 'The first without the second. "anxiety -depression" means the same.'],
+  ['(anxiety OR worry) AND sleep', 'Group with parentheses.'],
+  ['title:priming', 'Limit a term to one field: title, abstract, author, tag (keywords), subject.'],
+  ['ti:priming  ab:  au:  kw:  su:', 'The same fields, abbreviated as in PsycINFO.'],
+  ['ti:"growth mindset"', 'A field with a phrase.'],
+  ['au:vazire', 'Author search matches any part of any author name.'],
+]
+
+const EXAMPLES: [string, string][] = [
+  ['Replications of priming or ego-depletion effects', 'ti:replicat* AND (priming OR "ego depletion")'],
+  ['Registered reports on mindfulness, excluding protocols', 'mindful* AND "registered report" NOT ti:protocol'],
+  ['Children and working memory, in the title only', 'ti:"working memory" AND (ti:child* OR ti:adolescen*)'],
+  ['Anything by an author, by surname', 'au:Lakens'],
+  ['Keyword-tagged open-science papers', 'kw:"open science" OR kw:reproducibility'],
+]
+
+export default function SearchHelp() {
+  return (
+    <div className="page max-w-3xl py-8">
+      <PageHeader
+        eyebrow="Help"
+        title="Search syntax"
+        subtitle="The search box and the API's q parameter read the same syntax, built for precise, reproducible searches."
+      />
+
+      <div className="card overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">Search syntax</caption>
+          <thead className="border-b border-line bg-paper text-xs text-muted">
+            <tr>
+              <th scope="col" className="px-4 py-2">
+                Type
+              </th>
+              <th scope="col" className="px-4 py-2">
+                Finds
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {SYNTAX.map(([q, d]) => (
+              <tr key={q} className="border-b border-line align-top last:border-0">
+                <td className="px-4 py-2.5 font-mono text-xs whitespace-nowrap">
+                  <Link to={`/search?q=${encodeURIComponent(q.split('  ')[0]!)}`} className="text-brand-700 hover:underline">
+                    {q}
+                  </Link>
+                </td>
+                <td className="px-4 py-2.5 text-ink-soft">{d}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="prose-body mt-8">
+        <h2>Examples for systematic reviews</h2>
+      </div>
+      <ul className="card divide-y divide-line">
+        {EXAMPLES.map(([label, q]) => (
+          <li key={q} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-sm text-ink-soft">{label}</span>
+            <Link to={`/search?q=${encodeURIComponent(q)}`} className="font-mono text-xs text-brand-700 hover:underline">
+              {q}
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      <div className="prose-body mt-8">
+        <h2>How it reads your query</h2>
+        <ul>
+          <li>Operators work in capitals or lower case: <code>and</code>, <code>or</code>, <code>not</code>.</li>
+          <li>
+            Punctuation inside a word is searched as text, so <code>self-report</code> and <code>COVID-19</code> work
+            without quotes.
+          </li>
+          <li>Accents are ignored: <code>Muller</code> finds Müller.</li>
+          <li>
+            A query that can't be read, such as one that starts with <code>NOT</code> or ends with <code>AND</code>, is
+            refused with an explanation rather than guessed at.
+          </li>
+          <li>
+            Under the results, <em>Searched as</em> shows exactly what was run, so a search can be reported in a
+            methods section and repeated.
+          </li>
+        </ul>
+
+        <h2>How results are ranked</h2>
+        <p>
+          With a query, results are sorted by relevance using BM25, the standard ranking for full-text search. A match
+          counts for more in some fields than others: title 10, author 6, keywords 5, abstract 4, subject 2. Without a
+          query, the newest versions come first. You can always sort by date or title instead, which is what a reproducible
+          review usually wants.
+        </p>
+
+        <h2>Dates</h2>
+        <p>
+          Each preprint has two dates. <strong>First posted</strong> is when version 1 went public; it never changes.{' '}
+          <strong>Version</strong> is when the current version went public. Year filters and the year counts use first
+          posted, so a 2024 paper revised in 2026 is still counted in 2024.
+        </p>
+
+        <h2>Exporting results</h2>
+        <p>
+          The Export menu on the results page downloads the current search as RIS (EndNote, Zotero, Covidence, Rayyan),
+          BibTeX, CSV or JSON Lines, up to 1,000 records at a time, and can copy the equivalent API address. For larger
+          sets use the <Link to="/api">API</Link> or the <Link to="/api#bulk">bulk files</Link>.
+        </p>
+      </div>
+    </div>
+  )
+}
