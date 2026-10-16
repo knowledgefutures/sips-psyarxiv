@@ -11,4 +11,4 @@ worker-configuration.d.ts
 .claude/
 planning/
 # The catalog import's working files (tools/import): the OSF snapshot and the SQL it emits.
-data/
+/data/
