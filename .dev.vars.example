@@ -1,0 +1,12 @@
+# Local overrides for `wrangler dev`. Copy to .dev.vars (gitignored).
+# wrangler.jsonc `vars` holds the production values; these replace them locally.
+APP_URL=http://localhost:4770
+DEV_LOGIN=1
+EMAIL_TRANSPORT=log
+INDEXING=on
+
+# Signs this app's session cookies. openssl rand -hex 32
+SESSION_SECRET=
+
+# OAuth client secret for sips_psyarxiv in the KF console. Not needed with DEV_LOGIN=1.
+OIDC_CLIENT_SECRET=

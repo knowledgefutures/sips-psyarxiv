@@ -1,0 +1,85 @@
+/**
+ * PsyArXiv — Worker entry point.
+ *
+ * D1 holds the catalog and the workflow, R2 the uploaded manuscripts and bulk dumps. The React
+ * SPA is served from Workers Static Assets; only the paths in `run_worker_first` reach this
+ * Worker (see wrangler.jsonc).
+ *
+ * Assembly only: auth, session resolution, route mounts and the error handlers. Handlers live
+ * under routes/, access rules in middleware.ts.
+ */
+import { Hono } from 'hono'
+
+import { clearSession, completeLogin, devLogin, startLogin } from './auth'
+import type { AppEnv } from './env'
+import { serveFile } from './files'
+import { HttpError } from './http'
+import { loadUser } from './middleware'
+import { adminRoutes } from './routes/admin'
+import { context } from './routes/context'
+import { meRoutes } from './routes/me'
+import { moderationRoutes } from './routes/moderation'
+import { pages } from './routes/pages'
+import { submissionRoutes } from './routes/submissions'
+import { v1 } from './routes/v1'
+
+const app = new Hono<AppEnv>()
+
+// --- Auth ---
+
+app.get('/auth/login', startLogin)
+app.get('/auth/callback', completeLogin)
+app.get('/auth/dev-login', devLogin)
+app.get('/auth/logout', (c) => {
+  clearSession(c)
+  return c.redirect('/', 302)
+})
+
+/**
+ * Resolve the session on every API and file request, but require nothing here: reading is
+ * anonymous, so the floor is set per route by `requireUser` / `requireRole`.
+ */
+app.use('/api/*', loadUser)
+app.use('/files/*', loadUser)
+
+app.get('/api/health', (c) => c.json({ ok: true }))
+
+// --- Files ---
+
+app.get('/files/:hash/:name?', serveFile)
+
+// --- API ---
+
+app.route('/api/v1', v1)
+app.route('/api/context', context)
+app.route('/api/me', meRoutes)
+app.route('/api/submissions', submissionRoutes)
+app.route('/api/moderation', moderationRoutes)
+app.route('/api/admin', adminRoutes)
+
+/** Citation metadata for preprint pages, robots.txt. Falls through to the SPA shell. */
+app.route('/', pages)
+
+app.notFound(async (c) => {
+  if (c.req.path.startsWith('/api/')) {
+    return c.json(
+      { error: `No such API route: ${c.req.method} ${c.req.path}`, statusCode: 404 },
+      404,
+    )
+  }
+  // A run_worker_first path nothing handled: hand it to the SPA, which renders its own 404.
+  return c.env.ASSETS.fetch(new URL('/index.html', c.req.url))
+})
+
+/** One place the error shape is decided. `HttpError` is deliberate; anything else is a bug. */
+app.onError((err, c) => {
+  if (err instanceof HttpError) {
+    return c.json({ error: err.message, statusCode: err.status, ...err.extra }, err.status)
+  }
+  console.error('[psyarxiv] unhandled', err)
+  return c.json({ error: err.message, statusCode: 500 }, 500)
+})
+
+export default {
+  fetch: app.fetch,
+} satisfies ExportedHandler<Env>

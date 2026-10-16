@@ -1,0 +1,492 @@
+/**
+ * D1 schema — the working store for the catalog, submissions and moderation.
+ *
+ * Two halves:
+ *
+ *  - **The catalog** (`preprints`, `preprint_versions`, `people`, `subjects`, `licenses`): what
+ *    the public site and the API read. Seeded from the OSF scrape (tools/import/), and added to
+ *    by accepted submissions. A preprint is the work; each accepted version is a
+ *    `preprint_versions` row with its own DOI.
+ *  - **The workflow** (`submissions`, `events`, `withdrawal_requests`, `message_templates`):
+ *    what authors and moderators write. A submission becomes a preprint version on accept.
+ *
+ * Full-text search is the FTS5 table `preprints_fts`, keyed by `preprints.seq`. It is a virtual
+ * table, so Drizzle can't declare it: it lives in a custom migration and is written through
+ * `src/worker/catalog/fts.ts`.
+ *
+ * Conventions: text ids, `YYYY-MM-DD HH:MM:SS` UTC timestamps, enum-like text columns typed
+ * with a union, JSON arrays in text columns (`mode: 'json'`).
+ */
+import { sql } from 'drizzle-orm'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+
+const uuid = () =>
+  text('id')
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID())
+
+const timestamps = {
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`(datetime('now'))`),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`(datetime('now'))`),
+}
+
+// =====================================================================
+// Accounts
+// =====================================================================
+
+/**
+ * A ladder: each role can do everything the ones below it can. See src/shared/roles.ts.
+ * `author` is anyone signed in — reading needs no account, and every account may submit.
+ */
+export const ROLES = ['author', 'moderator', 'admin'] as const
+export type Role = (typeof ROLES)[number]
+
+export const USER_STATUSES = ['active', 'blocked'] as const
+export type UserStatus = (typeof USER_STATUSES)[number]
+
+/**
+ * Accounts. `id` is the OIDC `sub` for anyone who has signed in; a row an admin adds by email
+ * before that gets a uuid and is adopted on first sign-in (middleware.ts, `loadUser`).
+ *
+ * `createdAt` is when the account first reached this site — the "how old is this profile"
+ * signal moderators use (findings §1.2).
+ */
+export const users = sqliteTable('users', {
+  id: uuid(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  role: text('role').notNull().$type<Role>().default('author'),
+  status: text('status').notNull().$type<UserStatus>().default('active'),
+  /** ORCID iD, `0000-0000-0000-000X`. Required before submitting (crum S16). */
+  orcid: text('orcid'),
+  affiliation: text('affiliation'),
+  /** Languages this moderator reads, ISO 639-1, for routing non-English submissions (M7). */
+  languages: text('languages', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  lastSeenAt: text('last_seen_at'),
+  ...timestamps,
+})
+
+// =====================================================================
+// Vocabularies
+// =====================================================================
+
+export const licenses = sqliteTable('licenses', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  shortName: text('short_name'),
+  url: text('url'),
+  /** Offered on the submission form. "No license" stays in the catalog but is not offered (S5). */
+  selectable: integer('selectable', { mode: 'boolean' }).notNull().default(true),
+})
+
+/** The hierarchical subject taxonomy, editable by admins (S7). Ids are OSF's for imported terms. */
+export const subjects = sqliteTable(
+  'subjects',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    parentId: text('parent_id'),
+    depth: integer('depth').notNull().default(0),
+    position: integer('position').notNull().default(0),
+    /** Retired terms stay on old preprints but are not offered for new ones. */
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  },
+  (t) => [index('subjects_parent_idx').on(t.parentId)],
+)
+
+// =====================================================================
+// Catalog
+// =====================================================================
+
+/**
+ * A contributor as the catalog knows them. Imported OSF contributors are `osf:<guid>`; authors
+ * of new submissions get a uuid, linked to their account when they have one.
+ */
+export const people = sqliteTable(
+  'people',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    orcid: text('orcid'),
+    userId: text('user_id'),
+    /** When the OSF account was created, from the scrape. Null until then. */
+    osfCreatedAt: text('osf_created_at'),
+  },
+  (t) => [index('people_orcid_idx').on(t.orcid), index('people_user_idx').on(t.userId)],
+)
+
+export const PREPRINT_STATES = ['published', 'withdrawn'] as const
+export type PreprintState = (typeof PREPRINT_STATES)[number]
+
+export const ASSERTION_STATES = ['available', 'no', 'not_applicable'] as const
+export type AssertionState = (typeof ASSERTION_STATES)[number]
+
+/**
+ * A preprint: the work, carrying its current version's metadata.
+ *
+ * Dates (crum Q1): `firstPostedAt` is when version 1 went public and never moves, so a 2024
+ * paper versioned in 2026 still counts as 2024; `versionPostedAt` is the current version's.
+ * Year facets use the first.
+ */
+export const preprints = sqliteTable(
+  'preprints',
+  {
+    /** OSF guid for imported preprints (`28j7s`); new ones get the same 5-character shape. */
+    id: text('id').primaryKey(),
+    /** Integer key for the FTS5 table. Assigned on insert, never reused. */
+    seq: integer('seq').notNull().unique(),
+    title: text('title').notNull(),
+    abstract: text('abstract'),
+    state: text('state').notNull().$type<PreprintState>().default('published'),
+    currentVersion: integer('current_version').notNull().default(1),
+    firstPostedAt: text('first_posted_at'),
+    versionPostedAt: text('version_posted_at'),
+    modifiedAt: text('modified_at'),
+    withdrawnAt: text('withdrawn_at'),
+    /** Shown on the tombstone. The specific explanation goes to the authors only (W2). */
+    withdrawalReason: text('withdrawal_reason'),
+    licenseId: text('license_id'),
+    /** DOI of the journal article this became, when known. */
+    publicationDoi: text('publication_doi'),
+    hasCoi: integer('has_coi', { mode: 'boolean' }),
+    coiStatement: text('coi_statement'),
+    dataStatus: text('data_status').$type<AssertionState>(),
+    dataLinks: text('data_links', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    preregStatus: text('prereg_status').$type<AssertionState>(),
+    preregLinks: text('prereg_links', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    materialsStatus: text('materials_status').$type<AssertionState>(),
+    materialsLinks: text('materials_links', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    /** ISO 639-1. */
+    language: text('language').notNull().default('en'),
+    authorCount: integer('author_count').notNull().default(0),
+    /** First author's name, for sorting and compact listings. */
+    firstAuthor: text('first_author'),
+    /** `osf` — imported; `native` — submitted here. */
+    source: text('source').notNull().$type<'osf' | 'native'>().default('native'),
+    osfUrl: text('osf_url'),
+    /** For imported preprints: the OSF download link until the files are migrated. */
+    osfDownloadUrl: text('osf_download_url'),
+    /** Submitter's account, for native preprints. */
+    submitterId: text('submitter_id'),
+    ...timestamps,
+  },
+  (t) => [
+    index('preprints_first_posted_idx').on(t.firstPostedAt),
+    index('preprints_state_idx').on(t.state),
+    index('preprints_license_idx').on(t.licenseId),
+    index('preprints_submitter_idx').on(t.submitterId),
+  ],
+)
+
+/** One row per public version. Each has its own DOI (V1); numbering is contiguous (V2). */
+export const preprintVersions = sqliteTable(
+  'preprint_versions',
+  {
+    id: uuid(),
+    preprintId: text('preprint_id').notNull(),
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    abstract: text('abstract'),
+    /** The version DOI, `10.31234/osf.io/<id>_v<n>`. Registered with Crossref at launch. */
+    doi: text('doi'),
+    postedAt: text('posted_at'),
+    state: text('state').notNull().$type<PreprintState>().default('published'),
+    withdrawnAt: text('withdrawn_at'),
+    /** The manuscript, for native versions: `files.hash`. */
+    fileHash: text('file_hash'),
+    fileName: text('file_name'),
+    /** The submission it came from, for native versions. */
+    submissionId: text('submission_id'),
+    ...timestamps,
+  },
+  (t) => [index('preprint_versions_preprint_idx').on(t.preprintId, t.version)],
+)
+
+export const preprintAuthors = sqliteTable(
+  'preprint_authors',
+  {
+    preprintId: text('preprint_id').notNull(),
+    personId: text('person_id').notNull(),
+    position: integer('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.preprintId, t.position] }),
+    index('preprint_authors_person_idx').on(t.personId),
+  ],
+)
+
+export const preprintSubjects = sqliteTable(
+  'preprint_subjects',
+  {
+    preprintId: text('preprint_id').notNull(),
+    subjectId: text('subject_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.preprintId, t.subjectId] }),
+    index('preprint_subjects_subject_idx').on(t.subjectId),
+  ],
+)
+
+// =====================================================================
+// Files
+// =====================================================================
+
+/** Uploaded bytes, keyed by SHA-256, stored in R2 at `files/<hash>`. */
+export const files = sqliteTable('files', {
+  hash: text('hash').primaryKey(),
+  size: integer('size').notNull(),
+  mimeType: text('mime_type').notNull(),
+  uploadedBy: text('uploaded_by'),
+  ...timestamps,
+})
+
+// =====================================================================
+// Submissions
+// =====================================================================
+
+/**
+ * The submission state machine lives in src/shared/workflow.ts — states, actions and who may
+ * take them, one table both the Worker and the SPA read (crum V7).
+ */
+export const SUBMISSION_STATES = [
+  'draft',
+  'pending',
+  'revisions_requested',
+  'accepted',
+  'rejected',
+  'declined',
+  'canceled',
+] as const
+export type SubmissionState = (typeof SUBMISSION_STATES)[number]
+
+export const submissions = sqliteTable(
+  'submissions',
+  {
+    id: uuid(),
+    /** Set for a new version of an existing preprint, and on accept for a new one. */
+    preprintId: text('preprint_id'),
+    /** The version number this becomes, fixed when submitted. */
+    version: integer('version'),
+    submitterId: text('submitter_id').notNull(),
+    state: text('state').notNull().$type<SubmissionState>().default('draft'),
+    title: text('title').notNull().default(''),
+    abstract: text('abstract').notNull().default(''),
+    licenseId: text('license_id'),
+    /** Null means unanswered: there is no default (S10). */
+    hasCoi: integer('has_coi', { mode: 'boolean' }),
+    coiStatement: text('coi_statement'),
+    dataStatus: text('data_status').$type<AssertionState>(),
+    dataLinks: text('data_links', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    preregStatus: text('prereg_status').$type<AssertionState>(),
+    preregLinks: text('prereg_links', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    materialsStatus: text('materials_status').$type<AssertionState>(),
+    materialsLinks: text('materials_links', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    language: text('language').notNull().default('en'),
+    publicationDoi: text('publication_doi'),
+    fileHash: text('file_hash'),
+    fileName: text('file_name'),
+    fileSize: integer('file_size'),
+    fileMime: text('file_mime'),
+    /** What changed, for a new version or a resubmission. Shown to moderators. */
+    changeNote: text('change_note'),
+    submittedAt: text('submitted_at'),
+    decidedAt: text('decided_at'),
+    decidedBy: text('decided_by'),
+    /** Soft lock (M10): who has it open, and since when. Advisory only. */
+    claimedBy: text('claimed_by'),
+    claimedAt: text('claimed_at'),
+    ...timestamps,
+  },
+  (t) => [
+    index('submissions_state_idx').on(t.state, t.submittedAt),
+    index('submissions_submitter_idx').on(t.submitterId),
+    index('submissions_preprint_idx').on(t.preprintId),
+  ],
+)
+
+export const submissionAuthors = sqliteTable(
+  'submission_authors',
+  {
+    id: uuid(),
+    submissionId: text('submission_id').notNull(),
+    position: integer('position').notNull(),
+    name: text('name').notNull(),
+    email: text('email'),
+    orcid: text('orcid'),
+    affiliation: text('affiliation'),
+    /** The account this author is, when known (the submitter always is). */
+    userId: text('user_id'),
+    /** The catalog person, once accepted. */
+    personId: text('person_id'),
+  },
+  (t) => [index('submission_authors_submission_idx').on(t.submissionId, t.position)],
+)
+
+export const submissionSubjects = sqliteTable(
+  'submission_subjects',
+  {
+    submissionId: text('submission_id').notNull(),
+    subjectId: text('subject_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.submissionId, t.subjectId] })],
+)
+
+/** Triage flags on a submission in the queue (M1, M7, M11). */
+export const FLAG_KINDS = ['tricky', 'language', 'second_opinion', 'spam'] as const
+export type FlagKind = (typeof FLAG_KINDS)[number]
+
+export const submissionFlags = sqliteTable(
+  'submission_flags',
+  {
+    id: uuid(),
+    submissionId: text('submission_id').notNull(),
+    kind: text('kind').notNull().$type<FlagKind>(),
+    /** For `language`: the ISO 639-1 code. */
+    value: text('value'),
+    note: text('note'),
+    createdBy: text('created_by').notNull(),
+    resolvedAt: text('resolved_at'),
+    ...timestamps,
+  },
+  (t) => [index('submission_flags_submission_idx').on(t.submissionId)],
+)
+
+// =====================================================================
+// Withdrawal
+// =====================================================================
+
+export const WITHDRAWAL_STATES = ['pending', 'approved', 'declined'] as const
+export type WithdrawalState = (typeof WITHDRAWAL_STATES)[number]
+
+/**
+ * An author's request to withdraw a published preprint. The reason is kept whatever the
+ * outcome (W3), and the exchange that follows is in `events` (W4).
+ */
+export const withdrawalRequests = sqliteTable(
+  'withdrawal_requests',
+  {
+    id: uuid(),
+    preprintId: text('preprint_id').notNull(),
+    requesterId: text('requester_id').notNull(),
+    reason: text('reason').notNull(),
+    state: text('state').notNull().$type<WithdrawalState>().default('pending'),
+    decidedBy: text('decided_by'),
+    decidedAt: text('decided_at'),
+    ...timestamps,
+  },
+  (t) => [index('withdrawal_requests_state_idx').on(t.state)],
+)
+
+// =====================================================================
+// The log
+// =====================================================================
+
+/**
+ * Everything that happened to a submission, a preprint or a withdrawal request, append-only:
+ * decisions, flags, moderator discussion, author replies. The enduring record (M16) and the
+ * timeline on every moderation screen.
+ *
+ * `publicMessage` went to the authors; `privateNote` is moderators-only. A decision's
+ * `data.checklist` records what the moderator verified, so a re-check can start from the one
+ * thing that was wrong (M5).
+ */
+export const EVENT_ENTITIES = ['submission', 'preprint', 'withdrawal'] as const
+export type EventEntity = (typeof EVENT_ENTITIES)[number]
+
+export const events = sqliteTable(
+  'events',
+  {
+    id: uuid(),
+    entityType: text('entity_type').notNull().$type<EventEntity>(),
+    entityId: text('entity_id').notNull(),
+    actorId: text('actor_id'),
+    kind: text('kind').notNull(),
+    fromState: text('from_state'),
+    toState: text('to_state'),
+    publicMessage: text('public_message'),
+    privateNote: text('private_note'),
+    data: text('data', { mode: 'json' }).$type<Record<string, unknown>>(),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [index('events_entity_idx').on(t.entityType, t.entityId, t.createdAt)],
+)
+
+// =====================================================================
+// Messages
+// =====================================================================
+
+/** What a canned message is for. Each moderator decision offers the templates of its kind. */
+export const TEMPLATE_KINDS = [
+  'accept',
+  'revise',
+  'reject',
+  'decline',
+  'withdraw',
+  'approve_withdrawal',
+  'decline_withdrawal',
+] as const
+export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
+
+/**
+ * The moderators' message set (M13), editable by admins. `body` is plain text with
+ * `{{title}}`, `{{authorName}}`, `{{url}}` placeholders; moderators may edit before sending.
+ */
+export const messageTemplates = sqliteTable('message_templates', {
+  id: uuid(),
+  kind: text('kind').notNull().$type<TemplateKind>(),
+  title: text('title').notNull(),
+  /** A vague, public-safe reason, for withdrawal templates (W2). */
+  publicReason: text('public_reason'),
+  body: text('body').notNull(),
+  position: integer('position').notNull().default(0),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  usageCount: integer('usage_count').notNull().default(0),
+  ...timestamps,
+})
+
+export const emailLog = sqliteTable(
+  'email_log',
+  {
+    id: uuid(),
+    toAddress: text('to_address').notNull(),
+    fromAddress: text('from_address').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    templateName: text('template_name'),
+    entityType: text('entity_type'),
+    entityId: text('entity_id'),
+    status: text('status').notNull(),
+    error: text('error'),
+    sentAt: text('sent_at').notNull(),
+  },
+  (t) => [index('email_log_sent_idx').on(t.sentAt)],
+)
+
+// =====================================================================
+// Caches
+// =====================================================================
+
+/** Public ORCID records, for the trust panel (findings §1.2). Refetched after a day. */
+export const orcidCache = sqliteTable('orcid_cache', {
+  orcid: text('orcid').primaryKey(),
+  name: text('name'),
+  worksCount: integer('works_count'),
+  /** Up to ten recent work titles with years. */
+  works: text('works', { mode: 'json' }).$type<{ title: string; year: number | null }[]>(),
+  error: text('error'),
+  fetchedAt: text('fetched_at').notNull(),
+})

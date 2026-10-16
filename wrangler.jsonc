@@ -1,0 +1,76 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sips-psyarxiv",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // The React SPA. Static files come from assets; the paths below reach the Worker first.
+  // Preprint pages are listed so the Worker can put citation metadata into the shell before the
+  // SPA hydrates (Google Scholar reads the server's HTML). See src/worker/routes/pages.ts.
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*", "/files/*", "/preprint/*", "/robots.txt"],
+    "binding": "ASSETS",
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sips-psyarxiv",
+      "database_id": "425998f0-1a01-418f-b910-5e64df39c4b1",
+      "migrations_dir": "src/db/migrations",
+    },
+  ],
+
+  // Manuscripts uploaded through submission, and the bulk data dumps. Imported OSF preprints
+  // keep their files on OSF until the migration copies them.
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "sips-psyarxiv-files",
+    },
+  ],
+
+  // Transactional email. EMAIL_FROM must sit on the onboarded notify.knowledgefutures.org.
+  "send_email": [{ "name": "EMAIL", "remote": true }],
+
+  "vars": {
+    // Production values. Local dev overrides APP_URL, DEV_LOGIN and EMAIL_TRANSPORT in
+    // .dev.vars (see .dev.vars.example).
+    //
+    // next.psyarxiv.org is the prototype's address; www.psyarxiv.org comes at cutover. INDEXING
+    // stays off (robots.txt disallows everything) until then, so search engines keep sending
+    // readers to OSF.
+    "APP_URL": "https://next.psyarxiv.org",
+    "INDEXING": "off",
+    "SITE_NAME": "PsyArXiv",
+
+    // OIDC against KF's console (client `sips_psyarxiv`).
+    "OIDC_ISSUER_URL": "https://auth.knowledgefutures.org",
+    "OIDC_ACCOUNT_URL": "https://console.knowledgefutures.org/account",
+    "OIDC_CLIENT_ID": "sips_psyarxiv",
+    "DEV_LOGIN": "0",
+
+    // `cloudflare` uses the binding; `log` writes to the email log and sends nothing. The
+    // prototype logs: reviewers will type real colleagues' addresses as co-authors.
+    "EMAIL_TRANSPORT": "log",
+    "EMAIL_FROM": "PsyArXiv <psyarxiv@notify.knowledgefutures.org>",
+    "EMAIL_REPLY_TO": "",
+
+    // Comma-separated addresses promoted to admin on sign-in (only ever upward). Everyone else
+    // is added by an admin under Admin → People.
+    "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org",
+  },
+
+  "routes": [{ "pattern": "next.psyarxiv.org", "custom_domain": true }],
+
+  // Secrets (.dev.vars locally, `wrangler secret put` deployed):
+  //   OIDC_CLIENT_SECRET, SESSION_SECRET
+  //
+  // Production only. A preview (`pnpm preview`) is a version of this same Worker and shares its
+  // D1 and R2, and sign-in won't complete there because the OIDC redirect URI is fixed to
+  // APP_URL. Use previews for looking, not for testing writes.
+}

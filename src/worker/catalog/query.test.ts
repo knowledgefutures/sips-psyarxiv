@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+
+import { QuerySyntaxError, toFts } from './query'
+
+describe('toFts', () => {
+  it('ANDs bare words and quotes them', () => {
+    expect(toFts('working memory')).toBe('"working" AND "memory"')
+  })
+
+  it('keeps phrases, truncation and fields', () => {
+    expect(toFts('"working memory" memor*')).toBe('"working memory" AND "memor"*')
+    expect(toFts('ti:priming au:"Smith J"')).toBe('title : "priming" AND author : "Smith J"')
+  })
+
+  it('reads operators in any case, and minus as NOT', () => {
+    expect(toFts('anxiety or depression')).toBe('"anxiety" OR "depression"')
+    expect(toFts('anxiety -depression')).toBe('"anxiety" NOT "depression"')
+  })
+
+  it('handles groups', () => {
+    expect(toFts('(anxiety OR worry) sleep')).toBe('( "anxiety" OR "worry" ) AND "sleep"')
+  })
+
+  it('searches punctuation as text', () => {
+    expect(toFts('self-report COVID-19')).toBe('"self-report" AND "COVID-19"')
+  })
+
+  it('returns null with nothing to search', () => {
+    expect(toFts('  ')).toBeNull()
+    expect(toFts('AND')).toBeNull()
+  })
+
+  it('explains malformed queries', () => {
+    expect(() => toFts('-depression')).toThrow(QuerySyntaxError)
+    expect(() => toFts('anxiety AND')).toThrow(QuerySyntaxError)
+    expect(() => toFts('anxiety)')).toThrow(QuerySyntaxError)
+  })
+
+  it('closes unbalanced groups', () => {
+    expect(toFts('(anxiety OR worry')).toBe('( "anxiety" OR "worry" )')
+  })
+})

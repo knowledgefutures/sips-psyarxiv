@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/brand/favicon.svg" />
+    <title>PsyArXiv</title>
+    <meta
+      name="description"
+      content="PsyArXiv: a free, community-led preprint service for the psychological sciences, run by the Society for the Improvement of Psychological Science."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      // Apply saved style-tool tokens before first paint, so a tuned page doesn't flash the
+      // defaults. See src/lib/tokens.ts.
+      try {
+        var t = JSON.parse(localStorage.getItem('psyarxiv:tokens') || 'null')
+        if (t && t.css) document.documentElement.setAttribute('style', t.css)
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

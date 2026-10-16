@@ -1,0 +1,51 @@
+import type { Context } from 'hono'
+
+import type * as schema from '~/db/schema'
+
+export type UserRow = typeof schema.users.$inferSelect
+
+/**
+ * `wrangler types` types every `vars` entry as the literal string in wrangler.jsonc, which is
+ * wrong for local dev (`.dev.vars` overrides them). Widen them back to `string`.
+ */
+type Widen<T> = { [K in keyof T]: T[K] extends string ? string : T[K] }
+
+/**
+ * The bindings as the Worker sees them: the generated ones, widened, plus the secrets.
+ * Secrets are absent from wrangler.jsonc — `.dev.vars` locally, `wrangler secret put` when
+ * deployed — so this is the one list to check a deploy against.
+ */
+export type WorkerEnv = Widen<Env> & {
+  /** OAuth client secret for `sips_psyarxiv` in the KF console. */
+  OIDC_CLIENT_SECRET: string
+  /** Signs this app's session cookies and magic-link tokens. */
+  SESSION_SECRET: string
+}
+
+/**
+ * What the signed session cookie carries. Identity, not authorization, and nothing else: a
+ * cookie past 4 KB is silently dropped (see completeLogin in auth.ts).
+ */
+export interface SessionUser {
+  sub: string
+  email: string
+  name: string
+  /** Avatar URL from KF's `picture` claim, when the account has one. */
+  image?: string | null
+}
+
+/**
+ * Hono environment for every route and helper.
+ *
+ * `session` is who the cookie says you are; `user` is the row we hold for them, and the only
+ * place a role comes from. A claim in a token must never be able to make someone a moderator.
+ */
+export interface AppEnv {
+  Bindings: WorkerEnv
+  Variables: {
+    session: SessionUser
+    user: UserRow
+  }
+}
+
+export type AppContext = Context<AppEnv>

@@ -1,7 +1,14 @@
 node_modules/
 dist/
+.wrangler/
+.dev.vars
 .env
-.env.local
+.env.*
+!.env.example
 *.local
-planning/
+worker-configuration.d.ts
 .DS_Store
+.claude/
+planning/
+# The catalog import's working files (tools/import): the OSF snapshot and the SQL it emits.
+data/

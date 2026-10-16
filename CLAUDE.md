@@ -1,0 +1,67 @@
+# PsyArXiv — working notes
+
+The new PsyArXiv: public catalog, search, API, submission, moderation and withdrawal, as one
+Cloudflare Worker. Built on the vanderbilt/ameriquests setup (Hono + D1 + R2 + KF sign-in).
+Plan and status: `_meta/planning/sips/psyarxiv/_open.md`. **Read `README.md` first.**
+
+The earlier static demo is `sips/demo-psyarxiv`; its pages are the visual reference for the
+public site, and its data snapshot seeds the catalog here (`tools/import/`).
+
+## Layout
+
+- `src/worker/` — the Worker (Hono). `index.ts` is assembly only; handlers in `routes/`,
+  access rules in `middleware.ts`, files in `files.ts`, catalog reads in `catalog/`.
+  - `catalog/query.ts` — the search syntax → FTS5. `catalog/search.ts` — search, facets,
+    records. `catalog/export.ts` — RIS/BibTeX/CSV/JSONL. `catalog/dumps.ts` — bulk files.
+  - `routes/v1.ts` — the public API. The SPA reads the catalog through it too.
+- `src/db/` — Drizzle schema and migrations. `preprints_fts` is a virtual table in a custom
+  migration (`0001_fts.sql`), so Drizzle doesn't know it; write it through raw SQL.
+- `src/shared/` — rules both sides import: `roles.ts` (ladder), `workflow.ts` (the
+  submission state machine, the checklist, preprint actions).
+- Everything else under `src/` is the SPA: `routes/**` are pages (filesystem routing,
+  `[param]`, `_`-prefixed files are not routes), `components/`, `layouts/`, `lib/`.
+
+## Rules this codebase depends on
+
+**No SSR.** Static SPA with `not_found_handling: single-page-application`. Only paths in
+`wrangler.jsonc` `run_worker_first` reach the Worker. `/preprint/*` is among them so
+`routes/pages.ts` can inject citation meta for Google Scholar.
+
+**Roles come from the `users` row, never from the OIDC token.** Ladder: author < moderator <
+admin. Always `atLeast(role, 'moderator')` / `isModerator()`, never `===`. An admin adds people
+by email; the row is adopted on first sign-in (`loadUser`).
+
+**The state machine is `src/shared/workflow.ts`.** Endpoints check `canTake(action, state)`;
+buttons are drawn from the same table. No decision is preselected (crum M3).
+
+**Everything that happens is an `events` row** (entity, actor, kind, from/to state, public
+message, private note, data). Decisions, flags, moderator discussion, withdrawal threads.
+
+**D1 binds at most 100 parameters per statement.** Pass id lists as one JSON parameter and
+read them with `json_each(?)`; see `catalog/search.ts`. Otherwise `chunk`/`rowChunks` in `d1.ts`.
+
+**FTS joins:** `preprints_fts f CROSS JOIN preprints p ON p.seq = f.rowid` — the CROSS JOIN
+pins the order; a plain JOIN let SQLite re-run MATCH per row (10 s vs 10 ms).
+
+**Styling goes through tokens.** Colours, fonts, spacing and radii are CSS variables in
+`src/global.css` `:root`; use the Tailwind names (`bg-brand-600`, `text-muted`, `border-line`)
+and the component classes (`.page`, `.card`, `.btn .btn-primary`, `.input`, `.label`,
+`.badge`, `.link`, `.prose-body`) so the admin style tool reaches everything. No raw hex.
+
+**Accessibility is a funder requirement (WCAG 2 AA).** Labels on every control, visible focus,
+headings in order, no colour-only meaning, alt text.
+
+**Errors:** throw `HttpError(status, message)`; `onError` renders `{ error, statusCode }`.
+Bodies are validated with zod via `readBody`.
+
+**Email** goes through `sendEmail` (`src/worker/email/`) and is always logged. Production
+uses `EMAIL_TRANSPORT=log` until the team agrees to real sends.
+
+**Local sign-in:** `pnpm dev`, then `/login` (or `/auth/dev-login?email=…`). Only with
+`DEV_LOGIN=1` on localhost. `BOOTSTRAP_ADMIN_EMAILS` makes that address an admin.
+
+## Commands
+
+`pnpm dev` (build SPA + `wrangler dev` on :4770), `pnpm check` (types, lint, tests, build),
+`pnpm db:generate`, `pnpm db:migrate:local`, `pnpm import:build`, `pnpm import:local`.
+Commits: plain messages, no co-author trailers.

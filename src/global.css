@@ -1,0 +1,212 @@
+@import 'tailwindcss';
+
+/*
+ * PsyArXiv design tokens.
+ *
+ * Every visual decision a designer might tune lives in the `:root` block below as a plain CSS
+ * variable, and the Tailwind theme is derived from them. The style tool (src/components/
+ * StyleTool.tsx, admins only) overrides these same variables on <html> live, so whatever it
+ * produces can be pasted back here unchanged. Colour scales are mixed from one base colour, so
+ * changing `--brand` re-tints every shade.
+ *
+ * Accessibility (crum A1): the defaults meet WCAG AA for body text on paper, muted text on
+ * paper, and white on the brand colour; the style tool shows the ratios as you change them.
+ */
+:root {
+  /* Colour */
+  --brand: #22326c;
+  --accent: #c1272d;
+  --ink: #101733;
+  --ink-soft: #384156;
+  --muted: #5d6474;
+  --line: #e2e4ec;
+  --paper: #f8f7f4;
+  --surface: #ffffff;
+  --header-bg: color-mix(in oklab, var(--brand) 42%, black);
+  --header-fg: #ffffff;
+
+  /* Type */
+  --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Fraunces', ui-serif, Georgia, serif;
+  --root-size: 16px;
+  --leading-body: 1.55;
+  --heading-weight: 600;
+  --heading-tracking: -0.01em;
+
+  /* Space and shape */
+  --space: 0.25rem;
+  --radius-unit: 0.25rem;
+  --radius-button: calc(var(--radius-unit) * 1.5);
+  --content-width: 72rem;
+  --shadow-strength: 6%;
+}
+
+@theme {
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-display);
+  --spacing: var(--space);
+
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+
+  --color-brand-50: color-mix(in oklab, var(--brand) 6%, white);
+  --color-brand-100: color-mix(in oklab, var(--brand) 14%, white);
+  --color-brand-200: color-mix(in oklab, var(--brand) 30%, white);
+  --color-brand-300: color-mix(in oklab, var(--brand) 48%, white);
+  --color-brand-400: color-mix(in oklab, var(--brand) 70%, white);
+  --color-brand-500: color-mix(in oklab, var(--brand) 86%, white);
+  --color-brand-600: var(--brand);
+  --color-brand-700: color-mix(in oklab, var(--brand) 80%, black);
+  --color-brand-800: color-mix(in oklab, var(--brand) 62%, black);
+  --color-brand-900: color-mix(in oklab, var(--brand) 42%, black);
+
+  --color-accent-50: color-mix(in oklab, var(--accent) 6%, white);
+  --color-accent-100: color-mix(in oklab, var(--accent) 15%, white);
+  --color-accent-400: color-mix(in oklab, var(--accent) 82%, white);
+  --color-accent-500: var(--accent);
+  --color-accent-600: color-mix(in oklab, var(--accent) 86%, black);
+  --color-accent-700: color-mix(in oklab, var(--accent) 70%, black);
+
+  --radius-xs: calc(var(--radius-unit) * 0.5);
+  --radius-sm: calc(var(--radius-unit) * 1);
+  --radius-md: calc(var(--radius-unit) * 1.5);
+  --radius-lg: calc(var(--radius-unit) * 2);
+  --radius-xl: calc(var(--radius-unit) * 3);
+  --radius-2xl: calc(var(--radius-unit) * 4);
+  --radius-3xl: calc(var(--radius-unit) * 6);
+  --radius-card: calc(var(--radius-unit) * 3);
+}
+
+@layer base {
+  html {
+    font-size: var(--root-size);
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    line-height: var(--leading-body);
+    font-feature-settings: 'cv05', 'ss01';
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-ink font-serif;
+    font-weight: var(--heading-weight);
+    letter-spacing: var(--heading-tracking);
+    line-height: 1.2;
+  }
+  /* Keep iOS from zooming form fields. */
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1rem);
+  }
+  ::selection {
+    background: var(--color-brand-200);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-400);
+    outline-offset: 2px;
+  }
+  a {
+    text-underline-offset: 2px;
+  }
+}
+
+/*
+ * Shared components. Pages use these rather than restating the classes, so the style tool's
+ * radius, colour and spacing reach every button and card.
+ */
+@layer components {
+  .page {
+    @apply mx-auto w-full px-4;
+    max-width: var(--content-width);
+  }
+  .card {
+    @apply border-line bg-surface border;
+    border-radius: var(--radius-card);
+    box-shadow: 0 1px 3px color-mix(in oklab, var(--ink) var(--shadow-strength), transparent);
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    border-radius: var(--radius-button);
+  }
+  .btn-sm {
+    @apply px-3 py-1.5 text-xs;
+  }
+  .btn-primary {
+    @apply border-brand-600 bg-brand-600 hover:border-brand-700 hover:bg-brand-700 text-white;
+  }
+  .btn-accent {
+    @apply border-accent-500 bg-accent-500 hover:border-accent-600 hover:bg-accent-600 text-white;
+  }
+  .btn-secondary {
+    @apply border-line bg-surface text-ink hover:border-brand-300 hover:bg-brand-50;
+  }
+  .btn-ghost {
+    @apply text-ink-soft hover:bg-brand-50 hover:text-ink border-transparent bg-transparent;
+  }
+  .btn-danger {
+    @apply border-accent-600 bg-surface text-accent-700 hover:bg-accent-50;
+  }
+  .input {
+    @apply border-line bg-surface text-ink placeholder:text-muted focus:border-brand-400 focus:ring-brand-200 w-full border px-3 py-2 focus:ring-2 focus:outline-none;
+    border-radius: var(--radius-button);
+  }
+  .label {
+    @apply text-ink mb-1 block text-sm font-medium;
+  }
+  .hint {
+    @apply text-muted mt-1 text-xs;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium;
+  }
+  .link {
+    @apply text-brand-600 decoration-brand-200 hover:text-brand-700 hover:decoration-brand-400 underline;
+  }
+  .prose-body {
+    @apply text-ink-soft leading-relaxed;
+  }
+  .prose-body h2 {
+    @apply mt-8 mb-3 text-2xl;
+  }
+  .prose-body h3 {
+    @apply mt-6 mb-2 text-xl;
+  }
+  .prose-body p {
+    @apply my-4;
+  }
+  .prose-body a {
+    @apply text-brand-600 hover:text-brand-700 underline;
+  }
+  .prose-body ul {
+    @apply my-4 list-disc space-y-1 pl-6;
+  }
+  .prose-body ol {
+    @apply my-4 list-decimal space-y-1 pl-6;
+  }
+  .prose-body img {
+    @apply my-6 max-w-full rounded-lg;
+  }
+  .prose-body blockquote {
+    @apply border-brand-200 text-muted my-4 border-l-4 pl-4 italic;
+  }
+  .prose-body code {
+    @apply bg-brand-50 rounded px-1 py-0.5 font-mono text-[0.9em];
+  }
+  .prose-body pre {
+    @apply bg-brand-900 text-brand-50 my-4 overflow-x-auto rounded-lg p-4 text-sm;
+  }
+  .prose-body pre code {
+    @apply bg-transparent p-0 text-inherit;
+  }
+  mark {
+    @apply bg-accent-100 text-ink rounded-sm px-0.5;
+  }
+}
