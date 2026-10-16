@@ -1,0 +1,188 @@
+/**
+ * Profile: name and email come from the KF account; ORCID, affiliation and languages are
+ * PsyArXiv's. ORCID is required to submit (crum S16): moderators use the record to confirm an
+ * author is who they say, so it is checked here as you type.
+ */
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, ExternalLink } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router'
+
+import { Avatar } from '~/components/UserMenu'
+import { formatDate, Loading, PageHeader } from '~/components/ui'
+import { api } from '~/lib/api-client'
+import { loginUrl, useAppContext, type AppContext } from '~/lib/context'
+import { normalizeOrcid } from '~/shared/orcid'
+import { LANGUAGES } from '~/shared/submission'
+import { ROLE_LABELS } from '~/shared/roles'
+
+export default function Account() {
+  const { data: ctx, isLoading } = useAppContext()
+  if (isLoading) return <Loading />
+  if (!ctx?.user) {
+    return (
+      <div className="page max-w-xl py-16">
+        <h1 className="text-3xl">Profile</h1>
+        <a href={loginUrl('/account')} className="btn btn-primary mt-6">
+          Sign in
+        </a>
+      </div>
+    )
+  }
+  return <AccountForm key={ctx.user.id} ctx={ctx} user={ctx.user} />
+}
+
+function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppContext['user']> }) {
+  const qc = useQueryClient()
+  const [orcid, setOrcid] = useState(user.orcid ?? '')
+  const [affiliation, setAffiliation] = useState(user.affiliation ?? '')
+  const [languages, setLanguages] = useState<string[]>(user.languages ?? [])
+  const [saved, setSaved] = useState(false)
+
+  const save = useMutation({
+    mutationFn: () =>
+      api('/api/me', {
+        method: 'PUT',
+        body: { orcid: orcid.trim() || null, affiliation: affiliation.trim() || null, languages },
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['context'] })
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2500)
+    },
+  })
+
+  const normalized = orcid.trim() ? normalizeOrcid(orcid) : null
+  const orcidState = !orcid.trim() ? 'empty' : normalized ? 'valid' : 'invalid'
+
+  return (
+    <div className="page max-w-3xl py-10">
+      <PageHeader title="Profile" subtitle="How you appear to moderators and on the preprints you submit." />
+
+      <section className="card mb-6 flex items-center gap-4 p-5">
+        <Avatar name={user.name} image={user.image} size={52} />
+        <div className="min-w-0">
+          <div className="font-semibold text-ink">{user.name}</div>
+          <div className="text-sm text-ink-soft">{user.email}</div>
+          <div className="text-xs text-muted">
+            {ROLE_LABELS[user.role]} · on PsyArXiv since {formatDate(user.createdAt)}
+          </div>
+        </div>
+        {ctx.accountUrl ? (
+          <a href={ctx.accountUrl} className="btn btn-ghost btn-sm ml-auto" target="_blank" rel="noreferrer">
+            Change name or email <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        ) : null}
+      </section>
+
+      <form
+        className="card space-y-6 p-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <div>
+          <label htmlFor="orcid" className="label">
+            ORCID iD
+          </label>
+          <input
+            id="orcid"
+            className="input max-w-sm font-mono"
+            value={orcid}
+            placeholder="0000-0002-1825-0097"
+            onChange={(e) => setOrcid(e.target.value)}
+            aria-invalid={orcidState === 'invalid'}
+            aria-describedby="orcid-hint"
+          />
+          <div id="orcid-hint" className="hint space-y-1">
+            {orcidState === 'valid' ? (
+              <p className="flex items-center gap-1 text-emerald-800">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {normalized} ·{' '}
+                <a href={`https://orcid.org/${normalized}`} target="_blank" rel="noreferrer" className="link">
+                  check the record
+                </a>
+              </p>
+            ) : orcidState === 'invalid' ? (
+              <p className="font-medium text-accent-700">
+                That isn't a valid ORCID iD. It's 16 digits (the last may be X), e.g. 0000-0002-1825-0097.
+              </p>
+            ) : null}
+            <p>
+              Required to submit. Moderators look at your ORCID record to confirm authorship, so keep your works on it up to
+              date. Don't have one?{' '}
+              <a href="https://orcid.org/register" target="_blank" rel="noreferrer" className="link">
+                Register free at orcid.org
+              </a>
+              , or{' '}
+              <a href="https://orcid.org/orcid-search/search" target="_blank" rel="noreferrer" className="link">
+                find yours
+              </a>
+              .
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="affiliation" className="label">
+            Affiliation
+          </label>
+          <input
+            id="affiliation"
+            className="input max-w-lg"
+            value={affiliation}
+            placeholder="University or organization"
+            onChange={(e) => setAffiliation(e.target.value)}
+          />
+          <p className="hint">Prefilled as your affiliation on new submissions.</p>
+        </div>
+
+        <fieldset>
+          <legend className="label">Languages you read</legend>
+          <p className="hint mb-2">
+            If you moderate, submissions in these languages are routed to you. Authors can skip this.
+          </p>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+            {LANGUAGES.map((l) => (
+              <label key={l.code} className="flex items-center gap-2 text-sm text-ink-soft">
+                <input
+                  type="checkbox"
+                  className="accent-[var(--brand)]"
+                  checked={languages.includes(l.code)}
+                  onChange={(e) =>
+                    setLanguages((prev) => (e.target.checked ? [...prev, l.code] : prev.filter((x) => x !== l.code)))
+                  }
+                />
+                {l.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" className="btn btn-primary" disabled={orcidState === 'invalid' || save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save profile'}
+          </button>
+          <span role="status" aria-live="polite" className="text-sm text-emerald-800">
+            {saved ? 'Saved' : ''}
+          </span>
+          {save.error ? (
+            <span role="alert" className="text-sm text-accent-700">
+              {save.error instanceof Error ? save.error.message : String(save.error)}
+            </span>
+          ) : null}
+        </div>
+      </form>
+
+      <p className="mt-6 text-sm text-muted">
+        <Link to="/my" className="link">
+          My preprints
+        </Link>{' '}
+        ·{' '}
+        <Link to="/submit" className="link">
+          Submit a preprint
+        </Link>
+      </p>
+    </div>
+  )
+}

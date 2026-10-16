@@ -1,0 +1,229 @@
+/**
+ * What a submission needs before it can go to the moderators. The Worker refuses a submit
+ * that misses any of these; the editor's review step shows the same list, each item linking
+ * to the step that fixes it. One function, so the two can't drift.
+ */
+
+export const EDITOR_STEPS = [
+  { key: 'file', label: 'File' },
+  { key: 'details', label: 'Details' },
+  { key: 'authors', label: 'Authors' },
+  { key: 'subjects', label: 'Subjects' },
+  { key: 'statements', label: 'Statements' },
+  { key: 'review', label: 'Review' },
+] as const
+export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
+
+export const MAX_SUBJECTS = 5
+export const MAX_ABSTRACT = 5000
+
+export interface SubmissionDraft {
+  title: string
+  abstract: string
+  fileHash: string | null
+  licenseId: string | null
+  hasCoi: boolean | null
+  coiStatement: string | null
+  dataStatus: string | null
+  dataLinks: string[]
+  preregStatus: string | null
+  preregLinks: string[]
+  materialsStatus: string | null
+  materialsLinks: string[]
+  authorCount: number
+  subjectCount: number
+  /** Whether the submitter's profile carries an ORCID iD (crum S16). */
+  submitterHasOrcid: boolean
+}
+
+export interface Requirement {
+  key: string
+  label: string
+  step: EditorStep | 'account'
+}
+
+export function missingRequirements(s: SubmissionDraft): Requirement[] {
+  const out: Requirement[] = []
+  if (!s.submitterHasOrcid) {
+    out.push({ key: 'orcid', label: 'Add your ORCID iD to your profile', step: 'account' })
+  }
+  if (!s.fileHash) out.push({ key: 'file', label: 'Upload the manuscript file', step: 'file' })
+  if (!s.title.trim()) out.push({ key: 'title', label: 'Add a title', step: 'details' })
+  if (!s.abstract.trim()) out.push({ key: 'abstract', label: 'Add an abstract', step: 'details' })
+  if (s.abstract.length > MAX_ABSTRACT) {
+    out.push({
+      key: 'abstract_length',
+      label: `Shorten the abstract to ${MAX_ABSTRACT} characters`,
+      step: 'details',
+    })
+  }
+  if (s.authorCount < 1) out.push({ key: 'authors', label: 'List at least one author', step: 'authors' })
+  if (s.subjectCount < 1) {
+    out.push({ key: 'subjects', label: 'Choose at least one subject', step: 'subjects' })
+  }
+  if (s.subjectCount > MAX_SUBJECTS) {
+    out.push({
+      key: 'subjects_max',
+      label: `Choose at most ${MAX_SUBJECTS} subjects`,
+      step: 'subjects',
+    })
+  }
+  if (s.hasCoi == null) {
+    out.push({ key: 'coi', label: 'Answer the conflict-of-interest question', step: 'statements' })
+  } else if (s.hasCoi && !s.coiStatement?.trim()) {
+    out.push({ key: 'coi_statement', label: 'Describe the conflict of interest', step: 'statements' })
+  }
+  if (!s.dataStatus) {
+    out.push({ key: 'data', label: 'Say whether data are available', step: 'statements' })
+  } else if (s.dataStatus === 'available' && !s.dataLinks.length) {
+    out.push({ key: 'data_links', label: 'Link to the data', step: 'statements' })
+  }
+  if (!s.preregStatus) {
+    out.push({ key: 'prereg', label: 'Say whether the study was preregistered', step: 'statements' })
+  } else if (s.preregStatus === 'available' && !s.preregLinks.length) {
+    out.push({ key: 'prereg_links', label: 'Link to the preregistration', step: 'statements' })
+  }
+  if (s.materialsStatus === 'available' && !s.materialsLinks.length) {
+    out.push({ key: 'materials_links', label: 'Link to the materials', step: 'statements' })
+  }
+  if (!s.licenseId) out.push({ key: 'license', label: 'Choose a license', step: 'statements' })
+  return out
+}
+
+// --- Shapes the author API returns (src/worker/routes/submissions.ts) -------------------
+
+export interface SubmissionAuthor {
+  name: string
+  email: string | null
+  orcid: string | null
+  affiliation: string | null
+  userId?: string | null
+  personId?: string | null
+}
+
+export interface SubmissionFile {
+  hash: string
+  name: string
+  size: number
+  mime: string
+  url: string
+}
+
+export interface PublicDecision {
+  kind: string
+  toState: string | null
+  message: string | null
+  at: string
+}
+
+export interface SubmissionDetail {
+  id: string
+  state: import('~/db/schema').SubmissionState
+  version: number | null
+  preprintId: string | null
+  /** For a new version: the preprint it versions. */
+  preprint: { id: string; title: string; currentVersion: number } | null
+  title: string
+  abstract: string
+  licenseId: string | null
+  hasCoi: boolean | null
+  coiStatement: string | null
+  dataStatus: string | null
+  dataLinks: string[]
+  preregStatus: string | null
+  preregLinks: string[]
+  materialsStatus: string | null
+  materialsLinks: string[]
+  tags: string[]
+  language: string
+  publicationDoi: string | null
+  changeNote: string | null
+  file: SubmissionFile | null
+  authors: SubmissionAuthor[]
+  subjects: { id: string; name: string }[]
+  missing: Requirement[]
+  /** The most recent moderator decision with a message, e.g. what to revise. */
+  lastDecision: PublicDecision | null
+  submittedAt: string | null
+  decidedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TimelineEntry {
+  kind: string
+  at: string
+  /** `you` for the author's own actions; `a moderator` otherwise. */
+  actor: 'you' | 'a moderator' | null
+  toState: string | null
+  message: string | null
+}
+
+export interface MySubmissionRow {
+  id: string
+  state: import('~/db/schema').SubmissionState
+  title: string
+  version: number | null
+  preprintId: string | null
+  createdAt: string
+  updatedAt: string
+  submittedAt: string | null
+  decidedAt: string | null
+  lastMessage: PublicDecision | null
+}
+
+export interface MyPreprintRow {
+  id: string
+  title: string
+  state: 'published' | 'withdrawn'
+  currentVersion: number
+  firstPostedAt: string | null
+  versionPostedAt: string | null
+  doi: string | null
+  /** An open submission for a new version, if any. */
+  openSubmissionId: string | null
+  withdrawal: { id: string; state: string; createdAt: string } | null
+}
+
+export interface WithdrawalThread {
+  id: string
+  state: 'pending' | 'approved' | 'declined'
+  reason: string
+  createdAt: string
+  decidedAt: string | null
+  preprint: { id: string; title: string; state: string }
+  thread: TimelineEntry[]
+}
+
+/** Languages offered for submissions and for moderators' "languages I read". ISO 639-1. */
+export const LANGUAGES: { code: string; name: string }[] = [
+  { code: 'en', name: 'English' },
+  { code: 'es', name: 'Spanish' },
+  { code: 'pt', name: 'Portuguese' },
+  { code: 'fr', name: 'French' },
+  { code: 'de', name: 'German' },
+  { code: 'it', name: 'Italian' },
+  { code: 'nl', name: 'Dutch' },
+  { code: 'pl', name: 'Polish' },
+  { code: 'tr', name: 'Turkish' },
+  { code: 'ru', name: 'Russian' },
+  { code: 'uk', name: 'Ukrainian' },
+  { code: 'zh', name: 'Chinese' },
+  { code: 'ja', name: 'Japanese' },
+  { code: 'ko', name: 'Korean' },
+  { code: 'id', name: 'Indonesian' },
+  { code: 'ar', name: 'Arabic' },
+  { code: 'fa', name: 'Persian' },
+  { code: 'he', name: 'Hebrew' },
+  { code: 'hi', name: 'Hindi' },
+  { code: 'sv', name: 'Swedish' },
+  { code: 'no', name: 'Norwegian' },
+  { code: 'da', name: 'Danish' },
+  { code: 'fi', name: 'Finnish' },
+  { code: 'cs', name: 'Czech' },
+  { code: 'hu', name: 'Hungarian' },
+  { code: 'el', name: 'Greek' },
+]
+export const LANGUAGE_CODES = LANGUAGES.map((l) => l.code)
+export const languageName = (code: string) =>
+  LANGUAGES.find((l) => l.code === code)?.name ?? code.toUpperCase()

@@ -1,0 +1,233 @@
+/**
+ * Form fields for the submission editor. Each keeps its own draft value and saves on blur
+ * when it changed, so typing never waits on the network and nothing is lost by moving on.
+ */
+import { Plus, X } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
+
+export function TextField({
+  label,
+  value,
+  onSave,
+  hint,
+  multiline = false,
+  rows = 6,
+  maxLength,
+  disabled = false,
+  placeholder,
+  required = false,
+}: {
+  label: string
+  value: string
+  onSave: (v: string) => void
+  hint?: ReactNode
+  multiline?: boolean
+  rows?: number
+  maxLength?: number
+  disabled?: boolean
+  placeholder?: string
+  required?: boolean
+}) {
+  const id = useId()
+  const [draft, setDraft] = useState(value)
+  // A fresh value from the server replaces the draft (adjusting state during render, not in
+  // an effect, so there is no extra render with the stale value).
+  const [seen, setSeen] = useState(value)
+  if (value !== seen) {
+    setSeen(value)
+    setDraft(value)
+  }
+  const commit = () => {
+    if (draft !== value) onSave(draft)
+  }
+  const common = {
+    id,
+    value: draft,
+    disabled,
+    placeholder,
+    'aria-describedby': hint || maxLength ? `${id}-hint` : undefined,
+    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    onBlur: commit,
+    className: 'input',
+  }
+  return (
+    <div>
+      <label htmlFor={id} className="label">
+        {label}
+        {required ? <span className="ml-1 text-accent-600" aria-hidden="true">*</span> : null}
+      </label>
+      {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
+      {hint || maxLength ? (
+        <div id={`${id}-hint`} className="hint flex justify-between gap-4">
+          <span>{hint}</span>
+          {maxLength ? (
+            <span className={draft.length > maxLength ? 'font-semibold text-accent-700' : ''}>
+              {draft.length.toLocaleString()} / {maxLength.toLocaleString()}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * Radio choices with nothing preselected (crum M3/S10): the author has to pick. `value` null
+ * means unanswered.
+ */
+export function Choice<T extends string>({
+  legend,
+  value,
+  options,
+  onChange,
+  disabled = false,
+  hint,
+}: {
+  legend: string
+  value: T | null
+  options: { value: T; label: string; description?: string }[]
+  onChange: (v: T) => void
+  disabled?: boolean
+  hint?: ReactNode
+}) {
+  const name = useId()
+  return (
+    <fieldset>
+      <legend className="label">
+        {legend}
+        <span className="ml-1 text-accent-600" aria-hidden="true">*</span>
+      </legend>
+      {hint ? <p className="hint mb-2">{hint}</p> : null}
+      <div className="grid gap-2 sm:grid-cols-3">
+        {options.map((o) => {
+          const checked = value === o.value
+          return (
+            <label
+              key={o.value}
+              className={`flex cursor-pointer items-start gap-2 rounded-[var(--radius-button)] border px-3 py-2 text-sm transition ${
+                checked ? 'border-brand-500 bg-brand-50' : 'border-line bg-surface hover:border-brand-300'
+              } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={o.value}
+                checked={checked}
+                disabled={disabled}
+                onChange={() => onChange(o.value)}
+                className="mt-0.5 accent-[var(--brand)]"
+              />
+              <span>
+                <span className="font-medium text-ink">{o.label}</span>
+                {o.description ? <span className="block text-xs text-muted">{o.description}</span> : null}
+              </span>
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
+
+/** A list of URLs, saved as a whole when one is added or removed. */
+export function LinksField({
+  label,
+  links,
+  onSave,
+  disabled = false,
+  placeholder = 'https://',
+}: {
+  label: string
+  links: string[]
+  onSave: (links: string[]) => void
+  disabled?: boolean
+  placeholder?: string
+}) {
+  const id = useId()
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const add = () => {
+    const v = draft.trim()
+    if (!v) return
+    try {
+      const u = new URL(v)
+      if (!/^https?:$/.test(u.protocol)) throw new Error()
+    } catch {
+      setError('Enter a full link, starting with https://')
+      return
+    }
+    setError(null)
+    if (!links.includes(v)) onSave([...links, v])
+    setDraft('')
+  }
+  return (
+    <div className="mt-3">
+      <label htmlFor={id} className="label">
+        {label}
+      </label>
+      {links.length ? (
+        <ul className="mb-2 space-y-1">
+          {links.map((l) => (
+            <li key={l} className="flex items-center gap-2 text-sm">
+              <a href={l} className="link truncate" target="_blank" rel="noreferrer">
+                {l}
+              </a>
+              {!disabled ? (
+                <button
+                  type="button"
+                  onClick={() => onSave(links.filter((x) => x !== l))}
+                  className="btn btn-ghost btn-sm"
+                  aria-label={`Remove ${l}`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!disabled ? (
+        <div className="flex gap-2">
+          <input
+            id={id}
+            className="input"
+            value={draft}
+            placeholder={placeholder}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                add()
+              }
+            }}
+            aria-invalid={!!error}
+            aria-describedby={error ? `${id}-err` : undefined}
+          />
+          <button type="button" onClick={add} className="btn btn-secondary">
+            <Plus className="h-4 w-4" /> Add
+          </button>
+        </div>
+      ) : null}
+      {error ? (
+        <p id={`${id}-err`} role="alert" className="hint text-accent-700">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+export function StepIntro({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="mb-5">
+      <h2 className="text-2xl">{title}</h2>
+      {children ? <p className="mt-1 text-sm text-ink-soft">{children}</p> : null}
+    </div>
+  )
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}

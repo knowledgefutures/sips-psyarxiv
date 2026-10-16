@@ -1,0 +1,129 @@
+/** Data hooks for the author pages. Every write returns the fresh submission, which replaces the cached one. */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api, ApiError, apiGet } from '~/lib/api-client'
+import type {
+  MyPreprintRow,
+  MySubmissionRow,
+  SubmissionAuthor,
+  SubmissionDetail,
+  TimelineEntry,
+  WithdrawalThread,
+} from '~/shared/submission'
+
+export const submissionKey = (id: string) => ['submission', id]
+
+export function useSubmission(id: string) {
+  return useQuery<SubmissionDetail>({
+    queryKey: submissionKey(id),
+    queryFn: () => apiGet<SubmissionDetail>(`/api/submissions/${id}`),
+    retry: (n, err) => !(err instanceof ApiError && err.statusCode === 404) && n < 1,
+  })
+}
+
+export function useMine() {
+  return useQuery<{ submissions: MySubmissionRow[]; preprints: MyPreprintRow[] }>({
+    queryKey: ['my-submissions'],
+    queryFn: () => apiGet('/api/submissions'),
+  })
+}
+
+export function useTimeline(id: string) {
+  return useQuery<{ timeline: TimelineEntry[] }>({
+    queryKey: ['submission-timeline', id],
+    queryFn: () => apiGet(`/api/submissions/${id}/timeline`),
+  })
+}
+
+export function useWithdrawal(id: string | null) {
+  return useQuery<WithdrawalThread>({
+    queryKey: ['withdrawal', id],
+    queryFn: () => apiGet(`/api/submissions/withdrawals/${id}`),
+    enabled: !!id,
+  })
+}
+
+/** PATCH, PUT authors/subjects, upload, transitions — all answer with the submission. */
+export function useSubmissionWrite(id: string) {
+  const qc = useQueryClient()
+  const set = (s: SubmissionDetail) => {
+    qc.setQueryData(submissionKey(id), s)
+    void qc.invalidateQueries({ queryKey: ['my-submissions'] })
+    void qc.invalidateQueries({ queryKey: ['submission-timeline', id] })
+  }
+  const patch = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      api<SubmissionDetail>(`/api/submissions/${id}`, { method: 'PATCH', body }),
+    onSuccess: set,
+  })
+  const authors = useMutation({
+    mutationFn: (list: SubmissionAuthor[]) =>
+      api<SubmissionDetail>(`/api/submissions/${id}/authors`, {
+        method: 'PUT',
+        body: {
+          authors: list.map((a) => ({
+            name: a.name,
+            email: a.email || null,
+            orcid: a.orcid || null,
+            affiliation: a.affiliation || null,
+          })),
+        },
+      }),
+    onSuccess: set,
+  })
+  const subjects = useMutation({
+    mutationFn: (subjectIds: string[]) =>
+      api<SubmissionDetail>(`/api/submissions/${id}/subjects`, {
+        method: 'PUT',
+        body: { subjectIds },
+      }),
+    onSuccess: set,
+  })
+  const transition = useMutation({
+    mutationFn: (action: 'submit' | 'resubmit' | 'cancel') =>
+      api<SubmissionDetail>(`/api/submissions/${id}/${action}`, { method: 'POST' }),
+    onSuccess: set,
+  })
+  return { patch, authors, subjects, transition, set }
+}
+
+/**
+ * Upload with progress. fetch() can't report upload progress, so this one is XHR; the
+ * response is the same submission JSON as every other write.
+ */
+export function uploadFile(
+  id: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+): Promise<SubmissionDetail> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/submissions/${id}/file`)
+    xhr.withCredentials = true
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total)
+    xhr.onload = () => {
+      let body: unknown = null
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        // fall through to the status check
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as SubmissionDetail)
+      else
+        reject(
+          new ApiError(
+            xhr.status,
+            (body as { error?: string } | null)?.error ?? `Upload failed (${xhr.status})`,
+          ),
+        )
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'The upload was interrupted. Check your connection and try again.'))
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}

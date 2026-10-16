@@ -1,6 +1,603 @@
-/** Author side: drafts, files, submit, versions, withdrawal requests. */
-import { Hono } from 'hono'
+/**
+ * Author side: drafts, files, submit, versions, withdrawal requests. Everything here is the
+ * signed-in author's own; anything else is a 404 (see submissions/load.ts).
+ *
+ * State changes go through `canTake()` from src/shared/workflow.ts, and every one is an
+ * `events` row. What the author sees of that log is `timeline()`: their own actions and the
+ * moderators' public messages, never private notes or who the moderator was.
+ */
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { Hono, type Context } from 'hono'
+import { z } from 'zod'
 
-import type { AppEnv } from '../env'
+import * as schema from '~/db/schema'
+import { normalizeOrcid } from '~/shared/orcid'
+import {
+  LANGUAGE_CODES,
+  MAX_SUBJECTS,
+  type MyPreprintRow,
+  type MySubmissionRow,
+  type WithdrawalThread,
+} from '~/shared/submission'
+import { canTake, type SubmissionAction } from '~/shared/workflow'
+
+import { db, type Db } from '../db'
+import type { AppEnv, UserRow } from '../env'
+import { logEvent } from '../events'
+import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
+import { HttpError, now, readBody } from '../http'
+import { requireUser } from '../middleware'
+import { notifyAuthors } from '../notify'
+import {
+  detail,
+  lastDecision,
+  loadOwned,
+  openSubmissionFor,
+  timeline,
+  type SubmissionRow,
+} from '../submissions/load'
+
+const assertion = z.enum(schema.ASSERTION_STATES).nullable()
+const links = z.array(z.url('Each link must be a full URL, starting with https://').max(500)).max(20)
+
+const PatchBody = z.object({
+  title: z.string().max(500).optional(),
+  abstract: z.string().max(10_000).optional(),
+  licenseId: z.string().nullable().optional(),
+  hasCoi: z.boolean().nullable().optional(),
+  coiStatement: z.string().max(5000).nullable().optional(),
+  dataStatus: assertion.optional(),
+  dataLinks: links.optional(),
+  preregStatus: assertion.optional(),
+  preregLinks: links.optional(),
+  materialsStatus: assertion.optional(),
+  materialsLinks: links.optional(),
+  tags: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  language: z.string().optional(),
+  publicationDoi: z.string().max(200).nullable().optional(),
+  changeNote: z.string().max(5000).nullable().optional(),
+})
+
+const AuthorsBody = z.object({
+  authors: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, 'Every author needs a name').max(300),
+        email: z.email('Check the email addresses').max(300).nullable().optional().or(z.literal('')),
+        orcid: z.string().max(60).nullable().optional(),
+        affiliation: z.string().max(300).nullable().optional(),
+      }),
+    )
+    .min(1, 'List at least one author')
+    .max(500),
+})
+
+const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(MAX_SUBJECTS) })
+
+const CreateBody = z.object({ version: z.string().optional() })
+
+const WithdrawalBody = z.object({
+  preprintId: z.string().min(1),
+  reason: z.string().trim().min(10, 'Please explain the reason in a sentence or two').max(5000),
+})
+
+const ReplyBody = z.object({ message: z.string().trim().min(1).max(5000) })
+
+/** `10.1037/xyz`, also accepting a pasted https://doi.org/ link. */
+function normalizeDoi(raw: string | null | undefined): string | null {
+  const v = (raw ?? '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '')
+  if (!v) return null
+  if (!/^10\.\d{4,9}\/\S+$/.test(v)) throw new HttpError(422, 'That publication DOI does not look right, e.g. 10.1037/abc0000123')
+  return v
+}
+
+function requireEditable(row: SubmissionRow) {
+  if (!canTake('edit', row.state)) {
+    throw new HttpError(409, 'This submission can no longer be edited.')
+  }
+}
+
+function hasOrcid(user: UserRow) {
+  return !!user.orcid
+}
+
+async function respond(c: Context<AppEnv>, d: Db, id: string) {
+  const user = c.get('user')
+  const row = await loadOwned(d, id, user.id)
+  return c.json(await detail(d, row, hasOrcid(user)))
+}
+
+/** Move a submission along the state machine, or say why not. */
+async function transition(
+  c: Context<AppEnv>,
+  action: SubmissionAction,
+  kind: string,
+): Promise<Response> {
+  const d = db(c)
+  const user = c.get('user')
+  const row = await loadOwned(d, c.req.param('id') ?? '', user.id)
+  if (!canTake(action, row.state)) {
+    throw new HttpError(409, `This submission is ${row.state.replace('_', ' ')} and can't be ${kind} now.`)
+  }
+
+  const patch: Partial<typeof schema.submissions.$inferInsert> = { updatedAt: now() }
+  if (action === 'submit' || action === 'resubmit') {
+    const full = await detail(d, row, hasOrcid(user))
+    if (full.missing.length) {
+      const orcid = full.missing.find((m) => m.key === 'orcid')
+      throw new HttpError(
+        422,
+        orcid
+          ? 'PsyArXiv needs your ORCID iD before you can submit. Add it to your profile.'
+          : `Before submitting: ${full.missing.map((m) => m.label.toLowerCase()).join('; ')}.`,
+        { missing: full.missing, ...(orcid ? { hint: '/account' } : {}) },
+      )
+    }
+    if (row.preprintId) {
+      const [p] = await d
+        .select()
+        .from(schema.preprints)
+        .where(eq(schema.preprints.id, row.preprintId))
+      if (!p || p.state !== 'published') {
+        throw new HttpError(409, 'The preprint this versions is no longer published.')
+      }
+      patch.version = p.currentVersion + 1
+    } else {
+      patch.version = 1
+    }
+    patch.submittedAt = now()
+    patch.claimedBy = null
+    patch.claimedAt = null
+  }
+  const to = action === 'cancel' ? 'canceled' : 'pending'
+  patch.state = to
+
+  await d.update(schema.submissions).set(patch).where(eq(schema.submissions.id, row.id))
+  await logEvent(d, {
+    entityType: 'submission',
+    entityId: row.id,
+    actorId: user.id,
+    kind,
+    fromState: row.state,
+    toState: to,
+    data: patch.version ? { version: patch.version } : null,
+  })
+
+  if (action === 'submit' || action === 'resubmit') {
+    const title = row.title.trim()
+    const isVersion = !!row.preprintId
+    await notifyAuthors(d, c.env, row.id, {
+      subject: `${action === 'resubmit' ? 'Resubmitted' : 'Received'}: ${title}`,
+      body: [
+        `${user.name} ${action === 'resubmit' ? 'resubmitted' : 'submitted'} "${title}"${isVersion ? ` as version ${patch.version}` : ''} to PsyArXiv, listing you as an author.`,
+        'A volunteer moderator will review it, usually within 24–72 hours. You will hear from us when there is a decision.',
+        'If you did not expect this, reply to this message and let us know.',
+      ].join('\n\n'),
+      link: `/my/${row.id}`,
+      templateName: action === 'resubmit' ? 'author_resubmitted' : 'author_submitted',
+    })
+  }
+  return respond(c, d, row.id)
+}
 
 export const submissionRoutes = new Hono<AppEnv>()
+  .use('*', requireUser)
+
+  // --- Mine -------------------------------------------------------------------
+
+  .get('/', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const subs = await d
+      .select()
+      .from(schema.submissions)
+      .where(eq(schema.submissions.submitterId, user.id))
+      .orderBy(desc(schema.submissions.updatedAt))
+    const submissions: MySubmissionRow[] = []
+    for (const s of subs) {
+      submissions.push({
+        id: s.id,
+        state: s.state,
+        title: s.title,
+        version: s.version,
+        preprintId: s.preprintId,
+        createdAt: s.createdAt,
+        updatedAt: s.updatedAt,
+        submittedAt: s.submittedAt,
+        decidedAt: s.decidedAt,
+        lastMessage: s.state === 'draft' ? null : await lastDecision(d, s.id),
+      })
+    }
+
+    const { results } = await c.env.DB.prepare(
+      `SELECT p.id, p.title, p.state, p.current_version AS currentVersion,
+         p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
+         (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
+         (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
+            AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
+         (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at)
+            FROM withdrawal_requests w WHERE w.preprint_id = p.id
+            ORDER BY w.created_at DESC LIMIT 1) AS withdrawal
+       FROM preprints p WHERE p.submitter_id = ? ORDER BY p.version_posted_at DESC`,
+    )
+      .bind(user.id)
+      .all<Omit<MyPreprintRow, 'withdrawal'> & { withdrawal: string | null }>()
+    const preprints: MyPreprintRow[] = results.map((r) => ({
+      ...r,
+      withdrawal: r.withdrawal ? JSON.parse(r.withdrawal) : null,
+    }))
+    return c.json({ submissions, preprints })
+  })
+
+  // --- Withdrawal requests (before /:id so the paths don't collide) -------------
+
+  .post('/withdrawals', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const body = await readBody(c, WithdrawalBody)
+    const [p] = await d
+      .select()
+      .from(schema.preprints)
+      .where(eq(schema.preprints.id, body.preprintId))
+    if (!p || p.submitterId !== user.id) {
+      throw new HttpError(404, 'No such preprint of yours')
+    }
+    if (p.state !== 'published') throw new HttpError(409, 'This preprint is already withdrawn.')
+    const [open] = await d
+      .select()
+      .from(schema.withdrawalRequests)
+      .where(
+        and(
+          eq(schema.withdrawalRequests.preprintId, p.id),
+          eq(schema.withdrawalRequests.state, 'pending'),
+        ),
+      )
+    if (open) {
+      throw new HttpError(409, 'A withdrawal request for this preprint is already with the moderators.', {
+        requestId: open.id,
+      })
+    }
+    const id = crypto.randomUUID()
+    await d.insert(schema.withdrawalRequests).values({
+      id,
+      preprintId: p.id,
+      requesterId: user.id,
+      reason: body.reason,
+    })
+    await logEvent(d, {
+      entityType: 'withdrawal',
+      entityId: id,
+      actorId: user.id,
+      kind: 'requested',
+      toState: 'pending',
+      publicMessage: body.reason,
+      data: { preprintId: p.id },
+    })
+    await logEvent(d, {
+      entityType: 'preprint',
+      entityId: p.id,
+      actorId: user.id,
+      kind: 'withdrawal_requested',
+      data: { requestId: id },
+    })
+    return c.json({ id }, 201)
+  })
+
+  .get('/withdrawals/:id', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const [w] = await d
+      .select()
+      .from(schema.withdrawalRequests)
+      .where(
+        and(
+          eq(schema.withdrawalRequests.id, c.req.param('id')),
+          eq(schema.withdrawalRequests.requesterId, user.id),
+        ),
+      )
+    if (!w) throw new HttpError(404, 'No such withdrawal request')
+    const [p] = await d
+      .select({ id: schema.preprints.id, title: schema.preprints.title, state: schema.preprints.state })
+      .from(schema.preprints)
+      .where(eq(schema.preprints.id, w.preprintId))
+    const out: WithdrawalThread = {
+      id: w.id,
+      state: w.state,
+      reason: w.reason,
+      createdAt: w.createdAt,
+      decidedAt: w.decidedAt,
+      preprint: p ?? { id: w.preprintId, title: '(unknown preprint)', state: 'published' },
+      thread: await timeline(d, 'withdrawal', w.id, user.id),
+    }
+    return c.json(out)
+  })
+
+  .post('/withdrawals/:id/reply', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const body = await readBody(c, ReplyBody)
+    const [w] = await d
+      .select()
+      .from(schema.withdrawalRequests)
+      .where(
+        and(
+          eq(schema.withdrawalRequests.id, c.req.param('id')),
+          eq(schema.withdrawalRequests.requesterId, user.id),
+        ),
+      )
+    if (!w) throw new HttpError(404, 'No such withdrawal request')
+    await logEvent(d, {
+      entityType: 'withdrawal',
+      entityId: w.id,
+      actorId: user.id,
+      kind: 'author_reply',
+      publicMessage: body.message,
+    })
+    await d
+      .update(schema.withdrawalRequests)
+      .set({ updatedAt: now() })
+      .where(eq(schema.withdrawalRequests.id, w.id))
+    return c.json({ ok: true })
+  })
+
+  // --- Drafts -------------------------------------------------------------------
+
+  .post('/', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const body = await readBody(c, CreateBody)
+    const id = crypto.randomUUID()
+
+    if (body.version) {
+      const [p] = await d.select().from(schema.preprints).where(eq(schema.preprints.id, body.version))
+      if (!p) throw new HttpError(404, 'No such preprint')
+      if (p.source === 'osf' && !p.submitterId) {
+        throw new HttpError(
+          409,
+          'Preprints from OSF are claimed at launch. Until then, new versions of this preprint are made on OSF.',
+        )
+      }
+      if (p.submitterId !== user.id) {
+        throw new HttpError(403, 'Only the submitter of this preprint can submit a new version.')
+      }
+      if (p.state !== 'published') throw new HttpError(409, 'A withdrawn preprint cannot be versioned.')
+      const open = await openSubmissionFor(d, p.id)
+      if (open) {
+        throw new HttpError(409, 'A new version of this preprint is already in progress.', {
+          submissionId: open.id,
+        })
+      }
+
+      await d.insert(schema.submissions).values({
+        id,
+        preprintId: p.id,
+        submitterId: user.id,
+        title: p.title,
+        abstract: p.abstract ?? '',
+        licenseId: p.licenseId,
+        hasCoi: p.hasCoi,
+        coiStatement: p.coiStatement,
+        dataStatus: p.dataStatus,
+        dataLinks: p.dataLinks,
+        preregStatus: p.preregStatus,
+        preregLinks: p.preregLinks,
+        materialsStatus: p.materialsStatus,
+        materialsLinks: p.materialsLinks,
+        tags: p.tags,
+        language: p.language,
+        publicationDoi: p.publicationDoi,
+      })
+      const authors = await d
+        .select({
+          personId: schema.people.id,
+          name: schema.people.name,
+          orcid: schema.people.orcid,
+          userId: schema.people.userId,
+          position: schema.preprintAuthors.position,
+        })
+        .from(schema.preprintAuthors)
+        .innerJoin(schema.people, eq(schema.people.id, schema.preprintAuthors.personId))
+        .where(eq(schema.preprintAuthors.preprintId, p.id))
+        .orderBy(asc(schema.preprintAuthors.position))
+      for (const [i, a] of authors.entries()) {
+        const isMe = a.userId === user.id
+        await d.insert(schema.submissionAuthors).values({
+          submissionId: id,
+          position: i,
+          name: a.name,
+          email: isMe ? user.email : null,
+          orcid: a.orcid ?? (isMe ? user.orcid : null),
+          affiliation: isMe ? user.affiliation : null,
+          userId: a.userId,
+          personId: a.personId,
+        })
+      }
+      const subjects = await d
+        .select({ subjectId: schema.preprintSubjects.subjectId })
+        .from(schema.preprintSubjects)
+        .where(eq(schema.preprintSubjects.preprintId, p.id))
+      for (const s of subjects) {
+        await d.insert(schema.submissionSubjects).values({ submissionId: id, subjectId: s.subjectId })
+      }
+      await logEvent(d, {
+        entityType: 'submission',
+        entityId: id,
+        actorId: user.id,
+        kind: 'version_started',
+        toState: 'draft',
+        data: { preprintId: p.id, fromVersion: p.currentVersion },
+      })
+    } else {
+      await d.insert(schema.submissions).values({ id, submitterId: user.id })
+      await d.insert(schema.submissionAuthors).values({
+        submissionId: id,
+        position: 0,
+        name: user.name,
+        email: user.email,
+        orcid: user.orcid,
+        affiliation: user.affiliation,
+        userId: user.id,
+      })
+      await logEvent(d, {
+        entityType: 'submission',
+        entityId: id,
+        actorId: user.id,
+        kind: 'created',
+        toState: 'draft',
+      })
+    }
+    c.status(201)
+    return respond(c, d, id)
+  })
+
+  .get('/:id', async (c) => respond(c, db(c), c.req.param('id')))
+
+  .get('/:id/timeline', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const row = await loadOwned(d, c.req.param('id'), user.id)
+    return c.json({ timeline: await timeline(d, 'submission', row.id, user.id) })
+  })
+
+  .patch('/:id', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const row = await loadOwned(d, c.req.param('id'), user.id)
+    requireEditable(row)
+    const body = await readBody(c, PatchBody)
+
+    const patch: Partial<typeof schema.submissions.$inferInsert> = { updatedAt: now() }
+    if (body.title !== undefined) patch.title = body.title.replace(/\s+/g, ' ').trim()
+    if (body.abstract !== undefined) patch.abstract = body.abstract.trim()
+    if (body.licenseId !== undefined) {
+      if (body.licenseId) {
+        const [l] = await d.select().from(schema.licenses).where(eq(schema.licenses.id, body.licenseId))
+        if (!l || !l.selectable) throw new HttpError(422, 'Choose CC BY 4.0 or CC0 1.0.')
+      }
+      patch.licenseId = body.licenseId
+    }
+    if (body.hasCoi !== undefined) patch.hasCoi = body.hasCoi
+    if (body.coiStatement !== undefined) patch.coiStatement = body.coiStatement?.trim() || null
+    if (body.dataStatus !== undefined) patch.dataStatus = body.dataStatus
+    if (body.dataLinks !== undefined) patch.dataLinks = body.dataLinks
+    if (body.preregStatus !== undefined) patch.preregStatus = body.preregStatus
+    if (body.preregLinks !== undefined) patch.preregLinks = body.preregLinks
+    if (body.materialsStatus !== undefined) patch.materialsStatus = body.materialsStatus
+    if (body.materialsLinks !== undefined) patch.materialsLinks = body.materialsLinks
+    if (body.tags !== undefined) patch.tags = [...new Set(body.tags)]
+    if (body.language !== undefined) {
+      if (!LANGUAGE_CODES.includes(body.language)) throw new HttpError(422, 'Unknown language')
+      patch.language = body.language
+    }
+    if (body.publicationDoi !== undefined) patch.publicationDoi = normalizeDoi(body.publicationDoi)
+    if (body.changeNote !== undefined) patch.changeNote = body.changeNote?.trim() || null
+
+    await d.update(schema.submissions).set(patch).where(eq(schema.submissions.id, row.id))
+    return respond(c, d, row.id)
+  })
+
+  .put('/:id/authors', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const row = await loadOwned(d, c.req.param('id'), user.id)
+    requireEditable(row)
+    const body = await readBody(c, AuthorsBody)
+
+    const rows = body.authors.map((a, i) => {
+      let orcid: string | null = null
+      if (a.orcid?.trim()) {
+        orcid = normalizeOrcid(a.orcid)
+        if (!orcid) throw new HttpError(422, `The ORCID iD for ${a.name} is not valid.`)
+      }
+      const email = a.email ? a.email.trim().toLowerCase() : null
+      return {
+        submissionId: row.id,
+        position: i,
+        name: a.name.trim(),
+        email,
+        orcid,
+        affiliation: a.affiliation?.trim() || null,
+        userId: email === user.email.toLowerCase() ? user.id : null,
+      }
+    })
+    // Keep catalog person links for authors carried over from the previous version.
+    const previous = await d
+      .select()
+      .from(schema.submissionAuthors)
+      .where(eq(schema.submissionAuthors.submissionId, row.id))
+    const personFor = (name: string, orcid: string | null) =>
+      previous.find((p) => p.personId && ((orcid && p.orcid === orcid) || p.name === name))?.personId ?? null
+
+    await d.delete(schema.submissionAuthors).where(eq(schema.submissionAuthors.submissionId, row.id))
+    for (const r of rows) {
+      await d.insert(schema.submissionAuthors).values({ ...r, personId: personFor(r.name, r.orcid) })
+    }
+    await d.update(schema.submissions).set({ updatedAt: now() }).where(eq(schema.submissions.id, row.id))
+    return respond(c, d, row.id)
+  })
+
+  .put('/:id/subjects', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const row = await loadOwned(d, c.req.param('id'), user.id)
+    requireEditable(row)
+    const { subjectIds } = await readBody(c, SubjectsBody)
+    const ids = [...new Set(subjectIds)]
+    if (ids.length) {
+      const found = await d
+        .select({ id: schema.subjects.id, active: schema.subjects.active })
+        .from(schema.subjects)
+        .where(inArray(schema.subjects.id, ids))
+      const ok = new Set(found.filter((s) => s.active).map((s) => s.id))
+      const bad = ids.filter((i) => !ok.has(i))
+      if (bad.length) throw new HttpError(422, 'One of those subjects is not offered any more.')
+    }
+    await d.delete(schema.submissionSubjects).where(eq(schema.submissionSubjects.submissionId, row.id))
+    for (const subjectId of ids) {
+      await d.insert(schema.submissionSubjects).values({ submissionId: row.id, subjectId })
+    }
+    await d.update(schema.submissions).set({ updatedAt: now() }).where(eq(schema.submissions.id, row.id))
+    return respond(c, d, row.id)
+  })
+
+  .post('/:id/file', async (c) => {
+    const d = db(c)
+    const user = c.get('user')
+    const row = await loadOwned(d, c.req.param('id'), user.id)
+    requireEditable(row)
+
+    const form = await c.req.formData().catch(() => null)
+    const file = form?.get('file')
+    if (!file || typeof file === 'string') throw new HttpError(422, 'Attach the manuscript as `file`.')
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new HttpError(413, `The file is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`)
+    }
+    if (file.size === 0) throw new HttpError(422, 'That file is empty.')
+    const ext = (file.name.split('.').pop() ?? '').toLowerCase()
+    const byExt = Object.entries(ALLOWED_TYPES).find(([, e]) => e === ext)?.[0]
+    const mime = file.type && ALLOWED_TYPES[file.type] ? file.type : byExt
+    if (!mime) {
+      throw new HttpError(415, 'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.')
+    }
+
+    const bytes = await file.arrayBuffer()
+    const { hash, size } = await putFile(c.env, bytes, mime, user.id)
+    const name = file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${ALLOWED_TYPES[mime]}`
+    const replaced = !!row.fileHash
+    await d
+      .update(schema.submissions)
+      .set({ fileHash: hash, fileName: name, fileSize: size, fileMime: mime, updatedAt: now() })
+      .where(eq(schema.submissions.id, row.id))
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: row.id,
+      actorId: user.id,
+      kind: 'file_uploaded',
+      data: { name, size, hash, replaced },
+    })
+    return respond(c, d, row.id)
+  })
+
+  .post('/:id/submit', (c) => transition(c, 'submit', 'submitted'))
+  .post('/:id/resubmit', (c) => transition(c, 'resubmit', 'resubmitted'))
+  .post('/:id/cancel', (c) => transition(c, 'cancel', 'canceled'))

@@ -1,0 +1,185 @@
+/**
+ * My preprints: submissions grouped by what they need from you, and published preprints with
+ * their author actions (new version, request withdrawal).
+ */
+import { FilePlus2, GitBranchPlus, Undo2 } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+
+import { useMine } from '~/components/submit/api'
+import { Empty, ErrorNote, formatDate, Loading, PageHeader, StateBadge } from '~/components/ui'
+import { loginUrl, useAppContext } from '~/lib/context'
+import type { MyPreprintRow, MySubmissionRow } from '~/shared/submission'
+
+const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] }[] = [
+  { title: 'Needs your attention', hint: 'A moderator asked for changes.', states: ['revisions_requested'] },
+  { title: 'Awaiting moderation', hint: 'Usually decided within 24–72 hours.', states: ['pending'] },
+  { title: 'Drafts', hint: 'Only you can see these.', states: ['draft'] },
+  { title: 'Decided', hint: '', states: ['accepted', 'rejected', 'declined', 'canceled'] },
+]
+
+function SubmissionItem({ s }: { s: MySubmissionRow }) {
+  const editable = s.state === 'draft' || s.state === 'revisions_requested'
+  return (
+    <li className="py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link to={editable ? `/submit/${s.id}` : `/my/${s.id}`} className="link font-serif text-lg text-ink no-underline hover:underline">
+          {s.title || 'Untitled submission'}
+        </Link>
+        <StateBadge state={s.state} />
+        {s.version && s.version > 1 ? <span className="badge border-line text-muted">Version {s.version}</span> : null}
+      </div>
+      <div className="mt-1 text-xs text-muted">
+        {s.submittedAt ? `Submitted ${formatDate(s.submittedAt)}` : `Started ${formatDate(s.createdAt)}`}
+        {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
+      </div>
+      {s.lastMessage?.message ? (
+        <p className="mt-2 line-clamp-2 max-w-3xl text-sm text-ink-soft">“{s.lastMessage.message}”</p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {editable ? (
+          <Link to={`/submit/${s.id}`} className="btn btn-primary btn-sm">
+            {s.state === 'revisions_requested' ? 'Revise and resubmit' : 'Continue editing'}
+          </Link>
+        ) : null}
+        <Link to={`/my/${s.id}`} className="btn btn-ghost btn-sm">
+          History
+        </Link>
+        {s.state === 'accepted' && s.preprintId ? (
+          <Link to={`/preprint/${s.preprintId}`} className="btn btn-ghost btn-sm">
+            View preprint
+          </Link>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+function PreprintItem({ p }: { p: MyPreprintRow }) {
+  const pendingWithdrawal = p.withdrawal?.state === 'pending'
+  return (
+    <li className="py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link to={`/preprint/${p.id}`} className="link font-serif text-lg text-ink no-underline hover:underline">
+          {p.title}
+        </Link>
+        {p.state === 'withdrawn' ? (
+          <span className="badge border-accent-400 bg-accent-50 text-accent-700">Withdrawn</span>
+        ) : (
+          <span className="badge border-emerald-300 bg-emerald-50 text-emerald-900">Posted</span>
+        )}
+        <span className="badge border-line text-muted">Version {p.currentVersion}</span>
+      </div>
+      <div className="mt-1 text-xs text-muted">
+        First posted {formatDate(p.firstPostedAt)}
+        {p.currentVersion > 1 ? ` · Version ${p.currentVersion} posted ${formatDate(p.versionPostedAt)}` : ''}
+        {p.doi ? ` · DOI ${p.doi}` : ''}
+      </div>
+      {pendingWithdrawal ? (
+        <p className="mt-2 text-sm text-ink-soft">
+          Withdrawal requested {formatDate(p.withdrawal!.createdAt)}, awaiting a moderator.{' '}
+          <Link to={`/my/withdraw/${p.id}?request=${p.withdrawal!.id}`} className="link">
+            View request
+          </Link>
+        </p>
+      ) : null}
+      {p.state === 'published' ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {p.openSubmissionId ? (
+            <Link to={`/submit/${p.openSubmissionId}`} className="btn btn-secondary btn-sm">
+              <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> New version in progress
+            </Link>
+          ) : (
+            <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
+              <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
+            </Link>
+          )}
+          {!pendingWithdrawal ? (
+            <Link to={`/my/withdraw/${p.id}`} className="btn btn-ghost btn-sm">
+              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> Request withdrawal
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  )
+}
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="card px-5 py-4">
+      <h2 className="text-xl">{title}</h2>
+      {hint ? <p className="text-sm text-muted">{hint}</p> : null}
+      <ul className="divide-y divide-line">{children}</ul>
+    </section>
+  )
+}
+
+export default function MyPreprints() {
+  const { data: ctx } = useAppContext()
+  const mine = useMine()
+
+  if (ctx && !ctx.user) {
+    return (
+      <div className="page max-w-xl py-16">
+        <h1 className="text-3xl">My preprints</h1>
+        <p className="mt-2 text-ink-soft">Sign in to see your submissions and preprints.</p>
+        <a href={loginUrl('/my')} className="btn btn-primary mt-6">
+          Sign in
+        </a>
+      </div>
+    )
+  }
+
+  const subs = mine.data?.submissions ?? []
+  const preprints = mine.data?.preprints ?? []
+
+  return (
+    <div className="page py-10">
+      <PageHeader
+        title="My preprints"
+        subtitle="Your submissions and what's happening with them, and the preprints you've posted."
+        actions={
+          <Link to="/submit/new" className="btn btn-accent">
+            <FilePlus2 className="h-4 w-4" aria-hidden="true" /> New submission
+          </Link>
+        }
+      />
+      {mine.isLoading ? (
+        <Loading />
+      ) : mine.error ? (
+        <ErrorNote error={mine.error} />
+      ) : !subs.length && !preprints.length ? (
+        <Empty title="Nothing here yet">
+          When you submit a preprint it appears here, with every decision on it.{' '}
+          <Link to="/submit" className="link">
+            Start a submission
+          </Link>
+        </Empty>
+      ) : (
+        <div className="space-y-6">
+          {GROUPS.map((g) => {
+            const list = subs.filter((s) => g.states.includes(s.state))
+            return list.length ? (
+              <Section key={g.title} title={g.title} hint={g.hint}>
+                {list.map((s) => (
+                  <SubmissionItem key={s.id} s={s} />
+                ))}
+              </Section>
+            ) : null
+          })}
+          {preprints.length ? (
+            <Section title="Posted preprints" hint="New versions and withdrawals are moderated like submissions.">
+              {preprints.map((p) => (
+                <PreprintItem key={p.id} p={p} />
+              ))}
+            </Section>
+          ) : null}
+          <p className="text-xs text-muted">
+            Preprints you posted on OSF will appear here once they are claimed after the move to the new platform.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
