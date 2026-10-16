@@ -1,3 +1,78 @@
 # PsyArXiv
 
-Client project for **sips**. See `conventions/stack.md` in kf-meta for architecture.
+The new platform for [PsyArXiv](https://psyarxiv.com), the preprint server run by the Society
+for the Improvement of Psychological Science (SIPS), built by Knowledge Futures. One
+Cloudflare Worker serves the public catalog, search, the public API, submission, moderation
+and withdrawal.
+
+- **Prototype:** https://next.psyarxiv.org (not indexed; PsyArXiv's live home is still OSF)
+- **Later:** https://www.psyarxiv.org at cutover
+- Plan and status: `_meta/planning/sips/psyarxiv/_open.md`
+
+## How it fits together
+
+| Piece | Where |
+|---|---|
+| Worker (Hono): API, auth, files, citation meta | `src/worker/` |
+| Catalog + workflow store | D1 `sips-psyarxiv` (`src/db/schema.ts`) |
+| Full-text search | FTS5 table `preprints_fts` (`src/db/migrations/0001_fts.sql`) |
+| Manuscripts, bulk dumps | R2 `sips-psyarxiv-files` |
+| Sign-in | KF console OIDC, client `sips_psyarxiv` |
+| Email | Workers `send_email` from `notify.knowledgefutures.org` (logged only, for now) |
+| Site | React SPA in `src/`, served as static assets |
+
+The catalog is seeded from the OSF snapshot the demo used (`tools/import/`): 53,074 preprints
+(accepted and withdrawn; latest version of each), 83,679 contributors, the subject taxonomy.
+The full OSF scrape (every version, account ages, private moderation data once we have the
+role) replaces it before launch.
+
+### Roles
+
+`author` (anyone signed in) < `moderator` < `admin`. `BOOTSTRAP_ADMIN_EMAILS` promotes listed
+addresses on sign-in; everyone else is added by an admin under **Admin → People** by email,
+and the row is adopted the first time that person signs in.
+
+### The public API
+
+`/api/v1` — read-only, anonymous, CORS-open, documented at `/api` and described by
+`/api/v1/openapi.json`. The site reads the catalog through the same endpoints. Search syntax:
+`/help/search`. Exports: `format=ris|bibtex|csv|jsonl` (≤1,000 per request). Bulk: yearly
+gzipped JSON Lines at `/api/v1/dumps`, rebuilt from **Admin → Data**.
+
+## Run locally
+
+```bash
+pnpm install
+cp .dev.vars.example .dev.vars          # fill SESSION_SECRET (openssl rand -hex 32)
+pnpm db:migrate:local
+pnpm import:build                       # reads ~/Dropbox/kf/code/sips/demo-psyarxiv/public/data
+pnpm import:local
+pnpm dev                                # http://localhost:4770, sign in at /login
+```
+
+`DEV_LOGIN=1` lets `/login` sign in as any address locally (refused unless APP_URL is
+localhost). Use `@example.org` addresses for test authors; they are never mailed.
+
+## Deploying
+
+Production only, with wrangler. One-time setup (done for next.psyarxiv.org):
+
+```bash
+wrangler d1 create sips-psyarxiv           # id in wrangler.jsonc
+wrangler r2 bucket create sips-psyarxiv-files
+pnpm db:migrate:remote
+pnpm import:build && pnpm import:remote
+wrangler secret put SESSION_SECRET
+wrangler secret put OIDC_CLIENT_SECRET
+```
+
+Then `pnpm deploy`. New migrations: `pnpm db:migrate:remote` before deploying code that needs
+them. After an import, rebuild the bulk files from Admin → Data.
+
+The custom domain `next.psyarxiv.org` is declared in `wrangler.jsonc` (`routes`); the
+`psyarxiv.org` zone is in KF's Cloudflare account. The KF console client `sips_psyarxiv`
+lists `https://next.psyarxiv.org/auth/callback`, `https://www.psyarxiv.org/auth/callback` and
+`http://localhost:4770/auth/callback`.
+
+Before cutover: `APP_URL` → `https://www.psyarxiv.org`, `INDEXING` → `on`, add the www custom
+domain, decide `EMAIL_TRANSPORT=cloudflare`.
