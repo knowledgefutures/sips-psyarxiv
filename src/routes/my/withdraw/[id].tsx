@@ -80,7 +80,10 @@ export default function RequestWithdrawal() {
     setBusy(true)
     setError(null)
     try {
-      await api(`/api/submissions/withdrawals/${requestId}/reply`, { method: 'POST', body: { message: reply } })
+      await api(`/api/submissions/withdrawals/${requestId}/reply`, {
+        method: 'POST',
+        body: { message: reply },
+      })
       setReply('')
       await qc.invalidateQueries({ queryKey: ['withdrawal', requestId] })
     } catch (err) {
@@ -98,7 +101,7 @@ export default function RequestWithdrawal() {
         </Link>
       </div>
       <h1 className="text-3xl">Withdraw a preprint</h1>
-      <p className="mt-2 text-ink-soft">
+      <p className="text-ink-soft mt-2">
         <Link to={`/preprint/${preprint.id}`} className="link font-medium">
           {preprint.title}
         </Link>{' '}
@@ -109,7 +112,7 @@ export default function RequestWithdrawal() {
         <section className="card mt-6 p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-xl">Your request</h2>
-            <span className="text-sm text-muted">
+            <span className="text-muted text-sm">
               {STATE_TEXT[w.state]} · requested {formatDate(w.createdAt)}
             </span>
           </div>
@@ -117,12 +120,23 @@ export default function RequestWithdrawal() {
             <Timeline entries={w.thread} of="withdrawal" />
           </div>
           {w.state === 'pending' ? (
-            <div className="mt-5 border-t border-line pt-4">
+            <div className="border-line mt-5 border-t pt-4">
               <label htmlFor="reply" className="label">
                 Add to your request
               </label>
-              <textarea id="reply" rows={3} className="input" value={reply} onChange={(e) => setReply(e.target.value)} />
-              <button type="button" className="btn btn-secondary mt-2" disabled={!reply.trim() || busy} onClick={sendReply}>
+              <textarea
+                id="reply"
+                rows={3}
+                className="input"
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary mt-2"
+                disabled={!reply.trim() || busy}
+                onClick={sendReply}
+              >
                 Send
               </button>
             </div>
@@ -132,13 +146,13 @@ export default function RequestWithdrawal() {
 
       {canRequest ? (
         <section className="mt-6 space-y-4">
-          <div className="card flex gap-3 p-4 text-sm text-ink-soft">
-            <Info className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" aria-hidden="true" />
+          <div className="card text-ink-soft flex gap-3 p-4 text-sm">
+            <Info className="text-brand-600 mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div className="space-y-2">
               <p>
-                <strong className="text-ink">Withdrawal is permanent and public.</strong> The preprint is replaced by a
-                notice giving the title, authors and a short reason. Its DOI keeps resolving to that notice, and the file is
-                no longer available to readers.
+                <strong className="text-ink">Withdrawal is permanent and public.</strong> The
+                preprint is replaced by a notice giving the title, authors and a short reason. Its
+                DOI keeps resolving to that notice, and the file is no longer available to readers.
               </p>
               <p>
                 A moderator reviews each request. If you only need to fix something, a{' '}
@@ -151,7 +165,10 @@ export default function RequestWithdrawal() {
           </div>
           <div>
             <label htmlFor="reason" className="label">
-              Why do you want to withdraw it?<span className="ml-1 text-accent-600" aria-hidden="true">*</span>
+              Why do you want to withdraw it?
+              <span className="text-accent-600 ml-1" aria-hidden="true">
+                *
+              </span>
             </label>
             <textarea
               id="reason"
@@ -165,14 +182,19 @@ export default function RequestWithdrawal() {
               For the moderators. The public notice uses a short, general reason.
             </p>
           </div>
-          <button type="button" className="btn btn-danger" disabled={reason.trim().length < 10 || busy} onClick={submit}>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={reason.trim().length < 10 || busy}
+            onClick={submit}
+          >
             {busy ? 'Sending…' : 'Request withdrawal'}
           </button>
         </section>
       ) : null}
 
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-accent-700">
+        <p role="alert" className="text-accent-700 mt-3 text-sm">
           {error}
         </p>
       ) : null}

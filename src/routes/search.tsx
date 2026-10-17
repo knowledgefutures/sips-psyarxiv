@@ -6,12 +6,20 @@
  * Results and facets are separate requests: facets over a broad query take longer, and the
  * results should not wait for them.
  */
-import { Check, Copy, Download, HelpCircle, Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react'
+import {
+  Check,
+  Copy,
+  Download,
+  HelpCircle,
+  Search as SearchIcon,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { FacetSidebar } from '~/components/public/Facets'
 import { Pagination } from '~/components/public/bits'
+import { FacetSidebar } from '~/components/public/Facets'
 import { PreprintCard, PreprintListSkeleton } from '~/components/public/PreprintCard'
 import { SEARCH_IN, scopeQuery, type SearchIn } from '~/components/public/searchQuery'
 import { apiQuery, formatNumber, useFacets, useSearch, useSubjects } from '~/lib/catalog'
@@ -44,7 +52,8 @@ function useScopedParams(params: URLSearchParams): URLSearchParams {
 function ExportMenu({ query, total }: { query: URLSearchParams; total: number }) {
   const [copied, setCopied] = useState(false)
   const ref = useRef<HTMLDetailsElement>(null)
-  const link = (format: string) => `/api/v1/preprints?${apiQuery(query, { format, per_page: '1000', page: '1' })}`
+  const link = (format: string) =>
+    `/api/v1/preprints?${apiQuery(query, { format, per_page: '1000', page: '1' })}`
   const apiUrl = `${window.location.origin}/api/v1/preprints?${apiQuery(query)}`
   const formats: [string, string, string][] = [
     ['ris', 'RIS', 'EndNote, Zotero, Covidence, Rayyan'],
@@ -58,7 +67,7 @@ function ExportMenu({ query, total }: { query: URLSearchParams; total: number })
         <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export
       </summary>
       <div className="card absolute right-0 z-30 mt-2 w-72 p-2 text-sm shadow-lg">
-        <p className="px-2 pt-1 pb-2 text-xs text-muted">
+        <p className="text-muted px-2 pt-1 pb-2 text-xs">
           {total > 1000
             ? `Exports the first 1,000 of ${formatNumber(total)} results, in the current order. For everything, use the API or the bulk files.`
             : `Exports all ${formatNumber(total)} results.`}
@@ -68,26 +77,30 @@ function ExportMenu({ query, total }: { query: URLSearchParams; total: number })
             key={f}
             href={link(f)}
             download
-            className="flex items-baseline justify-between gap-2 rounded px-2 py-1.5 text-ink no-underline hover:bg-brand-50"
+            className="text-ink hover:bg-brand-50 flex items-baseline justify-between gap-2 rounded px-2 py-1.5 no-underline"
           >
             <span className="font-medium">{label}</span>
-            <span className="text-xs text-muted">{hint}</span>
+            <span className="text-muted text-xs">{hint}</span>
           </a>
         ))}
-        <div className="my-1 border-t border-line" />
+        <div className="border-line my-1 border-t" />
         <button
           type="button"
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-brand-50"
+          className="hover:bg-brand-50 flex w-full items-center gap-2 rounded px-2 py-1.5 text-left"
           onClick={async () => {
             await navigator.clipboard.writeText(apiUrl)
             setCopied(true)
             setTimeout(() => setCopied(false), 2000)
           }}
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-700" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
           <span>{copied ? 'API URL copied' : 'Copy API URL for this search'}</span>
         </button>
-        <Link to="/api" className="block px-2 py-1 text-xs text-brand-600 hover:underline">
+        <Link to="/api" className="text-brand-600 block px-2 py-1 text-xs hover:underline">
           About the API
         </Link>
       </div>
@@ -144,11 +157,22 @@ export default function SearchPage() {
   const subjectName = (id: string) => subjects.data?.find((s) => s.id === id)?.name ?? id
   const chips: { label: string; clear: () => void }[] = []
   for (const s of params.getAll('subject').flatMap((x) => x.split(',')))
-    chips.push({ label: subjectName(s), clear: () => set('subject', params.getAll('subject').filter((x) => x !== s)) })
+    chips.push({
+      label: subjectName(s),
+      clear: () =>
+        set(
+          'subject',
+          params.getAll('subject').filter((x) => x !== s),
+        ),
+    })
   for (const l of params.getAll('license').flatMap((x) => x.split(',')))
     chips.push({
       label: facets.data?.licenses.find((x) => x.id === l)?.name ?? 'License',
-      clear: () => set('license', params.getAll('license').filter((x) => x !== l)),
+      clear: () =>
+        set(
+          'license',
+          params.getAll('license').filter((x) => x !== l),
+        ),
     })
   const yf = params.get('year_from')
   const yt = params.get('year_to')
@@ -163,9 +187,12 @@ export default function SearchPage() {
         setParams(next)
       },
     })
-  if (params.get('has_data')) chips.push({ label: 'Has open data', clear: () => set('has_data', null) })
-  if (params.get('has_prereg')) chips.push({ label: 'Preregistered', clear: () => set('has_prereg', null) })
-  if (params.get('state') === 'all') chips.push({ label: 'Including withdrawn', clear: () => set('state', null) })
+  if (params.get('has_data'))
+    chips.push({ label: 'Has open data', clear: () => set('has_data', null) })
+  if (params.get('has_prereg'))
+    chips.push({ label: 'Preregistered', clear: () => set('has_prereg', null) })
+  if (params.get('state') === 'all')
+    chips.push({ label: 'Including withdrawn', clear: () => set('state', null) })
 
   const err = results.error
   const data = results.data
@@ -192,7 +219,10 @@ export default function SearchPage() {
             ))}
           </select>
           <div className="relative flex-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+            <SearchIcon
+              className="text-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+              aria-hidden="true"
+            />
             <label htmlFor="q" className="sr-only">
               Search query
             </label>
@@ -210,8 +240,11 @@ export default function SearchPage() {
             Search
           </button>
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          <Link to="/help/search" className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline">
+        <div className="text-muted mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <Link
+            to="/help/search"
+            className="text-brand-600 inline-flex items-center gap-1 font-medium hover:underline"
+          >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" /> Search syntax
           </Link>
           <span>AND · OR · NOT · "exact phrase" · truncat* · ti: ab: au: kw: su:</span>
@@ -230,7 +263,7 @@ export default function SearchPage() {
                   next.delete('page')
                   setParams(next)
                 }}
-                className="rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-ink-soft hover:border-brand-300 hover:text-ink"
+                className="border-line bg-paper text-ink-soft hover:border-brand-300 hover:text-ink rounded-full border px-2 py-0.5 font-mono"
               >
                 {ex}
               </button>
@@ -240,7 +273,10 @@ export default function SearchPage() {
       </form>
 
       {err ? (
-        <div role="alert" className="mt-4 rounded-md border border-accent-400 bg-accent-50 px-4 py-3 text-sm text-accent-700">
+        <div
+          role="alert"
+          className="border-accent-400 bg-accent-50 text-accent-700 mt-4 rounded-md border px-4 py-3 text-sm"
+        >
           <strong className="font-semibold">That search couldn't be read.</strong> {err.message}{' '}
           <Link to="/help/search" className="underline">
             See the syntax
@@ -257,22 +293,38 @@ export default function SearchPage() {
             aria-expanded={filtersOpen}
             onClick={() => setFiltersOpen((o) => !o)}
           >
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> {filtersOpen ? 'Hide filters' : 'Filters'}
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{' '}
+            {filtersOpen ? 'Hide filters' : 'Filters'}
           </button>
           <div className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
-            <FacetSidebar facets={facets.data} loading={facets.isFetching} params={params} set={set} />
+            <FacetSidebar
+              facets={facets.data}
+              loading={facets.isFetching}
+              params={params}
+              set={set}
+            />
           </div>
         </aside>
 
         <section aria-labelledby="results-heading" aria-busy={results.isFetching}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="results-heading" className="font-sans text-base font-semibold" aria-live="polite">
-              {data ? `${formatNumber(data.total)} ${data.total === 1 ? 'preprint' : 'preprints'}` : 'Searching…'}
+            <h2
+              id="results-heading"
+              className="font-sans text-base font-semibold"
+              aria-live="polite"
+            >
+              {data
+                ? `${formatNumber(data.total)} ${data.total === 1 ? 'preprint' : 'preprints'}`
+                : 'Searching…'}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-sm text-muted">
+              <label className="text-muted flex items-center gap-1.5 text-sm">
                 Sort
-                <select value={sort} onChange={(e) => set('sort', e.target.value)} className="input w-auto py-1 text-sm">
+                <select
+                  value={sort}
+                  onChange={(e) => set('sort', e.target.value)}
+                  className="input w-auto py-1 text-sm"
+                >
                   {Object.entries(SORT_LABELS)
                     .filter(([k]) => k !== 'relevance' || params.get('q'))
                     .map(([k, v]) => (
@@ -282,9 +334,13 @@ export default function SearchPage() {
                     ))}
                 </select>
               </label>
-              <label className="flex items-center gap-1.5 text-sm text-muted">
+              <label className="text-muted flex items-center gap-1.5 text-sm">
                 Show
-                <select value={perPage} onChange={(e) => set('per_page', e.target.value)} className="input w-auto py-1 text-sm">
+                <select
+                  value={perPage}
+                  onChange={(e) => set('per_page', e.target.value)}
+                  className="input w-auto py-1 text-sm"
+                >
                   {[20, 50, 100].map((n) => (
                     <option key={n} value={n}>
                       {n}
@@ -297,9 +353,14 @@ export default function SearchPage() {
           </div>
 
           {data?.interpreted ? (
-            <p className="mb-3 text-xs text-muted">
-              Searched as <code className="rounded bg-brand-50 px-1 py-0.5 font-mono text-ink-soft">{data.interpreted}</code>
-              {sort === 'relevance' ? ' · ranked by relevance (title and authors weigh most)' : null}
+            <p className="text-muted mb-3 text-xs">
+              Searched as{' '}
+              <code className="bg-brand-50 text-ink-soft rounded px-1 py-0.5 font-mono">
+                {data.interpreted}
+              </code>
+              {sort === 'relevance'
+                ? ' · ranked by relevance (title and authors weigh most)'
+                : null}
             </p>
           ) : null}
 
@@ -318,7 +379,7 @@ export default function SearchPage() {
               ))}
               <button
                 type="button"
-                className="text-xs text-muted underline hover:text-ink"
+                className="text-muted hover:text-ink text-xs underline"
                 onClick={() => {
                   const next = new URLSearchParams()
                   if (params.get('q')) next.set('q', params.get('q')!)
@@ -331,21 +392,30 @@ export default function SearchPage() {
             </div>
           ) : null}
 
-          <div className={`card px-5 py-5 transition-opacity ${results.isFetching && data ? 'opacity-60' : ''}`}>
+          <div
+            className={`card px-5 py-5 transition-opacity ${results.isFetching && data ? 'opacity-60' : ''}`}
+          >
             {!data && results.isLoading ? <PreprintListSkeleton /> : null}
             {data && data.results.length === 0 ? (
               <div className="py-10 text-center">
                 <p className="font-medium">No preprints match.</p>
-                <p className="mt-1 text-sm text-muted">
+                <p className="text-muted mt-1 text-sm">
                   Try fewer words, truncation (memor*), OR between synonyms, or removing a filter.
                 </p>
               </div>
             ) : null}
-            {data?.results.map((p) => <PreprintCard key={p.id} p={p} />)}
+            {data?.results.map((p) => (
+              <PreprintCard key={p.id} p={p} />
+            ))}
           </div>
 
           {data ? (
-            <Pagination page={page} perPage={data.perPage} total={data.total} onPage={(p) => set('page', String(p))} />
+            <Pagination
+              page={page}
+              perPage={data.perPage}
+              total={data.total}
+              onPage={(p) => set('page', String(p))}
+            />
           ) : null}
         </section>
       </div>

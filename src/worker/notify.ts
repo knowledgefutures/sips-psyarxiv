@@ -28,9 +28,7 @@ function render(env: WorkerEnv, n: Notice): string {
     .split(/\n{2,}/)
     .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
     .join('\n')
-  const link = n.link
-    ? `<p><a href="${env.APP_URL}${n.link}">${env.APP_URL}${n.link}</a></p>`
-    : ''
+  const link = n.link ? `<p><a href="${env.APP_URL}${n.link}">${env.APP_URL}${n.link}</a></p>` : ''
   return `${paras}\n${link}\n<p style="color:#666;font-size:12px">PsyArXiv · the preprint server for the psychological sciences</p>`
 }
 

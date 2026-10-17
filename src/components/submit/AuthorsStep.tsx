@@ -95,17 +95,37 @@ export function AuthorsStep({
         {list.map((a, i) => (
           <li key={i} className="card p-4">
             <div className="mb-3 flex items-center gap-2">
-              <span className="text-sm font-semibold text-ink">Author {i + 1}</span>
-              {a.userId ? <span className="badge border-brand-200 bg-brand-50 text-brand-700">You</span> : null}
+              <span className="text-ink text-sm font-semibold">Author {i + 1}</span>
+              {a.userId ? (
+                <span className="badge border-brand-200 bg-brand-50 text-brand-700">You</span>
+              ) : null}
               {editable ? (
                 <div className="ml-auto flex gap-1">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move author ${i + 1} up`}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => move(i, -1)}
+                    disabled={i === 0}
+                    aria-label={`Move author ${i + 1} up`}
+                  >
                     <ArrowUp className="h-3.5 w-3.5" />
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={`Move author ${i + 1} down`}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => move(i, 1)}
+                    disabled={i === list.length - 1}
+                    aria-label={`Move author ${i + 1} down`}
+                  >
                     <ArrowDown className="h-3.5 w-3.5" />
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => update(list.filter((_, j) => j !== i))} disabled={list.length === 1} aria-label={`Remove author ${i + 1}`}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => update(list.filter((_, j) => j !== i))}
+                    disabled={list.length === 1}
+                    aria-label={`Remove author ${i + 1}`}
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -126,7 +146,11 @@ export function AuthorsStep({
                   <div key={field}>
                     <label htmlFor={id} className="label text-xs">
                       {label}
-                      {field === 'name' ? <span className="ml-1 text-accent-600" aria-hidden="true">*</span> : null}
+                      {field === 'name' ? (
+                        <span className="text-accent-600 ml-1" aria-hidden="true">
+                          *
+                        </span>
+                      ) : null}
                     </label>
                     <input
                       id={id}
@@ -138,7 +162,9 @@ export function AuthorsStep({
                       aria-invalid={bad}
                       onChange={(e) => edit(i, field, e.target.value)}
                     />
-                    {bad ? <p className="hint text-accent-700">This ORCID iD doesn't check out.</p> : null}
+                    {bad ? (
+                      <p className="hint text-accent-700">This ORCID iD doesn't check out.</p>
+                    ) : null}
                   </div>
                 )
               })}
@@ -149,10 +175,18 @@ export function AuthorsStep({
 
       {editable ? (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn btn-secondary" onClick={() => update([...list, blank()])}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => update([...list, blank()])}
+          >
             <Plus className="h-4 w-4" /> Add an author
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => setBulk(bulk == null ? '' : null)}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setBulk(bulk == null ? '' : null)}
+          >
             <Users className="h-4 w-4" /> Paste a list
           </button>
           <button
@@ -166,7 +200,7 @@ export function AuthorsStep({
         </div>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-2 text-sm text-accent-700">
+        <p role="alert" className="text-accent-700 mt-2 text-sm">
           {error}
         </p>
       ) : null}
@@ -177,20 +211,22 @@ export function AuthorsStep({
             Paste authors, one per line
           </label>
           <p className="hint mb-2">
-            Name, email, ORCID, affiliation — separated by commas or tabs (a spreadsheet copy works).
-            Only the name is required.
+            Name, email, ORCID, affiliation — separated by commas or tabs (a spreadsheet copy
+            works). Only the name is required.
           </p>
           <textarea
             id="bulk-authors"
             rows={6}
             className="input font-mono text-sm"
             value={bulk}
-            placeholder={'Jane Smith, jane@uni.edu, 0000-0002-1825-0097, University of Somewhere\nRaj Patel, raj@inst.org'}
+            placeholder={
+              'Jane Smith, jane@uni.edu, 0000-0002-1825-0097, University of Somewhere\nRaj Patel, raj@inst.org'
+            }
             onChange={(e) => setBulk(e.target.value)}
           />
           {preview.length ? (
             <div className="mt-3">
-              <div className="text-sm font-medium text-ink">
+              <div className="text-ink text-sm font-medium">
                 {preview.length} author{preview.length === 1 ? '' : 's'} to add
               </div>
               <table className="mt-2 w-full text-left text-xs">
@@ -204,7 +240,7 @@ export function AuthorsStep({
                 </thead>
                 <tbody>
                   {preview.slice(0, 50).map((a, i) => (
-                    <tr key={i} className="border-t border-line">
+                    <tr key={i} className="border-line border-t">
                       <td className="py-1 pr-2">{a.name}</td>
                       <td className="py-1 pr-2">{a.email || '—'}</td>
                       <td className="py-1 pr-2">{a.orcid || '—'}</td>
@@ -225,7 +261,11 @@ export function AuthorsStep({
                 >
                   Add to the list
                 </button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBulk(null)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setBulk(null)}
+                >
                   Cancel
                 </button>
               </div>

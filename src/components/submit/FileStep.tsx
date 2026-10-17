@@ -33,7 +33,9 @@ export function FileStep({
     setError(null)
     const ext = (file.name.split('.').pop() ?? '').toLowerCase()
     if (!OK_EXT.includes(ext)) {
-      setError('Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.')
+      setError(
+        'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.',
+      )
       return
     }
     if (file.size > MAX) {
@@ -79,11 +81,13 @@ export function FileStep({
             over ? 'border-brand-500 bg-brand-50' : 'border-line bg-surface'
           }`}
         >
-          <UploadCloud className="h-8 w-8 text-brand-500" aria-hidden="true" />
-          <p className="mt-2 font-medium text-ink">
+          <UploadCloud className="text-brand-500 h-8 w-8" aria-hidden="true" />
+          <p className="text-ink mt-2 font-medium">
             {sub.file ? 'Drop a file here to replace it' : 'Drop your manuscript here'}
           </p>
-          <p className="text-sm text-muted">PDF, Word, OpenDocument, Markdown or text · up to 50 MB</p>
+          <p className="text-muted text-sm">
+            PDF, Word, OpenDocument, Markdown or text · up to 50 MB
+          </p>
           <button
             type="button"
             className="btn btn-secondary mt-4"
@@ -106,20 +110,20 @@ export function FileStep({
           />
           {progress != null ? (
             <div className="mt-4 w-full max-w-xs" role="status" aria-live="polite">
-              <div className="h-2 overflow-hidden rounded-full bg-brand-100">
+              <div className="bg-brand-100 h-2 overflow-hidden rounded-full">
                 <div
-                  className="h-full bg-brand-600 transition-all"
+                  className="bg-brand-600 h-full transition-all"
                   style={{ width: `${Math.round(progress * 100)}%` }}
                 />
               </div>
-              <p className="mt-1 text-xs text-muted">Uploading… {Math.round(progress * 100)}%</p>
+              <p className="text-muted mt-1 text-xs">Uploading… {Math.round(progress * 100)}%</p>
             </div>
           ) : null}
         </div>
       ) : null}
 
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-accent-700">
+        <p role="alert" className="text-accent-700 mt-3 text-sm">
           {error}
         </p>
       ) : null}
@@ -127,8 +131,8 @@ export function FileStep({
       {sub.file ? (
         <div className="mt-6">
           <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-            <FileText className="h-4 w-4 text-brand-600" aria-hidden="true" />
-            <span className="font-medium text-ink">{sub.file.name}</span>
+            <FileText className="text-brand-600 h-4 w-4" aria-hidden="true" />
+            <span className="text-ink font-medium">{sub.file.name}</span>
             <span className="text-muted">· {formatBytes(sub.file.size)}</span>
             <a href={sub.file.url} target="_blank" rel="noreferrer" className="link ml-auto">
               Open in a new tab
@@ -138,10 +142,10 @@ export function FileStep({
             <iframe
               title={`Preview of ${sub.file.name}`}
               src={sub.file.url}
-              className="h-[70vh] w-full rounded-[var(--radius-card)] border border-line bg-surface"
+              className="border-line bg-surface h-[70vh] w-full rounded-[var(--radius-card)] border"
             />
           ) : (
-            <div className="card px-4 py-6 text-sm text-ink-soft">
+            <div className="card text-ink-soft px-4 py-6 text-sm">
               Word and OpenDocument files are converted for reading when the preprint is posted.
               Open the file to check it is the right one before you continue.
             </div>

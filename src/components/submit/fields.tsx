@@ -54,14 +54,18 @@ export function TextField({
     <div>
       <label htmlFor={id} className="label">
         {label}
-        {required ? <span className="ml-1 text-accent-600" aria-hidden="true">*</span> : null}
+        {required ? (
+          <span className="text-accent-600 ml-1" aria-hidden="true">
+            *
+          </span>
+        ) : null}
       </label>
       {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
       {hint || maxLength ? (
         <div id={`${id}-hint`} className="hint flex justify-between gap-4">
           <span>{hint}</span>
           {maxLength ? (
-            <span className={draft.length > maxLength ? 'font-semibold text-accent-700' : ''}>
+            <span className={draft.length > maxLength ? 'text-accent-700 font-semibold' : ''}>
               {draft.length.toLocaleString()} / {maxLength.toLocaleString()}
             </span>
           ) : null}
@@ -95,7 +99,9 @@ export function Choice<T extends string>({
     <fieldset>
       <legend className="label">
         {legend}
-        <span className="ml-1 text-accent-600" aria-hidden="true">*</span>
+        <span className="text-accent-600 ml-1" aria-hidden="true">
+          *
+        </span>
       </legend>
       {hint ? <p className="hint mb-2">{hint}</p> : null}
       <div className="grid gap-2 sm:grid-cols-3">
@@ -105,7 +111,9 @@ export function Choice<T extends string>({
             <label
               key={o.value}
               className={`flex cursor-pointer items-start gap-2 rounded-[var(--radius-button)] border px-3 py-2 text-sm transition ${
-                checked ? 'border-brand-500 bg-brand-50' : 'border-line bg-surface hover:border-brand-300'
+                checked
+                  ? 'border-brand-500 bg-brand-50'
+                  : 'border-line bg-surface hover:border-brand-300'
               } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
             >
               <input
@@ -118,8 +126,10 @@ export function Choice<T extends string>({
                 className="mt-0.5 accent-[var(--brand)]"
               />
               <span>
-                <span className="font-medium text-ink">{o.label}</span>
-                {o.description ? <span className="block text-xs text-muted">{o.description}</span> : null}
+                <span className="text-ink font-medium">{o.label}</span>
+                {o.description ? (
+                  <span className="text-muted block text-xs">{o.description}</span>
+                ) : null}
               </span>
             </label>
           )
@@ -221,7 +231,7 @@ export function StepIntro({ title, children }: { title: string; children?: React
   return (
     <div className="mb-5">
       <h2 className="text-2xl">{title}</h2>
-      {children ? <p className="mt-1 text-sm text-ink-soft">{children}</p> : null}
+      {children ? <p className="text-ink-soft mt-1 text-sm">{children}</p> : null}
     </div>
   )
 }

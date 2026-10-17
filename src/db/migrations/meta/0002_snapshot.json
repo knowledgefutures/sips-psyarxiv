@@ -88,9 +88,7 @@
       "indexes": {
         "email_log_sent_idx": {
           "name": "email_log_sent_idx",
-          "columns": [
-            "sent_at"
-          ],
+          "columns": ["sent_at"],
           "isUnique": false
         }
       },
@@ -184,11 +182,7 @@
       "indexes": {
         "events_entity_idx": {
           "name": "events_entity_idx",
-          "columns": [
-            "entity_type",
-            "entity_id",
-            "created_at"
-          ],
+          "columns": ["entity_type", "entity_id", "created_at"],
           "isUnique": false
         }
       },
@@ -476,16 +470,12 @@
       "indexes": {
         "people_orcid_idx": {
           "name": "people_orcid_idx",
-          "columns": [
-            "orcid"
-          ],
+          "columns": ["orcid"],
           "isUnique": false
         },
         "people_user_idx": {
           "name": "people_user_idx",
-          "columns": [
-            "user_id"
-          ],
+          "columns": ["user_id"],
           "isUnique": false
         }
       },
@@ -522,19 +512,14 @@
       "indexes": {
         "preprint_authors_person_idx": {
           "name": "preprint_authors_person_idx",
-          "columns": [
-            "person_id"
-          ],
+          "columns": ["person_id"],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "preprint_authors_preprint_id_position_pk": {
-          "columns": [
-            "preprint_id",
-            "position"
-          ],
+          "columns": ["preprint_id", "position"],
           "name": "preprint_authors_preprint_id_position_pk"
         }
       },
@@ -562,19 +547,14 @@
       "indexes": {
         "preprint_subjects_subject_idx": {
           "name": "preprint_subjects_subject_idx",
-          "columns": [
-            "subject_id"
-          ],
+          "columns": ["subject_id"],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "preprint_subjects_preprint_id_subject_id_pk": {
-          "columns": [
-            "preprint_id",
-            "subject_id"
-          ],
+          "columns": ["preprint_id", "subject_id"],
           "name": "preprint_subjects_preprint_id_subject_id_pk"
         }
       },
@@ -689,10 +669,7 @@
       "indexes": {
         "preprint_versions_preprint_idx": {
           "name": "preprint_versions_preprint_idx",
-          "columns": [
-            "preprint_id",
-            "version"
-          ],
+          "columns": ["preprint_id", "version"],
           "isUnique": false
         }
       },
@@ -936,37 +913,27 @@
       "indexes": {
         "preprints_seq_unique": {
           "name": "preprints_seq_unique",
-          "columns": [
-            "seq"
-          ],
+          "columns": ["seq"],
           "isUnique": true
         },
         "preprints_first_posted_idx": {
           "name": "preprints_first_posted_idx",
-          "columns": [
-            "first_posted_at"
-          ],
+          "columns": ["first_posted_at"],
           "isUnique": false
         },
         "preprints_state_idx": {
           "name": "preprints_state_idx",
-          "columns": [
-            "state"
-          ],
+          "columns": ["state"],
           "isUnique": false
         },
         "preprints_license_idx": {
           "name": "preprints_license_idx",
-          "columns": [
-            "license_id"
-          ],
+          "columns": ["license_id"],
           "isUnique": false
         },
         "preprints_submitter_idx": {
           "name": "preprints_submitter_idx",
-          "columns": [
-            "submitter_id"
-          ],
+          "columns": ["submitter_id"],
           "isUnique": false
         }
       },
@@ -1027,9 +994,7 @@
       "indexes": {
         "subjects_parent_idx": {
           "name": "subjects_parent_idx",
-          "columns": [
-            "parent_id"
-          ],
+          "columns": ["parent_id"],
           "isUnique": false
         }
       },
@@ -1108,10 +1073,7 @@
       "indexes": {
         "submission_authors_submission_idx": {
           "name": "submission_authors_submission_idx",
-          "columns": [
-            "submission_id",
-            "position"
-          ],
+          "columns": ["submission_id", "position"],
           "isUnique": false
         }
       },
@@ -1192,9 +1154,7 @@
       "indexes": {
         "submission_flags_submission_idx": {
           "name": "submission_flags_submission_idx",
-          "columns": [
-            "submission_id"
-          ],
+          "columns": ["submission_id"],
           "isUnique": false
         }
       },
@@ -1225,10 +1185,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "submission_subjects_submission_id_subject_id_pk": {
-          "columns": [
-            "submission_id",
-            "subject_id"
-          ],
+          "columns": ["submission_id", "subject_id"],
           "name": "submission_subjects_submission_id_subject_id_pk"
         }
       },
@@ -1469,24 +1426,17 @@
       "indexes": {
         "submissions_state_idx": {
           "name": "submissions_state_idx",
-          "columns": [
-            "state",
-            "submitted_at"
-          ],
+          "columns": ["state", "submitted_at"],
           "isUnique": false
         },
         "submissions_submitter_idx": {
           "name": "submissions_submitter_idx",
-          "columns": [
-            "submitter_id"
-          ],
+          "columns": ["submitter_id"],
           "isUnique": false
         },
         "submissions_preprint_idx": {
           "name": "submissions_preprint_idx",
-          "columns": [
-            "preprint_id"
-          ],
+          "columns": ["preprint_id"],
           "isUnique": false
         }
       },
@@ -1584,9 +1534,7 @@
       "indexes": {
         "users_email_unique": {
           "name": "users_email_unique",
-          "columns": [
-            "email"
-          ],
+          "columns": ["email"],
           "isUnique": true
         }
       },
@@ -1668,9 +1616,7 @@
       "indexes": {
         "withdrawal_requests_state_idx": {
           "name": "withdrawal_requests_state_idx",
-          "columns": [
-            "state"
-          ],
+          "columns": ["state"],
           "isUnique": false
         }
       },

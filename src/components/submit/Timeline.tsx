@@ -39,21 +39,23 @@ export function Timeline({
   of?: 'submission' | 'withdrawal'
 }) {
   const label = (kind: string) =>
-    (of === 'withdrawal' ? WITHDRAWAL_LABELS[kind] : undefined) ?? LABELS[kind] ?? kind.replace(/_/g, ' ')
-  if (!entries.length) return <p className="text-sm text-muted">Nothing yet.</p>
+    (of === 'withdrawal' ? WITHDRAWAL_LABELS[kind] : undefined) ??
+    LABELS[kind] ??
+    kind.replace(/_/g, ' ')
+  if (!entries.length) return <p className="text-muted text-sm">Nothing yet.</p>
   return (
-    <ol className="relative space-y-5 border-l border-line pl-5">
+    <ol className="border-line relative space-y-5 border-l pl-5">
       {entries.map((e, i) => (
         <li key={i} className="relative">
           <span
             aria-hidden="true"
-            className={`absolute top-1.5 -left-[1.6rem] h-2.5 w-2.5 rounded-full border-2 border-surface ${
+            className={`border-surface absolute top-1.5 -left-[1.6rem] h-2.5 w-2.5 rounded-full border-2 ${
               e.actor === 'a moderator' ? 'bg-accent-500' : 'bg-brand-500'
             }`}
           />
           <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <span className="font-medium text-ink">{label(e.kind)}</span>
-            <span className="text-xs text-muted">
+            <span className="text-ink font-medium">{label(e.kind)}</span>
+            <span className="text-muted text-xs">
               {e.actor === 'you' ? 'You' : e.actor === 'a moderator' ? 'A moderator' : ''}
               {e.actor ? ' · ' : ''}
               {formatDate(e.at, true)}
@@ -62,7 +64,9 @@ export function Timeline({
           {e.message ? (
             <p
               className={`mt-1.5 rounded-[var(--radius-card)] border px-3 py-2 text-sm whitespace-pre-line ${
-                e.actor === 'a moderator' ? 'border-accent-100 bg-accent-50 text-ink' : 'border-line bg-paper text-ink-soft'
+                e.actor === 'a moderator'
+                  ? 'border-accent-100 bg-accent-50 text-ink'
+                  : 'border-line bg-paper text-ink-soft'
               }`}
             >
               {e.message}

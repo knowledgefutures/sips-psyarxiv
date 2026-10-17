@@ -19,7 +19,12 @@ export default function BlogPost() {
   }, [post])
 
   if (isLoading) return <Loading />
-  if (error) return <div className="page py-8"><ErrorNote error={error} /></div>
+  if (error)
+    return (
+      <div className="page py-8">
+        <ErrorNote error={error} />
+      </div>
+    )
   if (!post)
     return (
       <div className="page py-24 text-center">
@@ -31,11 +36,14 @@ export default function BlogPost() {
     )
   return (
     <article className="page max-w-3xl py-8">
-      <Link to="/blog" className="inline-flex items-center gap-1 text-sm text-brand-600 hover:underline">
+      <Link
+        to="/blog"
+        className="text-brand-600 inline-flex items-center gap-1 text-sm hover:underline"
+      >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All posts
       </Link>
       <h1 className="mt-4 text-3xl leading-tight sm:text-4xl">{stripHtml(post.title)}</h1>
-      <p className="mt-2 text-sm text-muted">
+      <p className="text-muted mt-2 text-sm">
         <time dateTime={post.date}>{formatDate(post.date)}</time>
         {post.authorName ? ` · ${post.authorName}` : ''}
       </p>

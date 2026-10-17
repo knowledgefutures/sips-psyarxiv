@@ -21,12 +21,12 @@ export function PageHeader({
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         {eyebrow ? (
-          <div className="mb-1 text-xs font-semibold tracking-wide text-accent-600 uppercase">
+          <div className="text-accent-600 mb-1 text-xs font-semibold tracking-wide uppercase">
             {eyebrow}
           </div>
         ) : null}
         <h1 className="text-3xl">{title}</h1>
-        {subtitle ? <p className="mt-1 max-w-2xl text-ink-soft">{subtitle}</p> : null}
+        {subtitle ? <p className="text-ink-soft mt-1 max-w-2xl">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
     </div>
@@ -50,15 +50,15 @@ export function StateBadge({ state }: { state: SubmissionState }) {
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="card px-6 py-12 text-center">
-      <div className="font-medium text-ink">{title}</div>
-      {children ? <div className="mt-1 text-sm text-muted">{children}</div> : null}
+      <div className="text-ink font-medium">{title}</div>
+      {children ? <div className="text-muted mt-1 text-sm">{children}</div> : null}
     </div>
   )
 }
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div role="status" className="py-12 text-center text-sm text-muted">
+    <div role="status" className="text-muted py-12 text-center text-sm">
       {label}
     </div>
   )
@@ -67,7 +67,10 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
 export function ErrorNote({ error }: { error: unknown }) {
   const msg = error instanceof Error ? error.message : String(error)
   return (
-    <div role="alert" className="card border-accent-400 bg-accent-50 px-4 py-3 text-sm text-accent-700">
+    <div
+      role="alert"
+      className="card border-accent-400 bg-accent-50 text-accent-700 px-4 py-3 text-sm"
+    >
       {msg}
     </div>
   )

@@ -7,7 +7,13 @@ import { formatNumber, useSearch } from '~/lib/catalog'
 import { Pagination } from './bits'
 import { PreprintCard, PreprintListSkeleton } from './PreprintCard'
 
-export function PreprintList({ filter, emptyText }: { filter: Record<string, string>; emptyText: string }) {
+export function PreprintList({
+  filter,
+  emptyText,
+}: {
+  filter: Record<string, string>
+  emptyText: string
+}) {
   const [params, setParams] = useSearchParams()
   const page = Number(params.get('page') ?? 1) || 1
   const sort = params.get('sort') ?? 'newest'
@@ -24,8 +30,8 @@ export function PreprintList({ filter, emptyText }: { filter: Record<string, str
   return (
     <div aria-busy={isFetching}>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-sm text-muted">{data ? `${formatNumber(data.total)} preprints` : ' '}</p>
-        <label className="flex items-center gap-1.5 text-sm text-muted">
+        <p className="text-muted text-sm">{data ? `${formatNumber(data.total)} preprints` : ' '}</p>
+        <label className="text-muted flex items-center gap-1.5 text-sm">
           Sort
           <select
             value={sort}
@@ -45,10 +51,16 @@ export function PreprintList({ filter, emptyText }: { filter: Record<string, str
       </div>
       <div className={`card px-5 py-5 ${isFetching && data ? 'opacity-60' : ''}`}>
         {isLoading ? <PreprintListSkeleton rows={4} /> : null}
-        {data && !data.results.length ? <p className="py-6 text-center text-sm text-muted">{emptyText}</p> : null}
-        {data?.results.map((p) => <PreprintCard key={p.id} p={p} showSnippet={false} />)}
+        {data && !data.results.length ? (
+          <p className="text-muted py-6 text-center text-sm">{emptyText}</p>
+        ) : null}
+        {data?.results.map((p) => (
+          <PreprintCard key={p.id} p={p} showSnippet={false} />
+        ))}
       </div>
-      {data ? <Pagination page={page} total={data.total} perPage={data.perPage} onPage={setPage} /> : null}
+      {data ? (
+        <Pagination page={page} total={data.total} perPage={data.perPage} onPage={setPage} />
+      ) : null}
     </div>
   )
 }

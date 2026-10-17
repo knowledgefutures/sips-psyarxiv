@@ -24,18 +24,26 @@ export function CiteBox({ p }: { p: PreprintRecord }) {
   return (
     <div className="card p-4">
       <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">
-        <Quote className="h-4 w-4 text-brand-500" aria-hidden="true" /> Cite
+        <Quote className="text-brand-500 h-4 w-4" aria-hidden="true" /> Cite
       </h2>
-      <p className="text-xs leading-relaxed text-ink-soft">{apa}</p>
+      <p className="text-ink-soft text-xs leading-relaxed">{apa}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy('apa', apa)}>
           {copied === 'apa' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
           {copied === 'apa' ? 'Copied' : 'Copy APA'}
         </button>
-        <a className="btn btn-secondary btn-sm" href={`/api/v1/preprints/${p.id}?format=ris`} download>
+        <a
+          className="btn btn-secondary btn-sm"
+          href={`/api/v1/preprints/${p.id}?format=ris`}
+          download
+        >
           RIS
         </a>
-        <a className="btn btn-secondary btn-sm" href={`/api/v1/preprints/${p.id}?format=bibtex`} download>
+        <a
+          className="btn btn-secondary btn-sm"
+          href={`/api/v1/preprints/${p.id}?format=bibtex`}
+          download
+        >
           BibTeX
         </a>
       </div>
@@ -56,19 +64,36 @@ export function ShareLinks({ p }: { p: PreprintRecord }) {
   return (
     <div className="card p-4">
       <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">
-        <Share2 className="h-4 w-4 text-brand-500" aria-hidden="true" /> Share
+        <Share2 className="text-brand-500 h-4 w-4" aria-hidden="true" /> Share
       </h2>
       <div className="flex flex-wrap gap-2">
         {links.map(([name, href]) => (
-          <a key={name} href={href} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm">
+          <a
+            key={name}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-secondary btn-sm"
+          >
             {name}
           </a>
         ))}
-        <a className="btn btn-secondary btn-sm" href={`mailto:?subject=${enc(text)}&body=${enc(url)}`}>
+        <a
+          className="btn btn-secondary btn-sm"
+          href={`mailto:?subject=${enc(text)}&body=${enc(url)}`}
+        >
           <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Email
         </a>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy('link', url)}>
-          {copied === 'link' ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => copy('link', url)}
+        >
+          {copied === 'link' ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : (
+            <Link2 className="h-3.5 w-3.5" />
+          )}
           {copied === 'link' ? 'Copied' : 'Copy link'}
         </button>
       </div>

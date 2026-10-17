@@ -64,8 +64,18 @@ describe('parseAuthorLines', () => {
       ].join('\n'),
     )
     expect(out).toEqual([
-      { name: 'Jane Smith', email: 'jane@uni.edu', orcid: '0000-0002-1825-0097', affiliation: 'University of Somewhere' },
-      { name: 'Raj Patel', email: 'raj@inst.org', orcid: '', affiliation: 'University of Elsewhere' },
+      {
+        name: 'Jane Smith',
+        email: 'jane@uni.edu',
+        orcid: '0000-0002-1825-0097',
+        affiliation: 'University of Somewhere',
+      },
+      {
+        name: 'Raj Patel',
+        email: 'raj@inst.org',
+        orcid: '',
+        affiliation: 'University of Elsewhere',
+      },
       { name: 'Lee, Ann', email: 'ann@x.org', orcid: '', affiliation: '' },
     ])
   })

@@ -8,13 +8,13 @@ import { CheckCircle2, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { Avatar } from '~/components/UserMenu'
 import { formatDate, Loading, PageHeader } from '~/components/ui'
+import { Avatar } from '~/components/UserMenu'
 import { api } from '~/lib/api-client'
 import { loginUrl, useAppContext, type AppContext } from '~/lib/context'
 import { normalizeOrcid } from '~/shared/orcid'
-import { LANGUAGES } from '~/shared/submission'
 import { ROLE_LABELS } from '~/shared/roles'
+import { LANGUAGES } from '~/shared/submission'
 
 export default function Account() {
   const { data: ctx, isLoading } = useAppContext()
@@ -57,19 +57,27 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
 
   return (
     <div className="page max-w-3xl py-10">
-      <PageHeader title="Profile" subtitle="How you appear to moderators and on the preprints you submit." />
+      <PageHeader
+        title="Profile"
+        subtitle="How you appear to moderators and on the preprints you submit."
+      />
 
       <section className="card mb-6 flex items-center gap-4 p-5">
         <Avatar name={user.name} image={user.image} size={52} />
         <div className="min-w-0">
-          <div className="font-semibold text-ink">{user.name}</div>
-          <div className="text-sm text-ink-soft">{user.email}</div>
-          <div className="text-xs text-muted">
+          <div className="text-ink font-semibold">{user.name}</div>
+          <div className="text-ink-soft text-sm">{user.email}</div>
+          <div className="text-muted text-xs">
             {ROLE_LABELS[user.role]} · on PsyArXiv since {formatDate(user.createdAt)}
           </div>
         </div>
         {ctx.accountUrl ? (
-          <a href={ctx.accountUrl} className="btn btn-ghost btn-sm ml-auto" target="_blank" rel="noreferrer">
+          <a
+            href={ctx.accountUrl}
+            className="btn btn-ghost btn-sm ml-auto"
+            target="_blank"
+            rel="noreferrer"
+          >
             Change name or email <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         ) : null}
@@ -99,23 +107,39 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
             {orcidState === 'valid' ? (
               <p className="flex items-center gap-1 text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {normalized} ·{' '}
-                <a href={`https://orcid.org/${normalized}`} target="_blank" rel="noreferrer" className="link">
+                <a
+                  href={`https://orcid.org/${normalized}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="link"
+                >
                   check the record
                 </a>
               </p>
             ) : orcidState === 'invalid' ? (
-              <p className="font-medium text-accent-700">
-                That isn't a valid ORCID iD. It's 16 digits (the last may be X), e.g. 0000-0002-1825-0097.
+              <p className="text-accent-700 font-medium">
+                That isn't a valid ORCID iD. It's 16 digits (the last may be X), e.g.
+                0000-0002-1825-0097.
               </p>
             ) : null}
             <p>
-              Required to submit. Moderators look at your ORCID record to confirm authorship, so keep your works on it up to
-              date. Don't have one?{' '}
-              <a href="https://orcid.org/register" target="_blank" rel="noreferrer" className="link">
+              Required to submit. Moderators look at your ORCID record to confirm authorship, so
+              keep your works on it up to date. Don't have one?{' '}
+              <a
+                href="https://orcid.org/register"
+                target="_blank"
+                rel="noreferrer"
+                className="link"
+              >
                 Register free at orcid.org
               </a>
               , or{' '}
-              <a href="https://orcid.org/orcid-search/search" target="_blank" rel="noreferrer" className="link">
+              <a
+                href="https://orcid.org/orcid-search/search"
+                target="_blank"
+                rel="noreferrer"
+                className="link"
+              >
                 find yours
               </a>
               .
@@ -140,17 +164,20 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         <fieldset>
           <legend className="label">Languages you read</legend>
           <p className="hint mb-2">
-            If you moderate, submissions in these languages are routed to you. Authors can skip this.
+            If you moderate, submissions in these languages are routed to you. Authors can skip
+            this.
           </p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
             {LANGUAGES.map((l) => (
-              <label key={l.code} className="flex items-center gap-2 text-sm text-ink-soft">
+              <label key={l.code} className="text-ink-soft flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   className="accent-[var(--brand)]"
                   checked={languages.includes(l.code)}
                   onChange={(e) =>
-                    setLanguages((prev) => (e.target.checked ? [...prev, l.code] : prev.filter((x) => x !== l.code)))
+                    setLanguages((prev) =>
+                      e.target.checked ? [...prev, l.code] : prev.filter((x) => x !== l.code),
+                    )
                   }
                 />
                 {l.name}
@@ -160,21 +187,25 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn btn-primary" disabled={orcidState === 'invalid' || save.isPending}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={orcidState === 'invalid' || save.isPending}
+          >
             {save.isPending ? 'Saving…' : 'Save profile'}
           </button>
           <span role="status" aria-live="polite" className="text-sm text-emerald-800">
             {saved ? 'Saved' : ''}
           </span>
           {save.error ? (
-            <span role="alert" className="text-sm text-accent-700">
+            <span role="alert" className="text-accent-700 text-sm">
               {save.error instanceof Error ? save.error.message : String(save.error)}
             </span>
           ) : null}
         </div>
       </form>
 
-      <p className="mt-6 text-sm text-muted">
+      <p className="text-muted mt-6 text-sm">
         <Link to="/my" className="link">
           My preprints
         </Link>{' '}

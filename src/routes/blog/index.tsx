@@ -18,7 +18,7 @@ export default function BlogIndex() {
       <div className="space-y-5">
         {data?.map((post) => (
           <article key={post.slug} className="card p-6">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+            <div className="text-muted flex flex-wrap items-center gap-3 text-xs">
               <span className="inline-flex items-center gap-1">
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
                 <time dateTime={post.date}>{formatDate(post.date)}</time>
@@ -30,7 +30,9 @@ export default function BlogIndex() {
                 {stripHtml(post.title)}
               </Link>
             </h2>
-            <p className="mt-2 line-clamp-3 text-sm text-ink-soft">{stripHtml(post.excerpt ?? post.html).slice(0, 280)}</p>
+            <p className="text-ink-soft mt-2 line-clamp-3 text-sm">
+              {stripHtml(post.excerpt ?? post.html).slice(0, 280)}
+            </p>
             {post.tags.length ? (
               <ul className="mt-3 flex flex-wrap gap-1.5">
                 {post.tags.slice(0, 5).map((t) => (

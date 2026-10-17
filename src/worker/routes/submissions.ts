@@ -38,7 +38,9 @@ import {
 } from '../submissions/load'
 
 const assertion = z.enum(schema.ASSERTION_STATES).nullable()
-const links = z.array(z.url('Each link must be a full URL, starting with https://').max(500)).max(20)
+const links = z
+  .array(z.url('Each link must be a full URL, starting with https://').max(500))
+  .max(20)
 
 const PatchBody = z.object({
   title: z.string().max(500).optional(),
@@ -63,7 +65,12 @@ const AuthorsBody = z.object({
     .array(
       z.object({
         name: z.string().trim().min(1, 'Every author needs a name').max(300),
-        email: z.email('Check the email addresses').max(300).nullable().optional().or(z.literal('')),
+        email: z
+          .email('Check the email addresses')
+          .max(300)
+          .nullable()
+          .optional()
+          .or(z.literal('')),
         orcid: z.string().max(60).nullable().optional(),
         affiliation: z.string().max(300).nullable().optional(),
       }),
@@ -85,9 +92,13 @@ const ReplyBody = z.object({ message: z.string().trim().min(1).max(5000) })
 
 /** `10.1037/xyz`, also accepting a pasted https://doi.org/ link. */
 function normalizeDoi(raw: string | null | undefined): string | null {
-  const v = (raw ?? '').trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '')
+  const v = (raw ?? '')
+    .trim()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+    .replace(/^doi:\s*/i, '')
   if (!v) return null
-  if (!/^10\.\d{4,9}\/\S+$/.test(v)) throw new HttpError(422, 'That publication DOI does not look right, e.g. 10.1037/abc0000123')
+  if (!/^10\.\d{4,9}\/\S+$/.test(v))
+    throw new HttpError(422, 'That publication DOI does not look right, e.g. 10.1037/abc0000123')
   return v
 }
 
@@ -117,7 +128,10 @@ async function transition(
   const user = c.get('user')
   const row = await loadOwned(d, c.req.param('id') ?? '', user.id)
   if (!canTake(action, row.state)) {
-    throw new HttpError(409, `This submission is ${row.state.replace('_', ' ')} and can't be ${kind} now.`)
+    throw new HttpError(
+      409,
+      `This submission is ${row.state.replace('_', ' ')} and can't be ${kind} now.`,
+    )
   }
 
   const patch: Partial<typeof schema.submissions.$inferInsert> = { updatedAt: now() }
@@ -253,9 +267,13 @@ export const submissionRoutes = new Hono<AppEnv>()
         ),
       )
     if (open) {
-      throw new HttpError(409, 'A withdrawal request for this preprint is already with the moderators.', {
-        requestId: open.id,
-      })
+      throw new HttpError(
+        409,
+        'A withdrawal request for this preprint is already with the moderators.',
+        {
+          requestId: open.id,
+        },
+      )
     }
     const id = crypto.randomUUID()
     await d.insert(schema.withdrawalRequests).values({
@@ -297,7 +315,11 @@ export const submissionRoutes = new Hono<AppEnv>()
       )
     if (!w) throw new HttpError(404, 'No such withdrawal request')
     const [p] = await d
-      .select({ id: schema.preprints.id, title: schema.preprints.title, state: schema.preprints.state })
+      .select({
+        id: schema.preprints.id,
+        title: schema.preprints.title,
+        state: schema.preprints.state,
+      })
       .from(schema.preprints)
       .where(eq(schema.preprints.id, w.preprintId))
     const out: WithdrawalThread = {
@@ -349,7 +371,10 @@ export const submissionRoutes = new Hono<AppEnv>()
     const id = crypto.randomUUID()
 
     if (body.version) {
-      const [p] = await d.select().from(schema.preprints).where(eq(schema.preprints.id, body.version))
+      const [p] = await d
+        .select()
+        .from(schema.preprints)
+        .where(eq(schema.preprints.id, body.version))
       if (!p) throw new HttpError(404, 'No such preprint')
       if (p.source === 'osf' && !p.submitterId) {
         throw new HttpError(
@@ -360,7 +385,8 @@ export const submissionRoutes = new Hono<AppEnv>()
       if (p.submitterId !== user.id) {
         throw new HttpError(403, 'Only the submitter of this preprint can submit a new version.')
       }
-      if (p.state !== 'published') throw new HttpError(409, 'A withdrawn preprint cannot be versioned.')
+      if (p.state !== 'published')
+        throw new HttpError(409, 'A withdrawn preprint cannot be versioned.')
       const open = await openSubmissionFor(d, p.id)
       if (open) {
         throw new HttpError(409, 'A new version of this preprint is already in progress.', {
@@ -417,7 +443,9 @@ export const submissionRoutes = new Hono<AppEnv>()
         .from(schema.preprintSubjects)
         .where(eq(schema.preprintSubjects.preprintId, p.id))
       for (const s of subjects) {
-        await d.insert(schema.submissionSubjects).values({ submissionId: id, subjectId: s.subjectId })
+        await d
+          .insert(schema.submissionSubjects)
+          .values({ submissionId: id, subjectId: s.subjectId })
       }
       await logEvent(d, {
         entityType: 'submission',
@@ -471,7 +499,10 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (body.abstract !== undefined) patch.abstract = body.abstract.trim()
     if (body.licenseId !== undefined) {
       if (body.licenseId) {
-        const [l] = await d.select().from(schema.licenses).where(eq(schema.licenses.id, body.licenseId))
+        const [l] = await d
+          .select()
+          .from(schema.licenses)
+          .where(eq(schema.licenses.id, body.licenseId))
         if (!l || !l.selectable) throw new HttpError(422, 'Choose CC BY 4.0 or CC0 1.0.')
       }
       patch.licenseId = body.licenseId
@@ -526,13 +557,21 @@ export const submissionRoutes = new Hono<AppEnv>()
       .from(schema.submissionAuthors)
       .where(eq(schema.submissionAuthors.submissionId, row.id))
     const personFor = (name: string, orcid: string | null) =>
-      previous.find((p) => p.personId && ((orcid && p.orcid === orcid) || p.name === name))?.personId ?? null
+      previous.find((p) => p.personId && ((orcid && p.orcid === orcid) || p.name === name))
+        ?.personId ?? null
 
-    await d.delete(schema.submissionAuthors).where(eq(schema.submissionAuthors.submissionId, row.id))
+    await d
+      .delete(schema.submissionAuthors)
+      .where(eq(schema.submissionAuthors.submissionId, row.id))
     for (const r of rows) {
-      await d.insert(schema.submissionAuthors).values({ ...r, personId: personFor(r.name, r.orcid) })
+      await d
+        .insert(schema.submissionAuthors)
+        .values({ ...r, personId: personFor(r.name, r.orcid) })
     }
-    await d.update(schema.submissions).set({ updatedAt: now() }).where(eq(schema.submissions.id, row.id))
+    await d
+      .update(schema.submissions)
+      .set({ updatedAt: now() })
+      .where(eq(schema.submissions.id, row.id))
     return respond(c, d, row.id)
   })
 
@@ -552,11 +591,16 @@ export const submissionRoutes = new Hono<AppEnv>()
       const bad = ids.filter((i) => !ok.has(i))
       if (bad.length) throw new HttpError(422, 'One of those subjects is not offered any more.')
     }
-    await d.delete(schema.submissionSubjects).where(eq(schema.submissionSubjects.submissionId, row.id))
+    await d
+      .delete(schema.submissionSubjects)
+      .where(eq(schema.submissionSubjects.submissionId, row.id))
     for (const subjectId of ids) {
       await d.insert(schema.submissionSubjects).values({ submissionId: row.id, subjectId })
     }
-    await d.update(schema.submissions).set({ updatedAt: now() }).where(eq(schema.submissions.id, row.id))
+    await d
+      .update(schema.submissions)
+      .set({ updatedAt: now() })
+      .where(eq(schema.submissions.id, row.id))
     return respond(c, d, row.id)
   })
 
@@ -568,7 +612,8 @@ export const submissionRoutes = new Hono<AppEnv>()
 
     const form = await c.req.formData().catch(() => null)
     const file = form?.get('file')
-    if (!file || typeof file === 'string') throw new HttpError(422, 'Attach the manuscript as `file`.')
+    if (!file || typeof file === 'string')
+      throw new HttpError(422, 'Attach the manuscript as `file`.')
     if (file.size > MAX_UPLOAD_BYTES) {
       throw new HttpError(413, `The file is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`)
     }
@@ -577,12 +622,16 @@ export const submissionRoutes = new Hono<AppEnv>()
     const byExt = Object.entries(ALLOWED_TYPES).find(([, e]) => e === ext)?.[0]
     const mime = file.type && ALLOWED_TYPES[file.type] ? file.type : byExt
     if (!mime) {
-      throw new HttpError(415, 'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.')
+      throw new HttpError(
+        415,
+        'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.',
+      )
     }
 
     const bytes = await file.arrayBuffer()
     const { hash, size } = await putFile(c.env, bytes, mime, user.id)
-    const name = file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${ALLOWED_TYPES[mime]}`
+    const name =
+      file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${ALLOWED_TYPES[mime]}`
     const replaced = !!row.fileHash
     await d
       .update(schema.submissions)

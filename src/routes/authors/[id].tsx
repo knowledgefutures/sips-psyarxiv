@@ -28,7 +28,9 @@ export default function AuthorPage() {
     <div className="page py-8">
       <div className="grid gap-8 lg:grid-cols-[1fr_18rem]">
         <div className="min-w-0">
-          <div className="mb-1 text-xs font-semibold tracking-wide text-accent-600 uppercase">Author</div>
+          <div className="text-accent-600 mb-1 text-xs font-semibold tracking-wide uppercase">
+            Author
+          </div>
           <h1 className="text-3xl">
             {a.name}
             {a.orcid ? (
@@ -37,12 +39,18 @@ export default function AuthorPage() {
               </span>
             ) : null}
           </h1>
-          <p className="mt-1 text-ink-soft">
-            {formatNumber(a.preprintCount)} {a.preprintCount === 1 ? 'preprint' : 'preprints'} on PsyArXiv
+          <p className="text-ink-soft mt-1">
+            {formatNumber(a.preprintCount)} {a.preprintCount === 1 ? 'preprint' : 'preprints'} on
+            PsyArXiv
             {a.orcid ? (
               <>
                 {' · '}
-                <a className="link" href={`https://orcid.org/${a.orcid}`} target="_blank" rel="noreferrer">
+                <a
+                  className="link"
+                  href={`https://orcid.org/${a.orcid}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   orcid.org/{a.orcid}
                 </a>
               </>
@@ -58,10 +66,13 @@ export default function AuthorPage() {
               <ul className="space-y-1 text-sm">
                 {a.coauthors.map((c) => (
                   <li key={c.id} className="flex justify-between gap-2">
-                    <Link to={`/authors/${encodeURIComponent(c.id)}`} className="text-ink hover:text-brand-700 hover:underline">
+                    <Link
+                      to={`/authors/${encodeURIComponent(c.id)}`}
+                      className="text-ink hover:text-brand-700 hover:underline"
+                    >
                       {c.name}
                     </Link>
-                    <span className="text-xs text-muted tabular-nums">{c.count}</span>
+                    <span className="text-muted text-xs tabular-nums">{c.count}</span>
                   </li>
                 ))}
               </ul>
@@ -73,7 +84,10 @@ export default function AuthorPage() {
               <ul className="flex flex-wrap gap-1.5">
                 {a.subjects.map((s) => (
                   <li key={s.id}>
-                    <Link to={`/subjects/${s.id}`} className="badge border-brand-100 bg-brand-50 text-brand-700">
+                    <Link
+                      to={`/subjects/${s.id}`}
+                      className="badge border-brand-100 bg-brand-50 text-brand-700"
+                    >
                       {s.name} <span className="text-muted">{s.count}</span>
                     </Link>
                   </li>

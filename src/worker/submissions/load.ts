@@ -67,7 +67,9 @@ export async function timeline(
     .where(and(eq(schema.events.entityType, entityType), eq(schema.events.entityId, entityId)))
     .orderBy(asc(schema.events.createdAt))
   return rows
-    .filter((e) => AUTHOR_KINDS.has(e.kind) || e.publicMessage || (e.toState && e.actorId !== authorId))
+    .filter(
+      (e) => AUTHOR_KINDS.has(e.kind) || e.publicMessage || (e.toState && e.actorId !== authorId),
+    )
     .map((e) => ({
       kind: e.kind,
       at: e.createdAt,
@@ -95,7 +97,11 @@ export async function lastDecision(d: Db, submissionId: string): Promise<PublicD
   return e ? { kind: e.kind, toState: e.toState, message: e.publicMessage, at: e.createdAt } : null
 }
 
-export async function detail(d: Db, row: SubmissionRow, submitterHasOrcid: boolean): Promise<SubmissionDetail> {
+export async function detail(
+  d: Db,
+  row: SubmissionRow,
+  submitterHasOrcid: boolean,
+): Promise<SubmissionDetail> {
   const authors = await d
     .select()
     .from(schema.submissionAuthors)

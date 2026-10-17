@@ -11,15 +11,27 @@ import { formatDate, PageHeader } from '~/components/ui'
 import { formatBytes, formatNumber, useDumps } from '~/lib/catalog'
 
 const ENDPOINTS: [string, string][] = [
-  ['/api/v1/preprints', 'Search and list preprints. Filters, sorting, pagination, facets, exports.'],
-  ['/api/v1/preprints/{id}', 'One preprint with all its versions. Add ?format=ris|bibtex|csv|jsonl to export it.'],
+  [
+    '/api/v1/preprints',
+    'Search and list preprints. Filters, sorting, pagination, facets, exports.',
+  ],
+  [
+    '/api/v1/preprints/{id}',
+    'One preprint with all its versions. Add ?format=ris|bibtex|csv|jsonl to export it.',
+  ],
   ['/api/v1/preprints/{id}/versions', 'Version history; each version has its own DOI and date.'],
-  ['/api/v1/authors/{id}', 'An author with frequent coauthors and subjects. List their work with /preprints?author={id}.'],
+  [
+    '/api/v1/authors/{id}',
+    'An author with frequent coauthors and subjects. List their work with /preprints?author={id}.',
+  ],
   ['/api/v1/subjects', 'The subject taxonomy (three levels) with counts.'],
   ['/api/v1/licenses', 'Licenses with counts.'],
   ['/api/v1/stats', 'Catalog totals, per-year and per-month series.'],
   ['/api/v1/dumps', 'Bulk files: the whole catalog as gzipped JSON Lines, one file per year.'],
-  ['/api/v1/openapi.json', 'OpenAPI 3.1 description, for generating clients or loading into Postman.'],
+  [
+    '/api/v1/openapi.json',
+    'OpenAPI 3.1 description, for generating clients or loading into Postman.',
+  ],
 ]
 
 const PARAMS: [string, string][] = [
@@ -77,8 +89,8 @@ function TryIt({ origin }: { origin: string }) {
         <label htmlFor="try-path" className="sr-only">
           Request path
         </label>
-        <div className="flex flex-1 items-center rounded-[var(--radius-button)] border border-line bg-surface focus-within:border-brand-400">
-          <span className="pl-3 font-mono text-xs text-muted">GET {origin}</span>
+        <div className="border-line bg-surface focus-within:border-brand-400 flex flex-1 items-center rounded-[var(--radius-button)] border">
+          <span className="text-muted pl-3 font-mono text-xs">GET {origin}</span>
           <input
             id="try-path"
             value={path}
@@ -92,12 +104,12 @@ function TryIt({ origin }: { origin: string }) {
         </button>
       </form>
       {status ? (
-        <p className="mt-2 text-xs text-muted" aria-live="polite">
+        <p className="text-muted mt-2 text-xs" aria-live="polite">
           {status}
         </p>
       ) : null}
       {out ? (
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-brand-900 p-3 text-xs text-brand-50">
+        <pre className="bg-brand-900 text-brand-50 mt-2 max-h-96 overflow-auto rounded-lg p-3 text-xs">
           <code>{out}</code>
         </pre>
       ) : null}
@@ -107,12 +119,12 @@ function TryIt({ origin }: { origin: string }) {
 
 function Bulk() {
   const { data, isLoading } = useDumps()
-  if (isLoading) return <p className="text-sm text-muted">Loading…</p>
+  if (isLoading) return <p className="text-muted text-sm">Loading…</p>
   if (!data?.length)
     return (
-      <div className="card px-4 py-6 text-center text-sm text-muted">
-        Bulk files are being prepared. Until they're published, page through /api/v1/preprints or export up to 1,000
-        records per request.
+      <div className="card text-muted px-4 py-6 text-center text-sm">
+        Bulk files are being prepared. Until they're published, page through /api/v1/preprints or
+        export up to 1,000 records per request.
       </div>
     )
   const total = data.reduce((n, d) => n + d.records, 0)
@@ -120,7 +132,7 @@ function Bulk() {
     <div className="card overflow-x-auto">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Bulk download files</caption>
-        <thead className="border-b border-line bg-paper text-xs text-muted">
+        <thead className="border-line bg-paper text-muted border-b text-xs">
           <tr>
             <th scope="col" className="px-4 py-2">
               File
@@ -138,20 +150,24 @@ function Bulk() {
         </thead>
         <tbody>
           {data.map((d) => (
-            <tr key={d.name} className="border-b border-line last:border-0">
+            <tr key={d.name} className="border-line border-b last:border-0">
               <td className="px-4 py-2">
-                <a href={d.url} className="link inline-flex items-center gap-1 font-mono text-xs" download>
+                <a
+                  href={d.url}
+                  className="link inline-flex items-center gap-1 font-mono text-xs"
+                  download
+                >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" /> {d.name}
                 </a>
               </td>
               <td className="px-4 py-2 text-right tabular-nums">{formatNumber(d.records)}</td>
               <td className="px-4 py-2 text-right tabular-nums">{formatBytes(d.size)}</td>
-              <td className="px-4 py-2 text-muted">{formatDate(d.builtAt)}</td>
+              <td className="text-muted px-4 py-2">{formatDate(d.builtAt)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
-          <tr className="border-t border-line text-xs text-muted">
+          <tr className="border-line text-muted border-t text-xs">
             <td className="px-4 py-2">All years</td>
             <td className="px-4 py-2 text-right tabular-nums">{formatNumber(total)}</td>
             <td colSpan={2} />
@@ -265,11 +281,12 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           </ul>
         </nav>
 
-        <div className="prose-body min-w-0 max-w-3xl [&_h2]:scroll-mt-20">
+        <div className="prose-body max-w-3xl min-w-0 [&_h2]:scroll-mt-20">
           <h2 id="start">Quick start</h2>
           <p>
-            The base URL is <code>{origin}/api/v1</code>. Every endpoint is a GET that returns JSON. There is no
-            authentication and CORS is open, so you can call it from a script, a notebook or a browser page.
+            The base URL is <code>{origin}/api/v1</code>. Every endpoint is a GET that returns JSON.
+            There is no authentication and CORS is open, so you can call it from a script, a
+            notebook or a browser page.
           </p>
           <CodeBlock code={`curl "${origin}/api/v1/preprints?q=priming&per_page=3"`} />
 
@@ -279,42 +296,55 @@ df <- jsonlite::stream_in(gzfile(tmp))`
               <caption className="sr-only">API endpoints</caption>
               <tbody>
                 {ENDPOINTS.map(([p, d]) => (
-                  <tr key={p} className="border-b border-line align-top last:border-0">
-                    <th scope="row" className="px-4 py-2.5 font-mono text-xs font-medium whitespace-nowrap text-ink">
-                      {p.includes('{') ? p : <a href={p} className="text-brand-700 hover:underline">{p}</a>}
+                  <tr key={p} className="border-line border-b align-top last:border-0">
+                    <th
+                      scope="row"
+                      className="text-ink px-4 py-2.5 font-mono text-xs font-medium whitespace-nowrap"
+                    >
+                      {p.includes('{') ? (
+                        p
+                      ) : (
+                        <a href={p} className="text-brand-700 hover:underline">
+                          {p}
+                        </a>
+                      )}
                     </th>
-                    <td className="px-4 py-2.5 text-ink-soft">{d}</td>
+                    <td className="text-ink-soft px-4 py-2.5">{d}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p>
-            Ids are stable. Preprints that came from OSF keep their OSF guid (for example <code>28j7s</code>), so scripts
-            keyed on OSF ids keep working. Author ids from OSF look like <code>osf:kp6rt</code>.
+            Ids are stable. Preprints that came from OSF keep their OSF guid (for example{' '}
+            <code>28j7s</code>), so scripts keyed on OSF ids keep working. Author ids from OSF look
+            like <code>osf:kp6rt</code>.
           </p>
 
           <h2 id="search">Searching</h2>
           <p>
-            <code>q</code> takes the same syntax as the search page. Words are combined with AND unless you say otherwise.
-            The full reference, with examples for systematic reviews, is on the <Link to="/help/search">search syntax</Link> page.
+            <code>q</code> takes the same syntax as the search page. Words are combined with AND
+            unless you say otherwise. The full reference, with examples for systematic reviews, is
+            on the <Link to="/help/search">search syntax</Link> page.
           </p>
           <ul>
             <li>
-              <code>"working memory"</code> — exact phrase; <code>memor*</code> — truncation (there is no automatic stemming)
+              <code>"working memory"</code> — exact phrase; <code>memor*</code> — truncation (there
+              is no automatic stemming)
             </li>
             <li>
-              <code>anxiety OR depression</code>, <code>anxiety NOT depression</code> or <code>anxiety -depression</code>,
-              and <code>( … )</code> to group
+              <code>anxiety OR depression</code>, <code>anxiety NOT depression</code> or{' '}
+              <code>anxiety -depression</code>, and <code>( … )</code> to group
             </li>
             <li>
-              Fields: <code>title:</code> <code>abstract:</code> <code>author:</code> <code>tag:</code>{' '}
-              <code>subject:</code>, or <code>ti:</code> <code>ab:</code> <code>au:</code> <code>kw:</code> <code>su:</code>
+              Fields: <code>title:</code> <code>abstract:</code> <code>author:</code>{' '}
+              <code>tag:</code> <code>subject:</code>, or <code>ti:</code> <code>ab:</code>{' '}
+              <code>au:</code> <code>kw:</code> <code>su:</code>
             </li>
           </ul>
           <p>
-            Each response includes <code>interpreted</code>, the query as the search engine read it. A malformed query
-            returns <code>400</code> with an explanation in <code>error</code>.
+            Each response includes <code>interpreted</code>, the query as the search engine read it.
+            A malformed query returns <code>400</code> with an explanation in <code>error</code>.
           </p>
 
           <h2 id="params">Parameters for /preprints</h2>
@@ -323,20 +353,23 @@ df <- jsonlite::stream_in(gzfile(tmp))`
               <caption className="sr-only">Query parameters</caption>
               <tbody>
                 {PARAMS.map(([p, d]) => (
-                  <tr key={p} className="border-b border-line align-top last:border-0">
-                    <th scope="row" className="px-4 py-2 font-mono text-xs font-medium whitespace-nowrap text-ink">
+                  <tr key={p} className="border-line border-b align-top last:border-0">
+                    <th
+                      scope="row"
+                      className="text-ink px-4 py-2 font-mono text-xs font-medium whitespace-nowrap"
+                    >
                       {p}
                     </th>
-                    <td className="px-4 py-2 text-ink-soft">{d}</td>
+                    <td className="text-ink-soft px-4 py-2">{d}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p>
-            Dates: <code>firstPostedAt</code> is when version 1 went public and never changes; <code>versionPostedAt</code>{' '}
-            is when the current version went public. Year and date filters use the first, so a 2024 paper revised in 2026
-            still counts as 2024.
+            Dates: <code>firstPostedAt</code> is when version 1 went public and never changes;{' '}
+            <code>versionPostedAt</code> is when the current version went public. Year and date
+            filters use the first, so a 2024 paper revised in 2026 still counts as 2024.
           </p>
 
           <h2 id="responses">Responses and paging</h2>
@@ -373,16 +406,18 @@ df <- jsonlite::stream_in(gzfile(tmp))`
 }`}
           />
           <p>
-            Follow <code>links.next</code> until it is <code>null</code>. Timestamps are UTC. Responses are cached for five
-            minutes, so a just-accepted preprint can take that long to appear.
+            Follow <code>links.next</code> until it is <code>null</code>. Timestamps are UTC.
+            Responses are cached for five minutes, so a just-accepted preprint can take that long to
+            appear.
           </p>
 
           <h2 id="exports">Exports</h2>
           <p>
-            Add <code>format=ris</code>, <code>bibtex</code>, <code>csv</code> or <code>jsonl</code> to any search or
-            record to get a file instead of JSON, with up to 1,000 records per request. RIS imports into EndNote, Zotero,
-            Covidence and Rayyan; CSV opens in Excel (UTF-8 with a byte-order mark) and R. The search page's Export menu
-            uses exactly these links.
+            Add <code>format=ris</code>, <code>bibtex</code>, <code>csv</code> or <code>jsonl</code>{' '}
+            to any search or record to get a file instead of JSON, with up to 1,000 records per
+            request. RIS imports into EndNote, Zotero, Covidence and Rayyan; CSV opens in Excel
+            (UTF-8 with a byte-order mark) and R. The search page's Export menu uses exactly these
+            links.
           </p>
 
           <h2 id="examples">Examples</h2>
@@ -402,9 +437,10 @@ df <- jsonlite::stream_in(gzfile(tmp))`
 
           <h2 id="bulk">Bulk downloads</h2>
           <p>
-            For the whole catalog at once, download the yearly files: gzipped JSON Lines, one preprint per line, the same
-            record shape as the API. Files are grouped by the year a preprint was first posted and include withdrawn
-            records (with <code>state: "withdrawn"</code>).
+            For the whole catalog at once, download the yearly files: gzipped JSON Lines, one
+            preprint per line, the same record shape as the API. Files are grouped by the year a
+            preprint was first posted and include withdrawn records (with{' '}
+            <code>state: "withdrawn"</code>).
           </p>
           <div>
             <Bulk />
@@ -413,20 +449,22 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           <h2 id="policy">Stability and citing</h2>
           <ul>
             <li>
-              <strong>Versioned.</strong> v1 changes only by addition: new fields and endpoints may appear, existing ones
-              keep their meaning. A breaking change would be v2, announced on the blog first.
+              <strong>Versioned.</strong> v1 changes only by addition: new fields and endpoints may
+              appear, existing ones keep their meaning. A breaking change would be v2, announced on
+              the blog first.
             </li>
             <li>
-              <strong>Fair use.</strong> There is no key and no hard limit today. For large jobs, prefer the bulk files to
-              paging through everything.
+              <strong>Fair use.</strong> There is no key and no hard limit today. For large jobs,
+              prefer the bulk files to paging through everything.
             </li>
             <li>
-              <strong>Licensing.</strong> Metadata is free to reuse. Each preprint carries its own license, shown in{' '}
-              <code>license</code>.
+              <strong>Licensing.</strong> Metadata is free to reuse. Each preprint carries its own
+              license, shown in <code>license</code>.
             </li>
             <li>
-              <strong>Citing the data.</strong> Cite individual preprints by their version DOI. For a dataset drawn from the
-              catalog, cite PsyArXiv with the date you retrieved it and the query or bulk files you used.
+              <strong>Citing the data.</strong> Cite individual preprints by their version DOI. For
+              a dataset drawn from the catalog, cite PsyArXiv with the date you retrieved it and the
+              query or bulk files you used.
             </li>
           </ul>
         </div>

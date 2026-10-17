@@ -6,7 +6,7 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="relative">
-      <pre className="my-0 overflow-x-auto rounded-lg bg-brand-900 p-4 pr-12 text-[13px] leading-relaxed text-brand-50">
+      <pre className="bg-brand-900 text-brand-50 my-0 overflow-x-auto rounded-lg p-4 pr-12 text-[13px] leading-relaxed">
         <code aria-label={label}>{code}</code>
       </pre>
       <button
@@ -17,7 +17,7 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
           setTimeout(() => setCopied(false), 1500)
         }}
         aria-label="Copy code"
-        className="absolute top-2 right-2 rounded p-1.5 text-brand-100 hover:bg-white/10 hover:text-white"
+        className="text-brand-100 absolute top-2 right-2 rounded p-1.5 hover:bg-white/10 hover:text-white"
       >
         {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
       </button>

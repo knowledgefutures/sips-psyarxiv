@@ -47,7 +47,10 @@ export const meRoutes = new Hono<AppEnv>()
       } else {
         const id = normalizeOrcid(body.orcid)
         if (!id) {
-          throw new HttpError(422, 'That ORCID iD is not valid. Check the 16 digits, e.g. 0000-0002-1825-0097.')
+          throw new HttpError(
+            422,
+            'That ORCID iD is not valid. Check the 16 digits, e.g. 0000-0002-1825-0097.',
+          )
         }
         patch.orcid = id
       }

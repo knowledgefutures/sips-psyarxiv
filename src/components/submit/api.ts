@@ -117,7 +117,8 @@ export function uploadFile(
           ),
         )
     }
-    xhr.onerror = () => reject(new ApiError(0, 'The upload was interrupted. Check your connection and try again.'))
+    xhr.onerror = () =>
+      reject(new ApiError(0, 'The upload was interrupted. Check your connection and try again.'))
     const form = new FormData()
     form.append('file', file)
     xhr.send(form)

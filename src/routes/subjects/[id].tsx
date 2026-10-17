@@ -34,7 +34,10 @@ export default function SubjectPage() {
 
   return (
     <div className="page py-8">
-      <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1 text-sm text-muted">
+      <nav
+        aria-label="Breadcrumb"
+        className="text-muted mb-2 flex flex-wrap items-center gap-1 text-sm"
+      >
         <Link to="/subjects" className="hover:text-brand-700">
           Subjects
         </Link>
@@ -50,7 +53,7 @@ export default function SubjectPage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl">{subject.name}</h1>
-          <p className="mt-1 text-ink-soft">{formatNumber(subject.count)} published preprints</p>
+          <p className="text-ink-soft mt-1">{formatNumber(subject.count)} published preprints</p>
         </div>
         <MoreLink to={`/search?subject=${id}`}>Search within this subject</MoreLink>
       </div>
@@ -58,14 +61,20 @@ export default function SubjectPage() {
         <ul className="mb-8 flex flex-wrap gap-2">
           {children.map((c) => (
             <li key={c.id}>
-              <Link to={`/subjects/${c.id}`} className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300">
+              <Link
+                to={`/subjects/${c.id}`}
+                className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300"
+              >
                 {c.name} <span className="text-muted">{formatNumber(c.count)}</span>
               </Link>
             </li>
           ))}
         </ul>
       ) : null}
-      <PreprintList filter={{ subject: id }} emptyText="No published preprints in this subject yet." />
+      <PreprintList
+        filter={{ subject: id }}
+        emptyText="No published preprints in this subject yet."
+      />
     </div>
   )
 }

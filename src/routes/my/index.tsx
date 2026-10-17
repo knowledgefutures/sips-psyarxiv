@@ -12,8 +12,16 @@ import { loginUrl, useAppContext } from '~/lib/context'
 import type { MyPreprintRow, MySubmissionRow } from '~/shared/submission'
 
 const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] }[] = [
-  { title: 'Needs your attention', hint: 'A moderator asked for changes.', states: ['revisions_requested'] },
-  { title: 'Awaiting moderation', hint: 'Usually decided within 24–72 hours.', states: ['pending'] },
+  {
+    title: 'Needs your attention',
+    hint: 'A moderator asked for changes.',
+    states: ['revisions_requested'],
+  },
+  {
+    title: 'Awaiting moderation',
+    hint: 'Usually decided within 24–72 hours.',
+    states: ['pending'],
+  },
   { title: 'Drafts', hint: 'Only you can see these.', states: ['draft'] },
   { title: 'Decided', hint: '', states: ['accepted', 'rejected', 'declined', 'canceled'] },
 ]
@@ -23,18 +31,27 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={editable ? `/submit/${s.id}` : `/my/${s.id}`} className="link font-serif text-lg text-ink no-underline hover:underline">
+        <Link
+          to={editable ? `/submit/${s.id}` : `/my/${s.id}`}
+          className="link text-ink font-serif text-lg no-underline hover:underline"
+        >
           {s.title || 'Untitled submission'}
         </Link>
         <StateBadge state={s.state} />
-        {s.version && s.version > 1 ? <span className="badge border-line text-muted">Version {s.version}</span> : null}
+        {s.version && s.version > 1 ? (
+          <span className="badge border-line text-muted">Version {s.version}</span>
+        ) : null}
       </div>
-      <div className="mt-1 text-xs text-muted">
-        {s.submittedAt ? `Submitted ${formatDate(s.submittedAt)}` : `Started ${formatDate(s.createdAt)}`}
+      <div className="text-muted mt-1 text-xs">
+        {s.submittedAt
+          ? `Submitted ${formatDate(s.submittedAt)}`
+          : `Started ${formatDate(s.createdAt)}`}
         {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
       </div>
       {s.lastMessage?.message ? (
-        <p className="mt-2 line-clamp-2 max-w-3xl text-sm text-ink-soft">“{s.lastMessage.message}”</p>
+        <p className="text-ink-soft mt-2 line-clamp-2 max-w-3xl text-sm">
+          “{s.lastMessage.message}”
+        </p>
       ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         {editable ? (
@@ -60,7 +77,10 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={`/preprint/${p.id}`} className="link font-serif text-lg text-ink no-underline hover:underline">
+        <Link
+          to={`/preprint/${p.id}`}
+          className="link text-ink font-serif text-lg no-underline hover:underline"
+        >
           {p.title}
         </Link>
         {p.state === 'withdrawn' ? (
@@ -70,13 +90,15 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         )}
         <span className="badge border-line text-muted">Version {p.currentVersion}</span>
       </div>
-      <div className="mt-1 text-xs text-muted">
+      <div className="text-muted mt-1 text-xs">
         First posted {formatDate(p.firstPostedAt)}
-        {p.currentVersion > 1 ? ` · Version ${p.currentVersion} posted ${formatDate(p.versionPostedAt)}` : ''}
+        {p.currentVersion > 1
+          ? ` · Version ${p.currentVersion} posted ${formatDate(p.versionPostedAt)}`
+          : ''}
         {p.doi ? ` · DOI ${p.doi}` : ''}
       </div>
       {pendingWithdrawal ? (
-        <p className="mt-2 text-sm text-ink-soft">
+        <p className="text-ink-soft mt-2 text-sm">
           Withdrawal requested {formatDate(p.withdrawal!.createdAt)}, awaiting a moderator.{' '}
           <Link to={`/my/withdraw/${p.id}?request=${p.withdrawal!.id}`} className="link">
             View request
@@ -109,8 +131,8 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   return (
     <section className="card px-5 py-4">
       <h2 className="text-xl">{title}</h2>
-      {hint ? <p className="text-sm text-muted">{hint}</p> : null}
-      <ul className="divide-y divide-line">{children}</ul>
+      {hint ? <p className="text-muted text-sm">{hint}</p> : null}
+      <ul className="divide-line divide-y">{children}</ul>
     </section>
   )
 }
@@ -123,7 +145,7 @@ export default function MyPreprints() {
     return (
       <div className="page max-w-xl py-16">
         <h1 className="text-3xl">My preprints</h1>
-        <p className="mt-2 text-ink-soft">Sign in to see your submissions and preprints.</p>
+        <p className="text-ink-soft mt-2">Sign in to see your submissions and preprints.</p>
         <a href={loginUrl('/my')} className="btn btn-primary mt-6">
           Sign in
         </a>
@@ -169,14 +191,18 @@ export default function MyPreprints() {
             ) : null
           })}
           {preprints.length ? (
-            <Section title="Posted preprints" hint="New versions and withdrawals are moderated like submissions.">
+            <Section
+              title="Posted preprints"
+              hint="New versions and withdrawals are moderated like submissions."
+            >
               {preprints.map((p) => (
                 <PreprintItem key={p.id} p={p} />
               ))}
             </Section>
           ) : null}
-          <p className="text-xs text-muted">
-            Preprints you posted on OSF will appear here once they are claimed after the move to the new platform.
+          <p className="text-muted text-xs">
+            Preprints you posted on OSF will appear here once they are claimed after the move to the
+            new platform.
           </p>
         </div>
       )}

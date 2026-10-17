@@ -89,7 +89,7 @@ export function SubjectsStep({
           {kids.length ? (
             <button
               type="button"
-              className="rounded p-0.5 text-muted hover:bg-brand-50"
+              className="text-muted hover:bg-brand-50 rounded p-0.5"
               aria-label={`${expanded ? 'Collapse' : 'Expand'} ${n.name}`}
               aria-expanded={expanded}
               onClick={() =>
@@ -101,12 +101,18 @@ export function SubjectsStep({
                 })
               }
             >
-              {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              {expanded ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
+              )}
             </button>
           ) : (
             <span className="w-5" />
           )}
-          <label className={`flex items-center gap-2 text-sm ${full || !editable ? 'opacity-60' : 'cursor-pointer'}`}>
+          <label
+            className={`flex items-center gap-2 text-sm ${full || !editable ? 'opacity-60' : 'cursor-pointer'}`}
+          >
             <input
               type="checkbox"
               checked={checked}
@@ -114,11 +120,13 @@ export function SubjectsStep({
               onChange={() => toggle(n.id)}
               className="accent-[var(--brand)]"
             />
-            <span className={checked ? 'font-medium text-ink' : 'text-ink-soft'}>{n.name}</span>
-            <span className="text-xs text-muted">{n.count.toLocaleString()}</span>
+            <span className={checked ? 'text-ink font-medium' : 'text-ink-soft'}>{n.name}</span>
+            <span className="text-muted text-xs">{n.count.toLocaleString()}</span>
           </label>
         </div>
-        {kids.length && expanded ? <ul className="ml-5 border-l border-line pl-2">{kids.map(renderNode)}</ul> : null}
+        {kids.length && expanded ? (
+          <ul className="border-line ml-5 border-l pl-2">{kids.map(renderNode)}</ul>
+        ) : null}
       </li>
     )
   }
@@ -126,8 +134,8 @@ export function SubjectsStep({
   return (
     <div>
       <StepIntro title="Subjects">
-        Choose up to {MAX_SUBJECTS}. Pick the most specific terms that fit; readers browsing a broader
-        subject will still find it.
+        Choose up to {MAX_SUBJECTS}. Pick the most specific terms that fit; readers browsing a
+        broader subject will still find it.
       </StepIntro>
 
       <div className="mb-3 flex min-h-8 flex-wrap gap-2" aria-live="polite">
@@ -136,21 +144,26 @@ export function SubjectsStep({
             <span key={s.id} className="badge border-brand-200 bg-brand-50 text-brand-700">
               {s.name}
               {editable ? (
-                <button type="button" onClick={() => toggle(s.id)} aria-label={`Remove ${s.name}`} className="rounded-full hover:bg-brand-100">
+                <button
+                  type="button"
+                  onClick={() => toggle(s.id)}
+                  aria-label={`Remove ${s.name}`}
+                  className="hover:bg-brand-100 rounded-full"
+                >
                   <X className="h-3 w-3" />
                 </button>
               ) : null}
             </span>
           ))
         ) : (
-          <span className="text-sm text-muted">None chosen yet.</span>
+          <span className="text-muted text-sm">None chosen yet.</span>
         )}
-        <span className="ml-auto text-xs text-muted">
+        <span className="text-muted ml-auto text-xs">
           {chosen.size} / {MAX_SUBJECTS}
         </span>
       </div>
       {error ? (
-        <p role="alert" className="mb-2 text-sm text-accent-700">
+        <p role="alert" className="text-accent-700 mb-2 text-sm">
           {error}
         </p>
       ) : null}
@@ -166,7 +179,11 @@ export function SubjectsStep({
         onChange={(e) => setFilter(e.target.value)}
       />
       <div className="card max-h-[28rem] overflow-y-auto p-3">
-        {data ? <ul>{roots.map(renderNode)}</ul> : <p className="text-sm text-muted">Loading subjects…</p>}
+        {data ? (
+          <ul>{roots.map(renderNode)}</ul>
+        ) : (
+          <p className="text-muted text-sm">Loading subjects…</p>
+        )}
       </div>
     </div>
   )

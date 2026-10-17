@@ -57,7 +57,8 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
       step: 'details',
     })
   }
-  if (s.authorCount < 1) out.push({ key: 'authors', label: 'List at least one author', step: 'authors' })
+  if (s.authorCount < 1)
+    out.push({ key: 'authors', label: 'List at least one author', step: 'authors' })
   if (s.subjectCount < 1) {
     out.push({ key: 'subjects', label: 'Choose at least one subject', step: 'subjects' })
   }
@@ -71,7 +72,11 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
   if (s.hasCoi == null) {
     out.push({ key: 'coi', label: 'Answer the conflict-of-interest question', step: 'statements' })
   } else if (s.hasCoi && !s.coiStatement?.trim()) {
-    out.push({ key: 'coi_statement', label: 'Describe the conflict of interest', step: 'statements' })
+    out.push({
+      key: 'coi_statement',
+      label: 'Describe the conflict of interest',
+      step: 'statements',
+    })
   }
   if (!s.dataStatus) {
     out.push({ key: 'data', label: 'Say whether data are available', step: 'statements' })
@@ -79,7 +84,11 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
     out.push({ key: 'data_links', label: 'Link to the data', step: 'statements' })
   }
   if (!s.preregStatus) {
-    out.push({ key: 'prereg', label: 'Say whether the study was preregistered', step: 'statements' })
+    out.push({
+      key: 'prereg',
+      label: 'Say whether the study was preregistered',
+      step: 'statements',
+    })
   } else if (s.preregStatus === 'available' && !s.preregLinks.length) {
     out.push({ key: 'prereg_links', label: 'Link to the preregistration', step: 'statements' })
   }

@@ -45,23 +45,30 @@ export function ReviewStep({
       {editable ? (
         <section aria-labelledby="req-h" className="card mb-6 p-5">
           <h3 id="req-h" className="text-lg">
-            {ready ? 'Ready to submit' : `${sub.missing.length} thing${sub.missing.length === 1 ? '' : 's'} left`}
+            {ready
+              ? 'Ready to submit'
+              : `${sub.missing.length} thing${sub.missing.length === 1 ? '' : 's'} left`}
           </h3>
           {ready ? (
             <p className="mt-1 flex items-center gap-2 text-sm text-emerald-800">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Everything required is in place.
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Everything required is in
+              place.
             </p>
           ) : (
             <ul className="mt-2 space-y-1.5">
               {sub.missing.map((m) => (
                 <li key={m.key} className="flex items-center gap-2 text-sm">
-                  <Circle className="h-4 w-4 shrink-0 text-accent-500" aria-hidden="true" />
+                  <Circle className="text-accent-500 h-4 w-4 shrink-0" aria-hidden="true" />
                   {m.step === 'account' ? (
                     <Link to="/account" className="link">
                       {m.label}
                     </Link>
                   ) : (
-                    <button type="button" className="link text-left" onClick={() => goTo(m.step as EditorStep)}>
+                    <button
+                      type="button"
+                      className="link text-left"
+                      onClick={() => goTo(m.step as EditorStep)}
+                    >
                       {m.label}
                     </button>
                   )}
@@ -72,30 +79,68 @@ export function ReviewStep({
         </section>
       ) : null}
 
-      <dl className="card divide-y divide-line text-sm">
+      <dl className="card divide-line divide-y text-sm">
         {(
           [
             ['Title', sub.title || '—', 'details'],
-            ['Version', sub.preprint ? `Version ${sub.preprint.currentVersion + 1} of ${sub.preprint.id}` : 'New preprint', null],
+            [
+              'Version',
+              sub.preprint
+                ? `Version ${sub.preprint.currentVersion + 1} of ${sub.preprint.id}`
+                : 'New preprint',
+              null,
+            ],
             ['Manuscript', sub.file?.name ?? '—', 'file'],
             ['Authors', sub.authors.map((a) => a.name).join(', ') || '—', 'authors'],
             ['Subjects', sub.subjects.map((s) => s.name).join(', ') || '—', 'subjects'],
             ['Language', languageName(sub.language), 'details'],
             ['Keywords', sub.tags.join(', ') || '—', 'details'],
-            ['Conflict of interest', sub.hasCoi == null ? '—' : sub.hasCoi ? `Yes: ${sub.coiStatement ?? ''}` : 'None', 'statements'],
-            ['Data', sub.dataStatus ? `${ASSERTION_LABEL[sub.dataStatus]}${sub.dataLinks.length ? ` · ${sub.dataLinks.join(', ')}` : ''}` : '—', 'statements'],
-            ['Preregistration', sub.preregStatus ? `${ASSERTION_LABEL[sub.preregStatus]}${sub.preregLinks.length ? ` · ${sub.preregLinks.join(', ')}` : ''}` : '—', 'statements'],
-            ['Materials', sub.materialsStatus ? `${ASSERTION_LABEL[sub.materialsStatus]}${sub.materialsLinks.length ? ` · ${sub.materialsLinks.join(', ')}` : ''}` : 'Not stated', 'statements'],
+            [
+              'Conflict of interest',
+              sub.hasCoi == null ? '—' : sub.hasCoi ? `Yes: ${sub.coiStatement ?? ''}` : 'None',
+              'statements',
+            ],
+            [
+              'Data',
+              sub.dataStatus
+                ? `${ASSERTION_LABEL[sub.dataStatus]}${sub.dataLinks.length ? ` · ${sub.dataLinks.join(', ')}` : ''}`
+                : '—',
+              'statements',
+            ],
+            [
+              'Preregistration',
+              sub.preregStatus
+                ? `${ASSERTION_LABEL[sub.preregStatus]}${sub.preregLinks.length ? ` · ${sub.preregLinks.join(', ')}` : ''}`
+                : '—',
+              'statements',
+            ],
+            [
+              'Materials',
+              sub.materialsStatus
+                ? `${ASSERTION_LABEL[sub.materialsStatus]}${sub.materialsLinks.length ? ` · ${sub.materialsLinks.join(', ')}` : ''}`
+                : 'Not stated',
+              'statements',
+            ],
             ['License', licenseName ?? '—', 'statements'],
-            ...(sub.publicationDoi ? [['Published article', sub.publicationDoi, 'details'] as const] : []),
+            ...(sub.publicationDoi
+              ? [['Published article', sub.publicationDoi, 'details'] as const]
+              : []),
             ...(sub.changeNote ? [['What changed', sub.changeNote, 'details'] as const] : []),
           ] as const
         ).map(([k, v, step]) => (
-          <div key={k} className="grid gap-1 px-4 py-2.5 sm:grid-cols-[11rem_1fr_auto] sm:items-baseline">
-            <dt className="font-medium text-ink">{k}</dt>
-            <dd className="break-words text-ink-soft">{v}</dd>
+          <div
+            key={k}
+            className="grid gap-1 px-4 py-2.5 sm:grid-cols-[11rem_1fr_auto] sm:items-baseline"
+          >
+            <dt className="text-ink font-medium">{k}</dt>
+            <dd className="text-ink-soft break-words">{v}</dd>
             {editable && step ? (
-              <button type="button" className="link justify-self-start text-xs" onClick={() => goTo(step)} aria-label={`Edit ${k}`}>
+              <button
+                type="button"
+                className="link justify-self-start text-xs"
+                onClick={() => goTo(step)}
+                aria-label={`Edit ${k}`}
+              >
                 Edit
               </button>
             ) : (
@@ -107,21 +152,31 @@ export function ReviewStep({
 
       {sub.abstract ? (
         <details className="card mt-4 p-4 text-sm">
-          <summary className="cursor-pointer font-medium text-ink">Abstract</summary>
-          <p className="mt-2 whitespace-pre-line text-ink-soft">{sub.abstract}</p>
+          <summary className="text-ink cursor-pointer font-medium">Abstract</summary>
+          <p className="text-ink-soft mt-2 whitespace-pre-line">{sub.abstract}</p>
         </details>
       ) : null}
 
       {editable ? (
         <div className="mt-6 flex flex-col items-start gap-2">
-          <button type="button" className="btn btn-primary" disabled={!ready || submitting} onClick={onSubmit}>
-            {submitting ? 'Submitting…' : resubmit ? 'Resubmit for moderation' : 'Submit for moderation'}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!ready || submitting}
+            onClick={onSubmit}
+          >
+            {submitting
+              ? 'Submitting…'
+              : resubmit
+                ? 'Resubmit for moderation'
+                : 'Submit for moderation'}
           </button>
-          <p className="text-xs text-muted">
-            All authors with an email address get a confirmation. Most submissions are decided within 24–72 hours.
+          <p className="text-muted text-xs">
+            All authors with an email address get a confirmation. Most submissions are decided
+            within 24–72 hours.
           </p>
           {error ? (
-            <p role="alert" className="text-sm text-accent-700">
+            <p role="alert" className="text-accent-700 text-sm">
               {error}
             </p>
           ) : null}

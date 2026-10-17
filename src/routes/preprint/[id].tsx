@@ -14,24 +14,39 @@ import { ErrorNote, formatDate, Loading } from '~/components/ui'
 import { doiUrl, usePreprint, type PreprintRecord } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 
-function LinkList({ title, status, links }: { title: string; status: string | null; links: string[] }) {
+function LinkList({
+  title,
+  status,
+  links,
+}: {
+  title: string
+  status: string | null
+  links: string[]
+}) {
   const urls = links.filter((l) => typeof l === 'string' && /^https?:\/\//.test(l))
   if (!urls.length && status !== 'no' && status !== 'not_applicable') return null
   return (
     <div>
-      <h3 className="font-sans text-sm font-semibold text-ink">{title}</h3>
+      <h3 className="text-ink font-sans text-sm font-semibold">{title}</h3>
       {urls.length ? (
         <ul className="mt-1 space-y-1 text-sm">
           {urls.map((l) => (
             <li key={l}>
-              <a href={l} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1 break-all">
+              <a
+                href={l}
+                target="_blank"
+                rel="noreferrer"
+                className="link inline-flex items-center gap-1 break-all"
+              >
                 {l} <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
               </a>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-1 text-sm text-muted">{status === 'no' ? 'Authors report none.' : 'Not applicable, per the authors.'}</p>
+        <p className="text-muted mt-1 text-sm">
+          {status === 'no' ? 'Authors report none.' : 'Not applicable, per the authors.'}
+        </p>
       )}
     </div>
   )
@@ -49,13 +64,24 @@ function Versions({ p }: { p: PreprintRecord }) {
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-medium">
                 Version {v.version}
-                {v.version === p.version ? <span className="ml-1.5 badge border-brand-200 bg-brand-50 text-brand-700">Current</span> : null}
-                {v.state === 'withdrawn' ? <span className="ml-1.5 text-xs text-accent-700">withdrawn</span> : null}
+                {v.version === p.version ? (
+                  <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-1.5">
+                    Current
+                  </span>
+                ) : null}
+                {v.state === 'withdrawn' ? (
+                  <span className="text-accent-700 ml-1.5 text-xs">withdrawn</span>
+                ) : null}
               </span>
-              <span className="text-xs text-muted">{formatDate(v.postedAt)}</span>
+              <span className="text-muted text-xs">{formatDate(v.postedAt)}</span>
             </div>
             {v.doi ? (
-              <a href={doiUrl(v.doi)} className="link text-xs break-all" target="_blank" rel="noreferrer">
+              <a
+                href={doiUrl(v.doi)}
+                className="link text-xs break-all"
+                target="_blank"
+                rel="noreferrer"
+              >
                 {v.doi}
               </a>
             ) : null}
@@ -63,7 +89,9 @@ function Versions({ p }: { p: PreprintRecord }) {
         ))}
       </ol>
       {p.source === 'osf' && p.versions.length === 1 && p.version > 1 ? (
-        <p className="mt-2 text-xs text-muted">Earlier versions arrive with the full migration from OSF.</p>
+        <p className="text-muted mt-2 text-xs">
+          Earlier versions arrive with the full migration from OSF.
+        </p>
       ) : null}
     </section>
   )
@@ -73,11 +101,11 @@ function Tombstone({ p }: { p: PreprintRecord }) {
   return (
     <div className="page max-w-3xl py-10">
       <div className="card border-accent-400 p-6">
-        <div className="flex items-center gap-2 text-sm font-semibold text-accent-700">
+        <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
           <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been withdrawn
         </div>
         <h1 className="mt-3 text-2xl">{p.title}</h1>
-        <p className="mt-2 text-ink-soft">
+        <p className="text-ink-soft mt-2">
           <AuthorLinks authors={p.authors} total={p.authorCount} max={20} />
         </p>
         <dl className="mt-5">
@@ -92,8 +120,9 @@ function Tombstone({ p }: { p: PreprintRecord }) {
             </MetaRow>
           ) : null}
         </dl>
-        <p className="mt-5 text-sm text-muted">
-          The record stays so that citations and DOIs continue to resolve. The manuscript is no longer available.
+        <p className="text-muted mt-5 text-sm">
+          The record stays so that citations and DOIs continue to resolve. The manuscript is no
+          longer available.
         </p>
       </div>
     </div>
@@ -117,7 +146,7 @@ export default function PreprintPage() {
     return (
       <div className="page py-24 text-center">
         <h1 className="text-2xl">Preprint not found</h1>
-        <p className="mt-2 text-muted">There's no preprint with the id “{id}”.</p>
+        <p className="text-muted mt-2">There's no preprint with the id “{id}”.</p>
         <Link to="/search" className="btn btn-primary mt-6">
           Search preprints
         </Link>
@@ -134,7 +163,7 @@ export default function PreprintPage() {
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
 
   const moderatorBar = isModerator ? (
-    <div className="border-b border-line bg-brand-50">
+    <div className="border-line bg-brand-50 border-b">
       <div className="page flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
         <span className="text-ink-soft">Moderator view</span>
         <Link to={`/moderation/preprint/${p.id}`} className="link font-medium">
@@ -160,19 +189,25 @@ export default function PreprintPage() {
           <article className="min-w-0">
             <div className="mb-3 flex flex-wrap gap-2">
               {p.subjects.map((s) => (
-                <Link key={s.id} to={`/subjects/${s.id}`} className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300">
+                <Link
+                  key={s.id}
+                  to={`/subjects/${s.id}`}
+                  className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300"
+                >
                   {s.name}
                 </Link>
               ))}
             </div>
 
             <h1 className="text-3xl leading-tight">{p.title}</h1>
-            <p className="mt-3 text-ink-soft">
+            <p className="text-ink-soft mt-3">
               <AuthorLinks authors={p.authors} total={p.authorCount} max={50} orcid />
             </p>
-            <p className="mt-2 text-sm text-muted">
+            <p className="text-muted mt-2 text-sm">
               First posted {formatDate(p.firstPostedAt)}
-              {p.version > 1 ? ` · Version ${p.version} posted ${formatDate(p.versionPostedAt)}` : ''}
+              {p.version > 1
+                ? ` · Version ${p.version} posted ${formatDate(p.versionPostedAt)}`
+                : ''}
             </p>
 
             {p.hasData || p.hasPrereg ? (
@@ -185,17 +220,25 @@ export default function PreprintPage() {
             <div className="mt-6 flex flex-wrap items-center gap-3">
               {p.fileUrl ? (
                 <a href={p.fileUrl} target="_blank" rel="noreferrer" className="btn btn-accent">
-                  <Download className="h-4 w-4" aria-hidden="true" /> {p.source === 'native' ? 'View manuscript' : 'Download PDF'}
+                  <Download className="h-4 w-4" aria-hidden="true" />{' '}
+                  {p.source === 'native' ? 'View manuscript' : 'Download PDF'}
                 </a>
               ) : null}
-              <a href={`/api/v1/preprints/${p.id}`} target="_blank" rel="noreferrer" className="btn btn-secondary">
+              <a
+                href={`/api/v1/preprints/${p.id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-secondary"
+              >
                 <Code2 className="h-4 w-4" aria-hidden="true" /> Data in the API
               </a>
-              {p.source === 'osf' ? <span className="text-xs text-muted">File served from OSF until migration.</span> : null}
+              {p.source === 'osf' ? (
+                <span className="text-muted text-xs">File served from OSF until migration.</span>
+              ) : null}
             </div>
 
             {isSubmitter ? (
-              <div className="mt-6 flex flex-wrap items-center gap-2 rounded-md border border-line bg-paper p-3 text-sm">
+              <div className="border-line bg-paper mt-6 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
                 <span className="mr-2 font-medium">You submitted this preprint.</span>
                 <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
                   <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
@@ -209,7 +252,7 @@ export default function PreprintPage() {
             {p.abstract ? (
               <section className="mt-8">
                 <h2 className="mb-2 text-xl">Abstract</h2>
-                <p className="leading-relaxed whitespace-pre-line text-ink-soft">{p.abstract}</p>
+                <p className="text-ink-soft leading-relaxed whitespace-pre-line">{p.abstract}</p>
               </section>
             ) : null}
 
@@ -235,10 +278,14 @@ export default function PreprintPage() {
               <h2 className="text-xl">Open science and disclosures</h2>
               <LinkList title="Data" status={p.dataStatus} links={p.dataLinks} />
               <LinkList title="Preregistration" status={p.preregStatus} links={p.preregLinks} />
-              <LinkList title="Materials and code" status={p.materialsStatus} links={p.materialsLinks} />
+              <LinkList
+                title="Materials and code"
+                status={p.materialsStatus}
+                links={p.materialsLinks}
+              />
               <div>
-                <h3 className="font-sans text-sm font-semibold text-ink">Conflict of interest</h3>
-                <p className="mt-1 text-sm text-ink-soft">
+                <h3 className="text-ink font-sans text-sm font-semibold">Conflict of interest</h3>
+                <p className="text-ink-soft mt-1 text-sm">
                   {p.hasCoi == null
                     ? 'Not stated.'
                     : p.hasCoi
@@ -265,7 +312,12 @@ export default function PreprintPage() {
                 ) : null}
                 {p.publicationDoi ? (
                   <MetaRow label="Published as">
-                    <a href={doiUrl(p.publicationDoi)} target="_blank" rel="noreferrer" className="link">
+                    <a
+                      href={doiUrl(p.publicationDoi)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="link"
+                    >
                       {p.publicationDoi}
                     </a>
                   </MetaRow>

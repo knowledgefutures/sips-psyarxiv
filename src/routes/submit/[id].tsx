@@ -4,7 +4,14 @@
  * what was sent, read-only.
  */
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ArrowLeft, ArrowRight, Check, CircleDot, MessageSquareText } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleDot,
+  MessageSquareText,
+} from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
@@ -29,14 +36,19 @@ export default function SubmissionEditor() {
   const q = useSubmission(id)
   const write = useSubmissionWrite(id)
   const [confirmCancel, setConfirmCancel] = useState(false)
-  const { data: lic } = useQuery<{ licenses: { id: string; shortName: string | null; name: string }[] }>({
+  const { data: lic } = useQuery<{
+    licenses: { id: string; shortName: string | null; name: string }[]
+  }>({
     queryKey: ['licenses'],
     queryFn: () => apiGet('/api/v1/licenses'),
     staleTime: 10 * 60_000,
   })
 
   const step = (params.get('step') as EditorStep | null) ?? 'file'
-  const stepIndex = Math.max(0, EDITOR_STEPS.findIndex((s) => s.key === step))
+  const stepIndex = Math.max(
+    0,
+    EDITOR_STEPS.findIndex((s) => s.key === step),
+  )
   const goTo = (s: EditorStep) => {
     setParams({ step: s }, { replace: false })
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -68,7 +80,10 @@ export default function SubmissionEditor() {
   const editable = canTake('edit', sub.state)
   const missingSteps = new Set(sub.missing.map((m) => m.step))
   const saving =
-    write.patch.isPending || write.authors.isPending || write.subjects.isPending || write.transition.isPending
+    write.patch.isPending ||
+    write.authors.isPending ||
+    write.subjects.isPending ||
+    write.transition.isPending
   const saveError = write.patch.error ?? write.subjects.error
   const save = (body: Record<string, unknown>) => write.patch.mutate(body)
   const license = lic?.licenses.find((l) => l.id === sub.licenseId)
@@ -83,7 +98,7 @@ export default function SubmissionEditor() {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-3xl break-words">{sub.title || 'Untitled submission'}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <div className="text-muted mt-2 flex flex-wrap items-center gap-2 text-sm">
             <StateBadge state={sub.state} />
             {sub.preprint ? (
               <span>
@@ -96,7 +111,7 @@ export default function SubmissionEditor() {
             <span>Started {formatDate(sub.createdAt)}</span>
           </div>
         </div>
-        <div className="text-sm text-muted" role="status" aria-live="polite">
+        <div className="text-muted text-sm" role="status" aria-live="polite">
           {editable ? (saving ? 'Saving…' : saveError ? null : 'All changes saved') : null}
         </div>
       </div>
@@ -104,22 +119,24 @@ export default function SubmissionEditor() {
       {sub.state === 'revisions_requested' && sub.lastDecision ? (
         <div className="card mb-6 border-sky-300 bg-sky-50 p-5">
           <div className="flex items-center gap-2 font-semibold text-sky-900">
-            <MessageSquareText className="h-5 w-5" aria-hidden="true" /> A moderator asked for revisions
+            <MessageSquareText className="h-5 w-5" aria-hidden="true" /> A moderator asked for
+            revisions
           </div>
           {sub.lastDecision.message ? (
-            <p className="mt-2 whitespace-pre-line text-sm text-ink">{sub.lastDecision.message}</p>
+            <p className="text-ink mt-2 text-sm whitespace-pre-line">{sub.lastDecision.message}</p>
           ) : null}
-          <p className="mt-2 text-xs text-ink-soft">
-            Make the changes, then resubmit from the Review step. It returns to the queue with this history attached.
+          <p className="text-ink-soft mt-2 text-xs">
+            Make the changes, then resubmit from the Review step. It returns to the queue with this
+            history attached.
           </p>
         </div>
       ) : null}
 
       {!editable ? (
         <div className="card mb-6 flex items-start gap-3 p-4 text-sm">
-          <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
+          <CircleDot className="text-brand-600 mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div>
-            <span className="font-medium text-ink">{STATES[sub.state].label}.</span>{' '}
+            <span className="text-ink font-medium">{STATES[sub.state].label}.</span>{' '}
             <span className="text-ink-soft">{STATES[sub.state].description}</span>{' '}
             <Link to={`/my/${sub.id}`} className="link">
               See its history
@@ -129,7 +146,10 @@ export default function SubmissionEditor() {
       ) : null}
 
       {saveError ? (
-        <div role="alert" className="card mb-4 flex items-center gap-2 border-accent-400 bg-accent-50 px-4 py-2 text-sm text-accent-700">
+        <div
+          role="alert"
+          className="card border-accent-400 bg-accent-50 text-accent-700 mb-4 flex items-center gap-2 px-4 py-2 text-sm"
+        >
           <AlertCircle className="h-4 w-4" aria-hidden="true" /> {errorMessage(saveError)}
         </div>
       ) : null}
@@ -147,7 +167,9 @@ export default function SubmissionEditor() {
                     onClick={() => goTo(s.key)}
                     aria-current={current ? 'step' : undefined}
                     className={`flex w-full items-center gap-3 rounded-[var(--radius-button)] px-3 py-2 text-left text-sm transition ${
-                      current ? 'bg-brand-600 text-white' : 'text-ink-soft hover:bg-brand-50 hover:text-ink'
+                      current
+                        ? 'bg-brand-600 text-white'
+                        : 'text-ink-soft hover:bg-brand-50 hover:text-ink'
                     }`}
                   >
                     <span
@@ -163,7 +185,9 @@ export default function SubmissionEditor() {
                       {done && !current ? <Check className="h-3.5 w-3.5" /> : i + 1}
                     </span>
                     <span className="font-medium">{s.label}</span>
-                    <span className="sr-only">{done ? '(complete)' : s.key === 'review' ? '' : '(needs attention)'}</span>
+                    <span className="sr-only">
+                      {done ? '(complete)' : s.key === 'review' ? '' : '(needs attention)'}
+                    </span>
                   </button>
                 </li>
               )
@@ -175,26 +199,37 @@ export default function SubmissionEditor() {
               {confirmCancel ? (
                 <div className="card p-3 text-sm">
                   <p className="text-ink">Cancel this submission?</p>
-                  <p className="mt-1 text-xs text-muted">
-                    It leaves moderation and can't be reopened. It was never public, so it does not count as a withdrawal.
+                  <p className="text-muted mt-1 text-xs">
+                    It leaves moderation and can't be reopened. It was never public, so it does not
+                    count as a withdrawal.
                   </p>
                   <div className="mt-3 flex gap-2">
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
                       onClick={() =>
-                        write.transition.mutate('cancel', { onSuccess: () => navigate(`/my/${sub.id}`) })
+                        write.transition.mutate('cancel', {
+                          onSuccess: () => navigate(`/my/${sub.id}`),
+                        })
                       }
                     >
                       Cancel submission
                     </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmCancel(false)}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setConfirmCancel(false)}
+                    >
                       Keep it
                     </button>
                   </div>
                 </div>
               ) : (
-                <button type="button" className="btn btn-ghost btn-sm text-muted" onClick={() => setConfirmCancel(true)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm text-muted"
+                  onClick={() => setConfirmCancel(true)}
+                >
                   Cancel submission…
                 </button>
               )}
@@ -233,9 +268,12 @@ export default function SubmissionEditor() {
                 submitting={write.transition.isPending}
                 error={write.transition.error ? errorMessage(write.transition.error) : null}
                 onSubmit={() =>
-                  write.transition.mutate(sub.state === 'revisions_requested' ? 'resubmit' : 'submit', {
-                    onSuccess: () => navigate(`/my/${sub.id}?submitted=1`),
-                  })
+                  write.transition.mutate(
+                    sub.state === 'revisions_requested' ? 'resubmit' : 'submit',
+                    {
+                      onSuccess: () => navigate(`/my/${sub.id}?submitted=1`),
+                    },
+                  )
                 }
               />
             )}
@@ -243,15 +281,25 @@ export default function SubmissionEditor() {
 
           <div className="mt-4 flex justify-between">
             {stepIndex > 0 ? (
-              <button type="button" className="btn btn-secondary" onClick={() => goTo(EDITOR_STEPS[stepIndex - 1]!.key)}>
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {EDITOR_STEPS[stepIndex - 1]!.label}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => goTo(EDITOR_STEPS[stepIndex - 1]!.key)}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />{' '}
+                {EDITOR_STEPS[stepIndex - 1]!.label}
               </button>
             ) : (
               <span />
             )}
             {stepIndex < EDITOR_STEPS.length - 1 ? (
-              <button type="button" className="btn btn-primary" onClick={() => goTo(EDITOR_STEPS[stepIndex + 1]!.key)}>
-                {EDITOR_STEPS[stepIndex + 1]!.label} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => goTo(EDITOR_STEPS[stepIndex + 1]!.key)}
+              >
+                {EDITOR_STEPS[stepIndex + 1]!.label}{' '}
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             ) : null}
           </div>

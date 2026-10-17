@@ -22,7 +22,9 @@ describe('toFts', () => {
   })
 
   it('applies a field to a group', () => {
-    expect(toFts('ti:(anxiety OR worry) sleep')).toBe('title : ( "anxiety" OR "worry" ) AND "sleep"')
+    expect(toFts('ti:(anxiety OR worry) sleep')).toBe(
+      'title : ( "anxiety" OR "worry" ) AND "sleep"',
+    )
   })
 
   it('searches punctuation as text', () => {

@@ -3,7 +3,12 @@ import { CheckCircle2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
-import { errorMessage, useSubmission, useSubmissionWrite, useTimeline } from '~/components/submit/api'
+import {
+  errorMessage,
+  useSubmission,
+  useSubmissionWrite,
+  useTimeline,
+} from '~/components/submit/api'
 import { Timeline } from '~/components/submit/Timeline'
 import { ErrorNote, formatDate, Loading, StateBadge } from '~/components/ui'
 import { authorActions, STATES } from '~/shared/workflow'
@@ -39,30 +44,36 @@ export default function MySubmission() {
       </div>
 
       {params.get('submitted') && sub.state === 'pending' ? (
-        <div role="status" className="card mb-6 flex items-start gap-3 border-emerald-300 bg-emerald-50 p-4">
+        <div
+          role="status"
+          className="card mb-6 flex items-start gap-3 border-emerald-300 bg-emerald-50 p-4"
+        >
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
           <div className="text-sm">
             <div className="font-semibold text-emerald-900">Submitted. Thank you.</div>
             <p className="text-ink-soft">
-              It's in the moderation queue. All authors with an email address have been sent a confirmation, and you'll
-              hear from us when there's a decision.
+              It's in the moderation queue. All authors with an email address have been sent a
+              confirmation, and you'll hear from us when there's a decision.
             </p>
           </div>
         </div>
       ) : null}
 
       <h1 className="text-3xl break-words">{sub.title || 'Untitled submission'}</h1>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+      <div className="text-muted mt-2 flex flex-wrap items-center gap-2 text-sm">
         <StateBadge state={sub.state} />
         {sub.version ? <span>Version {sub.version}</span> : null}
         {sub.submittedAt ? <span>Submitted {formatDate(sub.submittedAt)}</span> : null}
         {sub.decidedAt ? <span>Decided {formatDate(sub.decidedAt)}</span> : null}
       </div>
-      <p className="mt-3 text-ink-soft">{STATES[sub.state].description}</p>
+      <p className="text-ink-soft mt-3">{STATES[sub.state].description}</p>
 
       <div className="mt-4 flex flex-wrap gap-2">
         {actions.includes('edit') ? (
-          <Link to={`/submit/${sub.id}${sub.state === 'revisions_requested' ? '?step=review' : ''}`} className="btn btn-primary">
+          <Link
+            to={`/submit/${sub.id}${sub.state === 'revisions_requested' ? '?step=review' : ''}`}
+            className="btn btn-primary"
+          >
             {sub.state === 'revisions_requested' ? 'Revise and resubmit' : 'Continue editing'}
           </Link>
         ) : (
@@ -89,20 +100,31 @@ export default function MySubmission() {
 
       {confirmCancel ? (
         <div className="card mt-4 p-4 text-sm">
-          <p className="font-medium text-ink">Cancel this submission?</p>
-          <p className="mt-1 text-ink-soft">
-            It leaves moderation and can't be reopened. It was never public, so it does not count as a withdrawal.
+          <p className="text-ink font-medium">Cancel this submission?</p>
+          <p className="text-ink-soft mt-1">
+            It leaves moderation and can't be reopened. It was never public, so it does not count as
+            a withdrawal.
           </p>
           <div className="mt-3 flex gap-2">
-            <button type="button" className="btn btn-danger btn-sm" onClick={() => write.transition.mutate('cancel', { onSuccess: () => setConfirmCancel(false) })}>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() =>
+                write.transition.mutate('cancel', { onSuccess: () => setConfirmCancel(false) })
+              }
+            >
               Cancel submission
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmCancel(false)}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setConfirmCancel(false)}
+            >
               Keep it
             </button>
           </div>
           {write.transition.error ? (
-            <p role="alert" className="mt-2 text-accent-700">
+            <p role="alert" className="text-accent-700 mt-2">
               {errorMessage(write.transition.error)}
             </p>
           ) : null}

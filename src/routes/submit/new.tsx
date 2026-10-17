@@ -32,10 +32,14 @@ export default function NewSubmission() {
     return (
       <div className="page max-w-xl py-16">
         <h1 className="text-3xl">Sign in to submit</h1>
-        <p className="mt-2 text-ink-soft">
-          PsyArXiv uses Knowledge Futures accounts. If you don't have one, you can create it on the next screen.
+        <p className="text-ink-soft mt-2">
+          PsyArXiv uses Knowledge Futures accounts. If you don't have one, you can create it on the
+          next screen.
         </p>
-        <a href={loginUrl(`/submit/new${version ? `?version=${encodeURIComponent(version)}` : ''}`)} className="btn btn-primary mt-6">
+        <a
+          href={loginUrl(`/submit/new${version ? `?version=${encodeURIComponent(version)}` : ''}`)}
+          className="btn btn-primary mt-6"
+        >
           Sign in to continue
         </a>
       </div>
@@ -44,7 +48,9 @@ export default function NewSubmission() {
   if (error) {
     return (
       <div className="page max-w-xl py-16">
-        <h1 className="mb-4 text-3xl">{version ? "Can't start a new version" : "Can't start a submission"}</h1>
+        <h1 className="mb-4 text-3xl">
+          {version ? "Can't start a new version" : "Can't start a submission"}
+        </h1>
         <ErrorNote error={error.message} />
         <div className="mt-4 flex gap-2">
           <Link to="/my" className="btn btn-secondary">

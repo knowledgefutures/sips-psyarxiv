@@ -42,26 +42,38 @@ export default function SubjectsPage() {
                 <Link to={`/subjects/${r.id}`} className="text-ink hover:text-brand-700">
                   {r.name}
                 </Link>
-                <span className="font-sans text-xs font-normal text-muted tabular-nums">{formatNumber(r.count)}</span>
+                <span className="text-muted font-sans text-xs font-normal tabular-nums">
+                  {formatNumber(r.count)}
+                </span>
               </h2>
               {kids.length ? (
                 <ul className="mt-2 space-y-1 text-sm">
                   {kids.map((k) => (
                     <li key={k.id}>
                       <div className="flex items-baseline justify-between gap-2">
-                        <Link to={`/subjects/${k.id}`} className="text-ink-soft hover:text-brand-700 hover:underline">
+                        <Link
+                          to={`/subjects/${k.id}`}
+                          className="text-ink-soft hover:text-brand-700 hover:underline"
+                        >
                           {k.name}
                         </Link>
-                        <span className="text-xs text-muted tabular-nums">{formatNumber(k.count)}</span>
+                        <span className="text-muted text-xs tabular-nums">
+                          {formatNumber(k.count)}
+                        </span>
                       </div>
                       {(tree.get(k.id) ?? []).length ? (
-                        <ul className="mt-1 mb-1 ml-3 space-y-0.5 border-l border-line pl-3 text-xs">
+                        <ul className="border-line mt-1 mb-1 ml-3 space-y-0.5 border-l pl-3 text-xs">
                           {(tree.get(k.id) ?? []).map((g) => (
                             <li key={g.id} className="flex items-baseline justify-between gap-2">
-                              <Link to={`/subjects/${g.id}`} className="text-muted hover:text-brand-700 hover:underline">
+                              <Link
+                                to={`/subjects/${g.id}`}
+                                className="text-muted hover:text-brand-700 hover:underline"
+                              >
                                 {g.name}
                               </Link>
-                              <span className="text-muted tabular-nums">{formatNumber(g.count)}</span>
+                              <span className="text-muted tabular-nums">
+                                {formatNumber(g.count)}
+                              </span>
                             </li>
                           ))}
                         </ul>

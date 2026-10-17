@@ -18,7 +18,8 @@ const ASSERTION_OPTIONS: { value: Assertion; label: string }[] = [
 ]
 
 const LICENSE_TEXT: Record<string, string> = {
-  'CC BY 4.0': 'Anyone may share and adapt it, for any purpose, as long as they credit you. The most common choice.',
+  'CC BY 4.0':
+    'Anyone may share and adapt it, for any purpose, as long as they credit you. The most common choice.',
   'CC0 1.0': 'Public domain: anyone may use it without conditions, including without credit.',
 }
 
@@ -57,8 +58,16 @@ export function StatementsStep({
           legend="Do any authors have a conflict of interest?"
           value={sub.hasCoi == null ? null : sub.hasCoi ? 'yes' : 'no'}
           options={[
-            { value: 'no', label: 'No', description: 'No author has a competing interest to declare.' },
-            { value: 'yes', label: 'Yes', description: 'Describe it below; it is shown on the preprint.' },
+            {
+              value: 'no',
+              label: 'No',
+              description: 'No author has a competing interest to declare.',
+            },
+            {
+              value: 'yes',
+              label: 'Yes',
+              description: 'Describe it below; it is shown on the preprint.',
+            },
           ]}
           onChange={(v) => save({ hasCoi: v === 'yes' })}
           disabled={!editable}
@@ -78,9 +87,24 @@ export function StatementsStep({
 
       {(
         [
-          ['data', 'Are the data available?', 'Link to where the data are deposited (OSF, Dataverse, Zenodo, …).', 'Data links'],
-          ['prereg', 'Was the study preregistered?', 'Link to the preregistration or registered report.', 'Preregistration links'],
-          ['materials', 'Are the materials or code available? (optional)', 'Stimuli, questionnaires, analysis code.', 'Materials links'],
+          [
+            'data',
+            'Are the data available?',
+            'Link to where the data are deposited (OSF, Dataverse, Zenodo, …).',
+            'Data links',
+          ],
+          [
+            'prereg',
+            'Was the study preregistered?',
+            'Link to the preregistration or registered report.',
+            'Preregistration links',
+          ],
+          [
+            'materials',
+            'Are the materials or code available? (optional)',
+            'Stimuli, questionnaires, analysis code.',
+            'Materials links',
+          ],
         ] as const
       ).map(([key, legend, hint, linksLabel]) => {
         const status = sub[`${key}Status`] as Assertion | null

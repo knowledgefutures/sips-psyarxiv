@@ -79,7 +79,9 @@ export function DetailsStep({
               </option>
             ))}
           </select>
-          <p className="hint">Manuscripts in any language are welcome; this routes yours to a moderator who reads it.</p>
+          <p className="hint">
+            Manuscripts in any language are welcome; this routes yours to a moderator who reads it.
+          </p>
         </div>
         <div>
           <label htmlFor={tagsId} className="label">
@@ -93,7 +95,14 @@ export function DetailsStep({
             placeholder="working memory, children, replication"
             onChange={(e) => setTags(e.target.value)}
             onBlur={() => {
-              const list = [...new Set(tags.split(/[,;]/).map((t) => t.trim()).filter(Boolean))]
+              const list = [
+                ...new Set(
+                  tags
+                    .split(/[,;]/)
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                ),
+              ]
               if (list.join('|') !== sub.tags.join('|')) save({ tags: list })
             }}
           />

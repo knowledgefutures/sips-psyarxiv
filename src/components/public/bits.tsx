@@ -22,7 +22,7 @@ export function SectionTitle({
         <h2 id={id} className="text-2xl">
           {title}
         </h2>
-        {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
+        {subtitle ? <p className="text-muted mt-1 text-sm">{subtitle}</p> : null}
       </div>
       {action}
     </div>
@@ -33,7 +33,7 @@ export function MoreLink({ to, children }: { to: string; children: ReactNode }) 
   return (
     <Link
       to={to}
-      className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700"
+      className="text-brand-600 hover:text-brand-700 inline-flex items-center gap-1 text-sm font-medium"
     >
       {children} <ArrowRight className="h-4 w-4" aria-hidden="true" />
     </Link>
@@ -93,7 +93,10 @@ export function AuthorLinks({
     <>
       {shown.map((a, i) => (
         <span key={`${a.id}-${i}`}>
-          <Link to={`/authors/${encodeURIComponent(a.id)}`} className="hover:text-brand-700 hover:underline">
+          <Link
+            to={`/authors/${encodeURIComponent(a.id)}`}
+            className="hover:text-brand-700 hover:underline"
+          >
             {a.name}
           </Link>
           {orcid && a.orcid ? <OrcidLink orcid={a.orcid} name={a.name} /> : null}
@@ -132,7 +135,7 @@ export function Pagination({
       </button>
       {list.map((p, i) => (
         <span key={p} className="flex items-center gap-1">
-          {i > 0 && p - list[i - 1]! > 1 ? <span className="px-1 text-muted">…</span> : null}
+          {i > 0 && p - list[i - 1]! > 1 ? <span className="text-muted px-1">…</span> : null}
           <button
             type="button"
             aria-current={p === page ? 'page' : undefined}
@@ -157,9 +160,9 @@ export function Pagination({
 
 export function MetaRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex justify-between gap-4 border-b border-line py-2.5 text-sm last:border-0">
+    <div className="border-line flex justify-between gap-4 border-b py-2.5 text-sm last:border-0">
       <dt className="text-muted">{label}</dt>
-      <dd className="text-right font-medium break-words text-ink">{children}</dd>
+      <dd className="text-ink text-right font-medium break-words">{children}</dd>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 /** Public catalog statistics from /api/v1/stats, with the numbers as tables for screen readers. */
 import {
   Bar,
@@ -11,29 +12,35 @@ import {
   YAxis,
 } from 'recharts'
 
-import { Link } from 'react-router'
-
 import { ErrorNote, formatDate, Loading, PageHeader } from '~/components/ui'
 import { formatNumber, useStats } from '~/lib/catalog'
 
 function Tile({ value, label, hint }: { value: string; label: string; hint?: string }) {
   return (
     <div className="card px-5 py-4">
-      <div className="font-serif text-3xl text-brand-700 tabular-nums">{value}</div>
-      <div className="mt-1 text-sm font-medium text-ink">{label}</div>
-      {hint ? <div className="text-xs text-muted">{hint}</div> : null}
+      <div className="text-brand-700 font-serif text-3xl tabular-nums">{value}</div>
+      <div className="text-ink mt-1 text-sm font-medium">{label}</div>
+      {hint ? <div className="text-muted text-xs">{hint}</div> : null}
     </div>
   )
 }
 
-function DataTable({ caption, rows, head }: { caption: string; head: [string, string]; rows: [string, number][] }) {
+function DataTable({
+  caption,
+  rows,
+  head,
+}: {
+  caption: string
+  head: [string, string]
+  rows: [string, number][]
+}) {
   return (
     <details className="mt-3 text-sm">
-      <summary className="cursor-pointer text-xs text-brand-600">Show as a table</summary>
+      <summary className="text-brand-600 cursor-pointer text-xs">Show as a table</summary>
       <table className="mt-2 w-full max-w-md text-left">
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr className="border-b border-line text-xs text-muted">
+          <tr className="border-line text-muted border-b text-xs">
             <th scope="col" className="py-1">
               {head[0]}
             </th>
@@ -44,7 +51,7 @@ function DataTable({ caption, rows, head }: { caption: string; head: [string, st
         </thead>
         <tbody>
           {rows.map(([k, v]) => (
-            <tr key={k} className="border-b border-line/60">
+            <tr key={k} className="border-line/60 border-b">
               <td className="py-1">{k}</td>
               <td className="py-1 text-right tabular-nums">{formatNumber(v)}</td>
             </tr>
@@ -77,9 +84,21 @@ export default function StatsPage() {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Tile value={formatNumber(t.published)} label="Published preprints" />
         <Tile value={formatNumber(t.authors)} label="Authors" />
-        <Tile value={formatNumber(t.withData)} label="With open data" hint={`${pct(t.withData)} of published`} />
-        <Tile value={formatNumber(t.withPrereg)} label="Preregistered" hint={`${pct(t.withPrereg)} of published`} />
-        <Tile value={formatNumber(t.withPublicationDoi)} label="Later published in a journal" hint="With a publication DOI" />
+        <Tile
+          value={formatNumber(t.withData)}
+          label="With open data"
+          hint={`${pct(t.withData)} of published`}
+        />
+        <Tile
+          value={formatNumber(t.withPrereg)}
+          label="Preregistered"
+          hint={`${pct(t.withPrereg)} of published`}
+        />
+        <Tile
+          value={formatNumber(t.withPublicationDoi)}
+          label="Later published in a journal"
+          hint="With a publication DOI"
+        />
         <Tile value={formatNumber(t.withdrawn)} label="Withdrawn" hint="Tombstones kept" />
       </div>
 
@@ -88,7 +107,7 @@ export default function StatsPage() {
           <h2 id="by-year" className="text-lg">
             Preprints per year
           </h2>
-          <p className="text-xs text-muted">By year first posted.</p>
+          <p className="text-muted text-xs">By year first posted.</p>
           <div className="mt-4 h-64" aria-hidden="true">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={s.byYear}>
@@ -100,26 +119,44 @@ export default function StatsPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <DataTable caption="Preprints per year" head={['Year', 'Preprints']} rows={s.byYear.map((y) => [String(y.year), y.count])} />
+          <DataTable
+            caption="Preprints per year"
+            head={['Year', 'Preprints']}
+            rows={s.byYear.map((y) => [String(y.year), y.count])}
+          />
         </section>
 
         <section className="card p-5" aria-labelledby="monthly">
           <h2 id="monthly" className="text-lg">
             Monthly, last five years
           </h2>
-          <p className="text-xs text-muted">New preprints per month.</p>
+          <p className="text-muted text-xs">New preprints per month.</p>
           <div className="mt-4 h-64" aria-hidden="true">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={monthly}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'var(--muted)' }} minTickGap={24} />
+                <XAxis
+                  dataKey="month"
+                  tick={{ fontSize: 11, fill: 'var(--muted)' }}
+                  minTickGap={24}
+                />
                 <YAxis tick={{ fontSize: 12, fill: 'var(--muted)' }} width={48} />
                 <Tooltip formatter={(v) => formatNumber(Number(v))} />
-                <Line dataKey="count" name="Preprints" stroke="var(--accent)" strokeWidth={2} dot={false} />
+                <Line
+                  dataKey="count"
+                  name="Preprints"
+                  stroke="var(--accent)"
+                  strokeWidth={2}
+                  dot={false}
+                />
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <DataTable caption="Preprints per month" head={['Month', 'Preprints']} rows={monthly.map((m) => [m.month, m.count])} />
+          <DataTable
+            caption="Preprints per month"
+            head={['Month', 'Preprints']}
+            rows={monthly.map((m) => [m.month, m.count])}
+          />
         </section>
 
         <section className="card p-5" aria-labelledby="top-subjects">
@@ -137,8 +174,11 @@ export default function StatsPage() {
                     </Link>
                     <span className="text-muted tabular-nums">{formatNumber(x.count)}</span>
                   </div>
-                  <div className="mt-0.5 h-1.5 rounded-full bg-brand-50" aria-hidden="true">
-                    <div className="h-full rounded-full bg-brand-400" style={{ width: `${(x.count / max) * 100}%` }} />
+                  <div className="bg-brand-50 mt-0.5 h-1.5 rounded-full" aria-hidden="true">
+                    <div
+                      className="bg-brand-400 h-full rounded-full"
+                      style={{ width: `${(x.count / max) * 100}%` }}
+                    />
                   </div>
                 </li>
               )
@@ -154,20 +194,24 @@ export default function StatsPage() {
             <caption className="sr-only">Published preprints by license</caption>
             <tbody>
               {s.licenses.map((l) => (
-                <tr key={l.id} className="border-b border-line last:border-0">
+                <tr key={l.id} className="border-line border-b last:border-0">
                   <th scope="row" className="py-2 text-left font-normal">
                     {l.name}
                   </th>
                   <td className="py-2 text-right tabular-nums">{formatNumber(l.count)}</td>
-                  <td className="w-16 py-2 text-right text-muted tabular-nums">{pct(l.count)}</td>
+                  <td className="text-muted w-16 py-2 text-right tabular-nums">{pct(l.count)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </section>
       </div>
-      <p className="mt-6 text-xs text-muted">
-        These figures come from <a className="link" href="/api/v1/stats">/api/v1/stats</a>.
+      <p className="text-muted mt-6 text-xs">
+        These figures come from{' '}
+        <a className="link" href="/api/v1/stats">
+          /api/v1/stats
+        </a>
+        .
       </p>
     </div>
   )

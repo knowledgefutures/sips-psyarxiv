@@ -20,8 +20,10 @@ interface Props {
 
 function FacetGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <fieldset className="border-b border-line py-4 first:pt-0 last:border-0">
-      <legend className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{title}</legend>
+    <fieldset className="border-line border-b py-4 first:pt-0 last:border-0">
+      <legend className="text-muted mb-2 text-xs font-semibold tracking-wide uppercase">
+        {title}
+      </legend>
       {children}
     </fieldset>
   )
@@ -42,7 +44,7 @@ function CheckRow({
 }) {
   return (
     <label
-      className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-sm hover:bg-brand-50"
+      className="hover:bg-brand-50 flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-sm"
       style={{ paddingLeft: `${0.25 + indent * 1.1}rem` }}
     >
       <input
@@ -51,8 +53,10 @@ function CheckRow({
         onChange={(e) => onChange(e.target.checked)}
         className="mt-0.5 accent-[var(--brand)]"
       />
-      <span className="flex-1 leading-snug text-ink">{label}</span>
-      {count != null ? <span className="text-xs text-muted tabular-nums">{formatNumber(count)}</span> : null}
+      <span className="text-ink flex-1 leading-snug">{label}</span>
+      {count != null ? (
+        <span className="text-muted text-xs tabular-nums">{formatNumber(count)}</span>
+      ) : null}
     </label>
   )
 }
@@ -95,16 +99,28 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
               onClick={() => setOpen((o) => ({ ...o, [s.id]: !isOpen }))}
               aria-expanded={isOpen}
               aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${s.name}`}
-              className="mt-1 rounded p-0.5 text-muted hover:text-ink"
+              className="text-muted hover:text-ink mt-1 rounded p-0.5"
               style={{ marginLeft: `${depth * 1.1}rem` }}
             >
-              {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              {isOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
             </button>
           ) : (
-            <span className="inline-block w-[1.125rem] shrink-0" style={{ marginLeft: `${depth * 1.1}rem` }} />
+            <span
+              className="inline-block w-[1.125rem] shrink-0"
+              style={{ marginLeft: `${depth * 1.1}rem` }}
+            />
           )}
           <div className="min-w-0 flex-1">
-            <CheckRow label={s.name} count={s.count} checked={selected.includes(s.id)} onChange={(on) => toggle(s.id, on)} />
+            <CheckRow
+              label={s.name}
+              count={s.count}
+              checked={selected.includes(s.id)}
+              onChange={(on) => toggle(s.id, on)}
+            />
           </div>
         </div>
         {kids.length && isOpen ? <ul>{kids.map((k) => render(k, depth + 1))}</ul> : null}
@@ -112,13 +128,17 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
     )
   }
 
-  if (!facets) return <p className="text-sm text-muted">Counting…</p>
-  if (!roots.length) return <p className="text-sm text-muted">No subjects for this search.</p>
+  if (!facets) return <p className="text-muted text-sm">Counting…</p>
+  if (!roots.length) return <p className="text-muted text-sm">No subjects for this search.</p>
   return (
     <>
       <ul>{shown.map((s) => render(s, 0))}</ul>
       {roots.length > 10 ? (
-        <button type="button" className="mt-1 text-xs font-medium text-brand-600 hover:underline" onClick={() => setAll((a) => !a)}>
+        <button
+          type="button"
+          className="text-brand-600 mt-1 text-xs font-medium hover:underline"
+          onClick={() => setAll((a) => !a)}
+        >
           {all ? 'Show fewer' : `Show all ${roots.length}`}
         </button>
       ) : null}
@@ -134,7 +154,7 @@ function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
   const active = (y: number) => from === String(y) && to === String(y)
   return (
     <>
-      <p className="mb-2 text-xs text-muted">By the year version 1 was first posted.</p>
+      <p className="text-muted mb-2 text-xs">By the year version 1 was first posted.</p>
       <ul className="space-y-0.5">
         {years.map((y) => (
           <li key={y.year}>
@@ -150,19 +170,24 @@ function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
                   set('year_to', String(y.year))
                 }
               }}
-              className={`group flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-brand-50 ${active(y.year) ? 'font-semibold text-brand-700' : 'text-ink'}`}
+              className={`group hover:bg-brand-50 flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm ${active(y.year) ? 'text-brand-700 font-semibold' : 'text-ink'}`}
             >
               <span className="w-10 tabular-nums">{y.year}</span>
-              <span className="h-2 flex-1 overflow-hidden rounded-full bg-brand-50">
-                <span className="block h-full rounded-full bg-brand-400" style={{ width: `${(y.count / max) * 100}%` }} />
+              <span className="bg-brand-50 h-2 flex-1 overflow-hidden rounded-full">
+                <span
+                  className="bg-brand-400 block h-full rounded-full"
+                  style={{ width: `${(y.count / max) * 100}%` }}
+                />
               </span>
-              <span className="w-12 text-right text-xs text-muted tabular-nums">{formatNumber(y.count)}</span>
+              <span className="text-muted w-12 text-right text-xs tabular-nums">
+                {formatNumber(y.count)}
+              </span>
             </button>
           </li>
         ))}
       </ul>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <label className="text-xs text-muted">
+        <label className="text-muted text-xs">
           From year
           <input
             type="number"
@@ -175,7 +200,7 @@ function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
             onBlur={(e) => set('year_from', e.target.value || null)}
           />
         </label>
-        <label className="text-xs text-muted">
+        <label className="text-muted text-xs">
           To year
           <input
             type="number"
@@ -230,7 +255,9 @@ export function FacetSidebar({ facets, loading, params, set }: Props) {
             label={l.name}
             count={l.count}
             checked={licenses.includes(l.id)}
-            onChange={(on) => set('license', on ? [...licenses, l.id] : licenses.filter((x) => x !== l.id))}
+            onChange={(on) =>
+              set('license', on ? [...licenses, l.id] : licenses.filter((x) => x !== l.id))
+            }
           />
         ))}
       </FacetGroup>
