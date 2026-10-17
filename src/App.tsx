@@ -53,7 +53,8 @@ function ScrollToTop() {
   const { pathname, hash } = useLocation()
   const navigationType = useNavigationType()
   useLayoutEffect(() => {
-    if (navigationType !== 'POP' && !hash) window.scrollTo(0, 0)
+    // 'instant': a new page appears at its top, it isn't scrolled to.
+    if (navigationType !== 'POP' && !hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
     // Only a change of page scrolls; the type and hash are read at that moment, not watched.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])

@@ -51,7 +51,7 @@ export default function SubmissionEditor() {
   )
   const goTo = (s: EditorStep) => {
     setParams({ step: s }, { replace: false })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
   if (ctx && !ctx.user) {
