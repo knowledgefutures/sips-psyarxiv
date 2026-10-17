@@ -342,8 +342,9 @@ const PHASES = {
     }
     const todo = items.filter(({ id }) => !existsSync(join(OUT, `files/${id}.json.gz`)))
     log(`files: ${items.length} versions with a primary file, ${todo.length} to fetch`)
+    // One call per version: the revision list carries name, size, type and dates, so the
+    // file record itself (a second call each, ~19 more hours at OSF's pace) is skipped.
     await pool(todo, async ({ id, fileId }) => {
-      const { body: file } = await get(`/files/${fileId}/`)
       const versions = []
       let url = `/files/${fileId}/versions/?page[size]=100`
       while (url) {
@@ -351,7 +352,7 @@ const PHASES = {
         versions.push(...body.data)
         url = body.links?.next ?? null
       }
-      save(`files/${id}.json.gz`, { file: file.data, versions })
+      save(`files/${id}.json.gz`, { fileId, versions })
     })
   },
 }
