@@ -70,10 +70,32 @@ const log = (msg) => {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * Pacing. OSF rate-limits at its edge with a bare 429 and no Retry-After, after roughly 240
+ * requests in two minutes from one client. So requests start at most every MIN_INTERVAL_MS
+ * across all workers, and a 429 pauses every worker together, for a backoff that doubles on
+ * each consecutive 429 (30 s up to 15 min) and resets on the next success.
+ */
+const MIN_INTERVAL_MS = Number(process.env.OSF_MIN_INTERVAL_MS ?? 1000)
+let nextStart = 0
+let pausedUntil = 0
+let backoffMs = 30_000
+
+async function gate() {
+  for (;;) {
+    const now = Date.now()
+    const wait = Math.max(pausedUntil, nextStart) - now
+    if (wait <= 0) break
+    await sleep(wait)
+  }
+  nextStart = Date.now() + MIN_INTERVAL_MS
+}
+
 /** GET with retries. Throws on anything but GET, by construction: there is no method argument. */
 async function get(url, attempt = 1) {
   const full = url.startsWith('http') ? url : API + url
   if (!full.startsWith(API)) throw new Error(`refusing non-OSF URL ${full}`)
+  await gate()
   const started = Date.now()
   let res
   try {
@@ -93,14 +115,27 @@ async function get(url, attempt = 1) {
     await sleep(wait)
     return get(url, attempt + 1)
   }
-  if (res.status === 429 || res.status >= 500) {
+  if (res.status === 429) {
+    if (attempt >= 40) throw new Error(`still throttled after ${attempt} attempts: ${full}`)
+    // Only the first worker to see this 429 extends the pause; the rest just wait on it.
+    if (Date.now() >= pausedUntil) {
+      const retryAfter = Number(res.headers.get('retry-after')) * 1000
+      const wait = retryAfter || backoffMs
+      pausedUntil = Date.now() + wait
+      backoffMs = Math.min(backoffMs * 2, 15 * 60_000)
+      log(`  429 (throttled); all requests paused ${Math.round(wait / 1000)}s`)
+    }
+    return get(url, attempt + 1)
+  }
+  if (res.status >= 500) {
     if (attempt >= 8) throw new Error(`${res.status} after ${attempt} attempts: ${full}`)
-    const retryAfter = Number(res.headers.get('retry-after')) || 2 ** attempt
-    log(`  ${res.status} on ${full}; retry ${attempt} in ${retryAfter}s`)
-    await sleep(retryAfter * 1000)
+    const wait = 2 ** attempt
+    log(`  ${res.status} on ${full}; retry ${attempt} in ${wait}s`)
+    await sleep(wait * 1000)
     return get(url, attempt + 1)
   }
   if (!res.ok) throw new Error(`${res.status} ${full}: ${(await res.text()).slice(0, 200)}`)
+  backoffMs = 30_000
   const body = await res.json()
   return { body, ms: Date.now() - started }
 }
