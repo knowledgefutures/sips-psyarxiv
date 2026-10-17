@@ -1,0 +1,232 @@
+#!/usr/bin/env node
+/**
+ * Scrape PsyArXiv from the OSF API, raw, for the migration.
+ *
+ *   node tools/osf/scrape.mjs [phase…]        # default: every phase, in order
+ *   OSF_OUT=~/psyarxiv-osf node tools/osf/scrape.mjs preprints
+ *
+ * Phases (each resumable: a page already on disk is not fetched again):
+ *
+ *   preprints     every version record on the provider, with contributors and their users
+ *                 embedded (account age, ORCID). With a provider role this includes rejected
+ *                 and pending submissions. Sorted by date_created so new submissions append at
+ *                 the end instead of shifting earlier pages.
+ *   contributors  the full list for preprints whose embedded list was cut at 10.
+ *   actions       every review action (submit, accept, reject, withdraw…) with its comment.
+ *   withdrawals   every withdrawal request, with the requester's comment, whatever the outcome.
+ *   moderators    the moderator roster.
+ *   taxonomy      the provider's subject tree.
+ *   licenses      the provider's licenses.
+ *
+ * Output: `$OSF_OUT` (default `~/psyarxiv-osf`), outside Dropbox — a few hundred MB that changes
+ * constantly while running. One gzipped JSON:API page per file, untouched; the importer reads
+ * them. `scrape.log` records every request.
+ *
+ * The token (OSF_API_TOKEN, from the environment or sips/psyarxiv/.env) belongs to a provider
+ * admin and can accept, reject and withdraw. This script refuses anything but GET.
+ */
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  appendFileSync,
+  writeFileSync,
+  readdirSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { gunzipSync, gzipSync } from 'node:zlib'
+
+const API = 'https://api.osf.io/v2'
+const PROVIDER = 'psyarxiv'
+const OUT = resolve(
+  (process.env.OSF_OUT ?? join(homedir(), 'psyarxiv-osf')).replace(/^~/, homedir()),
+)
+const CONCURRENCY = Number(process.env.OSF_CONCURRENCY ?? 3)
+const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
+
+function token() {
+  if (process.env.OSF_API_TOKEN) return process.env.OSF_API_TOKEN
+  for (const p of [
+    join(import.meta.dirname, '../../.env'),
+    join(homedir(), 'Dropbox/kf/code/sips/psyarxiv/.env'),
+  ]) {
+    if (!existsSync(p)) continue
+    const line = readFileSync(p, 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith('OSF_API_TOKEN='))
+    if (line) return line.slice('OSF_API_TOKEN='.length).trim()
+  }
+  throw new Error('OSF_API_TOKEN not set (environment or sips/psyarxiv/.env)')
+}
+const TOKEN = token()
+
+mkdirSync(OUT, { recursive: true })
+const log = (msg) => {
+  const line = `${new Date().toISOString()} ${msg}`
+  appendFileSync(join(OUT, 'scrape.log'), line + '\n')
+  console.log(line)
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** GET with retries. Throws on anything but GET, by construction: there is no method argument. */
+async function get(url, attempt = 1) {
+  const full = url.startsWith('http') ? url : API + url
+  if (!full.startsWith(API)) throw new Error(`refusing non-OSF URL ${full}`)
+  const started = Date.now()
+  let res
+  try {
+    res = await fetch(full, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        'User-Agent': UA,
+        Accept: 'application/vnd.api+json',
+      },
+      signal: AbortSignal.timeout(180_000),
+    })
+  } catch (err) {
+    if (attempt >= 6) throw err
+    const wait = 2 ** attempt * 1000
+    log(`  network error (${err.message}) on ${full}; retry ${attempt} in ${wait / 1000}s`)
+    await sleep(wait)
+    return get(url, attempt + 1)
+  }
+  if (res.status === 429 || res.status >= 500) {
+    if (attempt >= 8) throw new Error(`${res.status} after ${attempt} attempts: ${full}`)
+    const retryAfter = Number(res.headers.get('retry-after')) || 2 ** attempt
+    log(`  ${res.status} on ${full}; retry ${attempt} in ${retryAfter}s`)
+    await sleep(retryAfter * 1000)
+    return get(url, attempt + 1)
+  }
+  if (!res.ok) throw new Error(`${res.status} ${full}: ${(await res.text()).slice(0, 200)}`)
+  const body = await res.json()
+  return { body, ms: Date.now() - started }
+}
+
+function save(path, body) {
+  mkdirSync(join(OUT, path, '..'), { recursive: true })
+  writeFileSync(join(OUT, path), gzipSync(JSON.stringify(body)))
+}
+
+export function readPage(path) {
+  return JSON.parse(gunzipSync(readFileSync(join(OUT, path))).toString('utf8'))
+}
+
+/** Run tasks with a fixed number in flight. */
+async function pool(items, worker) {
+  let next = 0
+  let done = 0
+  const runners = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++
+      await worker(items[i], i)
+      done++
+      if (done % 25 === 0 || done === items.length) log(`  ${done}/${items.length}`)
+    }
+  })
+  await Promise.all(runners)
+}
+
+/**
+ * A paged list: read page 1 for the total, then fetch every page by number, skipping pages
+ * already on disk. Page-number paging over a list sorted by creation date is stable except at
+ * the end, where new records append; the importer dedupes by id.
+ */
+async function pagedList(name, path, perPage = 100) {
+  const sep = path.includes('?') ? '&' : '?'
+  const url = (n) => `${path}${sep}page[size]=${perPage}&page=${n}`
+  const first = await get(url(1))
+  save(`${name}/0001.json.gz`, first.body)
+  const total = first.body.links?.meta?.total ?? first.body.data.length
+  const pages = Math.max(1, Math.ceil(total / perPage))
+  log(`${name}: ${total} records, ${pages} pages (page 1 took ${first.ms} ms)`)
+  const todo = []
+  for (let n = 2; n <= pages; n++) {
+    const file = `${name}/${String(n).padStart(4, '0')}.json.gz`
+    if (!existsSync(join(OUT, file))) todo.push({ n, file })
+  }
+  if (todo.length < pages - 1) log(`${name}: ${pages - 1 - todo.length} pages already on disk`)
+  await pool(todo, async ({ n, file }) => {
+    const { body } = await get(url(n))
+    save(file, body)
+  })
+  writeFileSync(
+    join(OUT, `${name}/meta.json`),
+    JSON.stringify({ total, pages, perPage, finishedAt: new Date().toISOString() }),
+  )
+}
+
+const PHASES = {
+  async preprints() {
+    await pagedList(
+      'preprints',
+      `/providers/preprints/${PROVIDER}/preprints/?sort=date_created&embed=contributors`,
+    )
+  },
+
+  /** Contributor lists the embed cut short (it returns 10). */
+  async contributors() {
+    const dir = join(OUT, 'preprints')
+    const need = []
+    for (const f of readdirSync(dir)
+      .filter((f) => f.endsWith('.json.gz'))
+      .sort()) {
+      for (const p of readPage(`preprints/${f}`).data) {
+        const c = p.embeds?.contributors
+        const total = c?.links?.meta?.total ?? 0
+        if (total > (c?.data?.length ?? 0)) need.push(p.id)
+      }
+    }
+    const todo = need.filter((id) => !existsSync(join(OUT, `contributors/${id}.json.gz`)))
+    log(
+      `contributors: ${need.length} preprints with more than the embedded 10, ${todo.length} to fetch`,
+    )
+    await pool(todo, async (id) => {
+      const pages = []
+      let url = `/preprints/${id}/contributors/?page[size]=100&embed=users`
+      while (url) {
+        const { body } = await get(url)
+        pages.push(...body.data)
+        url = body.links?.next ?? null
+      }
+      save(`contributors/${id}.json.gz`, { data: pages })
+    })
+  },
+
+  async actions() {
+    await pagedList('actions', '/actions/reviews/?sort=date_created')
+  },
+
+  async withdrawals() {
+    await pagedList(
+      'withdrawals',
+      `/providers/preprints/${PROVIDER}/withdraw_requests/?embed=target`,
+    )
+  },
+
+  async moderators() {
+    await pagedList('moderators', `/providers/preprints/${PROVIDER}/moderators/?embed=user`)
+  },
+
+  async taxonomy() {
+    await pagedList('taxonomy', `/providers/preprints/${PROVIDER}/taxonomies/`)
+  },
+
+  async licenses() {
+    await pagedList('licenses', `/providers/preprints/${PROVIDER}/licenses/`)
+  },
+}
+
+const wanted = process.argv.slice(2)
+const order = wanted.length ? wanted : Object.keys(PHASES)
+log(`scrape start → ${OUT} (phases: ${order.join(', ')}; concurrency ${CONCURRENCY})`)
+for (const name of order) {
+  if (!PHASES[name])
+    throw new Error(`unknown phase ${name}; one of ${Object.keys(PHASES).join(', ')}`)
+  const t = Date.now()
+  await PHASES[name]()
+  log(`${name}: done in ${Math.round((Date.now() - t) / 1000)} s`)
+}
+log('scrape finished')
