@@ -76,11 +76,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /**
  * Pacing. OSF rate-limits at its edge with a bare 429 and no Retry-After, after roughly 240
- * requests in two minutes from one client. So requests start at most every MIN_INTERVAL_MS
+ * requests in two minutes from one client, and fast calls at 1/s still trip it. So requests start at most every MIN_INTERVAL_MS (1.3 s)
  * across all workers, and a 429 pauses every worker together, for a backoff that doubles on
  * each consecutive 429 (30 s up to 15 min) and resets on the next success.
  */
-const MIN_INTERVAL_MS = Number(process.env.OSF_MIN_INTERVAL_MS ?? 1000)
+const MIN_INTERVAL_MS = Number(process.env.OSF_MIN_INTERVAL_MS ?? 1300)
 let nextStart = 0
 let pausedUntil = 0
 let backoffMs = 30_000
