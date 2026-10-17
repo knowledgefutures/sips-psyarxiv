@@ -17,6 +17,10 @@
  *   moderators    the moderator roster.
  *   taxonomy      the provider's subject tree.
  *   licenses      the provider's licenses.
+ *   provider      the provider record (settings, advisory board, footer links) and small lists.
+ *   withdrawal_actions  each withdrawal request's actions: the moderator's decision and comment.
+ *   nodes         the OSF project linked to each preprint (supplements), whatever its access.
+ *   files         each version's primary file and its revision history (one call each; long).
  *
  * Output: `$OSF_OUT` (default `~/psyarxiv-osf`), outside Dropbox — a few hundred MB that changes
  * constantly while running. One gzipped JSON:API page per file, untouched; the importer reads
@@ -251,6 +255,104 @@ const PHASES = {
 
   async licenses() {
     await pagedList('licenses', `/providers/preprints/${PROVIDER}/licenses/`)
+  },
+
+  /** The provider's own record and settings, and its small related lists. */
+  async provider() {
+    const { body } = await get(`/providers/preprints/${PROVIDER}/`)
+    save('provider/provider.json.gz', body)
+    for (const rel of [
+      'highlighted_subjects',
+      'highlighted_taxonomies',
+      'citation_styles',
+      'licenses_acceptable',
+      'brand',
+    ]) {
+      const href = body.data.relationships?.[rel]?.links?.related?.href
+      if (!href) continue
+      const pages = []
+      let url = href
+      while (url) {
+        const { body: page } = await get(url)
+        pages.push(...(Array.isArray(page.data) ? page.data : [page.data]))
+        url = page.links?.next ?? null
+      }
+      save(`provider/${rel}.json.gz`, { data: pages })
+    }
+    log('provider: record and related lists saved')
+  },
+
+  /** Each withdrawal request's own actions: the moderator's decision and any comment on it. */
+  async withdrawal_actions() {
+    const ids = []
+    for (const f of readdirSync(join(OUT, 'withdrawals')).filter((f) => f.endsWith('.json.gz'))) {
+      for (const r of readPage(`withdrawals/${f}`).data) ids.push(r.id)
+    }
+    const todo = [...new Set(ids)].filter(
+      (id) => !existsSync(join(OUT, `withdrawal_actions/${id}.json.gz`)),
+    )
+    log(`withdrawal_actions: ${ids.length} requests, ${todo.length} to fetch`)
+    await pool(todo, async (id) => {
+      const { body } = await get(`/requests/${id}/actions/?page[size]=100`)
+      save(`withdrawal_actions/${id}.json.gz`, body)
+    })
+  },
+
+  /**
+   * The OSF project linked to a preprint (its supplements: data, materials, code). OSF Projects
+   * are being sunset in November 2026 (findings §5, crum S1), so the record of what was linked
+   * is worth having whatever we decide to do with the contents. Private projects answer 403/404
+   * and are recorded as such.
+   */
+  async nodes() {
+    const ids = new Set()
+    for (const f of readdirSync(join(OUT, 'preprints')).filter((f) => f.endsWith('.json.gz'))) {
+      for (const p of readPage(`preprints/${f}`).data) {
+        const n = p.relationships?.node?.data?.id
+        if (n) ids.add(n)
+      }
+    }
+    const todo = [...ids].filter((id) => !existsSync(join(OUT, `nodes/${id}.json.gz`)))
+    log(`nodes: ${ids.size} linked projects, ${todo.length} to fetch`)
+    await pool(todo, async (id) => {
+      try {
+        const { body } = await get(`/nodes/${id}/`)
+        save(`nodes/${id}.json.gz`, body)
+      } catch (err) {
+        save(`nodes/${id}.json.gz`, { error: String(err.message).slice(0, 200) })
+      }
+    })
+  },
+
+  /**
+   * Every preprint version's primary file and its revision history. Embedding the file in the
+   * list returns 502 from OSF, so this is one call per version for the file and one for its
+   * versions — the longest phase by far. Legacy preprints keep earlier manuscripts as file
+   * revisions (osf.io/download/<file guid>/?revision=N), which is what the migration needs.
+   */
+  async files() {
+    const items = []
+    for (const f of readdirSync(join(OUT, 'preprints'))
+      .filter((f) => f.endsWith('.json.gz'))
+      .sort()) {
+      for (const p of readPage(`preprints/${f}`).data) {
+        const fileId = p.relationships?.primary_file?.data?.id
+        if (fileId) items.push({ id: p.id, fileId })
+      }
+    }
+    const todo = items.filter(({ id }) => !existsSync(join(OUT, `files/${id}.json.gz`)))
+    log(`files: ${items.length} versions with a primary file, ${todo.length} to fetch`)
+    await pool(todo, async ({ id, fileId }) => {
+      const { body: file } = await get(`/files/${fileId}/`)
+      const versions = []
+      let url = `/files/${fileId}/versions/?page[size]=100`
+      while (url) {
+        const { body } = await get(url)
+        versions.push(...body.data)
+        url = body.links?.next ?? null
+      }
+      save(`files/${id}.json.gz`, { file: file.data, versions })
+    })
   },
 }
 
