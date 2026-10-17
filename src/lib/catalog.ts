@@ -2,7 +2,7 @@
  * The catalog as the SPA reads it: types mirroring src/worker/catalog/search.ts and React Query
  * hooks over the public API (`/api/v1`). The site uses the same endpoints a script would.
  */
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiGet } from '~/lib/api-client'
 
@@ -194,12 +194,27 @@ export function useFacets(query: string) {
   })
 }
 
+const preprintQuery = (id: string) => ({
+  queryKey: ['preprint', id],
+  queryFn: () => apiGet<PreprintRecord>(`/api/v1/preprints/${encodeURIComponent(id)}`),
+  // A record changes rarely; the edge serves it five minutes fresh anyway.
+  staleTime: 5 * 60_000,
+})
+
 export function usePreprint(id: string) {
   return useQuery<PreprintRecord, ApiError>({
-    queryKey: ['preprint', id],
-    queryFn: () => apiGet<PreprintRecord>(`/api/v1/preprints/${encodeURIComponent(id)}`),
+    ...preprintQuery(id),
     retry: (n, err) => err.statusCode !== 404 && n < 1,
   })
+}
+
+/**
+ * Start fetching a preprint when the pointer rests on (or focus reaches) a link to it, so the
+ * page is usually ready by the time the click lands.
+ */
+export function usePrefetchPreprint() {
+  const qc = useQueryClient()
+  return (id: string) => void qc.prefetchQuery(preprintQuery(id))
 }
 
 export function useAuthor(id: string) {

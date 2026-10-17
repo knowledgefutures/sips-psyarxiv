@@ -76,16 +76,28 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
 
   // Keep name/email in step with KF Auth, and honour the bootstrap list upward only.
+  // Write only when something changed or an hour has passed: this runs on every signed-in API
+  // call, and a D1 write per page view is the most expensive thing a request can do.
   const promote = shouldBeAdmin && !atLeast(existing.role, 'admin')
-  await d
-    .update(schema.users)
-    .set({
-      email: session.email,
-      name: session.name,
-      lastSeenAt: now(),
-      ...(promote ? { role: 'admin' as Role } : {}),
-    })
-    .where(eq(schema.users.id, existing.id))
+  const seenRecently =
+    existing.lastSeenAt != null &&
+    Date.now() - new Date(existing.lastSeenAt.replace(' ', 'T') + 'Z').getTime() < 3_600_000
+  if (
+    promote ||
+    !seenRecently ||
+    existing.email !== session.email ||
+    existing.name !== session.name
+  ) {
+    await d
+      .update(schema.users)
+      .set({
+        email: session.email,
+        name: session.name,
+        lastSeenAt: now(),
+        ...(promote ? { role: 'admin' as Role } : {}),
+      })
+      .where(eq(schema.users.id, existing.id))
+  }
 
   c.set('user', promote ? { ...existing, role: 'admin' as Role } : existing)
   return next()

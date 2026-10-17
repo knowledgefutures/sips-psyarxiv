@@ -14,5 +14,18 @@ export default defineConfig({
   build: {
     outDir: 'dist/client',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // The libraries change far less often than the site: in their own chunk, a deploy that
+        // only touches our code leaves them cached in every reader's browser.
+        manualChunks(id) {
+          if (/node_modules\/(react|react-dom|scheduler|react-router|@tanstack)\//.test(id)) {
+            return 'vendor'
+          }
+          if (/node_modules\/lucide-react\//.test(id)) return 'icons'
+          return undefined
+        },
+      },
+    },
   },
 })

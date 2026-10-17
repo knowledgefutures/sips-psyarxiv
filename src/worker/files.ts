@@ -60,7 +60,8 @@ export async function putFile(
   return { hash, size: bytes.byteLength }
 }
 
-async function mayRead(c: Context<AppEnv>, hash: string): Promise<boolean> {
+/** `public` when anyone may read it (a published version), `private` for the few who may. */
+async function access(c: Context<AppEnv>, hash: string): Promise<'public' | 'private' | null> {
   const user = c.get('user')
   const published = await c.env.DB.prepare(
     `SELECT 1 FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
@@ -68,21 +69,22 @@ async function mayRead(c: Context<AppEnv>, hash: string): Promise<boolean> {
   )
     .bind(hash)
     .first()
-  if (published) return true
-  if (!user) return false
-  if (isModerator(user.role)) return true
+  if (published) return 'public'
+  if (!user) return null
+  if (isModerator(user.role)) return 'private'
   const own = await c.env.DB.prepare(
     'SELECT 1 FROM submissions WHERE file_hash = ? AND submitter_id = ? LIMIT 1',
   )
     .bind(hash, user.id)
     .first()
-  return !!own
+  return own ? 'private' : null
 }
 
 export async function serveFile(c: Context<AppEnv>): Promise<Response> {
   const hash = c.req.param('hash') ?? ''
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new HttpError(404, 'Not found')
-  if (!(await mayRead(c, hash))) throw new HttpError(404, 'Not found')
+  const who = await access(c, hash)
+  if (!who) throw new HttpError(404, 'Not found')
 
   const range = c.req.header('Range')
   const obj = await c.env.FILES.get(FILE_PREFIX + hash, range ? { range: c.req.raw.headers } : {})
@@ -96,7 +98,11 @@ export async function serveFile(c: Context<AppEnv>): Promise<Response> {
     'Accept-Ranges': 'bytes',
     ETag: obj.httpEtag,
     'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'private, max-age=300',
+    // Content-addressed: the bytes behind a hash never change, so a public file can be cached
+    // for good. A withdrawal stops /files serving it, but copies already cached stay — the
+    // same as a downloaded PDF.
+    'Cache-Control':
+      who === 'public' ? 'public, max-age=31536000, immutable' : 'private, max-age=300',
   })
   if (range && 'range' in obj && obj.range) {
     const r = obj.range as { offset: number; length: number }

@@ -5,13 +5,16 @@
  * The site reads the catalog through these same endpoints, so what metascientists get is what
  * the site is built on — nothing the browser sees is unavailable to a script.
  *
- * Responses are cached at the edge for a few minutes (the catalog changes when a moderator
- * accepts something, not per request). Exports (`format=`) return up to 1,000 records per
- * request; for everything, use the yearly dumps.
+ * Responses are served from the edge cache with stale-while-revalidate (../cache.ts): listings
+ * are at most a minute behind the database, records five minutes, and a reader almost never
+ * waits on D1. Nothing here depends on who is asking, so signed-in requests share the cache.
+ * Reads go to the nearest D1 replica (Sessions API). Exports (`format=`) return up to 1,000
+ * records per request; for everything, use the yearly dumps.
  */
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 
+import { edgeCached, POLICIES } from '../cache'
 import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
 import { EXPORT_FORMATS, EXPORT_TYPES, render, type ExportFormat } from '../catalog/export'
 import { openApiSpec } from '../catalog/openapi'
@@ -24,10 +27,9 @@ import {
   type SearchParams,
   type Sort,
 } from '../catalog/search'
+import { readReplica } from '../db'
 import type { AppEnv } from '../env'
 import { HttpError, intParam } from '../http'
-
-const EDGE_TTL = 300
 
 /** Parse the shared search query string. Exported for the site's own routes. */
 export function searchParams(c: Context<AppEnv>): SearchParams {
@@ -78,23 +80,6 @@ export function searchParams(c: Context<AppEnv>): SearchParams {
   }
 }
 
-/** Serve from the edge cache when we can; store what we computed when we couldn't. */
-async function cached(c: Context<AppEnv>, compute: () => Promise<Response>): Promise<Response> {
-  // Signed-in readers can see nothing extra here, but keep their requests out of the cache key
-  // space anyway: a cache keyed on URL must only ever hold anonymous responses.
-  if (c.get('user')) return compute()
-  const cache = (caches as unknown as { default: Cache }).default
-  const key = new Request(c.req.url, { method: 'GET' })
-  const hit = await cache.match(key)
-  if (hit) return hit
-  const res = await compute()
-  if (res.ok) {
-    res.headers.set('Cache-Control', `public, max-age=${EDGE_TTL}`)
-    c.executionCtx.waitUntil(cache.put(key, res.clone()))
-  }
-  return res
-}
-
 function exportResponse(format: ExportFormat, body: string, filename: string): Response {
   const t = EXPORT_TYPES[format]
   return new Response(body, {
@@ -138,17 +123,17 @@ export const v1 = new Hono<AppEnv>()
   .get('/openapi.json', (c) => c.json(openApiSpec(c.env.APP_URL)))
 
   .get('/preprints', (c) =>
-    cached(c, async () => {
+    edgeCached(c, POLICIES.list, async () => {
       const format = exportFormat(c)
       const p = searchParams(c)
       if (format) {
         // Exports may take a bigger page: a systematic review exports hundreds at once (A5).
         p.perPage = intParam(c.req.query('per_page'), 1000, 1000) || 1000
         p.facets = false
-        const r = await search(c.env, p)
+        const r = await search(readReplica(c.env), p)
         return exportResponse(format, render(format, r.results, c.env.APP_URL), 'psyarxiv-search')
       }
-      const r = await search(c.env, p)
+      const r = await search(readReplica(c.env), p)
       return c.json({
         ...r,
         links: pageLinks(c.req.url, r.page, r.perPage, r.total),
@@ -157,8 +142,8 @@ export const v1 = new Hono<AppEnv>()
   )
 
   .get('/preprints/:id', (c) =>
-    cached(c, async () => {
-      const rec = await getPreprint(c.env, c.req.param('id'))
+    edgeCached(c, POLICIES.record, async () => {
+      const rec = await getPreprint(readReplica(c.env), c.req.param('id'))
       if (!rec) throw new HttpError(404, 'No such preprint')
       const format = exportFormat(c)
       if (format)
@@ -176,37 +161,45 @@ export const v1 = new Hono<AppEnv>()
   )
 
   .get('/preprints/:id/versions', (c) =>
-    cached(c, async () => {
-      const rec = await getPreprint(c.env, c.req.param('id'))
+    edgeCached(c, POLICIES.record, async () => {
+      const rec = await getPreprint(readReplica(c.env), c.req.param('id'))
       if (!rec) throw new HttpError(404, 'No such preprint')
       return c.json({ id: rec.id, currentVersion: rec.version, versions: rec.versions })
     }),
   )
 
   .get('/authors/:id', (c) =>
-    cached(c, async () => {
-      const a = await getAuthor(c.env, c.req.param('id'))
+    edgeCached(c, POLICIES.record, async () => {
+      const a = await getAuthor(readReplica(c.env), c.req.param('id'))
       if (!a) throw new HttpError(404, 'No such author')
       return c.json(a)
     }),
   )
 
-  .get('/subjects', (c) => cached(c, async () => c.json({ subjects: await subjectTree(c.env) })))
+  .get('/subjects', (c) =>
+    edgeCached(c, POLICIES.reference, async () =>
+      c.json({ subjects: await subjectTree(readReplica(c.env)) }),
+    ),
+  )
 
   .get('/licenses', (c) =>
-    cached(c, async () => {
-      const { results } = await c.env.DB.prepare(
-        `SELECT l.id, l.name, l.short_name AS shortName, l.url, l.selectable,
+    edgeCached(c, POLICIES.reference, async () => {
+      const { results } = await readReplica(c.env)
+        .DB.prepare(
+          `SELECT l.id, l.name, l.short_name AS shortName, l.url, l.selectable,
            (SELECT count(*) FROM preprints p WHERE p.license_id = l.id AND p.state = 'published') AS count
          FROM licenses l ORDER BY count DESC`,
-      ).all()
+        )
+        .all()
       return c.json({ licenses: results.map((l) => ({ ...l, selectable: !!l['selectable'] })) })
     }),
   )
 
-  .get('/stats', (c) => cached(c, async () => c.json(await stats(c))))
+  .get('/stats', (c) => edgeCached(c, POLICIES.list, async () => c.json(await stats(c))))
 
-  .get('/dumps', async (c) => c.json({ dumps: await listDumps(c.env) }))
+  .get('/dumps', (c) =>
+    edgeCached(c, POLICIES.reference, async () => c.json({ dumps: await listDumps(c.env) })),
+  )
 
   .get('/dumps/:name', async (c) => {
     const name = c.req.param('name')
@@ -241,8 +234,9 @@ function pageLinks(url: string, page: number, perPage: number, total: number) {
 }
 
 async function stats(c: Context<AppEnv>) {
-  const [totals, byYear, monthly, topSubjects, licenses] = await c.env.DB.batch([
-    c.env.DB.prepare(
+  const db = readReplica(c.env).DB
+  const [totals, byYear, monthly, topSubjects, licenses] = await db.batch([
+    db.prepare(
       `SELECT
          sum(state = 'published') AS published,
          sum(state = 'withdrawn') AS withdrawn,
@@ -253,22 +247,22 @@ async function stats(c: Context<AppEnv>) {
          min(first_posted_at) AS firstPosted, max(version_posted_at) AS lastPosted
        FROM preprints`,
     ),
-    c.env.DB.prepare(
+    db.prepare(
       `SELECT CAST(substr(first_posted_at, 1, 4) AS INTEGER) AS year, count(*) AS count
        FROM preprints WHERE state = 'published' AND first_posted_at IS NOT NULL
        GROUP BY year ORDER BY year`,
     ),
-    c.env.DB.prepare(
+    db.prepare(
       `SELECT substr(first_posted_at, 1, 7) AS month, count(*) AS count
        FROM preprints WHERE state = 'published' AND first_posted_at IS NOT NULL
        GROUP BY month ORDER BY month`,
     ),
-    c.env.DB.prepare(
+    db.prepare(
       `SELECT s.id, s.name, count(*) AS count FROM preprint_subjects ps
        JOIN subjects s ON s.id = ps.subject_id JOIN preprints p ON p.id = ps.preprint_id
        WHERE p.state = 'published' AND s.depth = 0 GROUP BY s.id ORDER BY count DESC LIMIT 15`,
     ),
-    c.env.DB.prepare(
+    db.prepare(
       `SELECT l.id, l.short_name AS name, count(*) AS count FROM preprints p
        JOIN licenses l ON l.id = p.license_id WHERE p.state = 'published'
        GROUP BY l.id ORDER BY count DESC`,

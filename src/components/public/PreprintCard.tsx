@@ -2,7 +2,7 @@
 import { Link } from 'react-router'
 
 import { formatDate } from '~/components/ui'
-import type { PreprintSummary } from '~/lib/catalog'
+import { usePrefetchPreprint, type PreprintSummary } from '~/lib/catalog'
 
 import { AuthorLinks, DataBadge, PreregBadge, WithdrawnBadge } from './bits'
 
@@ -16,13 +16,14 @@ export function PreprintCard({
   headingLevel?: 'h2' | 'h3'
 }) {
   const H = headingLevel
+  const prefetch = usePrefetchPreprint()
   return (
-    <article className="border-b border-line py-5 first:pt-0 last:border-0">
-      <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+    <article className="border-line border-b py-5 first:pt-0 last:border-0">
+      <div className="text-muted mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         {p.subjects[0] ? (
           <Link
             to={`/subjects/${p.subjects[0].id}`}
-            className="font-semibold tracking-wide text-brand-600 uppercase hover:text-brand-700"
+            className="text-brand-600 hover:text-brand-700 font-semibold tracking-wide uppercase"
           >
             {p.subjects[0].name}
           </Link>
@@ -37,22 +38,27 @@ export function PreprintCard({
         ) : null}
       </div>
       <H className="font-serif text-lg leading-snug">
-        <Link to={`/preprint/${p.id}`} className="text-ink hover:text-brand-700">
+        <Link
+          to={`/preprint/${p.id}`}
+          onMouseEnter={() => prefetch(p.id)}
+          onFocus={() => prefetch(p.id)}
+          className="text-ink hover:text-brand-700"
+        >
           {p.title}
         </Link>
       </H>
-      <p className="mt-1 text-sm text-ink-soft">
+      <p className="text-ink-soft mt-1 text-sm">
         <AuthorLinks authors={p.authors} total={p.authorCount} />
       </p>
       {showSnippet && (p.snippet || p.abstract) ? (
         p.snippet ? (
           <p
-            className="mt-2 line-clamp-3 text-sm text-ink-soft"
+            className="text-ink-soft mt-2 line-clamp-3 text-sm"
             // The API escapes the abstract and adds only <mark>; see catalog/search.ts.
             dangerouslySetInnerHTML={{ __html: p.snippet }}
           />
         ) : (
-          <p className="mt-2 line-clamp-2 text-sm text-ink-soft">{p.abstract}</p>
+          <p className="text-ink-soft mt-2 line-clamp-2 text-sm">{p.abstract}</p>
         )
       ) : null}
       {p.hasData || p.hasPrereg || p.state === 'withdrawn' ? (
@@ -70,11 +76,11 @@ export function PreprintListSkeleton({ rows = 6 }: { rows?: number }) {
   return (
     <div aria-hidden="true" className="space-y-6">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="animate-pulse space-y-2 border-b border-line pb-5">
-          <div className="h-3 w-40 rounded bg-brand-50" />
-          <div className="h-5 w-4/5 rounded bg-brand-100" />
-          <div className="h-3 w-1/2 rounded bg-brand-50" />
-          <div className="h-3 w-full rounded bg-brand-50" />
+        <div key={i} className="border-line animate-pulse space-y-2 border-b pb-5">
+          <div className="bg-brand-50 h-3 w-40 rounded" />
+          <div className="bg-brand-100 h-5 w-4/5 rounded" />
+          <div className="bg-brand-50 h-3 w-1/2 rounded" />
+          <div className="bg-brand-50 h-3 w-full rounded" />
         </div>
       ))}
     </div>

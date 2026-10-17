@@ -8,6 +8,7 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 
+import { purge } from '../cache'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
@@ -83,6 +84,16 @@ async function refreshSubjectIndex(c: AppContext, subjectIds: string[]) {
 
 export const adminRoutes = new Hono<AppEnv>()
   .use('*', requireRole('admin'))
+  // A taxonomy edit changes the public subject tree: drop this colo's cached copy so the admin
+  // sees it at once (other colos refresh within the reference policy's window).
+  .use('/subjects/*', async (c, next) => {
+    await next()
+    if (c.req.method !== 'GET') await purge(c.env, ['/api/v1/subjects'])
+  })
+  .use('/subjects', async (c, next) => {
+    await next()
+    if (c.req.method !== 'GET') await purge(c.env, ['/api/v1/subjects'])
+  })
 
   // --- People ----------------------------------------------------------------
 

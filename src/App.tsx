@@ -2,9 +2,10 @@
  * Filesystem routes: every `src/routes/**.tsx` (not `_`-prefixed) is a page, `[param]` is a
  * path parameter and `index` is the folder's root. See route-gen.ts.
  *
- * Reading pages are bundled eagerly, so a reader's first page needs one script. The signed-in
- * parts (submission, moderation, admin) load on demand: they carry the forms and tables a
- * reader never needs.
+ * The pages a reader lands on from outside — home, search, a preprint, an author, a subject,
+ * sign-in — are bundled eagerly, so the first page needs one script. Everything else loads on
+ * demand: the signed-in areas (submission, moderation, admin) with their forms and tables, and
+ * the secondary public pages (stats and its chart library, API docs, about, blog, help).
  */
 import { lazy, Suspense, useLayoutEffect, type ComponentType } from 'react'
 import { Route, Routes, useLocation, useNavigationType } from 'react-router'
@@ -17,29 +18,23 @@ type PageModule = { default: ComponentType }
 
 const eager = import.meta.glob<PageModule>(
   [
-    './routes/**/[!_]*.tsx',
-    '!./routes/submit/**',
-    '!./routes/submit.tsx',
-    '!./routes/my/**',
-    '!./routes/moderation/**',
-    '!./routes/moderation.tsx',
-    '!./routes/admin/**',
-    '!./routes/admin.tsx',
-    '!./routes/account/**',
-    '!./routes/account.tsx',
+    './routes/index.tsx',
+    './routes/login.tsx',
+    './routes/search.tsx',
+    './routes/preprint/**/[!_]*.tsx',
+    './routes/authors/**/[!_]*.tsx',
+    './routes/subjects/**/[!_]*.tsx',
   ],
   { eager: true },
 )
 const onDemand = import.meta.glob<PageModule>([
-  './routes/submit/**/[!_]*.tsx',
-  './routes/submit.tsx',
-  './routes/my/**/[!_]*.tsx',
-  './routes/moderation/**/[!_]*.tsx',
-  './routes/moderation.tsx',
-  './routes/admin/**/[!_]*.tsx',
-  './routes/admin.tsx',
-  './routes/account/**/[!_]*.tsx',
-  './routes/account.tsx',
+  './routes/**/[!_]*.tsx',
+  '!./routes/index.tsx',
+  '!./routes/login.tsx',
+  '!./routes/search.tsx',
+  '!./routes/preprint/**',
+  '!./routes/authors/**',
+  '!./routes/subjects/**',
 ])
 
 const pages: Record<string, ComponentType> = {

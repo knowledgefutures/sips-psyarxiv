@@ -39,7 +39,11 @@ app.get('/auth/logout', (c) => {
  * Resolve the session on every API and file request, but require nothing here: reading is
  * anonymous, so the floor is set per route by `requireUser` / `requireRole`.
  */
-app.use('/api/*', loadUser)
+app.use('/api/*', (c, next) =>
+  // The public API answers the same for everyone and is edge-cached; resolving the session
+  // there would cost a D1 round trip per call for nothing.
+  c.req.path.startsWith('/api/v1') ? next() : loadUser(c, next),
+)
 app.use('/files/*', loadUser)
 
 app.get('/api/health', (c) => c.json({ ok: true }))

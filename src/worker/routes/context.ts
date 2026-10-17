@@ -11,6 +11,7 @@ export const context = new Hono<AppEnv>().get('/', (c) => {
   const image = c.get('session')?.image ?? null
   const devLogin =
     c.env.DEV_LOGIN === '1' && ['localhost', '127.0.0.1'].includes(new URL(c.env.APP_URL).hostname)
+  c.header('Cache-Control', 'private, no-store')
   return c.json({
     user: user
       ? {
