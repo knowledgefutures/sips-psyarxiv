@@ -165,6 +165,12 @@
     @apply border-line bg-surface text-ink placeholder:text-muted focus:border-brand-400 focus:ring-brand-200 w-full border px-3 py-2 focus:ring-2 focus:outline-none;
     border-radius: var(--radius-button);
   }
+  /* Selects render a couple of pixels shorter than text inputs; give single-line fields one
+     height so a filter row lines up. Textareas keep their own. */
+  input.input,
+  select.input {
+    min-height: 2.625rem;
+  }
   .label {
     @apply text-ink mb-1 block text-sm font-medium;
   }
