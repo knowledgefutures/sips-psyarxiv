@@ -4,6 +4,8 @@ import { useState } from 'react'
 
 import { apaAuthors, doiUrl, type PreprintRecord } from '~/lib/catalog'
 
+import { SideCard } from './bits'
+
 function useCopy() {
   const [copied, setCopied] = useState<string | null>(null)
   return {
@@ -22,10 +24,7 @@ export function CiteBox({ p }: { p: PreprintRecord }) {
   const link = p.doi ? doiUrl(p.doi) : `${window.location.origin}/preprint/${p.id}`
   const apa = `${apaAuthors(p.authors)} (${year}). ${p.title}${/[.?!]$/.test(p.title) ? '' : '.'} PsyArXiv. ${link}`
   return (
-    <div className="card p-4">
-      <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">
-        <Quote className="text-brand-500 h-4 w-4" aria-hidden="true" /> Cite
-      </h2>
+    <SideCard title="Cite" icon={<Quote className="text-brand-500 h-4 w-4" aria-hidden="true" />}>
       <p className="text-ink-soft text-xs leading-relaxed">{apa}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy('apa', apa)}>
@@ -47,7 +46,7 @@ export function CiteBox({ p }: { p: PreprintRecord }) {
           BibTeX
         </a>
       </div>
-    </div>
+    </SideCard>
   )
 }
 
@@ -62,10 +61,7 @@ export function ShareLinks({ p }: { p: PreprintRecord }) {
     ['LinkedIn', `https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}`],
   ]
   return (
-    <div className="card p-4">
-      <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">
-        <Share2 className="text-brand-500 h-4 w-4" aria-hidden="true" /> Share
-      </h2>
+    <SideCard title="Share" icon={<Share2 className="text-brand-500 h-4 w-4" aria-hidden="true" />}>
       <div className="flex flex-wrap gap-2">
         {links.map(([name, href]) => (
           <a
@@ -97,6 +93,6 @@ export function ShareLinks({ p }: { p: PreprintRecord }) {
           {copied === 'link' ? 'Copied' : 'Copy link'}
         </button>
       </div>
-    </div>
+    </SideCard>
   )
 }

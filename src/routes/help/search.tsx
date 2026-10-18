@@ -4,7 +4,7 @@
  */
 import { Link } from 'react-router'
 
-import { PageHeader } from '~/components/ui'
+import { Page, PageHeader } from '~/components/ui'
 
 const SYNTAX: [string, string][] = [
   ['working memory', 'Both words, anywhere in the record. AND is implied between terms.'],
@@ -38,7 +38,7 @@ const EXAMPLES: [string, string][] = [
 
 export default function SearchHelp() {
   return (
-    <div className="page max-w-3xl py-8">
+    <Page width="reading">
       <PageHeader
         eyebrow="Help"
         title="Search syntax"
@@ -145,6 +145,6 @@ export default function SearchHelp() {
           <Link to="/api#bulk">bulk files</Link>.
         </p>
       </div>
-    </div>
+    </Page>
   )
 }

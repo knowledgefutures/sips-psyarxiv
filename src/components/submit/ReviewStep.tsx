@@ -66,7 +66,7 @@ export function ReviewStep({
                   ) : (
                     <button
                       type="button"
-                      className="link text-left"
+                      className="btn-link text-left"
                       onClick={() => goTo(m.step as EditorStep)}
                     >
                       {m.label}
@@ -137,7 +137,7 @@ export function ReviewStep({
             {editable && step ? (
               <button
                 type="button"
-                className="link justify-self-start text-xs"
+                className="btn-link justify-self-start text-xs"
                 onClick={() => goTo(step)}
                 aria-label={`Edit ${k}`}
               >

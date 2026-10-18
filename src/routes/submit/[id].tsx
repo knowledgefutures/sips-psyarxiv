@@ -4,17 +4,11 @@
  * what was sent, read-only.
  */
 import { useQuery } from '@tanstack/react-query'
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CircleDot,
-  MessageSquareText,
-} from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { BackLink, PageLoading, SignInRequired, StatusPage } from '~/components/public/states'
 import { errorMessage, useSubmission, useSubmissionWrite } from '~/components/submit/api'
 import { AuthorsStep } from '~/components/submit/AuthorsStep'
 import { DetailsStep } from '~/components/submit/DetailsStep'
@@ -22,9 +16,9 @@ import { FileStep } from '~/components/submit/FileStep'
 import { ReviewStep } from '~/components/submit/ReviewStep'
 import { StatementsStep } from '~/components/submit/StatementsStep'
 import { SubjectsStep } from '~/components/submit/SubjectsStep'
-import { ErrorNote, formatDate, Loading, StateBadge } from '~/components/ui'
+import { ErrorNote, formatDate, Notice, Page, StateBadge } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
-import { loginUrl, useAppContext } from '~/lib/context'
+import { useAppContext } from '~/lib/context'
 import { EDITOR_STEPS, type EditorStep } from '~/shared/submission'
 import { canTake, STATES } from '~/shared/workflow'
 
@@ -55,24 +49,20 @@ export default function SubmissionEditor() {
   }
 
   if (ctx && !ctx.user) {
-    return (
-      <div className="page max-w-xl py-16">
-        <h1 className="text-3xl">Sign in to continue</h1>
-        <a href={loginUrl()} className="btn btn-primary mt-6">
-          Sign in
-        </a>
-      </div>
-    )
+    return <SignInRequired title="Sign in to continue" returnTo={`/submit/${id}`} />
   }
-  if (q.isLoading) return <Loading />
+  if (q.isLoading) return <PageLoading label="Loading submission" variant="block" />
   if (q.error || !q.data) {
     return (
-      <div className="page max-w-xl py-16">
-        <ErrorNote error={q.error ?? 'Not found'} />
-        <Link to="/my" className="btn btn-secondary mt-4">
-          Back to my preprints
-        </Link>
-      </div>
+      <StatusPage
+        title="Submission not found"
+        error={q.error ?? 'This submission does not exist, or it is not yours.'}
+        actions={
+          <Link to="/my" className="btn btn-secondary">
+            Back to my preprints
+          </Link>
+        }
+      />
     )
   }
 
@@ -89,12 +79,8 @@ export default function SubmissionEditor() {
   const license = lic?.licenses.find((l) => l.id === sub.licenseId)
 
   return (
-    <div className="page py-8">
-      <div className="mb-2 text-sm">
-        <Link to="/my" className="link">
-          My preprints
-        </Link>
-      </div>
+    <Page>
+      <BackLink to="/my">My preprints</BackLink>
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-3xl break-words">{sub.title || 'Untitled submission'}</h1>
@@ -117,44 +103,38 @@ export default function SubmissionEditor() {
       </div>
 
       {sub.state === 'revisions_requested' && sub.lastDecision ? (
-        <div className="card mb-6 border-sky-300 bg-sky-50 p-5">
-          <div className="flex items-center gap-2 font-semibold text-sky-900">
-            <MessageSquareText className="h-5 w-5" aria-hidden="true" /> A moderator asked for
-            revisions
-          </div>
+        <Notice tone="warning" title="A moderator asked for revisions" className="mb-6">
           {sub.lastDecision.message ? (
-            <p className="text-ink mt-2 text-sm whitespace-pre-line">{sub.lastDecision.message}</p>
+            <p className="whitespace-pre-line">{sub.lastDecision.message}</p>
           ) : null}
-          <p className="text-ink-soft mt-2 text-xs">
+          <p className="mt-2 text-xs opacity-80">
             Make the changes, then resubmit from the Review step. It returns to the queue with this
             history attached.
           </p>
-        </div>
+        </Notice>
       ) : null}
 
       {!editable ? (
-        <div className="card mb-6 flex items-start gap-3 p-4 text-sm">
-          <CircleDot className="text-brand-600 mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div>
-            <span className="text-ink font-medium">{STATES[sub.state].label}.</span>{' '}
-            <span className="text-ink-soft">{STATES[sub.state].description}</span>{' '}
-            <Link to={`/my/${sub.id}`} className="link">
+        <Notice
+          title={`${STATES[sub.state].label}.`}
+          className="mb-6"
+          action={
+            <Link to={`/my/${sub.id}`} className="btn btn-secondary btn-sm">
               See its history
             </Link>
-          </div>
-        </div>
+          }
+        >
+          {STATES[sub.state].description}
+        </Notice>
       ) : null}
 
       {saveError ? (
-        <div
-          role="alert"
-          className="card border-accent-400 bg-accent-50 text-accent-700 mb-4 flex items-center gap-2 px-4 py-2 text-sm"
-        >
-          <AlertCircle className="h-4 w-4" aria-hidden="true" /> {errorMessage(saveError)}
+        <div className="mb-4">
+          <ErrorNote error={errorMessage(saveError)} />
         </div>
       ) : null}
 
-      <div className="grid gap-8 lg:grid-cols-[14rem_1fr]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[14rem_1fr]">
         <nav aria-label="Submission steps" className="min-w-0">
           <ol className="flex gap-1 overflow-x-auto lg:flex-col">
             {EDITOR_STEPS.map((s, i) => {
@@ -166,7 +146,7 @@ export default function SubmissionEditor() {
                     type="button"
                     onClick={() => goTo(s.key)}
                     aria-current={current ? 'step' : undefined}
-                    className={`flex w-full items-center gap-3 rounded-[var(--radius-button)] px-3 py-2 text-left text-sm transition ${
+                    className={`relative flex w-full items-center gap-3 rounded-[var(--radius-button)] px-3 py-2 text-left text-sm transition ${
                       current
                         ? 'bg-brand-600 text-white'
                         : 'text-ink-soft hover:bg-brand-50 hover:text-ink'
@@ -196,43 +176,13 @@ export default function SubmissionEditor() {
 
           {editable ? (
             <div className="mt-6 hidden lg:block">
-              {confirmCancel ? (
-                <div className="card p-3 text-sm">
-                  <p className="text-ink">Cancel this submission?</p>
-                  <p className="text-muted mt-1 text-xs">
-                    It leaves moderation and can't be reopened. It was never public, so it does not
-                    count as a withdrawal.
-                  </p>
-                  <div className="mt-3 flex gap-2">
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() =>
-                        write.transition.mutate('cancel', {
-                          onSuccess: () => navigate(`/my/${sub.id}`),
-                        })
-                      }
-                    >
-                      Cancel submission
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setConfirmCancel(false)}
-                    >
-                      Keep it
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm text-muted"
-                  onClick={() => setConfirmCancel(true)}
-                >
-                  Cancel submission…
-                </button>
-              )}
+              <CancelSubmission
+                open={confirmCancel}
+                setOpen={setConfirmCancel}
+                onConfirm={() =>
+                  write.transition.mutate('cancel', { onSuccess: () => navigate(`/my/${sub.id}`) })
+                }
+              />
             </div>
           ) : null}
         </nav>
@@ -303,7 +253,59 @@ export default function SubmissionEditor() {
               </button>
             ) : null}
           </div>
+
+          {editable ? (
+            <div className="mt-8 lg:hidden">
+              <CancelSubmission
+                open={confirmCancel}
+                setOpen={setConfirmCancel}
+                onConfirm={() =>
+                  write.transition.mutate('cancel', { onSuccess: () => navigate(`/my/${sub.id}`) })
+                }
+              />
+            </div>
+          ) : null}
         </div>
+      </div>
+    </Page>
+  )
+}
+
+/** "Cancel submission…", confirmed inline (never a browser dialog). */
+function CancelSubmission({
+  open,
+  setOpen,
+  onConfirm,
+}: {
+  open: boolean
+  setOpen: (v: boolean) => void
+  onConfirm: () => void
+}) {
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm text-muted"
+        onClick={() => setOpen(true)}
+      >
+        Cancel submission…
+      </button>
+    )
+  }
+  return (
+    <div className="card p-4 text-sm">
+      <p className="text-ink font-medium">Cancel this submission?</p>
+      <p className="text-muted mt-1 text-xs">
+        It leaves moderation and can't be reopened. It was never public, so it does not count as a
+        withdrawal.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <button type="button" className="btn btn-danger btn-sm" onClick={onConfirm}>
+          Cancel submission
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
+          Keep it
+        </button>
       </div>
     </div>
   )

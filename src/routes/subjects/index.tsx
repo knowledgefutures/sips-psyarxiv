@@ -1,7 +1,8 @@
 /** The subject taxonomy, three levels, with counts of published preprints. */
 import { Link } from 'react-router'
 
-import { PageHeader, ErrorNote, Loading } from '~/components/ui'
+import { PageLoading, StatusPage } from '~/components/public/states'
+import { Page, PageHeader } from '~/components/ui'
 import { formatNumber, useSubjects, type SubjectNode } from '~/lib/catalog'
 
 function buildTree(list: SubjectNode[]) {
@@ -17,18 +18,13 @@ function buildTree(list: SubjectNode[]) {
 
 export default function SubjectsPage() {
   const { data, error, isLoading } = useSubjects()
-  if (isLoading) return <Loading />
-  if (error || !data)
-    return (
-      <div className="page py-8">
-        <ErrorNote error={error} />
-      </div>
-    )
+  if (isLoading) return <PageLoading label="Loading subjects" variant="block" />
+  if (error || !data) return <StatusPage title="Subjects couldn't be loaded" error={error} />
   const tree = buildTree(data.filter((s) => s.active || s.count > 0))
   const roots = tree.get(null) ?? []
 
   return (
-    <div className="page py-8">
+    <Page>
       <PageHeader
         title="Subjects"
         subtitle={`${roots.length} areas of psychological science, ${data.length} subjects in all. Counts are published preprints, including everything filed under a subject's children.`}
@@ -37,7 +33,7 @@ export default function SubjectsPage() {
         {roots.map((r) => {
           const kids = tree.get(r.id) ?? []
           return (
-            <section key={r.id} className="card mb-6 break-inside-avoid p-4">
+            <section key={r.id} className="card mb-6 break-inside-avoid p-5">
               <h2 className="flex items-baseline justify-between gap-2 text-lg">
                 <Link to={`/subjects/${r.id}`} className="text-ink hover:text-brand-700">
                   {r.name}
@@ -86,6 +82,6 @@ export default function SubjectsPage() {
           )
         })}
       </div>
-    </div>
+    </Page>
   )
 }

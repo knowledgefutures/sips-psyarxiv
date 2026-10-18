@@ -2,22 +2,22 @@
 import { CalendarDays } from 'lucide-react'
 import { Link } from 'react-router'
 
-import { ErrorNote, formatDate, Loading, PageHeader } from '~/components/ui'
+import { ErrorNote, formatDate, Loading, Page, PageHeader } from '~/components/ui'
 import { stripHtml, useBlog } from '~/lib/catalog'
 
 export default function BlogIndex() {
   const { data, error, isLoading } = useBlog()
   return (
-    <div className="page max-w-4xl py-8">
+    <Page width="reading">
       <PageHeader
         title="News and updates"
         subtitle="Announcements and policy from the PsyArXiv team, carried over from blog.psyarxiv.com."
       />
-      {isLoading ? <Loading /> : null}
+      {isLoading ? <Loading label="Loading posts" rows={4} /> : null}
       {error ? <ErrorNote error={error} /> : null}
       <div className="space-y-5">
         {data?.map((post) => (
-          <article key={post.slug} className="card p-6">
+          <article key={post.slug} className="card p-5">
             <div className="text-muted flex flex-wrap items-center gap-3 text-xs">
               <span className="inline-flex items-center gap-1">
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
@@ -45,6 +45,6 @@ export default function BlogIndex() {
           </article>
         ))}
       </div>
-    </div>
+    </Page>
   )
 }

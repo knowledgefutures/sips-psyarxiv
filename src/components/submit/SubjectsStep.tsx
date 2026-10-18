@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
+import { Loading } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { MAX_SUBJECTS, type SubmissionDetail } from '~/shared/submission'
 
@@ -89,7 +90,7 @@ export function SubjectsStep({
           {kids.length ? (
             <button
               type="button"
-              className="text-muted hover:bg-brand-50 rounded p-0.5"
+              className="icon-btn p-0.5"
               aria-label={`${expanded ? 'Collapse' : 'Expand'} ${n.name}`}
               aria-expanded={expanded}
               onClick={() =>
@@ -179,11 +180,7 @@ export function SubjectsStep({
         onChange={(e) => setFilter(e.target.value)}
       />
       <div className="card max-h-[28rem] overflow-y-auto p-3">
-        {data ? (
-          <ul>{roots.map(renderNode)}</ul>
-        ) : (
-          <p className="text-muted text-sm">Loading subjects…</p>
-        )}
+        {data ? <ul>{roots.map(renderNode)}</ul> : <Loading label="Loading subjects" rows={6} />}
       </div>
     </div>
   )

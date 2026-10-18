@@ -185,7 +185,7 @@ function ClassicHome() {
         </div>
       </section>
       <div className="page space-y-16 py-14">
-        <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_20rem]">
           <section>
             <SectionTitle
               title="Recently posted"
@@ -452,9 +452,12 @@ function MinimalHome() {
         />
         <SyntaxHint className="text-muted mt-3" />
         {f ? (
-          <dl className="divide-line border-line mt-14 grid grid-cols-2 divide-x border-y sm:grid-cols-4">
+          <dl className="sm:divide-line border-line mt-14 grid grid-cols-2 gap-x-6 border-y sm:grid-cols-4 sm:gap-x-0 sm:divide-x">
             {f.map((x) => (
-              <div key={x.label} className="px-5 py-5 first:pl-0">
+              <div
+                key={x.label}
+                className="border-line py-5 not-last:border-b sm:border-b-0 sm:px-5 sm:first:pl-0 [&:nth-child(3)]:border-b-0"
+              >
                 <dt className="text-muted text-xs font-medium tracking-wide uppercase">
                   {x.label}
                 </dt>
@@ -571,11 +574,11 @@ function BrightHome() {
         >
           <div
             aria-hidden="true"
-            className="bg-accent-500 pointer-events-none absolute -top-16 -right-10 h-64 w-64 rounded-full opacity-90"
+            className="bg-accent-500 pointer-events-none absolute -top-16 -right-10 hidden h-64 w-64 rounded-full opacity-90 sm:block"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute right-40 -bottom-24 h-56 w-56 rounded-full bg-white/15"
+            className="pointer-events-none absolute right-40 -bottom-24 hidden h-56 w-56 rounded-full bg-white/15 sm:block"
           />
           <div
             aria-hidden="true"

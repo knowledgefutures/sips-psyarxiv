@@ -5,9 +5,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
-import { ErrorNote, Loading } from '~/components/ui'
+import { PageLoading, SignInRequired, StatusPage } from '~/components/public/states'
 import { api, ApiError } from '~/lib/api-client'
-import { loginUrl, useAppContext } from '~/lib/context'
+import { useAppContext } from '~/lib/context'
 import type { SubmissionDetail } from '~/shared/submission'
 
 export default function NewSubmission() {
@@ -30,40 +30,36 @@ export default function NewSubmission() {
 
   if (ctx && !ctx.user) {
     return (
-      <div className="page max-w-xl py-16">
-        <h1 className="text-3xl">Sign in to submit</h1>
-        <p className="text-ink-soft mt-2">
-          PsyArXiv uses Knowledge Futures accounts. If you don't have one, you can create it on the
-          next screen.
-        </p>
-        <a
-          href={loginUrl(`/submit/new${version ? `?version=${encodeURIComponent(version)}` : ''}`)}
-          className="btn btn-primary mt-6"
-        >
-          Sign in to continue
-        </a>
-      </div>
+      <SignInRequired
+        title="Sign in to submit"
+        returnTo={`/submit/new${version ? `?version=${encodeURIComponent(version)}` : ''}`}
+      />
     )
   }
   if (error) {
     return (
-      <div className="page max-w-xl py-16">
-        <h1 className="mb-4 text-3xl">
-          {version ? "Can't start a new version" : "Can't start a submission"}
-        </h1>
-        <ErrorNote error={error.message} />
-        <div className="mt-4 flex gap-2">
-          <Link to="/my" className="btn btn-secondary">
-            My preprints
-          </Link>
-          {version ? (
-            <Link to={`/preprint/${version}`} className="btn btn-ghost">
-              Back to the preprint
+      <StatusPage
+        title={version ? "Can't start a new version" : "Can't start a submission"}
+        error={error.message}
+        actions={
+          <>
+            <Link to="/my" className="btn btn-secondary">
+              My preprints
             </Link>
-          ) : null}
-        </div>
-      </div>
+            {version ? (
+              <Link to={`/preprint/${version}`} className="btn btn-ghost">
+                Back to the preprint
+              </Link>
+            ) : null}
+          </>
+        }
+      />
     )
   }
-  return <Loading label={version ? 'Preparing your new version…' : 'Starting your submission…'} />
+  return (
+    <PageLoading
+      label={version ? 'Preparing your new version' : 'Starting your submission'}
+      variant="block"
+    />
+  )
 }

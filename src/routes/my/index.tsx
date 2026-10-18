@@ -6,9 +6,18 @@ import { FilePlus2, GitBranchPlus, Undo2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { SignInRequired } from '~/components/public/states'
 import { useMine } from '~/components/submit/api'
-import { Empty, ErrorNote, formatDate, Loading, PageHeader, StateBadge } from '~/components/ui'
-import { loginUrl, useAppContext } from '~/lib/context'
+import {
+  Empty,
+  ErrorNote,
+  formatDate,
+  Loading,
+  Page,
+  PageHeader,
+  StateBadge,
+} from '~/components/ui'
+import { useAppContext } from '~/lib/context'
 import type { MyPreprintRow, MySubmissionRow } from '~/shared/submission'
 
 const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] }[] = [
@@ -129,7 +138,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="card px-5 py-4">
+    <section className="card p-5">
       <h2 className="text-xl">{title}</h2>
       {hint ? <p className="text-muted text-sm">{hint}</p> : null}
       <ul className="divide-line divide-y">{children}</ul>
@@ -143,13 +152,11 @@ export default function MyPreprints() {
 
   if (ctx && !ctx.user) {
     return (
-      <div className="page max-w-xl py-16">
-        <h1 className="text-3xl">My preprints</h1>
-        <p className="text-ink-soft mt-2">Sign in to see your submissions and preprints.</p>
-        <a href={loginUrl('/my')} className="btn btn-primary mt-6">
-          Sign in
-        </a>
-      </div>
+      <SignInRequired title="My preprints" returnTo="/my">
+        <p>
+          Sign in to see your submissions, every decision on them, and the preprints you've posted.
+        </p>
+      </SignInRequired>
     )
   }
 
@@ -157,7 +164,7 @@ export default function MyPreprints() {
   const preprints = mine.data?.preprints ?? []
 
   return (
-    <div className="page py-10">
+    <Page>
       <PageHeader
         title="My preprints"
         subtitle="Your submissions and what's happening with them, and the preprints you've posted."
@@ -168,7 +175,7 @@ export default function MyPreprints() {
         }
       />
       {mine.isLoading ? (
-        <Loading />
+        <Loading label="Loading your preprints" rows={3} />
       ) : mine.error ? (
         <ErrorNote error={mine.error} />
       ) : !subs.length && !preprints.length ? (
@@ -206,6 +213,6 @@ export default function MyPreprints() {
           </p>
         </div>
       )}
-    </div>
+    </Page>
   )
 }

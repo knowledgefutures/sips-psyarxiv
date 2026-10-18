@@ -11,7 +11,7 @@ import { Link } from 'react-router'
 import { formatDate } from '~/components/ui'
 import { doiUrl, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
 
-import { OrcidBadge } from './bits'
+import { OrcidBadge, SideCard } from './bits'
 
 const COLLAPSED = 5
 
@@ -19,9 +19,12 @@ const COLLAPSED = 5
 function Revisions({ v }: { v: PreprintVersion }) {
   if (v.fileRevisions == null) {
     return (
-      <span className="badge border-line bg-paper text-muted mt-1">
-        <History className="h-3 w-3" aria-hidden="true" /> File revision history importing from OSF
-      </span>
+      <div className="mt-1.5">
+        <span className="badge border-line bg-paper text-muted">
+          <History className="h-3 w-3" aria-hidden="true" /> File revision history importing from
+          OSF
+        </span>
+      </div>
     )
   }
   if (v.fileRevisions > 1) {
@@ -61,9 +64,16 @@ function VersionItem({
         <span className="text-muted text-xs">{formatDate(v.postedAt)}</span>
       </div>
       {v.doi ? (
-        <a href={doiUrl(v.doi)} className="link text-xs break-all" target="_blank" rel="noreferrer">
-          {v.doi}
-        </a>
+        <div className="mt-0.5">
+          <a
+            href={doiUrl(v.doi)}
+            className="link text-xs break-all"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {v.doi}
+          </a>
+        </div>
       ) : null}
       {withdrawn ? (
         <div className="bg-accent-50 text-accent-700 mt-1 rounded px-2 py-1 text-xs">
@@ -71,15 +81,12 @@ function VersionItem({
           {v.withdrawalReason ?? ''}
         </div>
       ) : files && v.fileUrl ? (
-        <a
-          href={v.fileUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="text-brand-600 hover:text-brand-700 mt-1 inline-flex items-center gap-1 text-xs font-medium"
-        >
-          <Download className="h-3 w-3" aria-hidden="true" /> Version {v.version} file
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
+        <div className="mt-1">
+          <a href={v.fileUrl} target="_blank" rel="noreferrer" className="btn-link text-xs">
+            <Download className="h-3 w-3" aria-hidden="true" /> Version {v.version} file
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </div>
       ) : null}
       {!withdrawn ? <Revisions v={v} /> : null}
     </li>
@@ -94,10 +101,10 @@ export function VersionHistory({ p, files = true }: { p: PreprintRecord; files?:
   const [all, setAll] = useState(false)
   const shown = all ? p.versions : p.versions.slice(0, COLLAPSED)
   return (
-    <section aria-labelledby="versions" className="card p-4">
-      <h2 id="versions" className="mb-3 font-sans text-sm font-semibold">
-        {p.versions.length === 1 ? 'Version' : `${p.versions.length} versions`}
-      </h2>
+    <SideCard
+      id="versions"
+      title={p.versions.length === 1 ? 'Version' : `${p.versions.length} versions`}
+    >
       <ol className="space-y-3">
         {shown.map((v) => (
           <VersionItem key={v.version} v={v} current={v.version === p.version} files={files} />
@@ -113,7 +120,7 @@ export function VersionHistory({ p, files = true }: { p: PreprintRecord; files?:
           {all ? 'Show fewer' : `Show all ${p.versions.length} versions`}
         </button>
       ) : null}
-    </section>
+    </SideCard>
   )
 }
 

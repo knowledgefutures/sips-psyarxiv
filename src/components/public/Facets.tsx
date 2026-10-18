@@ -61,6 +61,23 @@ function CheckRow({
   )
 }
 
+/**
+ * Placeholder rows while the counts load, the height of the real list, so the sidebar doesn't
+ * grow under the reader's pointer when they arrive.
+ */
+function FacetSkeleton({ rows }: { rows: number }) {
+  return (
+    <ul aria-hidden="true" className="space-y-2 py-1">
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="flex animate-pulse items-center justify-between gap-3">
+          <span className="bg-brand-50 h-3 rounded" style={{ width: `${55 + ((i * 17) % 35)}%` }} />
+          <span className="bg-brand-50 h-3 w-8 rounded" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
   const selected = params.getAll('subject').flatMap((s) => s.split(','))
   const [open, setOpen] = useState<Record<string, boolean>>({})
@@ -99,7 +116,7 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
               onClick={() => setOpen((o) => ({ ...o, [s.id]: !isOpen }))}
               aria-expanded={isOpen}
               aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${s.name}`}
-              className="text-muted hover:text-ink mt-1 rounded p-0.5"
+              className="icon-btn mt-1 p-0.5"
               style={{ marginLeft: `${depth * 1.1}rem` }}
             >
               {isOpen ? (
@@ -128,17 +145,13 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
     )
   }
 
-  if (!facets) return <p className="text-muted text-sm">Counting…</p>
+  if (!facets) return <FacetSkeleton rows={6} />
   if (!roots.length) return <p className="text-muted text-sm">No subjects for this search.</p>
   return (
     <>
       <ul>{shown.map((s) => render(s, 0))}</ul>
       {roots.length > 10 ? (
-        <button
-          type="button"
-          className="text-brand-600 mt-1 text-xs font-medium hover:underline"
-          onClick={() => setAll((a) => !a)}
-        >
+        <button type="button" className="btn-link mt-1 text-xs" onClick={() => setAll((a) => !a)}>
           {all ? 'Show fewer' : `Show all ${roots.length}`}
         </button>
       ) : null}
@@ -148,6 +161,7 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
 
 function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
   const years = facets?.years ?? []
+  if (!facets) return <FacetSkeleton rows={8} />
   const max = Math.max(1, ...years.map((y) => y.count))
   const from = params.get('year_from')
   const to = params.get('year_to')
@@ -221,7 +235,7 @@ function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
 export function FacetSidebar({ facets, loading, params, set }: Props) {
   const licenses = params.getAll('license').flatMap((s) => s.split(','))
   return (
-    <div aria-busy={loading} className={loading && !facets ? 'opacity-60' : ''}>
+    <div aria-busy={loading}>
       <FacetGroup title="Open science">
         <CheckRow
           label="Has open data"
@@ -249,6 +263,7 @@ export function FacetSidebar({ facets, loading, params, set }: Props) {
         <YearFacet facets={facets} params={params} set={set} />
       </FacetGroup>
       <FacetGroup title="License">
+        {!facets ? <FacetSkeleton rows={3} /> : null}
         {(facets?.licenses ?? []).map((l) => (
           <CheckRow
             key={l.id}

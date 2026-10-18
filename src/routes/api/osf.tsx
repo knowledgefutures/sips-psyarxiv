@@ -6,7 +6,7 @@
 import { Link } from 'react-router'
 
 import { CodeBlock } from '~/components/public/CodeTabs'
-import { PageHeader } from '~/components/ui'
+import { Page, PageHeader } from '~/components/ui'
 
 function MapTable({
   caption,
@@ -47,192 +47,197 @@ function MapTable({
 export default function OsfGuide() {
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   return (
-    <div className="page max-w-4xl py-8">
-      <PageHeader
-        eyebrow="API & data"
-        title="Coming from the OSF API"
-        subtitle="If you have scripts that read PsyArXiv through api.osf.io, this is where everything went. Ids carry over, so most scripts need a new base URL and simpler parsing."
-      />
+    <Page>
+      <div className="max-w-4xl">
+        <PageHeader
+          eyebrow="API & data"
+          title="Coming from the OSF API"
+          subtitle="If you have scripts that read PsyArXiv through api.osf.io, this is where everything went. Ids carry over, so most scripts need a new base URL and simpler parsing."
+        />
 
-      <div className="prose-body">
-        <h2>The short version</h2>
-        <ul>
-          <li>
-            Base URL: <code>https://api.osf.io/v2</code> becomes <code>{origin}/api/v1</code>. No
-            provider filter is needed: everything here is PsyArXiv.
-          </li>
-          <li>
-            Plain JSON instead of JSON:API. Fields sit directly on each record, not under{' '}
-            <code>data.attributes</code>, and contributors, subjects and license are included
-            instead of being separate relationship requests.
-          </li>
-          <li>
-            Preprint ids are the same OSF guids. <code>https://osf.io/28j7s</code> is{' '}
-            <code>{origin}/api/v1/preprints/28j7s</code>. OSF's version records (
-            <code>28j7s_v2</code>) become one preprint with a <code>versions</code> list, and each
-            version keeps OSF's DOI: <code>10.31234/osf.io/&lt;id&gt;</code> for older versions,{' '}
-            <code>10.31234/osf.io/&lt;id&gt;_v&lt;n&gt;</code> since versioned DOIs began in 2025.
-          </li>
-          <li>
-            Search is real Boolean search with phrases, truncation and field limits, instead of a
-            single free-text filter.
-          </li>
-        </ul>
+        <div className="prose-body">
+          <h2>The short version</h2>
+          <ul>
+            <li>
+              Base URL: <code>https://api.osf.io/v2</code> becomes <code>{origin}/api/v1</code>. No
+              provider filter is needed: everything here is PsyArXiv.
+            </li>
+            <li>
+              Plain JSON instead of JSON:API. Fields sit directly on each record, not under{' '}
+              <code>data.attributes</code>, and contributors, subjects and license are included
+              instead of being separate relationship requests.
+            </li>
+            <li>
+              Preprint ids are the same OSF guids. <code>https://osf.io/28j7s</code> is{' '}
+              <code>{origin}/api/v1/preprints/28j7s</code>. OSF's version records (
+              <code>28j7s_v2</code>) become one preprint with a <code>versions</code> list, and each
+              version keeps OSF's DOI: <code>10.31234/osf.io/&lt;id&gt;</code> for older versions,{' '}
+              <code>10.31234/osf.io/&lt;id&gt;_v&lt;n&gt;</code> since versioned DOIs began in 2025.
+            </li>
+            <li>
+              Search is real Boolean search with phrases, truncation and field limits, instead of a
+              single free-text filter.
+            </li>
+          </ul>
 
-        <h2>Endpoints</h2>
-      </div>
-      <MapTable
-        caption="OSF endpoints and their equivalents"
-        head={['OSF API v2', 'PsyArXiv API v1', 'Notes']}
-        rows={[
-          [
-            'GET /v2/preprints/?filter[provider]=psyarxiv',
-            'GET /api/v1/preprints',
-            'Filters and q as query parameters',
-          ],
-          [
-            'GET /v2/preprints/{id}/',
-            'GET /api/v1/preprints/{id}',
-            'Includes authors, subjects, license, versions',
-          ],
-          [
-            'GET /v2/preprints/{id}/contributors/',
-            '(included as authors)',
-            'Bibliographic contributors, in order, with ORCID',
-          ],
-          [
-            'GET /v2/preprints/{id}/versions/',
-            'GET /api/v1/preprints/{id}/versions',
-            'Each version with its own DOI, file link and withdrawal state',
-          ],
-          [
-            'GET /v2/files/{id}/versions/',
-            '(fileRevisions on each version)',
-            'How many file revisions OSF kept for that version; pre-2025 preprints kept earlier manuscripts here',
-          ],
-          [
-            'GET /v2/users/{id}/',
-            'GET /api/v1/authors/osf:{id}',
-            'Name, affiliation, verified ORCID, employment and education',
-          ],
-          [
-            'GET /v2/providers/preprints/psyarxiv/taxonomies/',
-            'GET /api/v1/subjects',
-            'Flat list with parentId and depth',
-          ],
-          ['GET /v2/licenses/', 'GET /api/v1/licenses', ''],
-          [
-            'GET /v2/users/{id}/preprints/',
-            'GET /api/v1/preprints?author=osf:{id}',
-            'Author ids keep the OSF user guid',
-          ],
-          ['(no equivalent)', 'GET /api/v1/stats', 'Totals and time series'],
-          ['(no equivalent)', 'GET /api/v1/dumps', 'Whole catalog, gzipped JSON Lines by year'],
-        ]}
-      />
+          <h2>Endpoints</h2>
+        </div>
+        <MapTable
+          caption="OSF endpoints and their equivalents"
+          head={['OSF API v2', 'PsyArXiv API v1', 'Notes']}
+          rows={[
+            [
+              'GET /v2/preprints/?filter[provider]=psyarxiv',
+              'GET /api/v1/preprints',
+              'Filters and q as query parameters',
+            ],
+            [
+              'GET /v2/preprints/{id}/',
+              'GET /api/v1/preprints/{id}',
+              'Includes authors, subjects, license, versions',
+            ],
+            [
+              'GET /v2/preprints/{id}/contributors/',
+              '(included as authors)',
+              'Bibliographic contributors, in order, with ORCID',
+            ],
+            [
+              'GET /v2/preprints/{id}/versions/',
+              'GET /api/v1/preprints/{id}/versions',
+              'Each version with its own DOI, file link and withdrawal state',
+            ],
+            [
+              'GET /v2/files/{id}/versions/',
+              '(fileRevisions on each version)',
+              'How many file revisions OSF kept for that version; pre-2025 preprints kept earlier manuscripts here',
+            ],
+            [
+              'GET /v2/users/{id}/',
+              'GET /api/v1/authors/osf:{id}',
+              'Name, affiliation, verified ORCID, employment and education',
+            ],
+            [
+              'GET /v2/providers/preprints/psyarxiv/taxonomies/',
+              'GET /api/v1/subjects',
+              'Flat list with parentId and depth',
+            ],
+            ['GET /v2/licenses/', 'GET /api/v1/licenses', ''],
+            [
+              'GET /v2/users/{id}/preprints/',
+              'GET /api/v1/preprints?author=osf:{id}',
+              'Author ids keep the OSF user guid',
+            ],
+            ['(no equivalent)', 'GET /api/v1/stats', 'Totals and time series'],
+            ['(no equivalent)', 'GET /api/v1/dumps', 'Whole catalog, gzipped JSON Lines by year'],
+          ]}
+        />
 
-      <div className="prose-body">
-        <h2>Fields</h2>
-      </div>
-      <MapTable
-        caption="OSF preprint attributes and their equivalents"
-        head={['OSF (data.attributes / relationships)', 'PsyArXiv record', 'Notes']}
-        rows={[
-          ['id', 'id', 'Same guid'],
-          ['title', 'title', ''],
-          ['description', 'abstract', ''],
-          ['date_published', 'versionPostedAt', 'When this version went public'],
-          ['date_published of version 1', 'firstPostedAt', 'Never moves; use it for year counts'],
-          ['date_modified', 'modifiedAt', ''],
-          ['date_withdrawn', 'withdrawnAt', ''],
-          ['withdrawal_justification', 'withdrawalReason', 'The public reason only'],
-          ['reviews_state', 'state', 'published or withdrawn; nothing unmoderated is public'],
-          [
-            'version, is_latest_version',
-            'version',
-            'Records are always the current version; older ones under versions',
-          ],
-          ['links.preprint_doi', 'doi', "The current version's DOI"],
-          [
-            'links.preprint_doi of each version',
-            'versions[].doi',
-            '10.31234/osf.io/<id> or …/<id>_v<n>, unchanged',
-          ],
-          ['doi', 'publicationDoi', 'DOI of the journal article, when known'],
-          ['tags', 'tags', ''],
-          ['subjects (nested lists)', 'subjects', 'Flat [{ id, name }]; ids unchanged'],
-          ['relationships.license', 'license', '{ id, name }; ids unchanged'],
-          ['has_coi, conflict_of_interest_statement', 'hasCoi, coiStatement', ''],
-          ['has_data_links, data_links', 'dataStatus, dataLinks (hasData in lists)', ''],
-          ['has_prereg_links, prereg_links', 'preregStatus, preregLinks (hasPrereg in lists)', ''],
-          [
-            'relationships.contributors (bibliographic)',
-            'authors',
-            '[{ id, name, orcid, orcidVerified, affiliation }], in byline order',
-          ],
-          [
-            'users: external_identity.ORCID',
-            'authors[].orcid, orcidVerified',
-            'orcidVerified is true when OSF verified the iD (the author signed in with it)',
-          ],
-          [
-            'users: employment',
-            'authors[].affiliation',
-            'The current institution from the OSF profile; full history on /authors/{id}',
-          ],
-          [
-            'relationships.primary_file',
-            'fileUrl, versions[].fileUrl',
-            'One per version; imported files are served from OSF until migration',
-          ],
-          [
-            'files/{id}/versions (count)',
-            'versions[].fileRevisions',
-            'null while the file history is still being imported',
-          ],
-          [
-            'relationships.node',
-            'supplements',
-            '{ url, status }: the linked OSF project, public, private or deleted',
-          ],
-        ]}
-      />
+        <div className="prose-body">
+          <h2>Fields</h2>
+        </div>
+        <MapTable
+          caption="OSF preprint attributes and their equivalents"
+          head={['OSF (data.attributes / relationships)', 'PsyArXiv record', 'Notes']}
+          rows={[
+            ['id', 'id', 'Same guid'],
+            ['title', 'title', ''],
+            ['description', 'abstract', ''],
+            ['date_published', 'versionPostedAt', 'When this version went public'],
+            ['date_published of version 1', 'firstPostedAt', 'Never moves; use it for year counts'],
+            ['date_modified', 'modifiedAt', ''],
+            ['date_withdrawn', 'withdrawnAt', ''],
+            ['withdrawal_justification', 'withdrawalReason', 'The public reason only'],
+            ['reviews_state', 'state', 'published or withdrawn; nothing unmoderated is public'],
+            [
+              'version, is_latest_version',
+              'version',
+              'Records are always the current version; older ones under versions',
+            ],
+            ['links.preprint_doi', 'doi', "The current version's DOI"],
+            [
+              'links.preprint_doi of each version',
+              'versions[].doi',
+              '10.31234/osf.io/<id> or …/<id>_v<n>, unchanged',
+            ],
+            ['doi', 'publicationDoi', 'DOI of the journal article, when known'],
+            ['tags', 'tags', ''],
+            ['subjects (nested lists)', 'subjects', 'Flat [{ id, name }]; ids unchanged'],
+            ['relationships.license', 'license', '{ id, name }; ids unchanged'],
+            ['has_coi, conflict_of_interest_statement', 'hasCoi, coiStatement', ''],
+            ['has_data_links, data_links', 'dataStatus, dataLinks (hasData in lists)', ''],
+            [
+              'has_prereg_links, prereg_links',
+              'preregStatus, preregLinks (hasPrereg in lists)',
+              '',
+            ],
+            [
+              'relationships.contributors (bibliographic)',
+              'authors',
+              '[{ id, name, orcid, orcidVerified, affiliation }], in byline order',
+            ],
+            [
+              'users: external_identity.ORCID',
+              'authors[].orcid, orcidVerified',
+              'orcidVerified is true when OSF verified the iD (the author signed in with it)',
+            ],
+            [
+              'users: employment',
+              'authors[].affiliation',
+              'The current institution from the OSF profile; full history on /authors/{id}',
+            ],
+            [
+              'relationships.primary_file',
+              'fileUrl, versions[].fileUrl',
+              'One per version; imported files are served from OSF until migration',
+            ],
+            [
+              'files/{id}/versions (count)',
+              'versions[].fileRevisions',
+              'null while the file history is still being imported',
+            ],
+            [
+              'relationships.node',
+              'supplements',
+              '{ url, status }: the linked OSF project, public, private or deleted',
+            ],
+          ]}
+        />
 
-      <div className="prose-body">
-        <h2>Filters and paging</h2>
-      </div>
-      <MapTable
-        caption="OSF filters and their equivalents"
-        head={['OSF', 'PsyArXiv', 'Notes']}
-        rows={[
-          [
-            'filter[date_created][gte]=2023-01-01',
-            'from=2023-01-01',
-            'Also to=, year_from=, year_to=',
-          ],
-          ['filter[subjects]={id}', 'subject={id}', 'Includes subjects beneath it'],
-          ['filter[tags]=priming', 'q=tag:priming', ''],
-          [
-            '(search via SHARE)',
-            'q=ti:"working memory" AND child*',
-            'Boolean, phrases, truncation, fields',
-          ],
-          ['filter[reviews_state]=withdrawn', 'state=withdrawn', 'state=all for both'],
-          ['page[size]=100', 'per_page=100', 'Up to 1000 with format='],
-          ['links.next', 'links.next', 'Same idea; null on the last page'],
-          ['meta.total', 'total', ''],
-        ]}
-      />
+        <div className="prose-body">
+          <h2>Filters and paging</h2>
+        </div>
+        <MapTable
+          caption="OSF filters and their equivalents"
+          head={['OSF', 'PsyArXiv', 'Notes']}
+          rows={[
+            [
+              'filter[date_created][gte]=2023-01-01',
+              'from=2023-01-01',
+              'Also to=, year_from=, year_to=',
+            ],
+            ['filter[subjects]={id}', 'subject={id}', 'Includes subjects beneath it'],
+            ['filter[tags]=priming', 'q=tag:priming', ''],
+            [
+              '(search via SHARE)',
+              'q=ti:"working memory" AND child*',
+              'Boolean, phrases, truncation, fields',
+            ],
+            ['filter[reviews_state]=withdrawn', 'state=withdrawn', 'state=all for both'],
+            ['page[size]=100', 'per_page=100', 'Up to 1000 with format='],
+            ['links.next', 'links.next', 'Same idea; null on the last page'],
+            ['meta.total', 'total', ''],
+          ]}
+        />
 
-      <div className="prose-body">
-        <h2>Side by side</h2>
-        <p>Titles and DOIs of preprints posted since 2024, before and after:</p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <p className="text-muted mb-1 text-xs font-semibold">OSF API v2</p>
-          <CodeBlock
-            code={`import requests
+        <div className="prose-body">
+          <h2>Side by side</h2>
+          <p>Titles and DOIs of preprints posted since 2024, before and after:</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <p className="text-muted mb-1 text-xs font-semibold">OSF API v2</p>
+            <CodeBlock
+              code={`import requests
 
 url = "https://api.osf.io/v2/preprints/"
 params = {
@@ -248,12 +253,12 @@ while url:
         doi = item["links"].get("preprint_doi")
         rows.append((item["id"], a["title"], doi))
     url, params = r["links"]["next"], None`}
-          />
-        </div>
-        <div>
-          <p className="text-muted mb-1 text-xs font-semibold">PsyArXiv API v1</p>
-          <CodeBlock
-            code={`import requests
+            />
+          </div>
+          <div>
+            <p className="text-muted mb-1 text-xs font-semibold">PsyArXiv API v1</p>
+            <CodeBlock
+              code={`import requests
 
 url = "${origin}/api/v1/preprints"
 params = {
@@ -267,35 +272,37 @@ while url:
         rows.append((p["id"], p["title"], p["doi"]))
     nxt = r["links"]["next"]
     url, params = (f"${origin}{nxt}" if nxt else None), None`}
-          />
+            />
+          </div>
+        </div>
+
+        <div className="prose-body mt-8">
+          <h2>What isn't here yet</h2>
+          <ul>
+            <li>
+              Download and view counts. They are awaiting an export from the Center for Open
+              Science.
+            </li>
+            <li>
+              File revision counts for some versions (<code>fileRevisions: null</code>). The file
+              history is still being imported from OSF.
+            </li>
+            <li>
+              The files themselves. Imported preprints link to their files on OSF until the files
+              are copied over.
+            </li>
+            <li>
+              Write access. Submitting goes through the site; an authoring API can follow if there's
+              demand.
+            </li>
+          </ul>
+          <p>
+            Something missing that your work depends on? Tell us at{' '}
+            <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. The full
+            reference is in the <Link to="/api">API documentation</Link>.
+          </p>
         </div>
       </div>
-
-      <div className="prose-body mt-8">
-        <h2>What isn't here yet</h2>
-        <ul>
-          <li>
-            Download and view counts. They are awaiting an export from the Center for Open Science.
-          </li>
-          <li>
-            File revision counts for some versions (<code>fileRevisions: null</code>). The file
-            history is still being imported from OSF.
-          </li>
-          <li>
-            The files themselves. Imported preprints link to their files on OSF until the files are
-            copied over.
-          </li>
-          <li>
-            Write access. Submitting goes through the site; an authoring API can follow if there's
-            demand.
-          </li>
-        </ul>
-        <p>
-          Something missing that your work depends on? Tell us at{' '}
-          <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. The full
-          reference is in the <Link to="/api">API documentation</Link>.
-        </p>
-      </div>
-    </div>
+    </Page>
   )
 }

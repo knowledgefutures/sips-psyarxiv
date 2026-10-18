@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { CodeBlock, CodeTabs } from '~/components/public/CodeTabs'
-import { formatDate, PageHeader } from '~/components/ui'
+import { Empty, formatDate, Loading, Page, PageHeader } from '~/components/ui'
 import { formatBytes, formatNumber, useDumps } from '~/lib/catalog'
 
 const ENDPOINTS: [string, string][] = [
@@ -81,7 +81,7 @@ function TryIt({ origin }: { origin: string }) {
     }
   }
   return (
-    <div className="card p-4">
+    <div className="card p-5">
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -122,13 +122,13 @@ function TryIt({ origin }: { origin: string }) {
 
 function Bulk() {
   const { data, isLoading } = useDumps()
-  if (isLoading) return <p className="text-muted text-sm">Loading…</p>
+  if (isLoading) return <Loading label="Loading bulk files" variant="inline" />
   if (!data?.length)
     return (
-      <div className="card text-muted px-4 py-6 text-center text-sm">
-        Bulk files are being prepared. Until they're published, page through /api/v1/preprints or
-        export up to 1,000 records per request.
-      </div>
+      <Empty title="Bulk files are being prepared">
+        Until they're published, page through /api/v1/preprints or export up to 1,000 records per
+        request.
+      </Empty>
     )
   const total = data.reduce((n, d) => n + d.records, 0)
   return (
@@ -243,9 +243,8 @@ download.file(paste0(base, "/dumps/psyarxiv-2024.jsonl.gz"), tmp, mode = "wb")
 df <- jsonlite::stream_in(gzfile(tmp))`
 
   return (
-    <div className="page py-8">
+    <Page>
       <PageHeader
-        eyebrow="API & data"
         title="The PsyArXiv API"
         subtitle="Read access to the whole catalog. No key, no sign-up, open to any origin. The site itself is built on these same endpoints."
         actions={
@@ -260,7 +259,7 @@ df <- jsonlite::stream_in(gzfile(tmp))`
         }
       />
 
-      <div className="grid gap-10 lg:grid-cols-[13rem_1fr]">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-[13rem_1fr]">
         <nav aria-label="On this page" className="hidden lg:block">
           <ul className="sticky top-20 space-y-1 text-sm">
             {[
@@ -512,6 +511,6 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           </ul>
         </div>
       </div>
-    </div>
+    </Page>
   )
 }

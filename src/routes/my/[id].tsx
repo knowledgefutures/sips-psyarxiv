@@ -1,8 +1,8 @@
 /** One submission from the author's side: where it stands, its history, and what you can do. */
-import { CheckCircle2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
+import { BackLink, PageLoading, StatusPage } from '~/components/public/states'
 import {
   errorMessage,
   useSubmission,
@@ -10,7 +10,7 @@ import {
   useTimeline,
 } from '~/components/submit/api'
 import { Timeline } from '~/components/submit/Timeline'
-import { ErrorNote, formatDate, Loading, StateBadge } from '~/components/ui'
+import { formatDate, Loading, Notice, Page, StateBadge } from '~/components/ui'
 import { authorActions, STATES } from '~/shared/workflow'
 
 export default function MySubmission() {
@@ -21,42 +21,32 @@ export default function MySubmission() {
   const write = useSubmissionWrite(id)
   const [confirmCancel, setConfirmCancel] = useState(false)
 
-  if (q.isLoading) return <Loading />
+  if (q.isLoading) return <PageLoading label="Loading submission" />
   if (q.error || !q.data) {
     return (
-      <div className="page max-w-xl py-16">
-        <ErrorNote error={q.error ?? 'Not found'} />
-        <Link to="/my" className="btn btn-secondary mt-4">
-          My preprints
-        </Link>
-      </div>
+      <StatusPage
+        title="Submission not found"
+        error={q.error ?? 'This submission does not exist, or it is not yours.'}
+        actions={
+          <Link to="/my" className="btn btn-secondary">
+            My preprints
+          </Link>
+        }
+      />
     )
   }
   const sub = q.data
   const actions = authorActions(sub.state)
 
   return (
-    <div className="page max-w-4xl py-10">
-      <div className="mb-2 text-sm">
-        <Link to="/my" className="link">
-          My preprints
-        </Link>
-      </div>
+    <Page width="reading">
+      <BackLink to="/my">My preprints</BackLink>
 
       {params.get('submitted') && sub.state === 'pending' ? (
-        <div
-          role="status"
-          className="card mb-6 flex items-start gap-3 border-emerald-300 bg-emerald-50 p-4"
-        >
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
-          <div className="text-sm">
-            <div className="font-semibold text-emerald-900">Submitted. Thank you.</div>
-            <p className="text-ink-soft">
-              It's in the moderation queue. All authors with an email address have been sent a
-              confirmation, and you'll hear from us when there's a decision.
-            </p>
-          </div>
-        </div>
+        <Notice tone="success" title="Submitted. Thank you." className="mb-6">
+          It's in the moderation queue. All authors with an email address have been sent a
+          confirmation, and you'll hear from us when there's a decision.
+        </Notice>
       ) : null}
 
       <h1 className="text-3xl break-words">{sub.title || 'Untitled submission'}</h1>
@@ -99,7 +89,7 @@ export default function MySubmission() {
       </div>
 
       {confirmCancel ? (
-        <div className="card mt-4 p-4 text-sm">
+        <div className="card mt-4 p-5 text-sm">
           <p className="text-ink font-medium">Cancel this submission?</p>
           <p className="text-ink-soft mt-1">
             It leaves moderation and can't be reopened. It was never public, so it does not count as
@@ -133,8 +123,12 @@ export default function MySubmission() {
 
       <section className="card mt-8 p-5">
         <h2 className="mb-4 text-xl">History</h2>
-        {tl.data ? <Timeline entries={tl.data.timeline} /> : <Loading />}
+        {tl.data ? (
+          <Timeline entries={tl.data.timeline} />
+        ) : (
+          <Loading label="Loading history" rows={3} />
+        )}
       </section>
-    </div>
+    </Page>
   )
 }

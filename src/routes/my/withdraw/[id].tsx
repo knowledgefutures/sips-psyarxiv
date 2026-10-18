@@ -3,15 +3,15 @@
  * reply stay on record whatever the outcome (crum W3/W4), instead of vanishing into email.
  */
 import { useQueryClient } from '@tanstack/react-query'
-import { Info } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
+import { BackLink, PageLoading, SignInRequired, StatusPage } from '~/components/public/states'
 import { errorMessage, useMine, useWithdrawal } from '~/components/submit/api'
 import { Timeline } from '~/components/submit/Timeline'
-import { ErrorNote, formatDate, Loading } from '~/components/ui'
+import { ErrorNote, formatDate, Notice, Page, PageHeader } from '~/components/ui'
 import { api } from '~/lib/api-client'
-import { loginUrl, useAppContext } from '~/lib/context'
+import { useAppContext } from '~/lib/context'
 
 const STATE_TEXT = {
   pending: 'With the moderators',
@@ -34,23 +34,20 @@ export default function RequestWithdrawal() {
   const [error, setError] = useState<string | null>(null)
 
   if (ctx && !ctx.user) {
-    return (
-      <div className="page max-w-xl py-16">
-        <a href={loginUrl()} className="btn btn-primary">
-          Sign in
-        </a>
-      </div>
-    )
+    return <SignInRequired title="Withdraw a preprint" returnTo={`/my/withdraw/${preprintId}`} />
   }
-  if (mine.isLoading) return <Loading />
+  if (mine.isLoading) return <PageLoading label="Loading your preprints" rows={3} />
   if (!preprint) {
     return (
-      <div className="page max-w-xl py-16">
-        <ErrorNote error="This isn't one of your posted preprints. Only the submitter can request a withdrawal." />
-        <Link to="/my" className="btn btn-secondary mt-4">
-          My preprints
-        </Link>
-      </div>
+      <StatusPage
+        title="Withdraw a preprint"
+        error="This isn't one of your posted preprints. Only the submitter can request a withdrawal."
+        actions={
+          <Link to="/my" className="btn btn-secondary">
+            My preprints
+          </Link>
+        }
+      />
     )
   }
 
@@ -94,22 +91,22 @@ export default function RequestWithdrawal() {
   }
 
   return (
-    <div className="page max-w-3xl py-10">
-      <div className="mb-2 text-sm">
-        <Link to="/my" className="link">
-          My preprints
-        </Link>
-      </div>
-      <h1 className="text-3xl">Withdraw a preprint</h1>
-      <p className="text-ink-soft mt-2">
-        <Link to={`/preprint/${preprint.id}`} className="link font-medium">
-          {preprint.title}
-        </Link>{' '}
-        · version {preprint.currentVersion} · first posted {formatDate(preprint.firstPostedAt)}
-      </p>
+    <Page width="reading">
+      <BackLink to="/my">My preprints</BackLink>
+      <PageHeader
+        title="Withdraw a preprint"
+        subtitle={
+          <>
+            <Link to={`/preprint/${preprint.id}`} className="link font-medium">
+              {preprint.title}
+            </Link>{' '}
+            · version {preprint.currentVersion} · first posted {formatDate(preprint.firstPostedAt)}
+          </>
+        }
+      />
 
       {w ? (
-        <section className="card mt-6 p-5">
+        <section className="card p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-xl">Your request</h2>
             <span className="text-muted text-sm">
@@ -146,23 +143,19 @@ export default function RequestWithdrawal() {
 
       {canRequest ? (
         <section className="mt-6 space-y-4">
-          <div className="card text-ink-soft flex gap-3 p-4 text-sm">
-            <Info className="text-brand-600 mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <div className="space-y-2">
-              <p>
-                <strong className="text-ink">Withdrawal is permanent and public.</strong> The
-                preprint is replaced by a notice giving the title, authors and a short reason. Its
-                DOI keeps resolving to that notice, and the file is no longer available to readers.
-              </p>
-              <p>
-                A moderator reviews each request. If you only need to fix something, a{' '}
-                <Link to={`/submit/new?version=${preprint.id}`} className="link">
-                  new version
-                </Link>{' '}
-                is usually the better route.
-              </p>
-            </div>
-          </div>
+          <Notice title="Withdrawal is permanent and public.">
+            <p>
+              The preprint is replaced by a notice giving the title, authors and a short reason. Its
+              DOI keeps resolving to that notice, and the file is no longer available to readers.
+            </p>
+            <p className="mt-2">
+              A moderator reviews each request. If you only need to fix something, a{' '}
+              <Link to={`/submit/new?version=${preprint.id}`} className="link">
+                new version
+              </Link>{' '}
+              is usually the better route.
+            </p>
+          </Notice>
           <div>
             <label htmlFor="reason" className="label">
               Why do you want to withdraw it?
@@ -194,10 +187,10 @@ export default function RequestWithdrawal() {
       ) : null}
 
       {error ? (
-        <p role="alert" className="text-accent-700 mt-3 text-sm">
-          {error}
-        </p>
+        <div className="mt-4">
+          <ErrorNote error={error} />
+        </div>
       ) : null}
-    </div>
+    </Page>
   )
 }

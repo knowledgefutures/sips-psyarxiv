@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
+import { Page, PageHeader } from '~/components/ui'
 import { loginUrl, useAppContext } from '~/lib/context'
 
 export default function Login() {
@@ -13,17 +14,17 @@ export default function Login() {
   const returnTo = params.get('returnTo') ?? '/'
   const [email, setEmail] = useState('')
   return (
-    <div className="page max-w-md py-16">
-      <h1 className="text-3xl">Sign in</h1>
-      <p className="text-ink-soft mt-2">
-        PsyArXiv uses Knowledge Futures accounts. Reading needs no account; you need one to submit.
-      </p>
-      <a href={loginUrl(returnTo)} className="btn btn-primary mt-6 w-full">
+    <Page width="narrow">
+      <PageHeader
+        title="Sign in"
+        subtitle="PsyArXiv uses Knowledge Futures accounts. Reading needs no account; you need one to submit."
+      />
+      <a href={loginUrl(returnTo)} className="btn btn-primary">
         Continue with Knowledge Futures
       </a>
       {data?.devLogin ? (
         <form
-          className="card mt-8 space-y-3 p-4"
+          className="card mt-8 max-w-md space-y-3 p-5"
           onSubmit={(e) => {
             e.preventDefault()
             window.location.href = `/auth/dev-login?email=${encodeURIComponent(email)}&returnTo=${encodeURIComponent(returnTo)}`
@@ -41,6 +42,6 @@ export default function Login() {
           <button className="btn btn-secondary w-full">Sign in as this address</button>
         </form>
       ) : null}
-    </div>
+    </Page>
   )
 }

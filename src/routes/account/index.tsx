@@ -8,25 +8,23 @@ import { CheckCircle2, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { formatDate, Loading, PageHeader } from '~/components/ui'
+import { PageLoading, SignInRequired } from '~/components/public/states'
+import { formatDate, Page, PageHeader } from '~/components/ui'
 import { Avatar } from '~/components/UserMenu'
 import { api } from '~/lib/api-client'
-import { loginUrl, useAppContext, type AppContext } from '~/lib/context'
+import { useAppContext, type AppContext } from '~/lib/context'
 import { normalizeOrcid } from '~/shared/orcid'
 import { ROLE_LABELS } from '~/shared/roles'
 import { LANGUAGES } from '~/shared/submission'
 
 export default function Account() {
   const { data: ctx, isLoading } = useAppContext()
-  if (isLoading) return <Loading />
+  if (isLoading) return <PageLoading label="Loading your profile" variant="block" />
   if (!ctx?.user) {
     return (
-      <div className="page max-w-xl py-16">
-        <h1 className="text-3xl">Profile</h1>
-        <a href={loginUrl('/account')} className="btn btn-primary mt-6">
-          Sign in
-        </a>
-      </div>
+      <SignInRequired title="Profile" returnTo="/account">
+        <p>Sign in to add your ORCID iD, affiliation and the languages you read.</p>
+      </SignInRequired>
     )
   }
   return <AccountForm key={ctx.user.id} ctx={ctx} user={ctx.user} />
@@ -56,15 +54,15 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
   const orcidState = !orcid.trim() ? 'empty' : normalized ? 'valid' : 'invalid'
 
   return (
-    <div className="page max-w-3xl py-10">
+    <Page width="narrow">
       <PageHeader
         title="Profile"
         subtitle="How you appear to moderators and on the preprints you submit."
       />
 
-      <section className="card mb-6 flex items-center gap-4 p-5">
+      <section className="card mb-6 flex flex-wrap items-center gap-4 p-5">
         <Avatar name={user.name} image={user.image} size={52} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-48">
           <div className="text-ink font-semibold">{user.name}</div>
           <div className="text-ink-soft text-sm">{user.email}</div>
           <div className="text-muted text-xs">
@@ -74,7 +72,7 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         {ctx.accountUrl ? (
           <a
             href={ctx.accountUrl}
-            className="btn btn-ghost btn-sm ml-auto"
+            className="btn btn-ghost btn-sm sm:ml-auto"
             target="_blank"
             rel="noreferrer"
           >
@@ -214,6 +212,6 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
           Submit a preprint
         </Link>
       </p>
-    </div>
+    </Page>
   )
 }

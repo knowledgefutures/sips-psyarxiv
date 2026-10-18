@@ -29,6 +29,32 @@ export function SectionTitle({
   )
 }
 
+/**
+ * A sidebar card: the preprint page's metadata, versions, cite and share; an author's
+ * employment, coauthors and subjects. One padding and one small heading for all of them.
+ */
+export function SideCard({
+  title,
+  icon,
+  id,
+  children,
+}: {
+  title: ReactNode
+  icon?: ReactNode
+  id?: string
+  children: ReactNode
+}) {
+  return (
+    <section className="card p-5" aria-labelledby={id}>
+      <h2 id={id} className="mb-3 flex items-center gap-2 font-sans text-sm font-semibold">
+        {icon}
+        {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
 export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link

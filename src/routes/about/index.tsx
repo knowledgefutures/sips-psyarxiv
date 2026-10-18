@@ -1,26 +1,24 @@
 /** About PsyArXiv: what it is, who runs it, and this new platform. */
 import { Link } from 'react-router'
 
-import { PageHeader } from '~/components/ui'
+import { Notice, Page, PageHeader } from '~/components/ui'
 
 export default function About() {
   return (
-    <div className="page max-w-3xl py-8">
+    <Page width="reading">
       <PageHeader
-        eyebrow="About"
         title="PsyArXiv"
         subtitle="A free, community-led preprint service for the psychological sciences."
       />
 
-      <div className="card border-brand-200 bg-brand-50 text-ink-soft mb-8 p-4 text-sm">
-        <strong className="text-ink">You are looking at a prototype of the new platform.</strong>{' '}
+      <Notice className="mb-8" title="You are looking at a prototype of the new platform.">
         PsyArXiv's live service is still at{' '}
         <a className="link" href="https://osf.io/preprints/psyarxiv">
           osf.io/preprints/psyarxiv
         </a>
         . The catalog here is a recent copy of it; submissions made here are for evaluating the new
         workflow and are not published to the live service.
-      </div>
+      </Notice>
 
       <div className="prose-body">
         <h2>What PsyArXiv is</h2>
@@ -92,6 +90,6 @@ export default function About() {
           .
         </p>
       </div>
-    </div>
+    </Page>
   )
 }

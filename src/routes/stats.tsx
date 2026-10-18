@@ -12,13 +12,14 @@ import {
   YAxis,
 } from 'recharts'
 
-import { ErrorNote, formatDate, Loading, PageHeader } from '~/components/ui'
+import { PageLoading, StatusPage } from '~/components/public/states'
+import { formatDate, Page, PageHeader } from '~/components/ui'
 import { formatNumber, useStats } from '~/lib/catalog'
 
 function Tile({ value, label, hint }: { value: string; label: string; hint?: string }) {
   return (
-    <div className="card px-5 py-4">
-      <div className="text-brand-700 font-serif text-3xl tabular-nums">{value}</div>
+    <div className="card p-4 sm:p-5">
+      <div className="text-brand-700 font-serif text-2xl tabular-nums sm:text-3xl">{value}</div>
       <div className="text-ink mt-1 text-sm font-medium">{label}</div>
       {hint ? <div className="text-muted text-xs">{hint}</div> : null}
     </div>
@@ -64,19 +65,14 @@ function DataTable({
 
 export default function StatsPage() {
   const { data: s, error, isLoading } = useStats()
-  if (isLoading) return <Loading />
-  if (error || !s)
-    return (
-      <div className="page py-8">
-        <ErrorNote error={error} />
-      </div>
-    )
+  if (isLoading) return <PageLoading label="Loading statistics" variant="block" />
+  if (error || !s) return <StatusPage title="Statistics couldn't be loaded" error={error} />
   const t = s.totals
   const pct = (n: number) => `${Math.round((n / Math.max(1, t.published)) * 100)}%`
   const monthly = s.monthly.slice(-60)
 
   return (
-    <div className="page py-8">
+    <Page>
       <PageHeader
         title="PsyArXiv in numbers"
         subtitle={`The public catalog, counted by the date each preprint's first version was posted. Covers ${formatDate(t.firstPosted)} to ${formatDate(t.lastPosted)}.`}
@@ -229,6 +225,6 @@ export default function StatsPage() {
         </a>
         .
       </p>
-    </div>
+    </Page>
   )
 }

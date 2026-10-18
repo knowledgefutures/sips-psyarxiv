@@ -11,7 +11,8 @@ import { Link, useParams } from 'react-router'
 import { AuthorLinks, DataBadge, MetaRow, PreregBadge } from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
 import { AuthorDetails, Supplements, VersionHistory } from '~/components/public/PreprintExtras'
-import { ErrorNote, formatDate, Loading } from '~/components/ui'
+import { PageLoading, StatusPage } from '~/components/public/states'
+import { formatDate, Page } from '~/components/ui'
 import { doiUrl, usePreprint, type PreprintRecord } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 
@@ -55,8 +56,8 @@ function LinkList({
 
 function Tombstone({ p }: { p: PreprintRecord }) {
   return (
-    <div className="page py-10">
-      <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
+    <Page>
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_20rem]">
         <div className="card border-accent-400 p-6">
           <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
             <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been withdrawn
@@ -93,7 +94,7 @@ function Tombstone({ p }: { p: PreprintRecord }) {
           <VersionHistory p={p} files={false} />
         </aside>
       </div>
-    </div>
+    </Page>
   )
 }
 
@@ -109,23 +110,21 @@ export default function PreprintPage() {
     }
   }, [p])
 
-  if (isLoading) return <Loading label="Loading preprint…" />
+  if (isLoading) return <PageLoading label="Loading preprint" variant="block" />
   if (error?.statusCode === 404)
     return (
-      <div className="page py-24 text-center">
-        <h1 className="text-2xl">Preprint not found</h1>
-        <p className="text-muted mt-2">There's no preprint with the id “{id}”.</p>
-        <Link to="/search" className="btn btn-primary mt-6">
-          Search preprints
-        </Link>
-      </div>
+      <StatusPage
+        title="Preprint not found"
+        actions={
+          <Link to="/search" className="btn btn-primary">
+            Search preprints
+          </Link>
+        }
+      >
+        <p>There's no preprint with the id “{id}”.</p>
+      </StatusPage>
     )
-  if (error || !p)
-    return (
-      <div className="page py-8">
-        <ErrorNote error={error} />
-      </div>
-    )
+  if (error || !p) return <StatusPage title="This preprint couldn't be loaded" error={error} />
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
@@ -152,8 +151,8 @@ export default function PreprintPage() {
   return (
     <>
       {moderatorBar}
-      <div className="page py-8">
-        <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
+      <Page>
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_20rem]">
           <article className="min-w-0">
             <div className="mb-3 flex flex-wrap gap-2">
               {p.subjects.map((s) => (
@@ -270,7 +269,7 @@ export default function PreprintPage() {
           </article>
 
           <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-            <div className="card p-4">
+            <div className="card p-5">
               <dl>
                 <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
                 <MetaRow label="This version">
@@ -305,7 +304,7 @@ export default function PreprintPage() {
             <ShareLinks p={p} />
           </aside>
         </div>
-      </div>
+      </Page>
     </>
   )
 }

@@ -22,6 +22,7 @@ import { Pagination } from '~/components/public/bits'
 import { FacetSidebar } from '~/components/public/Facets'
 import { PreprintCard, PreprintListSkeleton } from '~/components/public/PreprintCard'
 import { SEARCH_IN, scopeQuery, type SearchIn } from '~/components/public/searchQuery'
+import { Notice, Page } from '~/components/ui'
 import { apiQuery, formatNumber, useFacets, useSearch, useSubjects } from '~/lib/catalog'
 
 const SORT_LABELS: Record<string, string> = {
@@ -100,13 +101,15 @@ function ExportMenu({ query, total }: { query: URLSearchParams; total: number })
           )}
           <span>{copied ? 'API URL copied' : 'Copy API URL for this search'}</span>
         </button>
-        <Link to="/api" className="text-brand-600 block px-2 py-1 text-xs hover:underline">
+        <Link to="/api" className="btn-link px-2 py-1 text-xs">
           About the API
         </Link>
       </div>
     </details>
   )
 }
+
+const NO_FACETS = { years: [], subjects: [], licenses: [], hasData: 0, hasPrereg: 0 }
 
 export default function SearchPage() {
   const [params, setParams] = useSearchParams()
@@ -199,7 +202,7 @@ export default function SearchPage() {
   const sort = params.get('sort') ?? (params.get('q') ? 'relevance' : 'newest')
 
   return (
-    <div className="page py-8">
+    <Page>
       <h1 className="sr-only">Search preprints</h1>
       <form role="search" onSubmit={submit} className="card p-3 sm:p-4">
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -273,16 +276,18 @@ export default function SearchPage() {
       </form>
 
       {err ? (
-        <div
-          role="alert"
-          className="border-accent-400 bg-accent-50 text-accent-700 mt-4 rounded-md border px-4 py-3 text-sm"
+        <Notice
+          tone="error"
+          title="That search couldn't be read."
+          className="mt-4"
+          action={
+            <Link to="/help/search" className="btn btn-secondary btn-sm">
+              See the syntax
+            </Link>
+          }
         >
-          <strong className="font-semibold">That search couldn't be read.</strong> {err.message}{' '}
-          <Link to="/help/search" className="underline">
-            See the syntax
-          </Link>
-          .
-        </div>
+          {err.message}
+        </Notice>
       ) : null}
 
       <div className="mt-6 grid gap-8 lg:grid-cols-[17rem_1fr]">
@@ -298,7 +303,8 @@ export default function SearchPage() {
           </button>
           <div className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
             <FacetSidebar
-              facets={facets.data}
+              // A query the engine can't read has no counts: show empty groups, not skeletons.
+              facets={facets.data ?? (facets.error ? NO_FACETS : undefined)}
               loading={facets.isFetching}
               params={params}
               set={set}
@@ -315,7 +321,9 @@ export default function SearchPage() {
             >
               {data
                 ? `${formatNumber(data.total)} ${data.total === 1 ? 'preprint' : 'preprints'}`
-                : 'Searching…'}
+                : err
+                  ? 'No results'
+                  : 'Searching…'}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-muted flex items-center gap-1.5 text-sm">
@@ -379,7 +387,7 @@ export default function SearchPage() {
               ))}
               <button
                 type="button"
-                className="text-muted hover:text-ink text-xs underline"
+                className="btn-link text-xs"
                 onClick={() => {
                   const next = new URLSearchParams()
                   if (params.get('q')) next.set('q', params.get('q')!)
@@ -392,22 +400,24 @@ export default function SearchPage() {
             </div>
           ) : null}
 
-          <div
-            className={`card px-5 py-5 transition-opacity ${results.isFetching && data ? 'opacity-60' : ''}`}
-          >
-            {!data && results.isLoading ? <PreprintListSkeleton /> : null}
-            {data && data.results.length === 0 ? (
-              <div className="py-10 text-center">
-                <p className="font-medium">No preprints match.</p>
-                <p className="text-muted mt-1 text-sm">
-                  Try fewer words, truncation (memor*), OR between synonyms, or removing a filter.
-                </p>
-              </div>
-            ) : null}
-            {data?.results.map((p) => (
-              <PreprintCard key={p.id} p={p} />
-            ))}
-          </div>
+          {err && !data ? null : (
+            <div
+              className={`card p-5 transition-opacity ${results.isFetching && data ? 'opacity-60' : ''}`}
+            >
+              {!data && results.isLoading ? <PreprintListSkeleton /> : null}
+              {data && data.results.length === 0 ? (
+                <div className="py-10 text-center">
+                  <p className="font-medium">No preprints match.</p>
+                  <p className="text-muted mt-1 text-sm">
+                    Try fewer words, truncation (memor*), OR between synonyms, or removing a filter.
+                  </p>
+                </div>
+              ) : null}
+              {data?.results.map((p) => (
+                <PreprintCard key={p.id} p={p} />
+              ))}
+            </div>
+          )}
 
           {data ? (
             <Pagination
@@ -419,6 +429,6 @@ export default function SearchPage() {
           ) : null}
         </section>
       </div>
-    </div>
+    </Page>
   )
 }

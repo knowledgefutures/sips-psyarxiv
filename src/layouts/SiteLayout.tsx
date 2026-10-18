@@ -88,7 +88,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const actions = (
     <div className="flex items-center gap-1.5">
       <QuickSearch />
-      {ctx?.capabilities.isAdmin ? <StyleTool /> : null}
+      {/* The style tool is a desktop tool; on phones its brush would crowd the bar. */}
+      {ctx?.capabilities.isAdmin ? (
+        <div className="hidden sm:block">
+          <StyleTool />
+        </div>
+      ) : null}
       {ctx?.user ? (
         <UserMenu />
       ) : ctx ? (

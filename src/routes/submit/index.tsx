@@ -3,7 +3,7 @@ import { CheckCircle2, Clock, FileText, Fingerprint, Scale, Users } from 'lucide
 import { Link } from 'react-router'
 
 import { useMine } from '~/components/submit/api'
-import { PageHeader, StateBadge } from '~/components/ui'
+import { Page, PageHeader, StateBadge } from '~/components/ui'
 import { loginUrl, useAppContext } from '~/lib/context'
 
 const NEEDS = [
@@ -50,9 +50,8 @@ export default function SubmitLanding() {
   )
 
   return (
-    <div className="page py-10">
+    <Page>
       <PageHeader
-        eyebrow="Submit"
         title="Share your research on PsyArXiv"
         subtitle="PsyArXiv is free to submit to and free to read. Every submission is checked by a volunteer moderator before it is posted."
         actions={start}
@@ -74,7 +73,7 @@ export default function SubmitLanding() {
         </section>
       ) : null}
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_22rem]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-8">
           <section>
             <h2 className="text-2xl">What PsyArXiv accepts</h2>
@@ -100,7 +99,7 @@ export default function SubmitLanding() {
             <h2 className="text-2xl">What you'll need</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {NEEDS.map(({ icon: Icon, title, body }) => (
-                <div key={title} className="card p-4">
+                <div key={title} className="card p-5">
                   <Icon className="text-accent-500 h-5 w-5" aria-hidden="true" />
                   <h3 className="mt-2 text-lg">{title}</h3>
                   <p className="text-ink-soft mt-1 text-sm">{body}</p>
@@ -142,6 +141,6 @@ export default function SubmitLanding() {
           <div>{start}</div>
         </aside>
       </div>
-    </div>
+    </Page>
   )
 }

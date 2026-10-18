@@ -4,28 +4,28 @@ import { Link, useParams } from 'react-router'
 
 import { MoreLink } from '~/components/public/bits'
 import { PreprintList } from '~/components/public/PreprintList'
-import { ErrorNote, Loading } from '~/components/ui'
+import { PageLoading, StatusPage } from '~/components/public/states'
+import { Page } from '~/components/ui'
 import { formatNumber, useSubjects } from '~/lib/catalog'
 
 export default function SubjectPage() {
   const { id = '' } = useParams()
   const { data, error, isLoading } = useSubjects()
-  if (isLoading) return <Loading />
-  if (error || !data)
-    return (
-      <div className="page py-8">
-        <ErrorNote error={error} />
-      </div>
-    )
+  if (isLoading) return <PageLoading label="Loading subject" />
+  if (error || !data) return <StatusPage title="Subjects couldn't be loaded" error={error} />
   const subject = data.find((s) => s.id === id)
   if (!subject)
     return (
-      <div className="page py-24 text-center">
-        <h1 className="text-2xl">Subject not found</h1>
-        <Link to="/subjects" className="btn btn-primary mt-6">
-          All subjects
-        </Link>
-      </div>
+      <StatusPage
+        title="Subject not found"
+        actions={
+          <Link to="/subjects" className="btn btn-primary">
+            All subjects
+          </Link>
+        }
+      >
+        <p>The taxonomy may have changed since this link was made.</p>
+      </StatusPage>
     )
   const byId = new Map(data.map((s) => [s.id, s]))
   const trail = []
@@ -33,7 +33,7 @@ export default function SubjectPage() {
   const children = data.filter((s) => s.parentId === id).sort((a, b) => b.count - a.count)
 
   return (
-    <div className="page py-8">
+    <Page>
       <nav
         aria-label="Breadcrumb"
         className="text-muted mb-2 flex flex-wrap items-center gap-1 text-sm"
@@ -75,6 +75,6 @@ export default function SubjectPage() {
         filter={{ subject: id }}
         emptyText="No published preprints in this subject yet."
       />
-    </div>
+    </Page>
   )
 }
