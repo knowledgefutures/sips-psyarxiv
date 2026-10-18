@@ -10,6 +10,7 @@ import { Link, useParams } from 'react-router'
 
 import { AuthorLinks, DataBadge, MetaRow, PreregBadge } from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
+import { AuthorDetails, Supplements, VersionHistory } from '~/components/public/PreprintExtras'
 import { ErrorNote, formatDate, Loading } from '~/components/ui'
 import { doiUrl, usePreprint, type PreprintRecord } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
@@ -52,78 +53,45 @@ function LinkList({
   )
 }
 
-function Versions({ p }: { p: PreprintRecord }) {
-  return (
-    <section aria-labelledby="versions" className="card p-4">
-      <h2 id="versions" className="mb-2 font-sans text-sm font-semibold">
-        Versions
-      </h2>
-      <ol className="space-y-2">
-        {p.versions.map((v) => (
-          <li key={v.version} className="text-sm">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-medium">
-                Version {v.version}
-                {v.version === p.version ? (
-                  <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-1.5">
-                    Current
-                  </span>
-                ) : null}
-                {v.state === 'withdrawn' ? (
-                  <span className="text-accent-700 ml-1.5 text-xs">withdrawn</span>
-                ) : null}
-              </span>
-              <span className="text-muted text-xs">{formatDate(v.postedAt)}</span>
-            </div>
-            {v.doi ? (
-              <a
-                href={doiUrl(v.doi)}
-                className="link text-xs break-all"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {v.doi}
-              </a>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-      {p.source === 'osf' && p.versions.length === 1 && p.version > 1 ? (
-        <p className="text-muted mt-2 text-xs">
-          Earlier versions arrive with the full migration from OSF.
-        </p>
-      ) : null}
-    </section>
-  )
-}
-
 function Tombstone({ p }: { p: PreprintRecord }) {
   return (
-    <div className="page max-w-3xl py-10">
-      <div className="card border-accent-400 p-6">
-        <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
-          <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been withdrawn
+    <div className="page py-10">
+      <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">
+        <div className="card border-accent-400 p-6">
+          <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been withdrawn
+          </div>
+          <h1 className="mt-3 text-2xl">{p.title}</h1>
+          <p className="text-ink-soft mt-2">
+            <AuthorLinks authors={p.authors} total={p.authorCount} max={20} orcid />
+          </p>
+          <div className="border-accent-400 bg-accent-50 mt-5 rounded-md border-l-4 px-4 py-3">
+            <div className="text-accent-700 text-xs font-semibold tracking-wide uppercase">
+              Reason for withdrawal
+            </div>
+            <p className="text-ink mt-1 whitespace-pre-line">
+              {p.withdrawalReason ?? 'No reason was given.'}
+            </p>
+          </div>
+          <dl className="mt-5">
+            <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
+            <MetaRow label="Withdrawn">{formatDate(p.withdrawnAt)}</MetaRow>
+            {p.doi ? (
+              <MetaRow label="DOI">
+                <a className="link" href={doiUrl(p.doi)}>
+                  {p.doi}
+                </a>
+              </MetaRow>
+            ) : null}
+          </dl>
+          <p className="text-muted mt-5 text-sm">
+            The record stays so that citations and DOIs continue to resolve. The manuscript is no
+            longer available.
+          </p>
         </div>
-        <h1 className="mt-3 text-2xl">{p.title}</h1>
-        <p className="text-ink-soft mt-2">
-          <AuthorLinks authors={p.authors} total={p.authorCount} max={20} />
-        </p>
-        <dl className="mt-5">
-          <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
-          <MetaRow label="Withdrawn">{formatDate(p.withdrawnAt)}</MetaRow>
-          <MetaRow label="Reason">{p.withdrawalReason ?? 'Not given'}</MetaRow>
-          {p.doi ? (
-            <MetaRow label="DOI">
-              <a className="link" href={doiUrl(p.doi)}>
-                {p.doi}
-              </a>
-            </MetaRow>
-          ) : null}
-        </dl>
-        <p className="text-muted mt-5 text-sm">
-          The record stays so that citations and DOIs continue to resolve. The manuscript is no
-          longer available.
-        </p>
+        <aside className="space-y-4">
+          <VersionHistory p={p} files={false} />
+        </aside>
       </div>
     </div>
   )
@@ -233,7 +201,9 @@ export default function PreprintPage() {
                 <Code2 className="h-4 w-4" aria-hidden="true" /> Data in the API
               </a>
               {p.source === 'osf' ? (
-                <span className="text-muted text-xs">File served from OSF until migration.</span>
+                <span className="text-muted text-xs">
+                  Version {p.version} file, served from OSF until migration.
+                </span>
               ) : null}
             </div>
 
@@ -255,6 +225,8 @@ export default function PreprintPage() {
                 <p className="text-ink-soft leading-relaxed whitespace-pre-line">{p.abstract}</p>
               </section>
             ) : null}
+
+            <AuthorDetails p={p} />
 
             {p.tags.length ? (
               <section className="mt-8">
@@ -283,6 +255,7 @@ export default function PreprintPage() {
                 status={p.materialsStatus}
                 links={p.materialsLinks}
               />
+              <Supplements p={p} />
               <div>
                 <h3 className="text-ink font-sans text-sm font-semibold">Conflict of interest</h3>
                 <p className="text-ink-soft mt-1 text-sm">
@@ -327,7 +300,7 @@ export default function PreprintPage() {
                 <MetaRow label="Language">{p.language.toUpperCase()}</MetaRow>
               </dl>
             </div>
-            <Versions p={p} />
+            <VersionHistory p={p} />
             <CiteBox p={p} />
             <ShareLinks p={p} />
           </aside>

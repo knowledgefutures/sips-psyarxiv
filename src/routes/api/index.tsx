@@ -17,12 +17,15 @@ const ENDPOINTS: [string, string][] = [
   ],
   [
     '/api/v1/preprints/{id}',
-    'One preprint with all its versions. Add ?format=ris|bibtex|csv|jsonl to export it.',
+    'One preprint with every version (each with its DOI, file link and file-revision count) and its linked supplements. Add ?format=ris|bibtex|csv|jsonl to export it.',
   ],
-  ['/api/v1/preprints/{id}/versions', 'Version history; each version has its own DOI and date.'],
+  [
+    '/api/v1/preprints/{id}/versions',
+    "Version history; each version has its own DOI (OSF's, unchanged), date and file link.",
+  ],
   [
     '/api/v1/authors/{id}',
-    'An author with frequent coauthors and subjects. List their work with /preprints?author={id}.',
+    'An author: affiliation, ORCID (and whether OSF verified it), employment and education, frequent coauthors and subjects. List their work with /preprints?author={id}.',
   ],
   ['/api/v1/subjects', 'The subject taxonomy (three levels) with counts.'],
   ['/api/v1/licenses', 'Licenses with counts.'],
@@ -392,7 +395,15 @@ df <- jsonlite::stream_in(gzfile(tmp))`
       "firstPostedAt": "2024-08-23 17:00:34",
       "versionPostedAt": "2024-08-23 17:00:34",
       "license": { "id": "…", "name": "CC BY 4.0" },
-      "authors": [{ "id": "osf:kp6rt", "name": "Keisuke Fukuda", "orcid": null }],
+      "authors": [
+        {
+          "id": "osf:kp6rt",
+          "name": "Keisuke Fukuda",
+          "orcid": "0000-0000-0000-0000",
+          "orcidVerified": true,
+          "affiliation": "University of Toronto"
+        }
+      ],
       "authorCount": 4,
       "subjects": [{ "id": "…", "name": "Memory" }],
       "tags": [],
@@ -407,8 +418,40 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           />
           <p>
             Follow <code>links.next</code> until it is <code>null</code>. Timestamps are UTC.
-            Responses are cached for five minutes, so a just-accepted preprint can take that long to
-            appear.
+            Responses are served from an edge cache: lists are at most a minute behind, single
+            records at most five minutes, so a just-accepted preprint can take that long to appear.
+          </p>
+          <p>
+            A single record (<code>/api/v1/preprints/{'{id}'}</code>) adds the full version history
+            and the linked supplements:
+          </p>
+          <CodeBlock
+            code={`{
+  "id": "pr4u6",
+  "version": 7,
+  "firstPostedAt": "2020-07-06 04:51:36",
+  "versionPostedAt": "2026-05-30 10:40:45",
+  "versions": [
+    {
+      "version": 7,
+      "doi": "10.31234/osf.io/pr4u6_v7",
+      "postedAt": "2026-05-30 10:40:45",
+      "state": "published",
+      "fileUrl": "https://osf.io/preprints/psyarxiv/pr4u6_v7/download",
+      "fileRevisions": 1,
+      "withdrawalReason": null
+    },
+    …
+  ],
+  "supplements": { "url": "https://osf.io/e57y4/", "status": "public" }
+}`}
+          />
+          <p>
+            <code>fileRevisions</code> counts the revisions OSF kept of that version's file
+            (pre-2025 preprints kept earlier manuscripts this way); it is <code>null</code> while
+            the file history is still being imported. <code>supplements.status</code> is{' '}
+            <code>public</code>, <code>private</code> (the OSF project is not open) or{' '}
+            <code>deleted</code>.
           </p>
 
           <h2 id="exports">Exports</h2>

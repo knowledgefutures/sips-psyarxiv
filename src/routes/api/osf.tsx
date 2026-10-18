@@ -68,7 +68,10 @@ export default function OsfGuide() {
           </li>
           <li>
             Preprint ids are the same OSF guids. <code>https://osf.io/28j7s</code> is{' '}
-            <code>{origin}/api/v1/preprints/28j7s</code>.
+            <code>{origin}/api/v1/preprints/28j7s</code>. OSF's version records (
+            <code>28j7s_v2</code>) become one preprint with a <code>versions</code> list, and each
+            version keeps OSF's DOI: <code>10.31234/osf.io/&lt;id&gt;</code> for older versions,{' '}
+            <code>10.31234/osf.io/&lt;id&gt;_v&lt;n&gt;</code> since versioned DOIs began in 2025.
           </li>
           <li>
             Search is real Boolean search with phrases, truncation and field limits, instead of a
@@ -100,7 +103,17 @@ export default function OsfGuide() {
           [
             'GET /v2/preprints/{id}/versions/',
             'GET /api/v1/preprints/{id}/versions',
-            'Each version with its own DOI',
+            'Each version with its own DOI, file link and withdrawal state',
+          ],
+          [
+            'GET /v2/files/{id}/versions/',
+            '(fileRevisions on each version)',
+            'How many file revisions OSF kept for that version; pre-2025 preprints kept earlier manuscripts here',
+          ],
+          [
+            'GET /v2/users/{id}/',
+            'GET /api/v1/authors/osf:{id}',
+            'Name, affiliation, verified ORCID, employment and education',
           ],
           [
             'GET /v2/providers/preprints/psyarxiv/taxonomies/',
@@ -140,6 +153,11 @@ export default function OsfGuide() {
             'Records are always the current version; older ones under versions',
           ],
           ['links.preprint_doi', 'doi', "The current version's DOI"],
+          [
+            'links.preprint_doi of each version',
+            'versions[].doi',
+            '10.31234/osf.io/<id> or …/<id>_v<n>, unchanged',
+          ],
           ['doi', 'publicationDoi', 'DOI of the journal article, when known'],
           ['tags', 'tags', ''],
           ['subjects (nested lists)', 'subjects', 'Flat [{ id, name }]; ids unchanged'],
@@ -150,12 +168,32 @@ export default function OsfGuide() {
           [
             'relationships.contributors (bibliographic)',
             'authors',
-            '[{ id, name, orcid }], in byline order',
+            '[{ id, name, orcid, orcidVerified, affiliation }], in byline order',
+          ],
+          [
+            'users: external_identity.ORCID',
+            'authors[].orcid, orcidVerified',
+            'orcidVerified is true when OSF verified the iD (the author signed in with it)',
+          ],
+          [
+            'users: employment',
+            'authors[].affiliation',
+            'The current institution from the OSF profile; full history on /authors/{id}',
           ],
           [
             'relationships.primary_file',
-            'fileUrl',
-            'Imported files are served from OSF until migration',
+            'fileUrl, versions[].fileUrl',
+            'One per version; imported files are served from OSF until migration',
+          ],
+          [
+            'files/{id}/versions (count)',
+            'versions[].fileRevisions',
+            'null while the file history is still being imported',
+          ],
+          [
+            'relationships.node',
+            'supplements',
+            '{ url, status }: the linked OSF project, public, private or deleted',
           ],
         ]}
       />
@@ -237,11 +275,15 @@ while url:
         <h2>What isn't here yet</h2>
         <ul>
           <li>
-            Download and view counts. OSF's metrics will be carried over with the full migration.
+            Download and view counts. They are awaiting an export from the Center for Open Science.
           </li>
           <li>
-            Versions before the current one, for preprints imported from OSF. They arrive with the
-            full migration.
+            File revision counts for some versions (<code>fileRevisions: null</code>). The file
+            history is still being imported from OSF.
+          </li>
+          <li>
+            The files themselves. Imported preprints link to their files on OSF until the files are
+            copied over.
           </li>
           <li>
             Write access. Submitting goes through the site; an authoring API can follow if there's

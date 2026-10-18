@@ -10,6 +10,10 @@ export interface AuthorRef {
   id: string
   name: string
   orcid: string | null
+  /** OSF verified the ORCID (the person signed in with it). */
+  orcidVerified: boolean
+  /** Current institution, when the OSF profile has one. */
+  affiliation: string | null
 }
 
 export interface PreprintSummary {
@@ -61,6 +65,16 @@ export interface PreprintVersion {
   withdrawnAt: string | null
   fileUrl: string | null
   fileName: string | null
+  /** The public reason on this version's tombstone. */
+  withdrawalReason: string | null
+  /** Revisions of this version's file on OSF; null while the file history is importing. */
+  fileRevisions: number | null
+}
+
+/** The OSF project linked as supplements. */
+export interface Supplements {
+  url: string
+  status: 'public' | 'private' | 'deleted' | null
 }
 
 export interface PreprintRecord extends PreprintSummary {
@@ -80,12 +94,31 @@ export interface PreprintRecord extends PreprintSummary {
   fileUrl: string | null
   versions: PreprintVersion[]
   submitterId: string | null
+  supplements: Supplements | null
+}
+
+/** An entry in an OSF profile's employment or education history, as OSF returns it. */
+export interface ProfileEntry {
+  institution?: string
+  department?: string
+  title?: string
+  degree?: string
+  startYear?: number | string | null
+  startMonth?: number | string | null
+  endYear?: number | string | null
+  endMonth?: number | string | null
+  ongoing?: boolean
 }
 
 export interface AuthorRecord {
   id: string
   name: string
   orcid: string | null
+  orcidVerified: boolean
+  affiliation: string | null
+  employment: ProfileEntry[]
+  education: ProfileEntry[]
+  osfProfileUrl: string | null
   preprintCount: number
   coauthors: { id: string; name: string; count: number }[]
   subjects: { id: string; name: string; count: number }[]

@@ -1,10 +1,62 @@
-/** An author: their preprints, frequent coauthors and subjects. Ids are `osf:<guid>` or uuids. */
+/**
+ * An author: who they are (affiliation, ORCID — marked verified when OSF confirmed it — and the
+ * employment and education on their OSF profile), then their preprints, frequent coauthors and
+ * subjects. Ids are `osf:<guid>` for authors from OSF, uuids for authors of new submissions.
+ */
+import { ExternalLink } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 
-import { OrcidLink } from '~/components/public/bits'
+import { OrcidBadge } from '~/components/public/bits'
 import { PreprintList } from '~/components/public/PreprintList'
 import { ErrorNote, Loading } from '~/components/ui'
-import { formatNumber, useAuthor } from '~/lib/catalog'
+import { formatNumber, useAuthor, type ProfileEntry } from '~/lib/catalog'
+
+function years(e: ProfileEntry): string {
+  const start = e.startYear ? String(e.startYear) : ''
+  const end = e.ongoing ? 'present' : e.endYear ? String(e.endYear) : ''
+  if (start && end) return `${start}–${end}`
+  return start || end
+}
+
+/** Ongoing entries first, then the most recent. */
+function ordered(list: ProfileEntry[]): ProfileEntry[] {
+  return [...list]
+    .filter((e) => e.institution)
+    .sort(
+      (a, b) =>
+        Number(!!b.ongoing) - Number(!!a.ongoing) ||
+        Number(b.endYear ?? 0) - Number(a.endYear ?? 0) ||
+        Number(b.startYear ?? 0) - Number(a.startYear ?? 0),
+    )
+}
+
+function History({
+  title,
+  entries,
+  role,
+}: {
+  title: string
+  entries: ProfileEntry[]
+  role: 'title' | 'degree'
+}) {
+  const list = ordered(entries)
+  if (!list.length) return null
+  return (
+    <section className="card p-4">
+      <h2 className="mb-2 font-sans text-sm font-semibold">{title}</h2>
+      <ul className="space-y-2 text-sm">
+        {list.map((e, i) => (
+          <li key={`${e.institution}-${i}`}>
+            <div className="text-ink font-medium">{e.institution}</div>
+            <div className="text-muted text-xs">
+              {[e[role], e.department, years(e)].filter(Boolean).join(' · ')}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 export default function AuthorPage() {
   const { id = '' } = useParams()
@@ -24,6 +76,8 @@ export default function AuthorPage() {
       </div>
     )
 
+  const hasProfile = ordered(a.employment).length > 0 || ordered(a.education).length > 0
+
   return (
     <div className="page py-8">
       <div className="grid gap-8 lg:grid-cols-[1fr_18rem]">
@@ -31,35 +85,36 @@ export default function AuthorPage() {
           <div className="text-accent-600 mb-1 text-xs font-semibold tracking-wide uppercase">
             Author
           </div>
-          <h1 className="text-3xl">
-            {a.name}
-            {a.orcid ? (
-              <span className="ml-2 align-middle text-base">
-                <OrcidLink orcid={a.orcid} name={a.name} />
-              </span>
+          <h1 className="text-3xl">{a.name}</h1>
+          {a.affiliation ? <p className="text-ink-soft mt-1 text-lg">{a.affiliation}</p> : null}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-ink-soft">
+              {formatNumber(a.preprintCount)} {a.preprintCount === 1 ? 'preprint' : 'preprints'} on
+              PsyArXiv
+            </span>
+            {a.orcid ? <OrcidBadge orcid={a.orcid} verified={a.orcidVerified} /> : null}
+            {a.osfProfileUrl ? (
+              <a
+                href={a.osfProfileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="link inline-flex items-center gap-1"
+              >
+                OSF profile <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
             ) : null}
-          </h1>
-          <p className="text-ink-soft mt-1">
-            {formatNumber(a.preprintCount)} {a.preprintCount === 1 ? 'preprint' : 'preprints'} on
-            PsyArXiv
-            {a.orcid ? (
-              <>
-                {' · '}
-                <a
-                  className="link"
-                  href={`https://orcid.org/${a.orcid}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  orcid.org/{a.orcid}
-                </a>
-              </>
-            ) : null}
-          </p>
+          </div>
           <h2 className="mt-8 mb-3 text-xl">Preprints</h2>
           <PreprintList filter={{ author: a.id }} emptyText="No public preprints." />
         </div>
         <aside className="space-y-4 lg:pt-16">
+          <History title="Employment" entries={a.employment} role="title" />
+          <History title="Education" entries={a.education} role="degree" />
+          {!hasProfile && a.osfProfileUrl ? (
+            <p className="text-muted text-xs">
+              No employment or education on this author's OSF profile.
+            </p>
+          ) : null}
           {a.coauthors.length ? (
             <section className="card p-4">
               <h2 className="mb-2 font-sans text-sm font-semibold">Frequent coauthors</h2>

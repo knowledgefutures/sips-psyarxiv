@@ -205,6 +205,22 @@ export default function StatsPage() {
             </tbody>
           </table>
         </section>
+
+        <section
+          className="card border-line bg-paper border-dashed p-5 lg:col-span-2"
+          aria-labelledby="usage"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="usage" className="text-lg">
+              Views and downloads
+            </h2>
+            <span className="badge border-line bg-surface text-muted">Not yet available</span>
+          </div>
+          <p className="text-ink-soft mt-2 text-sm">
+            Awaiting export from the Center for Open Science. View and download counts recorded on
+            OSF will appear here, per preprint and over time, once the export arrives.
+          </p>
+        </section>
       </div>
       <p className="text-muted mt-6 text-xs">
         These figures come from{' '}

@@ -60,17 +60,54 @@ export function WithdrawnBadge() {
   return <span className="badge border-accent-400 bg-accent-50 text-accent-700">Withdrawn</span>
 }
 
-export function OrcidLink({ orcid, name }: { orcid: string; name: string }) {
+/**
+ * An ORCID iD link. A verified iD (the author signed in to OSF with it) is the solid green
+ * mark with a tick; an iD typed into a profile but never verified is an outline. The
+ * difference is in the label and title too, not colour alone.
+ */
+export function OrcidLink({
+  orcid,
+  name,
+  verified = false,
+}: {
+  orcid: string
+  name: string
+  verified?: boolean
+}) {
+  const label = verified
+    ? `Verified ORCID record for ${name}`
+    : `ORCID record for ${name} (not verified)`
   return (
     <a
       href={`https://orcid.org/${orcid}`}
       target="_blank"
       rel="noreferrer"
-      title={`ORCID ${orcid}`}
-      aria-label={`ORCID record for ${name}`}
-      className="ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-600 align-[-1px] text-[8px] font-bold text-white no-underline"
+      title={verified ? `ORCID ${orcid} · verified` : `ORCID ${orcid} · not verified`}
+      aria-label={label}
+      className={`ml-0.5 inline-flex h-3.5 items-center justify-center gap-px rounded-full px-[3px] align-[-1px] text-[8px] font-bold no-underline ${
+        verified ? 'bg-emerald-600 text-white' : 'border-muted text-muted border bg-transparent'
+      }`}
     >
-      iD
+      iD{verified ? <span aria-hidden="true">✓</span> : null}
+    </a>
+  )
+}
+
+/** "ORCID iD ✓ Verified" in full, for author pages and the preprint's author list. */
+export function OrcidBadge({ orcid, verified }: { orcid: string; verified: boolean }) {
+  return (
+    <a
+      href={`https://orcid.org/${orcid}`}
+      target="_blank"
+      rel="noreferrer"
+      className={`badge no-underline ${
+        verified
+          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+          : 'border-line bg-surface text-ink-soft'
+      }`}
+    >
+      ORCID {orcid}
+      <span className="font-semibold">{verified ? '· ✓ Verified' : '· Not verified'}</span>
     </a>
   )
 }
@@ -95,11 +132,14 @@ export function AuthorLinks({
         <span key={`${a.id}-${i}`}>
           <Link
             to={`/authors/${encodeURIComponent(a.id)}`}
+            title={a.affiliation ?? undefined}
             className="hover:text-brand-700 hover:underline"
           >
             {a.name}
           </Link>
-          {orcid && a.orcid ? <OrcidLink orcid={a.orcid} name={a.name} /> : null}
+          {orcid && a.orcid ? (
+            <OrcidLink orcid={a.orcid} name={a.name} verified={a.orcidVerified} />
+          ) : null}
           {i < shown.length - 1 ? ', ' : ''}
         </span>
       ))}
