@@ -2,6 +2,7 @@
  * The style tool: a popover from the header, for admins, that tunes the design tokens live
  * across the whole site. Choices persist in this browser (localStorage) so they follow you
  * from page to page; "Copy" hands the changed values over to be baked into global.css.
+ * Looks at the top apply a whole preset at once; the controls below then tweak it.
  * See src/lib/tokens.ts.
  */
 import { Check, ClipboardCopy, ClipboardPaste, Paintbrush, RotateCcw, X } from 'lucide-react'
@@ -14,13 +15,99 @@ import {
   importTokens,
   loadFonts,
   loadTokens,
+  matchingPreset,
+  PRESETS,
   resolveColor,
   saveTokens,
   TOKEN_GROUPS,
   TOKENS,
+  tokenValue,
+  type Preset,
   type Token,
   type TokenValues,
 } from '~/lib/tokens'
+
+const PRESET_KEY = 'psyarxiv:tokens-preset'
+
+function loadStartedFrom(): string | null {
+  try {
+    return localStorage.getItem(PRESET_KEY)
+  } catch {
+    return null
+  }
+}
+
+function saveStartedFrom(id: string | null) {
+  try {
+    if (id) localStorage.setItem(PRESET_KEY, id)
+    else localStorage.removeItem(PRESET_KEY)
+  } catch {
+    // The look still applies; only the "started from" note is lost.
+  }
+}
+
+/** A preset's display font, for its "Aa" sample. */
+function displayFont(p: Preset): string {
+  return String(tokenValue(p.values, 'display-font'))
+}
+
+function PresetCard({
+  preset,
+  selected,
+  basedOn,
+  onPick,
+}: {
+  preset: Preset
+  selected: boolean
+  basedOn: boolean
+  onPick: () => void
+}) {
+  const v = (k: string) => String(tokenValue(preset.values, k))
+  const radius = Number(tokenValue(preset.values, '--radius-unit'))
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      onMouseEnter={() => loadFonts([displayFont(preset), v('body-font')])}
+      onFocus={() => loadFonts([displayFont(preset), v('body-font')])}
+      aria-pressed={selected}
+      className={`flex flex-col gap-1.5 rounded-lg border p-2 text-left transition ${
+        selected ? 'border-ink ring-ink ring-1' : 'border-line hover:border-ink/40'
+      }`}
+      style={{ background: v('--paper') }}
+    >
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="text-xl leading-none"
+          style={{ fontFamily: `'${displayFont(preset)}', serif`, color: v('--ink') }}
+        >
+          Aa
+        </span>
+        <span className="ml-auto flex gap-1" aria-hidden="true">
+          {['--brand', '--accent', '--surface'].map((k) => (
+            <span
+              key={k}
+              className="h-3.5 w-3.5 border border-black/10"
+              style={{ background: v(k), borderRadius: `${Math.min(radius * 16, 7)}px` }}
+            />
+          ))}
+        </span>
+      </div>
+      <div className="text-[12px] font-semibold" style={{ color: v('--ink') }}>
+        {preset.name}
+        {basedOn && !selected ? (
+          <span className="ml-1 font-normal" style={{ color: v('--muted') }}>
+            · adjusted
+          </span>
+        ) : null}
+      </div>
+      <div className="text-[10.5px] leading-snug" style={{ color: v('--muted') }}>
+        {preset.feel}
+      </div>
+    </button>
+  )
+}
 
 const PAIRS: { label: string; fg: string; bg: string; min: number }[] = [
   { label: 'Text on page', fg: 'var(--ink)', bg: 'var(--paper)', min: 4.5 },
@@ -143,6 +230,7 @@ function Control({
 export function StyleTool() {
   const [open, setOpen] = useState(false)
   const [values, setValues] = useState<TokenValues>(() => loadTokens())
+  const [startedFrom, setStartedFrom] = useState<string | null>(() => loadStartedFrom())
   const [copied, setCopied] = useState(false)
   const [importing, setImporting] = useState(false)
   const [importText, setImportText] = useState('')
@@ -152,6 +240,15 @@ export function StyleTool() {
     applyTokens(values)
     saveTokens(values)
   }, [values])
+
+  useEffect(() => saveStartedFrom(startedFrom), [startedFrom])
+
+  const selectedPreset = matchingPreset(values)
+
+  const pickPreset = (p: Preset) => {
+    setValues({ ...p.values })
+    setStartedFrom(p.id === 'classic' ? null : p.id)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -168,7 +265,7 @@ export function StyleTool() {
   const set = (key: string, v: string | number) => setValues((prev) => ({ ...prev, [key]: v }))
 
   const copy = async () => {
-    await navigator.clipboard.writeText(exportTokens(values))
+    await navigator.clipboard.writeText(exportTokens(values, startedFrom))
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -216,6 +313,25 @@ export function StyleTool() {
           </div>
 
           <div className="flex-1 space-y-5 overflow-y-auto px-4 py-3">
+            <section className="space-y-2" aria-label="Looks">
+              <div className="flex items-baseline justify-between">
+                <div className="text-muted text-xs font-semibold tracking-wide uppercase">
+                  Looks
+                </div>
+                <div className="text-muted text-[11px]">Pick one, then adjust below</div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {PRESETS.map((p) => (
+                  <PresetCard
+                    key={p.id}
+                    preset={p}
+                    selected={selectedPreset?.id === p.id}
+                    basedOn={(startedFrom ?? 'classic') === p.id}
+                    onPick={() => pickPreset(p)}
+                  />
+                ))}
+              </div>
+            </section>
             {TOKEN_GROUPS.map((g) => (
               <section key={g} className="space-y-3">
                 <div className="text-muted text-xs font-semibold tracking-wide uppercase">{g}</div>
@@ -290,7 +406,10 @@ export function StyleTool() {
             </button>
             <button
               type="button"
-              onClick={() => setValues({})}
+              onClick={() => {
+                setValues({})
+                setStartedFrom(null)
+              }}
               disabled={!changedCount}
               className="text-muted hover:text-ink ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs disabled:opacity-40"
             >

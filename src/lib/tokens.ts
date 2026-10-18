@@ -272,6 +272,177 @@ export const TOKEN_GROUPS: TokenGroup[] = ['Colour', 'Type', 'Space & shape']
 /** Token key → chosen value (colour hex, number, or option value). Only non-defaults stored. */
 export type TokenValues = Record<string, string | number>
 
+/**
+ * Whole looks to start from: each sets every token that defines its character, and the
+ * controls below then tweak it. All of them meet WCAG AA on the pairs the contrast panel
+ * checks (text and muted text on the page, white on brand and accent, header text, links).
+ */
+export interface Preset {
+  id: string
+  name: string
+  /** One line on the feel, shown under the name. */
+  feel: string
+  values: TokenValues
+}
+
+export const PRESETS: Preset[] = [
+  {
+    id: 'classic',
+    name: 'Classic',
+    feel: 'Navy and crimson from the logo; serif headings',
+    values: {},
+  },
+  {
+    id: 'editorial',
+    name: 'Editorial',
+    feel: 'A journal on warm paper: serif throughout, quiet and spacious',
+    values: {
+      '--brand': '#6b1d2a',
+      '--accent': '#9a3412',
+      '--ink': '#1c1917',
+      '--ink-soft': '#44403c',
+      '--muted': '#5f574f',
+      '--line': '#e7e0d3',
+      '--paper': '#faf6ee',
+      '--surface': '#fffdf8',
+      header: 'light',
+      'body-font': 'Source Serif 4',
+      'display-font': 'Libre Caslon Text',
+      '--root-size': 17,
+      '--leading-body': 1.7,
+      '--heading-weight': 400,
+      '--heading-tracking': 0,
+      '--space': 0.26,
+      '--radius-unit': 0.05,
+      buttons: 'square',
+      '--content-width': 64,
+      '--shadow-strength': 0,
+    },
+  },
+  {
+    id: 'minimal',
+    name: 'Minimal',
+    feel: 'Software-like: monochrome, sans-serif, tight, a single blue accent',
+    values: {
+      '--brand': '#111827',
+      '--accent': '#1d4ed8',
+      '--ink': '#0b0f19',
+      '--ink-soft': '#374151',
+      '--muted': '#5b6472',
+      '--line': '#e5e7eb',
+      '--paper': '#ffffff',
+      '--surface': '#ffffff',
+      header: 'light',
+      'body-font': 'Inter',
+      'display-font': 'Inter',
+      '--root-size': 15,
+      '--leading-body': 1.5,
+      '--heading-weight': 700,
+      '--heading-tracking': -0.025,
+      '--space': 0.24,
+      '--radius-unit': 0.15,
+      buttons: 'match',
+      '--content-width': 76,
+      '--shadow-strength': 0,
+    },
+  },
+  {
+    id: 'bright',
+    name: 'Open science',
+    feel: 'Friendly and approachable: teal and orange, rounded, very legible',
+    values: {
+      '--brand': '#0f6e66',
+      '--accent': '#c2410c',
+      '--ink': '#0f1f1d',
+      '--ink-soft': '#2f4744',
+      '--muted': '#53635f',
+      '--line': '#d9e7e4',
+      '--paper': '#f4f9f8',
+      '--surface': '#ffffff',
+      header: 'brand',
+      'body-font': 'Atkinson Hyperlegible',
+      'display-font': 'DM Sans',
+      '--root-size': 16.5,
+      '--leading-body': 1.6,
+      '--heading-weight': 700,
+      '--heading-tracking': -0.015,
+      '--space': 0.27,
+      '--radius-unit': 0.55,
+      buttons: 'pill',
+      '--content-width': 72,
+      '--shadow-strength': 10,
+    },
+  },
+  {
+    id: 'humanist',
+    name: 'Humanist',
+    feel: 'Warm violet, a literary serif for headings over a soft sans',
+    values: {
+      '--brand': '#4c2a85',
+      '--accent': '#a21caf',
+      '--ink': '#1d1530',
+      '--ink-soft': '#3f3652',
+      '--muted': '#5f5a6e',
+      '--line': '#e6e2ef',
+      '--paper': '#f7f6fb',
+      '--surface': '#ffffff',
+      header: 'brand',
+      'body-font': 'Figtree',
+      'display-font': 'Newsreader',
+      '--root-size': 16.5,
+      '--leading-body': 1.6,
+      '--heading-weight': 500,
+      '--heading-tracking': -0.01,
+      '--space': 0.26,
+      '--radius-unit': 0.4,
+      buttons: 'match',
+      '--content-width': 70,
+      '--shadow-strength': 8,
+    },
+  },
+  {
+    id: 'archive',
+    name: 'Archive',
+    feel: 'Black and white, square, high contrast: a reference library',
+    values: {
+      '--brand': '#000000',
+      '--accent': '#b91c1c',
+      '--ink': '#000000',
+      '--ink-soft': '#1f2937',
+      '--muted': '#4b5563',
+      '--line': '#d1d5db',
+      '--paper': '#ffffff',
+      '--surface': '#ffffff',
+      header: 'dark',
+      'body-font': 'IBM Plex Sans',
+      'display-font': 'IBM Plex Sans',
+      '--root-size': 16,
+      '--leading-body': 1.55,
+      '--heading-weight': 600,
+      '--heading-tracking': 0,
+      '--space': 0.25,
+      '--radius-unit': 0,
+      buttons: 'square',
+      '--content-width': 66,
+      '--shadow-strength': 0,
+    },
+  },
+]
+
+/** The value a token has under a set of values (its default when unset). */
+export function tokenValue(values: TokenValues, key: string): string | number | undefined {
+  return values[key] ?? TOKENS.find((t) => t.key === key)?.default
+}
+
+/** The preset these values are exactly, if any (so the tool can mark it as selected). */
+export function matchingPreset(values: TokenValues): Preset | null {
+  return (
+    PRESETS.find((p) =>
+      TOKENS.every((t) => tokenValue(values, t.key) === tokenValue(p.values, t.key)),
+    ) ?? null
+  )
+}
+
 /** The custom properties a set of values produces, defaults omitted. */
 export function toVars(values: TokenValues): Record<string, string> {
   const out: Record<string, string> = {}
@@ -343,15 +514,22 @@ export function saveTokens(values: TokenValues) {
 }
 
 /** What "Copy" puts on the clipboard: a block for global.css, plus the values to re-import. */
-export function exportTokens(values: TokenValues): string {
+export function exportTokens(values: TokenValues, startedFrom?: string | null): string {
   const vars = toVars(values)
   const changed = Object.entries(values).filter(
     ([k, v]) => TOKENS.find((t) => t.key === k)?.default !== v,
   )
   if (!changed.length) return '/* No changes from the defaults in src/global.css. */'
   const lines = Object.entries(vars).map(([k, v]) => `  ${k}: ${v};`)
+  const preset = startedFrom ? PRESETS.find((p) => p.id === startedFrom) : null
+  const exact = matchingPreset(values)
   return [
     '/* PsyArXiv style tool — replace these in src/global.css :root */',
+    ...(exact
+      ? [`/* The "${exact.name}" look, unchanged. */`]
+      : preset
+        ? [`/* Started from the "${preset.name}" look, then adjusted. */`]
+        : []),
     ':root {',
     ...lines,
     '}',
