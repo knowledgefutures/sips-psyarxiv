@@ -115,6 +115,12 @@ export const people = sqliteTable(
     userId: text('user_id'),
     /** When the OSF account was created, from the scrape. Null until then. */
     osfCreatedAt: text('osf_created_at'),
+    /** OSF marks an ORCID verified when the user signed in with it (tools/osf). */
+    orcidVerified: integer('orcid_verified', { mode: 'boolean' }).notNull().default(false),
+    /** Current institution, from the OSF profile's employment history. */
+    affiliation: text('affiliation'),
+    /** The OSF profile as imported: employment, education, social links. */
+    profile: text('profile', { mode: 'json' }).$type<Record<string, unknown>>(),
   },
   (t) => [index('people_orcid_idx').on(t.orcid), index('people_user_idx').on(t.userId)],
 )
@@ -176,9 +182,15 @@ export const preprints = sqliteTable(
     osfDownloadUrl: text('osf_download_url'),
     /** Submitter's account, for native preprints. */
     submitterId: text('submitter_id'),
+    /** The OSF user who submitted it (`osf:<guid>`, a `people` id), for imported preprints. */
+    osfSubmitterId: text('osf_submitter_id'),
+    /** The OSF project linked as supplements, and whether it is `public`, `private` or `deleted`. */
+    osfNodeId: text('osf_node_id'),
+    osfNodeStatus: text('osf_node_status'),
     ...timestamps,
   },
   (t) => [
+    index('preprints_osf_submitter_idx').on(t.osfSubmitterId),
     index('preprints_first_posted_idx').on(t.firstPostedAt),
     index('preprints_state_idx').on(t.state),
     index('preprints_license_idx').on(t.licenseId),
@@ -205,6 +217,14 @@ export const preprintVersions = sqliteTable(
     fileName: text('file_name'),
     /** The submission it came from, for native versions. */
     submissionId: text('submission_id'),
+    /** For imported versions: OSF's version id (`abc12_v2`), its file, and the download link. */
+    osfId: text('osf_id'),
+    osfFileId: text('osf_file_id'),
+    osfDownloadUrl: text('osf_download_url'),
+    /** Revisions of the file on OSF (legacy versions kept them here); null until scraped. */
+    fileRevisions: integer('file_revisions'),
+    /** The public reason shown on this version's tombstone. */
+    withdrawalReason: text('withdrawal_reason'),
     ...timestamps,
   },
   (t) => [index('preprint_versions_preprint_idx').on(t.preprintId, t.version)],
@@ -307,9 +327,17 @@ export const submissions = sqliteTable(
     /** Soft lock (M10): who has it open, and since when. Advisory only. */
     claimedBy: text('claimed_by'),
     claimedAt: text('claimed_at'),
+    /**
+     * `osf` — a submission imported from OSF's history (a rejected or pending version). Its
+     * `submitter_id` is the OSF user's `people` id (`osf:<guid>`), not an account here, and it
+     * is never in this site's queue: OSF's moderators decide those until cutover.
+     */
+    source: text('source').notNull().$type<'native' | 'osf'>().default('native'),
+    osfId: text('osf_id'),
     ...timestamps,
   },
   (t) => [
+    index('submissions_source_idx').on(t.source, t.state),
     index('submissions_state_idx').on(t.state, t.submittedAt),
     index('submissions_submitter_idx').on(t.submitterId),
     index('submissions_preprint_idx').on(t.preprintId),
@@ -384,9 +412,14 @@ export const withdrawalRequests = sqliteTable(
     state: text('state').notNull().$type<WithdrawalState>().default('pending'),
     decidedBy: text('decided_by'),
     decidedAt: text('decided_at'),
+    /** `osf` — imported; the requester is then an OSF `people` id. */
+    source: text('source').notNull().$type<'native' | 'osf'>().default('native'),
     ...timestamps,
   },
-  (t) => [index('withdrawal_requests_state_idx').on(t.state)],
+  (t) => [
+    index('withdrawal_requests_state_idx').on(t.state),
+    index('withdrawal_requests_preprint_idx').on(t.preprintId),
+  ],
 )
 
 // =====================================================================
@@ -489,4 +522,18 @@ export const orcidCache = sqliteTable('orcid_cache', {
   works: text('works', { mode: 'json' }).$type<{ title: string; year: number | null }[]>(),
   error: text('error'),
   fetchedAt: text('fetched_at').notNull(),
+})
+
+// =====================================================================
+// Imported reference data
+// =====================================================================
+
+/**
+ * Whole documents from the OSF import that have no table of their own yet: the provider record
+ * and settings, the moderator roster, the import's own summary. Read by the admin pages.
+ */
+export const osfRecords = sqliteTable('osf_records', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).$type<unknown>().notNull(),
+  ...timestamps,
 })
