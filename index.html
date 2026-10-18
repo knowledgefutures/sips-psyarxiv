@@ -21,6 +21,7 @@
       try {
         var t = JSON.parse(localStorage.getItem('psyarxiv:tokens') || 'null')
         if (t && t.css) document.documentElement.setAttribute('style', t.css)
+        if (t && t.look) document.documentElement.setAttribute('data-look', t.look)
       } catch (e) {}
     </script>
   </head>

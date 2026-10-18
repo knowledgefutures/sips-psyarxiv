@@ -11,7 +11,7 @@
 
 export const STORAGE_KEY = 'psyarxiv:tokens'
 
-export type TokenGroup = 'Colour' | 'Type' | 'Space & shape'
+export type TokenGroup = 'Layout' | 'Colour' | 'Type' | 'Space & shape'
 
 interface Base {
   key: string
@@ -72,7 +72,31 @@ const DISPLAY_FONTS = [
   ['DM Sans', SANS],
 ] as const
 
+/**
+ * The layout looks. Unlike the other tokens a look is not a CSS variable: it is the
+ * `data-look` attribute on <html>, which global.css and the components read to change the
+ * arrangement — the home page hero and body, the header, section titles, lists and cards.
+ */
+export const LOOKS = [
+  { id: 'classic', label: 'Classic' },
+  { id: 'editorial', label: 'Editorial' },
+  { id: 'minimal', label: 'Minimal' },
+  { id: 'bright', label: 'Open science' },
+  { id: 'humanist', label: 'Humanist' },
+  { id: 'archive', label: 'Archive' },
+] as const
+export type LookId = (typeof LOOKS)[number]['id']
+
 export const TOKENS: Token[] = [
+  {
+    key: 'layout',
+    label: 'Layout',
+    group: 'Layout',
+    kind: 'choice',
+    default: 'classic',
+    hint: 'How the home page, header, lists and section titles are arranged.',
+    options: LOOKS.map((l) => ({ value: l.id, label: l.label, vars: {} })),
+  },
   // Colour
   {
     key: '--brand',
@@ -267,7 +291,7 @@ export const TOKENS: Token[] = [
   },
 ]
 
-export const TOKEN_GROUPS: TokenGroup[] = ['Colour', 'Type', 'Space & shape']
+export const TOKEN_GROUPS: TokenGroup[] = ['Layout', 'Colour', 'Type', 'Space & shape']
 
 /** Token key → chosen value (colour hex, number, or option value). Only non-defaults stored. */
 export type TokenValues = Record<string, string | number>
@@ -297,6 +321,7 @@ export const PRESETS: Preset[] = [
     name: 'Editorial',
     feel: 'A journal on warm paper: serif throughout, quiet and spacious',
     values: {
+      layout: 'editorial',
       '--brand': '#6b1d2a',
       '--accent': '#9a3412',
       '--ink': '#1c1917',
@@ -324,6 +349,7 @@ export const PRESETS: Preset[] = [
     name: 'Minimal',
     feel: 'Software-like: monochrome, sans-serif, tight, a single blue accent',
     values: {
+      layout: 'minimal',
       '--brand': '#111827',
       '--accent': '#1d4ed8',
       '--ink': '#0b0f19',
@@ -351,6 +377,7 @@ export const PRESETS: Preset[] = [
     name: 'Open science',
     feel: 'Friendly and approachable: teal and orange, rounded, very legible',
     values: {
+      layout: 'bright',
       '--brand': '#0f6e66',
       '--accent': '#c2410c',
       '--ink': '#0f1f1d',
@@ -378,6 +405,7 @@ export const PRESETS: Preset[] = [
     name: 'Humanist',
     feel: 'Warm violet, a literary serif for headings over a soft sans',
     values: {
+      layout: 'humanist',
       '--brand': '#4c2a85',
       '--accent': '#a21caf',
       '--ink': '#1d1530',
@@ -405,6 +433,7 @@ export const PRESETS: Preset[] = [
     name: 'Archive',
     feel: 'Black and white, square, high contrast: a reference library',
     values: {
+      layout: 'archive',
       '--brand': '#000000',
       '--accent': '#b91c1c',
       '--ink': '#000000',
@@ -485,11 +514,19 @@ export function loadFonts(families: string[]) {
   }
 }
 
+/** The layout look a set of values selects. */
+export function lookOf(values: TokenValues): LookId {
+  const v = String(values['layout'] ?? 'classic')
+  return (LOOKS.some((l) => l.id === v) ? v : 'classic') as LookId
+}
+
 export function applyTokens(values: TokenValues) {
   const css = toInlineStyle(values)
   if (css) document.documentElement.setAttribute('style', css)
   else document.documentElement.removeAttribute('style')
-  loadFonts(fontsFor(values))
+  document.documentElement.dataset['look'] = lookOf(values)
+  // The Archive look sets dates, counts and labels in a monospace face.
+  loadFonts([...fontsFor(values), ...(lookOf(values) === 'archive' ? ['IBM Plex Mono'] : [])])
 }
 
 export function loadTokens(): TokenValues {
@@ -506,8 +543,9 @@ export function loadTokens(): TokenValues {
 export function saveTokens(values: TokenValues) {
   try {
     const css = toInlineStyle(values)
-    if (!css) localStorage.removeItem(STORAGE_KEY)
-    else localStorage.setItem(STORAGE_KEY, JSON.stringify({ values, css }))
+    const look = lookOf(values)
+    if (!css && look === 'classic') localStorage.removeItem(STORAGE_KEY)
+    else localStorage.setItem(STORAGE_KEY, JSON.stringify({ values, css, look }))
   } catch {
     // Private mode or storage full: the change still applies to this page.
   }
@@ -533,6 +571,12 @@ export function exportTokens(values: TokenValues, startedFrom?: string | null): 
     ':root {',
     ...lines,
     '}',
+    ...(lookOf(values) !== 'classic'
+      ? [
+          '',
+          `/* Layout: "${lookOf(values)}" — set as the default data-look on <html> (index.html). */`,
+        ]
+      : []),
     '',
     `/* style-tool values: ${JSON.stringify(Object.fromEntries(changed))} */`,
   ].join('\n')

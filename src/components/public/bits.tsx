@@ -17,7 +17,7 @@ export function SectionTitle({
   id?: string
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="section-title mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 id={id} className="text-2xl">
           {title}

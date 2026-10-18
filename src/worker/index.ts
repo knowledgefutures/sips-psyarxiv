@@ -48,6 +48,23 @@ app.use('/files/*', loadUser)
 
 app.get('/api/health', (c) => c.json({ ok: true }))
 
+/**
+ * Hashed assets. Static assets answer a missing path with the SPA shell (200, text/html) —
+ * and `_headers` marks everything under /assets immutable — so a page from before a deploy
+ * asking for a chunk that no longer exists would cache HTML as JavaScript for a year and
+ * break until the reader cleared their cache. Missing assets get a real, uncached 404.
+ */
+app.get('/assets/*', async (c) => {
+  const res = await c.env.ASSETS.fetch(c.req.raw)
+  if (res.ok && (res.headers.get('content-type') ?? '').includes('text/html')) {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain' },
+    })
+  }
+  return res
+})
+
 // --- Files ---
 
 app.get('/files/:hash/:name?', serveFile)

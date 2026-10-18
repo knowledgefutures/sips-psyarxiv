@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 
 import App from '~/App'
+import { applyLookFromUrl } from '~/lib/look'
 import { PRELOAD_ELEMENT_ID, type PreloadEntry } from '~/shared/preload'
 
 import '~/global.css'
@@ -29,6 +30,31 @@ function seedFromShell() {
   el.remove()
 }
 seedFromShell()
+applyLookFromUrl()
+
+/**
+ * After a deploy, a page loaded before it may ask for a code chunk that no longer exists.
+ * Reload once to pick up the new version instead of leaving a blank page; the session flag
+ * stops a loop if the chunk is genuinely missing.
+ */
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    if (sessionStorage.getItem('px:reloaded-for-chunk')) return
+    sessionStorage.setItem('px:reloaded-for-chunk', '1')
+  } catch {
+    return
+  }
+  event.preventDefault()
+  window.location.reload()
+})
+// A page that loaded cleanly re-arms the reload for the next deploy.
+setTimeout(() => {
+  try {
+    sessionStorage.removeItem('px:reloaded-for-chunk')
+  } catch {
+    // Storage unavailable: nothing to re-arm.
+  }
+}, 10_000)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -18,7 +18,7 @@ export function PreprintCard({
   const H = headingLevel
   const prefetch = usePrefetchPreprint()
   return (
-    <article className="border-line border-b py-5 first:pt-0 last:border-0">
+    <article className="pc border-line border-b py-5 first:pt-0 last:border-0">
       <div className="text-muted mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         {p.subjects[0] ? (
           <Link

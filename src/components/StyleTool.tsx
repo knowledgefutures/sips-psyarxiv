@@ -229,7 +229,14 @@ function Control({
 
 export function StyleTool() {
   const [open, setOpen] = useState(false)
-  const [values, setValues] = useState<TokenValues>(() => loadTokens())
+  // A `?look=` preview link starts the tool on that look, and nothing is saved until the
+  // admin changes something — opening a link must not overwrite their own settings.
+  const previewId = new URLSearchParams(window.location.search).get('look')
+  const preview = previewId ? PRESETS.find((p) => p.id === previewId) : undefined
+  const [values, setValues] = useState<TokenValues>(() =>
+    preview ? { ...preview.values } : loadTokens(),
+  )
+  const untouched = useRef(!!preview)
   const [startedFrom, setStartedFrom] = useState<string | null>(() => loadStartedFrom())
   const [copied, setCopied] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -238,7 +245,8 @@ export function StyleTool() {
 
   useEffect(() => {
     applyTokens(values)
-    saveTokens(values)
+    if (untouched.current) untouched.current = false
+    else saveTokens(values)
   }, [values])
 
   useEffect(() => saveStartedFrom(startedFrom), [startedFrom])
@@ -252,6 +260,8 @@ export function StyleTool() {
 
   useEffect(() => {
     if (!open) return
+    // The look cards preview their own fonts.
+    loadFonts(PRESETS.flatMap((p) => [displayFont(p), String(tokenValue(p.values, 'body-font'))]))
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
