@@ -19,9 +19,21 @@ import {
   YAxis,
 } from 'recharts'
 
-import { AdminFrame, Stat } from '~/components/admin/AdminNav'
+import {
+  AdminFrame,
+  Card,
+  Section,
+  Stat,
+  StatGrid,
+  Table,
+  TBODY,
+  TD,
+  TH,
+  THEAD_ROW,
+} from '~/components/admin/AdminNav'
 import { formatHours, recentMedianHours, useOsfImport, type OsfMonth } from '~/components/admin/osf'
-import { ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
+import { Badge, Segmented } from '~/components/moderation/frame'
+import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
 
@@ -51,16 +63,15 @@ function ChartCard({
   children: React.ReactElement
 }) {
   return (
-    <section className="card p-5">
-      <h2 className="text-lg">{title}</h2>
-      {subtitle ? <p className="text-muted text-sm">{subtitle}</p> : null}
+    <Card title={title}>
+      {subtitle ? <p className="text-muted -mt-2 text-sm">{subtitle}</p> : null}
       <div className="mt-4 h-64" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%">
           {children}
         </ResponsiveContainer>
       </div>
       <details className="mt-3 text-sm">
-        <summary className="link cursor-pointer">Show as a table</summary>
+        <summary className="btn-link cursor-pointer">Show as a table</summary>
         <div className="mt-2 max-h-72 overflow-auto">
           <table className="w-full text-left text-xs tabular-nums">
             <caption className="sr-only">{title}</caption>
@@ -93,7 +104,7 @@ function ChartCard({
           </table>
         </div>
       </details>
-    </section>
+    </Card>
   )
 }
 
@@ -114,13 +125,13 @@ export default function OsfImportPage() {
       subtitle="What came over from OSF, and PsyArXiv's moderation history there since 2018."
     >
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading the OSF import" variant="block" />
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : !data.summary ? (
-        <p className="text-muted text-sm">
+        <Empty title="Not imported yet">
           The OSF import hasn't been loaded into this database yet.
-        </p>
+        </Empty>
       ) : (
         <OsfBody data={data} months={months} range={range} setRange={setRange} />
       )}
@@ -152,7 +163,7 @@ function OsfBody({
         PsyArXiv admin key. Re-running the import refreshes everything below.
       </p>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatGrid>
         <Stat
           label="Preprints"
           value={n(s.catalog)}
@@ -209,7 +220,7 @@ function OsfBody({
             </Link>
           }
         />
-      </div>
+      </StatGrid>
 
       <section aria-labelledby="pending-h" className="grid gap-4 md:grid-cols-2">
         <h2 id="pending-h" className="sr-only">
@@ -251,27 +262,24 @@ function OsfBody({
         </div>
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl">Moderation on OSF, month by month</h2>
-        <div role="group" aria-label="Range" className="flex gap-1">
-          {RANGES.map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              aria-pressed={range === r.key}
-              onClick={() => setRange(r.key)}
-              className={`rounded-md px-3 py-1.5 text-sm ${range === r.key ? 'bg-brand-600 text-white' : 'text-ink-soft hover:bg-brand-50'}`}
-            >
-              {r.label}
-            </button>
-          ))}
+      <div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl">Moderation on OSF, month by month</h2>
+            <p className="text-muted mt-1 text-sm">
+              Median time to decision over the last 12 months:{' '}
+              <strong className="text-ink">{formatHours(recentMedianHours(data.monthly))}</strong>{' '}
+              (target 24–72 h).
+            </p>
+          </div>
+          <Segmented
+            label="Range"
+            value={range}
+            onChange={setRange}
+            options={RANGES.map((r) => ({ key: r.key, label: r.label }))}
+          />
         </div>
       </div>
-      <p className="text-muted -mt-6 text-sm">
-        Median time to decision over the last 12 months:{' '}
-        <strong className="text-ink">{formatHours(recentMedianHours(data.monthly))}</strong> (target
-        24–72 h).
-      </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
@@ -389,79 +397,72 @@ function OsfBody({
         </ChartCard>
       </div>
 
-      <section id="roster" aria-labelledby="roster-h" className="card p-5">
-        <h2 id="roster-h" className="text-lg">
-          Moderators on OSF ({data.moderators.length})
-        </h2>
-        <p className="text-muted text-sm">
-          PsyArXiv's current OSF moderator roster. OSF doesn't share email addresses, so adding one
-          here asks for the address they'll sign in with.
-        </p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-line text-muted border-b text-xs">
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Name
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Role on OSF
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  OSF account
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  ORCID
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  <span className="sr-only">Account here</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.moderators.map((m) => (
-                <tr key={m.id} className="border-line border-b">
-                  <td className="py-2 pr-3">
-                    <a
-                      className="link"
-                      href={`https://osf.io/${m.id}/`}
-                      target="_blank"
-                      rel="noreferrer"
+      <Section
+        className="scroll-mt-24"
+        title={`Moderators on OSF (${data.moderators.length})`}
+        hint="PsyArXiv's current OSF moderator roster. OSF doesn't share email addresses, so adding one here asks for the address they'll sign in with."
+      >
+        <div id="roster" />
+        <Table caption="Moderators on OSF">
+          <thead>
+            <tr className={THEAD_ROW}>
+              <th scope="col" className={TH}>
+                Name
+              </th>
+              <th scope="col" className={TH}>
+                Role on OSF
+              </th>
+              <th scope="col" className={TH}>
+                OSF account
+              </th>
+              <th scope="col" className={TH}>
+                ORCID
+              </th>
+              <th scope="col" className={`${TH} text-right`}>
+                <span className="sr-only">Account here</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className={TBODY}>
+            {data.moderators.map((m) => (
+              <tr key={m.id}>
+                <td className={TD}>
+                  <a
+                    className="link"
+                    href={`https://osf.io/${m.id}/`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {m.name}
+                  </a>
+                </td>
+                <td className={`${TD} text-ink-soft capitalize`}>{m.group}</td>
+                <td className={`${TD} text-ink-soft`}>
+                  {m.registered ? timeAgo(m.registered) : '—'}
+                </td>
+                <td className={`${TD} font-mono text-xs`}>{m.orcid ?? '—'}</td>
+                <td className={`${TD} text-right`}>
+                  {m.accountRole ? (
+                    <Badge tone="success">
+                      <span className="capitalize">{m.accountRole}</span> here
+                    </Badge>
+                  ) : (
+                    <Link
+                      className="btn btn-secondary btn-sm"
+                      to={`/admin/people?name=${encodeURIComponent(m.name)}&role=${m.group === 'admin' ? 'admin' : 'moderator'}`}
                     >
-                      {m.name}
-                    </a>
-                  </td>
-                  <td className="text-ink-soft py-2 pr-3 capitalize">{m.group}</td>
-                  <td className="text-ink-soft py-2 pr-3">
-                    {m.registered ? timeAgo(m.registered) : '—'}
-                  </td>
-                  <td className="py-2 pr-3 font-mono text-xs">{m.orcid ?? '—'}</td>
-                  <td className="py-2 text-right">
-                    {m.accountRole ? (
-                      <span className="badge border-emerald-300 bg-emerald-50 text-emerald-900 capitalize">
-                        {m.accountRole} here
-                      </span>
-                    ) : (
-                      <Link
-                        className="btn btn-secondary btn-sm"
-                        to={`/admin/people?name=${encodeURIComponent(m.name)}&role=${m.group === 'admin' ? 'admin' : 'moderator'}`}
-                      >
-                        Add as {m.group === 'admin' ? 'admin' : 'moderator'}
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                      Add as {m.group === 'admin' ? 'admin' : 'moderator'}
+                    </Link>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </Section>
 
-      <section aria-labelledby="provider-h" className="card p-5">
-        <h2 id="provider-h" className="text-lg">
-          PsyArXiv's settings on OSF
-        </h2>
-        <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[12rem_1fr]">
+      <Card title="PsyArXiv's settings on OSF">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[12rem_1fr]">
           {(
             [
               ['Name', p['name']],
@@ -490,7 +491,7 @@ function OsfBody({
               </div>
             ))}
         </dl>
-      </section>
+      </Card>
     </div>
   )
 }

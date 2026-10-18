@@ -8,8 +8,8 @@ import { Download, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { AdminFrame } from '~/components/admin/AdminNav'
-import { ErrorNote, formatDate, Loading } from '~/components/ui'
+import { AdminFrame, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
+import { ErrorNote, formatDate, Loading, Notice } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
 
 interface Dump {
@@ -99,73 +99,68 @@ export default function Data() {
         </div>
       ) : null}
       {err ? (
-        <p role="alert" className="text-accent-700 mb-4 text-sm">
+        <Notice tone="error" className="mb-4">
           {err}
-        </p>
+        </Notice>
       ) : null}
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading the bulk files" rows={4} />
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-line bg-paper text-muted border-b text-xs">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Year
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Records
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Size
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Built
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-line divide-y">
-              {data.years.map((y) => {
-                const d = byYear.get(y)
-                return (
-                  <tr key={y}>
-                    <td className="px-4 py-2 font-medium tabular-nums">{y}</td>
-                    <td className="px-4 py-2 tabular-nums">
-                      {d ? d.records.toLocaleString() : '—'}
-                    </td>
-                    <td className="px-4 py-2 tabular-nums">{d ? mb(d.size) : '—'}</td>
-                    <td className="text-ink-soft px-4 py-2">
-                      {d ? formatDate(d.builtAt, true) : 'Not built'}
-                    </td>
-                    <td className="px-4 py-2 text-right">
-                      <span className="inline-flex gap-1">
-                        {d ? (
-                          <a className="btn btn-ghost btn-sm" href={d.url}>
-                            <Download className="h-3.5 w-3.5" aria-hidden="true" />{' '}
-                            <span className="sr-only">Download {y}</span>
-                          </a>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={running != null}
-                          onClick={() => rebuild([y])}
-                        >
-                          {running === y ? 'Building…' : 'Rebuild'}
-                        </button>
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <Table caption="Bulk download files by year">
+          <thead>
+            <tr className={THEAD_ROW}>
+              <th scope="col" className={TH}>
+                Year
+              </th>
+              <th scope="col" className={TH}>
+                Records
+              </th>
+              <th scope="col" className={TH}>
+                Size
+              </th>
+              <th scope="col" className={TH}>
+                Built
+              </th>
+              <th scope="col" className={`${TH} text-right`}>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className={TBODY}>
+            {data.years.map((y) => {
+              const d = byYear.get(y)
+              return (
+                <tr key={y}>
+                  <td className={`${TD} font-medium tabular-nums`}>{y}</td>
+                  <td className={`${TD} tabular-nums`}>{d ? d.records.toLocaleString() : '—'}</td>
+                  <td className={`${TD} tabular-nums`}>{d ? mb(d.size) : '—'}</td>
+                  <td className={`${TD} text-ink-soft`}>
+                    {d ? formatDate(d.builtAt, true) : 'Not built'}
+                  </td>
+                  <td className={`${TD} text-right`}>
+                    <span className="inline-flex gap-1">
+                      {d ? (
+                        <a className="icon-btn" href={d.url} aria-label={`Download ${y}`}>
+                          <Download className="h-4 w-4" aria-hidden="true" />
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={running != null}
+                        onClick={() => rebuild([y])}
+                      >
+                        {running === y ? 'Building…' : 'Rebuild'}
+                      </button>
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </Table>
       )}
     </AdminFrame>
   )

@@ -4,10 +4,11 @@
  * with a public reason separate from the private message (W2).
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Quote } from 'lucide-react'
+import { Quote } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { Badge, BackLink, ChoiceCard, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { Timeline } from '~/components/moderation/Timeline'
 import type { TimelineEvent } from '~/components/moderation/types'
@@ -16,7 +17,7 @@ import {
   WithdrawFields,
   type WithdrawDraft,
 } from '~/components/moderation/WithdrawForm'
-import { ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
+import { ErrorNote, formatDate, Loading, Notice, Page, PageHeader, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
 
 interface Detail {
@@ -60,12 +61,17 @@ function WithdrawalScreen() {
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
-  if (isLoading) return <Loading />
+  if (isLoading)
+    return (
+      <Page>
+        <Loading label="Loading the request" rows={3} />
+      </Page>
+    )
   if (error || !data)
     return (
-      <div className="page py-8">
+      <Page>
         <ErrorNote error={error ?? 'Not found'} />
-      </div>
+      </Page>
     )
   const { request: w, preprint: p } = data
   const fromOsf = w.source === 'osf'
@@ -115,36 +121,31 @@ function WithdrawalScreen() {
   }
 
   return (
-    <div className="page max-w-5xl py-8">
-      <Link
-        to="/moderation/withdrawals"
-        className="text-ink-soft hover:text-ink inline-flex items-center gap-1 text-sm"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Withdrawal requests
-      </Link>
-      <h1 className="mt-3 text-2xl">Withdrawal request</h1>
+    <Page>
+      <BackLink to={fromOsf ? '/moderation/withdrawals?source=osf' : '/moderation/withdrawals'}>
+        Withdrawal requests
+      </BackLink>
+      <PageHeader eyebrow="Moderation" title="Withdrawal request" />
       {fromOsf ? (
-        <p className="border-brand-200 bg-brand-50 text-brand-800 mt-2 rounded-md border border-dashed px-4 py-2 text-sm">
+        <Notice
+          tone="info"
+          className="mb-4"
+          title={w.state === 'pending' ? 'Pending on OSF' : 'On OSF'}
+        >
           {w.state === 'pending'
-            ? 'Pending on OSF: OSF’s moderators decide it there until the move. Read-only here.'
+            ? 'OSF’s moderators decide it there until the move. Read-only here.'
             : `Made and ${w.state} on OSF, imported for the record. Read-only.`}
-        </p>
+        </Notice>
       ) : null}
       {done ? (
-        <div
-          role="status"
-          className="mt-3 rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm text-emerald-900"
-        >
+        <Notice tone="success" className="mb-4">
           {done}
-        </div>
+        </Notice>
       ) : null}
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_22rem]">
-        <div className="space-y-5">
-          <section className="card p-5">
-            <div className="text-muted text-xs font-semibold tracking-wide uppercase">
-              The preprint
-            </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_22rem]">
+        <div className="space-y-4">
+          <Panel id="wd-preprint" title="The preprint">
             {p ? (
               <>
                 <Link
@@ -172,15 +173,19 @@ function WithdrawalScreen() {
                 ) : null}
               </>
             ) : (
-              <p className="text-muted mt-1 text-sm">The preprint could not be found.</p>
+              <p className="text-muted text-sm">The preprint could not be found.</p>
             )}
-          </section>
+          </Panel>
 
-          <section className="card p-5">
-            <div className="text-muted flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
-              <Quote className="h-3.5 w-3.5" aria-hidden="true" /> The author's reason
-            </div>
-            <blockquote className="text-ink mt-2 text-sm leading-relaxed whitespace-pre-line">
+          <Panel
+            id="wd-reason"
+            title={
+              <span className="inline-flex items-center gap-2">
+                <Quote className="h-3.5 w-3.5" aria-hidden="true" /> The author's reason
+              </span>
+            }
+          >
+            <blockquote className="text-ink text-sm leading-relaxed whitespace-pre-line">
               {w.reason}
             </blockquote>
             <p className="text-muted mt-2 text-xs">
@@ -188,12 +193,9 @@ function WithdrawalScreen() {
               {fromOsf ? formatDate(w.createdAt) : timeAgo(w.createdAt)}. Kept on the record
               whatever the decision.
             </p>
-          </section>
+          </Panel>
 
-          <section className="card space-y-4 p-5">
-            <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-              Exchange
-            </h2>
+          <Panel id="wd-exchange" title="Exchange">
             <Timeline events={data.events} />
             <div className={fromOsf ? 'hidden' : undefined}>
               <label htmlFor="reply" className="label">
@@ -201,7 +203,7 @@ function WithdrawalScreen() {
               </label>
               <textarea
                 id="reply"
-                className="input min-h-20 text-sm"
+                className="input mt-0 min-h-20 text-sm"
                 value={reply}
                 onChange={(e) => setReply(e.target.value)}
                 placeholder="Ask for documentation, explain the policy… The reply stays here."
@@ -215,38 +217,30 @@ function WithdrawalScreen() {
                 Send message
               </button>
             </div>
-          </section>
+          </Panel>
         </div>
 
         <aside className="space-y-4">
           {w.state === 'pending' && !fromOsf ? (
-            <section className="card p-4">
-              <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-                Decision
-              </h2>
-              <fieldset className="mt-2 grid grid-cols-2 gap-2">
+            <Panel id="wd-decide" title="Decision">
+              <fieldset className="grid grid-cols-2 gap-2">
                 <legend className="sr-only">Choose</legend>
                 {(['approve', 'decline'] as const).map((a) => (
-                  <label key={a} className="cursor-pointer">
-                    <input
-                      type="radio"
-                      name="wd"
-                      className="peer sr-only"
-                      checked={action === a}
-                      onChange={() => {
-                        setAction(a)
-                        setDraft(EMPTY_WITHDRAW)
-                      }}
-                    />
-                    <span className="border-line peer-checked:border-brand-600 peer-checked:bg-brand-50 peer-focus-visible:ring-brand-300 block rounded-md border px-3 py-2 text-sm font-semibold peer-focus-visible:ring-2">
-                      {a === 'approve' ? 'Approve' : 'Decline'}
-                      <span className="text-ink-soft mt-0.5 block text-xs font-normal">
-                        {a === 'approve'
-                          ? 'Withdraw it; leave a tombstone.'
-                          : 'The preprint stays public.'}
-                      </span>
-                    </span>
-                  </label>
+                  <ChoiceCard
+                    key={a}
+                    name="wd"
+                    checked={action === a}
+                    onChange={() => {
+                      setAction(a)
+                      setDraft(EMPTY_WITHDRAW)
+                    }}
+                    label={a === 'approve' ? 'Approve' : 'Decline'}
+                    hint={
+                      a === 'approve'
+                        ? 'Withdraw it; leave a tombstone.'
+                        : 'The preprint stays public.'
+                    }
+                  />
                 ))}
               </fieldset>
               {action ? (
@@ -263,9 +257,9 @@ function WithdrawalScreen() {
                 </div>
               ) : null}
               {err ? (
-                <p role="alert" className="text-accent-700 mt-3 text-sm">
+                <Notice tone="error" className="mt-3">
                   {err}
-                </p>
+                </Notice>
               ) : null}
               <button
                 type="button"
@@ -286,19 +280,37 @@ function WithdrawalScreen() {
                       ? 'Decline request'
                       : 'Choose a decision'}
               </button>
-            </section>
+            </Panel>
           ) : (
-            <section className="card p-4 text-sm">
-              <div className="text-ink font-semibold capitalize">{w.state}</div>
-              <p className="text-ink-soft mt-1">
-                by {w.decidedByName ?? 'a moderator'}{' '}
-                {w.decidedAt ? formatDate(w.decidedAt, true) : ''}
-              </p>
-            </section>
+            <Panel id="wd-decided" title="Decision" className="text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  tone={
+                    w.state === 'approved'
+                      ? 'success'
+                      : w.state === 'declined'
+                        ? 'danger'
+                        : 'warning'
+                  }
+                >
+                  {w.state === 'approved'
+                    ? 'Approved'
+                    : w.state === 'declined'
+                      ? 'Declined'
+                      : 'Pending'}
+                </Badge>
+                {fromOsf ? <Badge tone="brand">On OSF</Badge> : null}
+              </div>
+              {w.decidedAt ? (
+                <p className="text-ink-soft mt-2">
+                  by {w.decidedByName ?? 'a moderator'}, {formatDate(w.decidedAt, true)}
+                </p>
+              ) : null}
+            </Panel>
           )}
         </aside>
       </div>
-    </div>
+    </Page>
   )
 }
 

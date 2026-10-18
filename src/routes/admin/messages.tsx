@@ -8,7 +8,8 @@ import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import { AdminFrame } from '~/components/admin/AdminNav'
-import { ErrorNote, Loading } from '~/components/ui'
+import { Badge } from '~/components/moderation/frame'
+import { ErrorNote, Loading, Notice } from '~/components/ui'
 import { api, apiGet, apiPost } from '~/lib/api-client'
 
 interface Template {
@@ -114,11 +115,7 @@ function Editor({
           PsyArXiv. Moderators can edit the message before sending.
         </p>
       </div>
-      {err ? (
-        <p role="alert" className="text-accent-700 text-sm">
-          {err}
-        </p>
-      ) : null}
+      {err ? <Notice tone="error">{err}</Notice> : null}
       <div className="flex gap-2">
         <button
           type="button"
@@ -163,16 +160,15 @@ export default function Messages() {
       title="Message set"
       subtitle="The canned messages moderators choose from with each decision. Keep the most-used first."
     >
-      <p className="card border-brand-200 bg-brand-50 text-brand-900 mb-6 border-dashed p-4 text-sm">
-        Messages marked <strong>From PsyArXiv’s OSF history</strong> are the ones moderators
-        actually sent on OSF, with how often. OSF had a single “reject”; it is split here as the
-        team asked: fixable problems (contact email, author mismatch, title page) are under{' '}
-        <strong>Request revisions</strong>, and final grounds (scope, integrity) under{' '}
-        <strong>Reject</strong>. The earlier hand-written defaults are retired where history has
-        real messages.
-      </p>
+      <Notice tone="info" className="mb-6" title="From PsyArXiv’s OSF history">
+        These are the messages moderators actually sent on OSF, with how often. OSF had a single
+        “reject”; it is split here as the team asked: fixable problems (contact email, author
+        mismatch, title page) are under <strong>Request revisions</strong>, and final grounds
+        (scope, integrity) under <strong>Reject</strong>. The earlier hand-written defaults are
+        retired where history has real messages.
+      </Notice>
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading the message set" rows={5} />
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : (
@@ -225,7 +221,7 @@ export default function Messages() {
                           <div className="flex flex-col">
                             <button
                               type="button"
-                              className="text-muted hover:bg-brand-50 hover:text-ink rounded p-0.5 disabled:opacity-30"
+                              className="icon-btn"
                               disabled={i === 0}
                               onClick={() => move(list, i, -1)}
                               aria-label={`Move ${t.title} up`}
@@ -234,7 +230,7 @@ export default function Messages() {
                             </button>
                             <button
                               type="button"
-                              className="text-muted hover:bg-brand-50 hover:text-ink rounded p-0.5 disabled:opacity-30"
+                              className="icon-btn"
                               disabled={i === list.length - 1}
                               onClick={() => move(list, i, 1)}
                               aria-label={`Move ${t.title} down`}
@@ -245,13 +241,9 @@ export default function Messages() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-baseline gap-2">
                               <span className="text-ink font-medium">{t.title}</span>
-                              {!t.active ? (
-                                <span className="badge border-line text-muted">retired</span>
-                              ) : null}
+                              {!t.active ? <Badge>Retired</Badge> : null}
                               {t.id.startsWith('osf-tpl-') ? (
-                                <span className="badge border-brand-200 bg-brand-50 text-brand-700">
-                                  From PsyArXiv’s OSF history
-                                </span>
+                                <Badge tone="brand">From PsyArXiv’s OSF history</Badge>
                               ) : null}
                               <span className="text-muted text-xs">
                                 used {t.usageCount.toLocaleString('en')}×

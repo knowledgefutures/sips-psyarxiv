@@ -5,12 +5,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 
+import {
+  Badge,
+  Field,
+  FilterBar,
+  ListRow,
+  RowMeta,
+  ModFrame,
+  RowList,
+  Segmented,
+} from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
-import { ModNav } from '~/components/moderation/ModNav'
 import { Pager } from '~/components/moderation/Pager'
-import { Empty, ErrorNote, formatDate, Loading, PageHeader, timeAgo } from '~/components/ui'
+import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
 interface Row {
@@ -35,19 +44,16 @@ interface Response {
   counts: { source: string; state: string; n: number }[]
 }
 
-const TONE: Record<Row['state'], string> = {
-  pending: 'border-amber-300 bg-amber-50 text-amber-900',
-  approved: 'border-emerald-300 bg-emerald-50 text-emerald-900',
-  declined: 'border-accent-400 bg-accent-50 text-accent-700',
-}
+const STATE_TONE = {
+  pending: 'warning',
+  approved: 'success',
+  declined: 'danger',
+} as const
 const LABEL: Record<Row['state'], string> = {
   pending: 'Awaiting decision',
   approved: 'Approved',
   declined: 'Declined',
 }
-
-const tabClass = (on: boolean) =>
-  `rounded-md px-3 py-1.5 text-sm font-medium ${on ? 'bg-brand-600 text-white' : 'text-ink-soft hover:bg-brand-50 hover:text-ink'}`
 
 function List() {
   const [params, setParams] = useSearchParams()
@@ -66,7 +72,7 @@ function List() {
     setParams(next)
   }
   const qs = params.toString()
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, isPlaceholderData } = useQuery({
     queryKey: ['mod-withdrawals', qs],
     queryFn: () => apiGet<Response>(`/api/moderation/withdrawals?${qs}`),
     placeholderData: keepPreviousData,
@@ -77,84 +83,73 @@ function List() {
       .reduce((n, c) => n + c.n, 0)
 
   return (
-    <div className="page py-8">
-      <PageHeader
-        eyebrow="Moderation"
-        title="Withdrawal requests"
-        subtitle="Accepted preprints are withdrawn only for documented legal or ethical reasons. The author's reason is kept whatever you decide."
+    <ModFrame
+      title="Withdrawal requests"
+      subtitle="Accepted preprints are withdrawn only for documented legal or ethical reasons. The author's reason is kept whatever you decide."
+    >
+      <Segmented
+        label="Which requests"
+        value={source}
+        onChange={(k) => set('source', k === 'osf' ? 'osf' : null)}
+        options={[
+          {
+            key: 'native',
+            label: 'Requests here',
+            count: data ? count('native') : undefined,
+          },
+          {
+            key: 'osf',
+            label: 'OSF history',
+            count: data ? count('osf') : undefined,
+          },
+        ]}
       />
-      <ModNav />
-
-      <div
-        role="group"
-        aria-label="Which requests"
-        className="mb-4 flex flex-wrap items-center gap-2"
-      >
-        <button
-          type="button"
-          className={tabClass(source === 'native')}
-          aria-pressed={source === 'native'}
-          onClick={() => set('source', null)}
-        >
-          Requests here ({count('native')})
-        </button>
-        <button
-          type="button"
-          className={tabClass(source === 'osf')}
-          aria-pressed={source === 'osf'}
-          onClick={() => set('source', 'osf')}
-        >
-          OSF history ({count('osf').toLocaleString('en')})
-        </button>
-      </div>
 
       {source === 'osf' ? (
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <form
-            role="search"
-            className="flex min-w-64 flex-1 gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              set('q', text.trim() || null)
-            }}
-          >
-            <label htmlFor="wq" className="sr-only">
-              Search titles, requesters and reasons
-            </label>
-            <input
-              id="wq"
-              className="input"
-              placeholder="Search titles, requesters and reasons"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <button className="btn btn-secondary">
-              <Search className="h-4 w-4" aria-hidden="true" /> Search
-            </button>
-          </form>
-          <div>
-            <label htmlFor="wstate" className="label">
-              Outcome
-            </label>
-            <select
-              id="wstate"
-              className="input"
-              value={params.get('state') ?? ''}
-              onChange={(e) => set('state', e.target.value || null)}
-            >
-              <option value="">All</option>
-              <option value="approved">
-                Approved ({count('osf', 'approved').toLocaleString('en')})
-              </option>
-              <option value="declined">Declined ({count('osf', 'declined')})</option>
-              <option value="pending">Pending on OSF ({count('osf', 'pending')})</option>
-            </select>
-          </div>
-        </div>
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault()
+            set('q', text.trim() || null)
+          }}
+        >
+          <FilterBar>
+            <Field id="wq" label="Search" grow>
+              <div className="flex gap-2">
+                <input
+                  id="wq"
+                  type="search"
+                  className="input"
+                  placeholder="Titles, requesters and reasons"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                />
+                <button className="btn btn-secondary shrink-0">
+                  <Search className="h-4 w-4" aria-hidden="true" /> Search
+                </button>
+              </div>
+            </Field>
+            <Field id="wstate" label="Outcome">
+              <select
+                id="wstate"
+                className="input"
+                value={params.get('state') ?? ''}
+                onChange={(e) => set('state', e.target.value || null)}
+              >
+                <option value="">All</option>
+                <option value="approved">
+                  Approved ({count('osf', 'approved').toLocaleString('en')})
+                </option>
+                <option value="declined">Declined ({count('osf', 'declined')})</option>
+                <option value="pending">Pending on OSF ({count('osf', 'pending')})</option>
+              </select>
+            </Field>
+          </FilterBar>
+        </form>
       ) : null}
 
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading withdrawal requests" rows={4} />
       ) : error ? (
         <ErrorNote error={error} />
       ) : !data?.results.length ? (
@@ -165,56 +160,47 @@ function List() {
         </Empty>
       ) : (
         <>
-          <ul className="space-y-2.5">
+          <RowList stale={isPlaceholderData}>
             {data.results.map((w) => (
-              <li key={w.id}>
-                <Link
-                  to={`/moderation/withdrawals/${w.id}`}
-                  className={`card hover:border-brand-300 block px-4 py-3 ${w.source === 'osf' ? 'border-dashed' : ''}`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <span className="flex flex-wrap gap-1.5">
-                        <span className={`badge ${TONE[w.state]}`}>
-                          {w.source === 'osf' && w.state === 'pending'
-                            ? 'Pending on OSF'
-                            : LABEL[w.state]}
-                        </span>
-                        {w.source === 'osf' ? (
-                          <span className="badge border-brand-200 bg-brand-50 text-brand-700">
-                            On OSF
-                          </span>
-                        ) : null}
-                      </span>
-                      <div className="text-ink mt-1 font-serif text-lg">
-                        {w.title ?? w.preprintId}
-                      </div>
+              <ListRow key={w.id} to={`/moderation/withdrawals/${w.id}`} osf={w.source === 'osf'}>
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0 flex-1">
+                    <span className="flex flex-wrap gap-1.5">
+                      <Badge tone={STATE_TONE[w.state]}>
+                        {w.source === 'osf' && w.state === 'pending'
+                          ? 'Pending on OSF'
+                          : LABEL[w.state]}
+                      </Badge>
+                      {w.source === 'osf' ? <Badge tone="brand">On OSF</Badge> : null}
+                    </span>
+                    <div className="text-ink mt-1 font-serif text-lg">
+                      {w.title ?? w.preprintId}
+                    </div>
+                    <p className="text-ink-soft mt-1 line-clamp-2 text-sm">
+                      <span className="text-muted">Author’s reason: </span>“{w.reason}”
+                    </p>
+                    {w.declineMessage ? (
                       <p className="text-ink-soft mt-1 line-clamp-2 text-sm">
-                        <span className="text-muted">Author’s reason: </span>“{w.reason}”
+                        <span className="text-muted">Moderator: </span>“{w.declineMessage}”
                       </p>
-                      {w.declineMessage ? (
-                        <p className="text-ink-soft mt-1 line-clamp-2 text-sm">
-                          <span className="text-muted">Moderator: </span>“{w.declineMessage}”
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="text-muted shrink-0 text-right text-xs">
-                      <div>
-                        {w.requesterName ?? 'Unknown'} ·{' '}
-                        {w.source === 'osf' ? formatDate(w.createdAt) : timeAgo(w.createdAt)}
-                      </div>
-                      {w.decidedAt ? (
-                        <div className="mt-0.5">
-                          {LABEL[w.state].toLowerCase()} by {w.decidedByName ?? 'a moderator'}{' '}
-                          {w.source === 'osf' ? formatDate(w.decidedAt) : timeAgo(w.decidedAt)}
-                        </div>
-                      ) : null}
-                    </div>
+                    ) : null}
                   </div>
-                </Link>
-              </li>
+                  <RowMeta>
+                    <div>
+                      {w.requesterName ?? 'Unknown'} ·{' '}
+                      {w.source === 'osf' ? formatDate(w.createdAt) : timeAgo(w.createdAt)}
+                    </div>
+                    {w.decidedAt ? (
+                      <div className="mt-0.5">
+                        {LABEL[w.state].toLowerCase()} by {w.decidedByName ?? 'a moderator'}{' '}
+                        {w.source === 'osf' ? formatDate(w.decidedAt) : timeAgo(w.decidedAt)}
+                      </div>
+                    ) : null}
+                  </RowMeta>
+                </div>
+              </ListRow>
             ))}
-          </ul>
+          </RowList>
           <Pager
             page={data.page}
             perPage={data.perPage}
@@ -223,7 +209,7 @@ function List() {
           />
         </>
       )}
-    </div>
+    </ModFrame>
   )
 }
 

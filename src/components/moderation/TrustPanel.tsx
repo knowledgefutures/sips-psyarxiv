@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 
 import { formatDate, timeAgo } from '~/components/ui'
 
+import { Panel } from './frame'
 import { OsfHistoryCard } from './OsfHistoryCard'
 import type { Review } from './types'
 
@@ -53,14 +54,8 @@ export function TrustPanel({ r }: { r: Review }) {
   const fromOsf = r.source === 'osf'
 
   return (
-    <section aria-labelledby="trust-h" className="card p-4">
-      <h2
-        id="trust-h"
-        className="text-muted font-sans text-sm font-semibold tracking-wide uppercase"
-      >
-        About the submitter
-      </h2>
-      <div className="divide-line mt-2 divide-y">
+    <Panel id="trust-h" title="About the submitter">
+      <div className="divide-line divide-y">
         <Signal
           tone={
             ageDays == null ? 'neutral' : ageDays < 14 ? 'warn' : ageDays > 365 ? 'ok' : 'neutral'
@@ -198,6 +193,6 @@ export function TrustPanel({ r }: { r: Review }) {
           </Signal>
         ) : null}
       </div>
-    </section>
+    </Panel>
   )
 }

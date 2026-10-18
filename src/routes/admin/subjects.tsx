@@ -8,7 +8,8 @@ import { ArrowDown, ArrowUp, ChevronRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { AdminFrame } from '~/components/admin/AdminNav'
-import { ErrorNote, Loading } from '~/components/ui'
+import { Badge } from '~/components/moderation/frame'
+import { ErrorNote, Loading, Notice } from '~/components/ui'
 import { api, apiGet, apiPost } from '~/lib/api-client'
 
 interface Subject {
@@ -126,7 +127,7 @@ export default function Subjects() {
                     else n.add(s.id)
                     setOpen(n)
                   }}
-                  className="text-muted w-4 disabled:invisible"
+                  className="icon-btn disabled:invisible"
                 >
                   <ChevronRight
                     className={`h-4 w-4 transition ${isOpen ? 'rotate-90' : ''}`}
@@ -156,13 +157,11 @@ export default function Subjects() {
                     <span className="text-muted text-xs tabular-nums">
                       {s.count.toLocaleString()}
                     </span>
-                    {!s.active ? (
-                      <span className="badge border-line text-muted">retired</span>
-                    ) : null}
+                    {!s.active ? <Badge>Retired</Badge> : null}
                     <span className="ml-auto flex gap-1 opacity-70 group-focus-within:opacity-100 group-hover:opacity-100">
                       <button
                         type="button"
-                        className="text-muted hover:text-ink rounded p-1 disabled:opacity-30"
+                        className="icon-btn"
                         disabled={i === 0}
                         onClick={() => move(list, i, -1)}
                         aria-label={`Move ${s.name} up`}
@@ -171,7 +170,7 @@ export default function Subjects() {
                       </button>
                       <button
                         type="button"
-                        className="text-muted hover:text-ink rounded p-1 disabled:opacity-30"
+                        className="icon-btn"
                         disabled={i === list.length - 1}
                         onClick={() => move(list, i, 1)}
                         aria-label={`Move ${s.name} down`}
@@ -247,9 +246,9 @@ export default function Subjects() {
       }
     >
       {msg ? (
-        <p role="status" className="mb-4 text-sm text-emerald-800">
+        <Notice tone="success" className="mb-4">
           {msg}
-        </p>
+        </Notice>
       ) : null}
       {adding === 'root' ? (
         <div className="mb-4">
@@ -266,7 +265,7 @@ export default function Subjects() {
         </div>
       ) : null}
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading subjects" rows={6} />
       ) : error ? (
         <ErrorNote error={error} />
       ) : (

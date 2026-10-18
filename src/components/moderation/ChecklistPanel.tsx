@@ -1,8 +1,11 @@
+import { Notice } from '~/components/ui'
 /**
  * What the moderator verified (crum M5). Recorded with the decision, so on resubmission the
  * next moderator sees which items failed last time and can check those first.
  */
 import { CHECKLIST, type ChecklistValue } from '~/shared/workflow'
+
+import { Panel } from './frame'
 
 const OPTIONS: { v: ChecklistValue; label: string; short: string }[] = [
   { v: 'pass', label: 'OK', short: '✓' },
@@ -21,29 +24,26 @@ export function ChecklistPanel({
 }) {
   const failedBefore = previous ? CHECKLIST.filter((c) => previous[c.key] === 'fail') : []
   return (
-    <section aria-labelledby="check-h" className="card p-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2
-          id="check-h"
-          className="text-muted font-sans text-sm font-semibold tracking-wide uppercase"
-        >
-          Checks
-        </h2>
+    <Panel
+      id="check-h"
+      title="Checks"
+      action={
         <button
           type="button"
-          className="text-brand-600 text-xs hover:underline"
+          className="btn-link text-xs"
           onClick={() =>
             onChange(Object.fromEntries(CHECKLIST.map((c) => [c.key, 'pass' as ChecklistValue])))
           }
         >
           Mark all OK
         </button>
-      </div>
+      }
+    >
       {failedBefore.length ? (
-        <p className="border-accent-400 bg-accent-50 text-accent-700 mt-2 rounded-md border px-3 py-2 text-xs">
+        <Notice tone="error" className="mb-2">
           Last time this failed: {failedBefore.map((c) => c.label.toLowerCase()).join('; ')}. Check
           those first.
-        </p>
+        </Notice>
       ) : null}
       <ul className="mt-2 space-y-1.5">
         {CHECKLIST.map((c) => {
@@ -95,6 +95,6 @@ export function ChecklistPanel({
           )
         })}
       </ul>
-    </section>
+    </Panel>
   )
 }

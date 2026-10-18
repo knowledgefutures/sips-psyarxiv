@@ -8,6 +8,7 @@ import { Lock, MessageSquare } from 'lucide-react'
 import { formatDate } from '~/components/ui'
 import { CHECKLIST } from '~/shared/workflow'
 
+import { MessageBlock } from './frame'
 import type { TimelineEvent } from './types'
 
 const LABELS: Record<string, string> = {
@@ -117,21 +118,21 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
               ) : null}
             </div>
             {e.publicMessage ? (
-              <div className="border-line bg-paper text-ink-soft mt-1.5 rounded-md border px-3 py-2 text-sm whitespace-pre-wrap">
-                <div className="text-muted mb-1 flex items-center gap-1 text-xs font-medium">
-                  <MessageSquare className="h-3 w-3" aria-hidden="true" />{' '}
-                  {FROM_AUTHOR.has(e.kind) ? 'From the author' : 'Sent to the authors'}
-                </div>
+              <MessageBlock
+                icon={<MessageSquare className="h-3 w-3" aria-hidden="true" />}
+                label={FROM_AUTHOR.has(e.kind) ? 'From the author' : 'Sent to the authors'}
+              >
                 {e.publicMessage}
-              </div>
+              </MessageBlock>
             ) : null}
             {e.privateNote ? (
-              <div className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm whitespace-pre-wrap text-amber-950">
-                <div className="mb-1 flex items-center gap-1 text-xs font-medium text-amber-800">
-                  <Lock className="h-3 w-3" aria-hidden="true" /> Moderators only
-                </div>
+              <MessageBlock
+                tone="private"
+                icon={<Lock className="h-3 w-3" aria-hidden="true" />}
+                label="Moderators only"
+              >
                 {e.privateNote}
-              </div>
+              </MessageBlock>
             ) : null}
             {checklist && Object.keys(checklist).length ? (
               <ul className="mt-1.5 flex flex-wrap gap-1.5">

@@ -3,7 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { AdminFrame } from '~/components/admin/AdminNav'
-import { ErrorNote, formatDate, Loading } from '~/components/ui'
+import { Badge, Field, FilterBar } from '~/components/moderation/frame'
+import { Pager } from '~/components/moderation/Pager'
+import { Empty, ErrorNote, formatDate, Loading, Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
 interface Row {
@@ -19,11 +21,7 @@ interface Row {
   sentAt: string
 }
 
-const STATUS: Record<Row['status'], string> = {
-  sent: 'border-emerald-300 bg-emerald-50 text-emerald-900',
-  skipped: 'border-line bg-paper text-muted',
-  failed: 'border-accent-400 bg-accent-50 text-accent-700',
-}
+const STATUS = { sent: 'success', skipped: 'neutral', failed: 'danger' } as const
 
 export default function EmailLog() {
   const [q, setQ] = useState('')
@@ -37,37 +35,37 @@ export default function EmailLog() {
       ),
     placeholderData: keepPreviousData,
   })
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.perPage)) : 1
   return (
     <AdminFrame title="Email log" subtitle="Every notification, whether or not it was delivered.">
       {data?.transport === 'log' ? (
-        <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950">
-          Email is in log-only mode: messages are recorded here but not delivered. Switch{' '}
-          <code>EMAIL_TRANSPORT</code> to <code>cloudflare</code> when the team is ready for real
-          notifications.
-        </p>
+        <Notice tone="warning" className="mb-4" title="Log-only mode">
+          Messages are recorded here but not delivered. Switch <code>EMAIL_TRANSPORT</code> to{' '}
+          <code>cloudflare</code> when the team is ready for real notifications.
+        </Notice>
       ) : null}
-      <div className="mb-3">
-        <label htmlFor="email-q" className="sr-only">
-          Search by address or subject
-        </label>
-        <input
-          id="email-q"
-          className="input max-w-md"
-          placeholder="Search by address or subject"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value)
-            setPage(1)
-          }}
-        />
-      </div>
+      <FilterBar>
+        <Field id="email-q" label="Search" grow>
+          <input
+            id="email-q"
+            type="search"
+            className="input"
+            placeholder="Address or subject"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value)
+              setPage(1)
+            }}
+          />
+        </Field>
+      </FilterBar>
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading the email log" rows={5} />
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : !data.results.length ? (
-        <p className="text-muted text-sm">No email yet.</p>
+        <Empty title={q ? 'Nothing matches' : 'No email yet'}>
+          {q ? 'Try another address or subject.' : 'Notifications appear here as they are sent.'}
+        </Empty>
       ) : (
         <>
           <ul className="card divide-line divide-y">
@@ -79,9 +77,9 @@ export default function EmailLog() {
                   aria-expanded={openId === e.id}
                   onClick={() => setOpenId(openId === e.id ? null : e.id)}
                 >
-                  <span className={`badge ${STATUS[e.status]}`}>
-                    {e.status === 'skipped' ? 'logged' : e.status}
-                  </span>
+                  <Badge tone={STATUS[e.status]}>
+                    {e.status === 'skipped' ? 'Logged' : e.status === 'sent' ? 'Sent' : 'Failed'}
+                  </Badge>
                   <span className="text-ink min-w-0 flex-1 truncate font-medium">{e.subject}</span>
                   <span className="text-ink-soft">{e.toAddress}</span>
                   <span className="text-muted text-xs">{formatDate(e.sentAt, true)}</span>
@@ -103,29 +101,7 @@ export default function EmailLog() {
               </li>
             ))}
           </ul>
-          <div className="text-muted mt-3 flex items-center justify-between text-sm">
-            <span>
-              {data.total} message{data.total === 1 ? '' : 's'}
-            </span>
-            <span className="flex gap-2">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={page <= 1}
-                onClick={() => setPage(page - 1)}
-              >
-                Newer
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={page >= pages}
-                onClick={() => setPage(page + 1)}
-              >
-                Older
-              </button>
-            </span>
-          </div>
+          <Pager page={data.page} perPage={data.perPage} total={data.total} onPage={setPage} />
         </>
       )}
     </AdminFrame>

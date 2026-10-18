@@ -3,10 +3,10 @@
  * and the withdraw action (crum W1). Moderators can still read a withdrawn preprint (W6).
  */
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { Badge, BackLink, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
 import { Timeline } from '~/components/moderation/Timeline'
@@ -16,7 +16,15 @@ import {
   WithdrawFields,
   type WithdrawDraft,
 } from '~/components/moderation/WithdrawForm'
-import { ErrorNote, formatDate, Loading, StateBadge } from '~/components/ui'
+import {
+  ErrorNote,
+  formatDate,
+  Loading,
+  Notice,
+  Page,
+  PageHeader,
+  StateBadge,
+} from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
 import type { SubmissionState } from '~/shared/workflow'
 
@@ -80,12 +88,17 @@ function PreprintModeration() {
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
-  if (isLoading) return <Loading />
+  if (isLoading)
+    return (
+      <Page>
+        <Loading label="Loading the preprint" rows={3} />
+      </Page>
+    )
   if (error || !data)
     return (
-      <div className="page py-8">
+      <Page>
         <ErrorNote error={error ?? 'Not found'} />
-      </div>
+      </Page>
     )
   const p = data.preprint
 
@@ -112,41 +125,28 @@ function PreprintModeration() {
   }
 
   return (
-    <div className="page max-w-5xl py-8">
-      <Link
-        to="/moderation"
-        className="text-ink-soft hover:text-ink inline-flex items-center gap-1 text-sm"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Moderation
-      </Link>
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="text-muted text-xs font-semibold tracking-wide uppercase">
-            Preprint {p.id} · {p.source === 'osf' ? 'imported from OSF' : 'submitted here'}
-          </div>
-          <h1 className="mt-1 text-2xl">{p.title}</h1>
-          <p className="text-ink-soft mt-1 text-sm">{p.authors.map((a) => a.name).join(', ')}</p>
-        </div>
-        <Link to={`/preprint/${p.id}`} className="btn btn-secondary btn-sm">
-          Public page
-        </Link>
-      </div>
+    <Page>
+      <BackLink to="/moderation">Moderation</BackLink>
+      <PageHeader
+        eyebrow={`Moderation · preprint ${p.id} · ${p.source === 'osf' ? 'imported from OSF' : 'submitted here'}`}
+        title={p.title}
+        subtitle={p.authors.map((a) => a.name).join(', ')}
+        actions={
+          <Link to={`/preprint/${p.id}`} className="btn btn-secondary btn-sm">
+            Public page
+          </Link>
+        }
+      />
       {done ? (
-        <div
-          role="status"
-          className="mt-3 rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm text-emerald-900"
-        >
+        <Notice tone="success" className="mb-4">
           {done}
-        </div>
+        </Notice>
       ) : null}
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_22rem]">
-        <div className="space-y-5">
-          <section className="card p-5">
-            <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-              Versions
-            </h2>
-            <ul className="divide-line mt-2 divide-y text-sm">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_22rem]">
+        <div className="space-y-4">
+          <Panel id="pp-versions" title="Versions">
+            <ul className="divide-line divide-y text-sm">
               {p.versions.map((v) => (
                 <li
                   key={v.version}
@@ -156,13 +156,13 @@ function PreprintModeration() {
                     <strong>v{v.version}</strong> · {formatDate(v.postedAt)} ·{' '}
                     <span className="font-mono text-xs">{v.doi}</span>
                     {v.state === 'withdrawn' ? (
-                      <span className="badge border-accent-400 text-accent-700 ml-2">
-                        withdrawn
+                      <span className="ml-2">
+                        <Badge tone="danger">Withdrawn</Badge>
                       </span>
                     ) : null}
                     {v.fileRevisions && v.fileRevisions > 1 ? (
-                      <span className="badge border-line text-muted ml-2">
-                        {v.fileRevisions} file revisions on OSF
+                      <span className="ml-2">
+                        <Badge>{v.fileRevisions} file revisions on OSF</Badge>
                       </span>
                     ) : null}
                     {v.state === 'withdrawn' && v.withdrawalReason ? (
@@ -177,13 +177,10 @@ function PreprintModeration() {
                 </li>
               ))}
             </ul>
-          </section>
+          </Panel>
           {data.submissions.length ? (
-            <section className="card p-5">
-              <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-                Submissions that weren't published
-              </h2>
-              <ul className="divide-line mt-2 divide-y text-sm">
+            <Panel id="pp-subs" title="Submissions that weren't published">
+              <ul className="divide-line divide-y text-sm">
                 {data.submissions.map((s) => (
                   <li key={s.id} className="py-2">
                     <div className="flex items-center justify-between gap-2">
@@ -197,11 +194,7 @@ function PreprintModeration() {
                         {formatDate(s.submittedAt)}
                       </Link>
                       <span className="flex gap-1.5">
-                        {s.source === 'osf' ? (
-                          <span className="badge border-brand-200 bg-brand-50 text-brand-700">
-                            On OSF
-                          </span>
-                        ) : null}
+                        {s.source === 'osf' ? <Badge tone="brand">On OSF</Badge> : null}
                         <StateBadge state={s.state as SubmissionState} />
                       </span>
                     </div>
@@ -213,22 +206,19 @@ function PreprintModeration() {
                   </li>
                 ))}
               </ul>
-            </section>
+            </Panel>
           ) : null}
           {data.withdrawalRequests.length ? (
-            <section className="card p-5">
-              <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-                Withdrawal requests
-              </h2>
-              <ul className="divide-line mt-2 divide-y text-sm">
+            <Panel id="pp-wd" title="Withdrawal requests">
+              <ul className="divide-line divide-y text-sm">
                 {data.withdrawalRequests.map((w) => (
                   <li key={w.id} className="py-2">
                     <Link className="link" to={`/moderation/withdrawals/${w.id}`}>
                       {w.requesterName ?? 'Author'}, {formatDate(w.createdAt)} — {w.state}
                     </Link>
                     {w.source === 'osf' ? (
-                      <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-2">
-                        On OSF
+                      <span className="ml-2">
+                        <Badge tone="brand">On OSF</Badge>
                       </span>
                     ) : null}
                     <p className="text-ink-soft mt-0.5 line-clamp-2">
@@ -242,14 +232,11 @@ function PreprintModeration() {
                   </li>
                 ))}
               </ul>
-            </section>
+            </Panel>
           ) : null}
-          <section className="card p-5">
-            <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-              Record
-            </h2>
+          <Panel id="pp-record" title="Record">
             {p.source === 'osf' ? (
-              <p className="text-muted mt-1 text-xs">
+              <p className="text-muted text-xs">
                 Entries marked “On OSF” are OSF’s moderation history for this preprint: who
                 submitted each version, who decided it, and what they wrote.
               </p>
@@ -257,19 +244,16 @@ function PreprintModeration() {
             <div className="mt-3">
               <Timeline events={data.events} />
             </div>
-          </section>
+          </Panel>
         </div>
         <aside className="space-y-4">
           {data.osfSubmitter ? (
             <OsfHistoryCard h={data.osfSubmitter} heading="Submitter on OSF" compact />
           ) : null}
           {p.supplements ? (
-            <section className="card p-4 text-sm">
-              <div className="text-muted text-xs font-semibold tracking-wide uppercase">
-                Supplements on OSF
-              </div>
+            <Panel id="pp-supp" title="Supplements on OSF" className="text-sm">
               <a
-                className="link mt-1 inline-block"
+                className="link inline-block"
                 href={p.supplements.url}
                 target="_blank"
                 rel="noreferrer"
@@ -285,19 +269,16 @@ function PreprintModeration() {
                       ? 'Deleted from OSF.'
                       : 'Not checked yet.'}
               </p>
-            </section>
+            </Panel>
           ) : null}
           {p.state === 'withdrawn' ? (
-            <section className="card p-4 text-sm">
-              <div className="text-ink font-semibold">Withdrawn {formatDate(p.withdrawnAt)}</div>
-              <p className="text-ink-soft mt-1">Public reason: {p.withdrawalReason ?? '—'}</p>
-            </section>
+            <Panel id="pp-withdrawn" title="Withdrawn" className="text-sm">
+              <Badge tone="danger">Withdrawn {formatDate(p.withdrawnAt)}</Badge>
+              <p className="text-ink-soft mt-2">Public reason: {p.withdrawalReason ?? '—'}</p>
+            </Panel>
           ) : open ? (
-            <section className="card p-4">
-              <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-                Withdraw this preprint
-              </h2>
-              <p className="text-ink-soft mt-1 mb-3 text-xs">
+            <Panel id="pp-withdraw" title="Withdraw this preprint">
+              <p className="text-ink-soft mb-3 text-xs">
                 The public page becomes a tombstone with the public reason. Its DOI keeps resolving
                 there. Moderators can still read the file.
               </p>
@@ -314,9 +295,9 @@ function PreprintModeration() {
                 messageLabel="Message to the authors"
               />
               {err ? (
-                <p role="alert" className="text-accent-700 mt-3 text-sm">
+                <Notice tone="error" className="mt-3">
                   {err}
-                </p>
+                </Notice>
               ) : null}
               <div className="mt-4 flex gap-2">
                 <button
@@ -331,7 +312,7 @@ function PreprintModeration() {
                   Cancel
                 </button>
               </div>
-            </section>
+            </Panel>
           ) : (
             <button type="button" className="btn btn-danger w-full" onClick={() => setOpen(true)}>
               Withdraw this preprint…
@@ -339,7 +320,7 @@ function PreprintModeration() {
           )}
         </aside>
       </div>
-    </div>
+    </Page>
   )
 }
 

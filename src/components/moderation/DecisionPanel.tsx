@@ -7,9 +7,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Send } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { ACTIONS, MODERATOR_DECISIONS, type SubmissionAction } from '~/shared/workflow'
 
+import { ChoiceCard, Panel } from './frame'
 import type { Template } from './types'
 
 export function fill(body: string, vars: Record<string, string>): string {
@@ -68,48 +70,29 @@ export function DecisionPanel({
   const ready = !!draft.action && draft.message.trim().length > 0 && !disabled
 
   return (
-    <section aria-labelledby="decide-h" className="card p-4">
-      <h2
-        id="decide-h"
-        className="text-muted font-sans text-sm font-semibold tracking-wide uppercase"
-      >
-        Decision
-      </h2>
-      {disabled ? <p className="text-ink-soft mt-2 text-sm">{disabled}</p> : null}
-      <fieldset className="mt-2" disabled={!!disabled}>
+    <Panel id="decide-h" title="Decision">
+      {disabled ? <p className="text-ink-soft text-sm">{disabled}</p> : null}
+      <fieldset disabled={!!disabled}>
         <legend className="sr-only">Choose an outcome</legend>
         <div className="grid grid-cols-2 gap-2">
           {MODERATOR_DECISIONS.map((a, i) => (
-            <label key={a} className="relative block cursor-pointer">
-              <input
-                type="radio"
-                name="decision"
-                value={a}
-                checked={draft.action === a}
-                onChange={() =>
-                  setDraft({
-                    action: a,
-                    templateId: null,
-                    message: '',
-                    privateNote: draft.privateNote,
-                  })
-                }
-                className="peer sr-only"
-              />
-              <span
-                className={`border-line bg-surface peer-focus-visible:ring-brand-300 hover:border-brand-300 block h-full rounded-md border px-3 py-2 transition peer-focus-visible:ring-2 ${TONE[a]}`}
-              >
-                <span className="text-ink flex items-center justify-between text-sm font-semibold">
-                  {ACTIONS[a].label}
-                  <kbd className="border-line text-muted rounded border px-1 font-mono text-[10px]">
-                    {i + 1}
-                  </kbd>
-                </span>
-                <span className="text-ink-soft mt-0.5 block text-xs leading-snug">
-                  {ACTIONS[a].hint}
-                </span>
-              </span>
-            </label>
+            <ChoiceCard
+              key={a}
+              name="decision"
+              checked={draft.action === a}
+              onChange={() =>
+                setDraft({
+                  action: a,
+                  templateId: null,
+                  message: '',
+                  privateNote: draft.privateNote,
+                })
+              }
+              label={ACTIONS[a].label}
+              hint={ACTIONS[a].hint}
+              shortcut={String(i + 1)}
+              tone={TONE[a] ?? ''}
+            />
           ))}
         </div>
       </fieldset>
@@ -174,11 +157,7 @@ export function DecisionPanel({
               />
             </div>
           ) : (
-            <button
-              type="button"
-              className="text-brand-600 text-xs hover:underline"
-              onClick={() => setShowNote(true)}
-            >
+            <button type="button" className="btn-link text-xs" onClick={() => setShowNote(true)}>
               Add a note for moderators
             </button>
           )}
@@ -190,9 +169,9 @@ export function DecisionPanel({
       )}
 
       {error ? (
-        <p role="alert" className="text-accent-700 mt-3 text-sm">
+        <Notice tone="error" className="mt-3">
           {error}
-        </p>
+        </Notice>
       ) : null}
 
       <button
@@ -208,6 +187,6 @@ export function DecisionPanel({
             ? `${ACTIONS[draft.action].label} and open next`
             : 'Choose an outcome'}
       </button>
-    </section>
+    </Panel>
   )
 }

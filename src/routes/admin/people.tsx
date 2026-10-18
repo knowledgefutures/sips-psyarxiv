@@ -7,9 +7,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
-import { AdminFrame } from '~/components/admin/AdminNav'
+import { AdminFrame, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
+import { Badge, Field, FilterBar } from '~/components/moderation/frame'
 import { LANGUAGES, languageName } from '~/components/moderation/languages'
-import { ErrorNote, Loading, timeAgo } from '~/components/ui'
+import { ErrorNote, Loading, Notice, timeAgo } from '~/components/ui'
 import { api, apiGet, apiPost } from '~/lib/api-client'
 import { useAppContext } from '~/lib/context'
 import { ROLE_LABELS, ROLES, type Role } from '~/shared/roles'
@@ -34,11 +35,7 @@ function LanguagesEditor({ user, onSave }: { user: User; onSave: (langs: string[
   const [sel, setSel] = useState<string[]>(user.languages)
   if (!open) {
     return (
-      <button
-        type="button"
-        className="text-ink-soft hover:text-ink text-left text-xs"
-        onClick={() => setOpen(true)}
-      >
+      <button type="button" className="btn-link text-left text-xs" onClick={() => setOpen(true)}>
         {user.languages.length ? (
           user.languages.map(languageName).join(', ')
         ) : (
@@ -144,89 +141,83 @@ export default function People() {
       subtitle="Who can moderate and administer PsyArXiv. Everyone else can read and submit."
     >
       {params.get('name') ? (
-        <p className="border-brand-200 bg-brand-50 text-brand-900 mb-3 rounded-md border border-dashed px-4 py-2 text-sm">
+        <Notice tone="info" className="mb-3">
           Adding <strong>{params.get('name')}</strong> from the OSF moderator roster. OSF doesn’t
           share email addresses, so enter the one they’ll sign in with.
-        </p>
+        </Notice>
       ) : null}
-      <form
-        onSubmit={add}
-        className="card mb-6 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"
-      >
-        <div>
-          <label htmlFor="add-name" className="label">
-            Name <span className="text-muted font-normal">(optional)</span>
-          </label>
-          <input
-            id="add-name"
-            className="input"
-            placeholder="Until they sign in"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <p className="hint">Their KF name replaces it at first sign-in.</p>
+      <form onSubmit={add} className="card mb-6 p-4">
+        <h2 className="mb-3 text-lg">Add someone</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end [&_.btn]:h-[2.625rem] [&_.input]:h-[2.625rem]">
+          <div>
+            <label htmlFor="add-name" className="label">
+              Name <span className="text-muted font-normal">(optional)</span>
+            </label>
+            <input
+              id="add-name"
+              className="input"
+              placeholder="Until they sign in"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="add-email" className="label">
+              Email
+            </label>
+            <input
+              id="add-email"
+              type="email"
+              required
+              autoFocus={!!params.get('name')}
+              className="input"
+              placeholder="name@university.edu"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="add-role" className="label">
+              Role
+            </label>
+            <select
+              id="add-role"
+              className="input"
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value as Role)}
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABELS[r]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button className="btn btn-primary">Add</button>
         </div>
-        <div>
-          <label htmlFor="add-email" className="label">
-            Add someone by email
-          </label>
-          <input
-            id="add-email"
-            type="email"
-            required
-            autoFocus={!!params.get('name')}
-            className="input"
-            placeholder="name@university.edu"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <p className="hint">Use the address they sign in to Knowledge Futures with.</p>
-        </div>
-        <div>
-          <label htmlFor="add-role" className="label">
-            Role
-          </label>
-          <select
-            id="add-role"
-            className="input"
-            value={newRole}
-            onChange={(e) => setNewRole(e.target.value as Role)}
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button className="btn btn-primary sm:mb-5">Add</button>
+        <p className="hint mt-2">
+          Use the address they sign in to Knowledge Futures with; they take the role the first time
+          they do, and their KF name replaces the one entered here.
+        </p>
       </form>
       {msg ? (
-        <p
-          role={msg.ok ? 'status' : 'alert'}
-          className={`mb-4 text-sm ${msg.ok ? 'text-emerald-800' : 'text-accent-700'}`}
-        >
+        <Notice tone={msg.ok ? 'success' : 'error'} className="mb-4">
           {msg.text}
-        </p>
+        </Notice>
       ) : null}
 
-      <div className="mb-3 flex flex-wrap gap-3">
-        <div className="min-w-60 flex-1">
-          <label htmlFor="people-q" className="sr-only">
-            Search people
-          </label>
+      <FilterBar>
+        <Field id="people-q" label="Search" grow>
           <input
             id="people-q"
+            type="search"
             className="input"
-            placeholder="Search name or email"
+            placeholder="Name or email"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-        </div>
-        <div>
-          <label htmlFor="people-role" className="sr-only">
-            Filter by role
-          </label>
+        </Field>
+        <Field id="people-role" label="Role">
           <select
             id="people-role"
             className="input"
@@ -240,109 +231,109 @@ export default function People() {
               </option>
             ))}
           </select>
-        </div>
-      </div>
+        </Field>
+      </FilterBar>
 
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading people" rows={4} />
       ) : error ? (
         <ErrorNote error={error} />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-line bg-paper text-muted border-b text-xs">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Person
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Role
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Reads
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Activity
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Status
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-line divide-y">
-              {data?.users.map((u) => {
-                const self = u.id === ctx?.user?.id
-                return (
-                  <tr key={u.id} className="align-top">
-                    <td className="px-4 py-2.5">
-                      <div className="text-ink font-medium">{u.name}</div>
-                      <div className="text-ink-soft text-xs">{u.email}</div>
-                      {u.invited ? (
-                        <div className="text-xs text-amber-800">Added, hasn't signed in yet</div>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <label className="sr-only" htmlFor={`role-${u.id}`}>
-                        Role for {u.name}
-                      </label>
-                      <select
-                        id={`role-${u.id}`}
-                        className="input py-1 text-sm"
-                        value={u.role}
-                        disabled={self}
-                        title={self ? "You can't change your own role" : undefined}
-                        onChange={(e) => patch(u.id, { role: e.target.value as Role })}
+        <Table caption="People and roles">
+          <thead>
+            <tr className={THEAD_ROW}>
+              <th scope="col" className={TH}>
+                Person
+              </th>
+              <th scope="col" className={TH}>
+                Role
+              </th>
+              <th scope="col" className={TH}>
+                Reads
+              </th>
+              <th scope="col" className={TH}>
+                Activity
+              </th>
+              <th scope="col" className={TH}>
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody className={TBODY}>
+            {data?.users.map((u) => {
+              const self = u.id === ctx?.user?.id
+              return (
+                <tr key={u.id} className="align-top">
+                  <td className={TD}>
+                    <div className="text-ink font-medium">{u.name}</div>
+                    <div className="text-ink-soft text-xs">{u.email}</div>
+                    {u.invited ? (
+                      <div className="mt-1">
+                        <Badge tone="warning">Added, hasn't signed in yet</Badge>
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className={TD}>
+                    <label className="sr-only" htmlFor={`role-${u.id}`}>
+                      Role for {u.name}
+                    </label>
+                    <select
+                      id={`role-${u.id}`}
+                      className="input py-1 text-sm"
+                      value={u.role}
+                      disabled={self}
+                      title={self ? "You can't change your own role" : undefined}
+                      onChange={(e) => patch(u.id, { role: e.target.value as Role })}
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {ROLE_LABELS[r]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className={TD}>
+                    {u.role === 'author' ? (
+                      <span className="text-muted text-xs">—</span>
+                    ) : (
+                      <LanguagesEditor
+                        user={u}
+                        onSave={(languages) => patch(u.id, { languages })}
+                      />
+                    )}
+                  </td>
+                  <td className={`${TD} text-ink-soft text-xs`}>
+                    <div>{u.lastSeenAt ? `Seen ${timeAgo(u.lastSeenAt)}` : 'Never signed in'}</div>
+                    <div>
+                      {u.submissions} submission{u.submissions === 1 ? '' : 's'}
+                      {u.decisions ? ` · ${u.decisions} decisions` : ''}
+                    </div>
+                  </td>
+                  <td className={TD}>
+                    {self ? (
+                      <span className="text-muted text-xs">You</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${u.status === 'blocked' ? 'btn-secondary' : 'btn-ghost'}`}
+                        onClick={() =>
+                          patch(u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' })
+                        }
                       >
-                        {ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {ROLE_LABELS[r]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {u.role === 'author' ? (
-                        <span className="text-muted text-xs">—</span>
-                      ) : (
-                        <LanguagesEditor
-                          user={u}
-                          onSave={(languages) => patch(u.id, { languages })}
-                        />
-                      )}
-                    </td>
-                    <td className="text-ink-soft px-4 py-2.5 text-xs">
-                      <div>
-                        {u.lastSeenAt ? `Seen ${timeAgo(u.lastSeenAt)}` : 'Never signed in'}
+                        {u.status === 'blocked' ? 'Unblock' : 'Block'}
+                      </button>
+                    )}
+                    {u.status === 'blocked' ? (
+                      <div className="mt-1">
+                        <Badge tone="danger">Blocked</Badge>
                       </div>
-                      <div>
-                        {u.submissions} submission{u.submissions === 1 ? '' : 's'}
-                        {u.decisions ? ` · ${u.decisions} decisions` : ''}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {self ? (
-                        <span className="text-muted text-xs">You</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${u.status === 'blocked' ? 'btn-secondary' : 'btn-ghost'}`}
-                          onClick={() =>
-                            patch(u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' })
-                          }
-                        >
-                          {u.status === 'blocked' ? 'Unblock' : 'Block'}
-                        </button>
-                      )}
-                      {u.status === 'blocked' ? (
-                        <div className="text-accent-700 mt-1 text-xs">Blocked</div>
-                      ) : null}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                    ) : null}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </Table>
       )}
     </AdminFrame>
   )

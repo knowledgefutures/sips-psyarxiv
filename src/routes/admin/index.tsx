@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { AdminFrame, Stat } from '~/components/admin/AdminNav'
+import { AdminFrame, Card, KeyValueList, Stat, StatGrid } from '~/components/admin/AdminNav'
 import { formatHours, recentMedianHours, useOsfImport } from '~/components/admin/osf'
 import { ErrorNote, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
@@ -47,14 +47,16 @@ function OsfCard() {
   if (!s) return null
   const first = data.monthly[0]?.month
   return (
-    <section className="card border-brand-200 bg-brand-50/40 border-dashed p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg">PsyArXiv on OSF</h2>
-        <Link className="link text-sm" to="/admin/osf">
-          The OSF import
+    <Card
+      title="PsyArXiv on OSF"
+      className="border-brand-200 bg-brand-50/40 border-dashed"
+      action={
+        <Link className="btn-link" to="/admin/osf">
+          The OSF import →
         </Link>
-      </div>
-      <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      }
+    >
+      <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <dt className="text-muted text-xs">
             Review actions{first ? ` since ${first.slice(0, 4)}` : ''}
@@ -80,7 +82,7 @@ function OsfCard() {
           <dd className="text-ink font-serif text-2xl tabular-nums">{s.moderators}</dd>
         </div>
       </dl>
-    </section>
+    </Card>
   )
 }
 
@@ -96,13 +98,13 @@ export default function AdminHome() {
       subtitle="Moderation at a glance. Figures cover submissions made on this site."
     >
       {isLoading ? (
-        <Loading />
+        <Loading label="Loading the overview" variant="block" />
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : (
         <div className="space-y-6">
           <OsfCard />
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatGrid>
             <Stat
               label="In the queue"
               value={data.queue.pending}
@@ -136,8 +138,8 @@ export default function AdminHome() {
               label="Withdrawal requests"
               value={data.queue.withdrawalsPending}
               hint={
-                <Link className="link" to="/moderation/withdrawals">
-                  Review
+                <Link className="btn-link text-xs" to="/moderation/withdrawals">
+                  Review →
                 </Link>
               }
             />
@@ -147,42 +149,34 @@ export default function AdminHome() {
               hint={`${data.activeModerators.length} active in 30 days`}
             />
             <Stat label="Accounts" value={data.queue.accounts} />
-          </div>
+          </StatGrid>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <section className="card p-5">
-              <h2 className="text-lg">Decisions, last 30 days</h2>
-              <ul className="mt-3 space-y-2 text-sm">
-                {Object.keys(KIND_LABEL).map((k) => (
-                  <li key={k} className="border-line flex justify-between border-b pb-1.5">
-                    <span className="text-ink-soft">{KIND_LABEL[k]}</span>
-                    <span className="font-medium tabular-nums">{data.decisions[k] ?? 0}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <section className="card p-5">
-              <h2 className="text-lg">Active moderators</h2>
-              {data.activeModerators.length ? (
-                <ul className="mt-3 space-y-2 text-sm">
-                  {data.activeModerators.map((m) => (
-                    <li key={m.id} className="border-line flex justify-between border-b pb-1.5">
-                      <span className="text-ink-soft">{m.name}</span>
-                      <span className="font-medium tabular-nums">{m.n} decisions</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-muted mt-3 text-sm">No decisions in the last 30 days.</p>
-              )}
-            </section>
+            <Card title="Decisions, last 30 days">
+              <KeyValueList
+                items={Object.keys(KIND_LABEL).map((k) => ({
+                  key: k,
+                  label: KIND_LABEL[k],
+                  value: data.decisions[k] ?? 0,
+                }))}
+              />
+            </Card>
+            <Card title="Active moderators">
+              <KeyValueList
+                empty="No decisions in the last 30 days."
+                items={data.activeModerators.map((m) => ({
+                  key: m.id,
+                  label: m.name,
+                  value: `${m.n} decisions`,
+                }))}
+              />
+            </Card>
           </div>
 
-          <section className="card p-5">
-            <h2 className="text-lg">Submissions per day, last 30 days</h2>
+          <Card title="Submissions per day, last 30 days">
             {data.submissionsByDay.length ? (
               <div
-                className="mt-4 flex h-32 items-end gap-1"
+                className="flex h-32 items-end gap-1"
                 role="img"
                 aria-label="Submissions per day"
               >
@@ -200,9 +194,9 @@ export default function AdminHome() {
                 ))}
               </div>
             ) : (
-              <p className="text-muted mt-3 text-sm">No submissions yet.</p>
+              <p className="text-muted text-sm">No submissions yet.</p>
             )}
-          </section>
+          </Card>
         </div>
       )}
     </AdminFrame>

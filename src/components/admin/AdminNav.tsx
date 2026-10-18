@@ -1,9 +1,11 @@
-/** Admin area frame: role gate, title and sub-navigation. */
+/**
+ * Admin area frame and shared pieces: role gate, title, sub-navigation, stat tiles and the one
+ * table style every admin list uses.
+ */
 import type { ReactNode } from 'react'
-import { NavLink } from 'react-router'
 
 import { RoleGate } from '~/components/moderation/Gate'
-import { PageHeader } from '~/components/ui'
+import { Page, PageHeader, TabNav } from '~/components/ui'
 
 const LINKS = [
   { to: '/admin', label: 'Overview', end: true },
@@ -28,35 +30,16 @@ export function AdminFrame({
 }) {
   return (
     <RoleGate need="admin">
-      <div className="page py-8">
+      <Page>
         <PageHeader eyebrow="Admin" title={title} subtitle={subtitle} actions={actions} />
-        <nav
-          aria-label="Admin"
-          className="border-line mb-6 flex flex-wrap gap-x-6 gap-y-2 border-b"
-        >
-          {LINKS.map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              end={l.end ?? false}
-              className={({ isActive }) =>
-                `border-b-2 px-1 pb-2 text-sm font-medium ${
-                  isActive
-                    ? 'border-brand-600 text-ink'
-                    : 'text-ink-soft hover:border-line hover:text-ink border-transparent'
-                }`
-              }
-            >
-              {l.label}
-            </NavLink>
-          ))}
-        </nav>
+        <TabNav label="Admin" items={LINKS} />
         {children}
-      </div>
+      </Page>
     </RoleGate>
   )
 }
 
+/** A figure tile: label, big number, optional hint. Used on the overview and the OSF page. */
 export function Stat({
   label,
   value,
@@ -74,3 +57,101 @@ export function Stat({
     </div>
   )
 }
+
+/** A grid of Stat tiles. */
+export function StatGrid({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{children}</div>
+}
+
+/** A titled section of an admin page: heading, optional hint and action, then content. */
+export function Section({
+  title,
+  hint,
+  action,
+  children,
+  className = '',
+}: {
+  title: string
+  hint?: ReactNode
+  action?: ReactNode
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={className}>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-xl">{title}</h2>
+          {hint ? <p className="text-muted mt-0.5 text-sm">{hint}</p> : null}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** A card with a heading: the panels on the overview and the OSF import page. */
+export function Card({
+  title,
+  action,
+  children,
+  className = '',
+}: {
+  title: ReactNode
+  action?: ReactNode
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`card p-5 ${className}`}>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** Label–value rows, ruled: "Accepted 12", "Jane Doe 30 decisions". */
+export function KeyValueList({
+  items,
+  empty = 'Nothing yet.',
+}: {
+  items: { key: string; label: ReactNode; value: ReactNode }[]
+  empty?: string
+}) {
+  if (!items.length) return <p className="text-muted text-sm">{empty}</p>
+  return (
+    <ul className="space-y-2 text-sm">
+      {items.map((it) => (
+        <li key={it.key} className="border-line flex justify-between gap-3 border-b pb-1.5">
+          <span className="text-ink-soft">{it.label}</span>
+          <span className="font-medium tabular-nums">{it.value}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * The admin table: a card with a horizontally scrollable table, a ruled header row and even
+ * cell padding. Use `<th className={TH}>` and `<td className={TD}>` inside.
+ */
+export function Table({ caption, children }: { caption?: string; children: ReactNode }) {
+  return (
+    // `relative` so sr-only header text (absolutely positioned) is clipped by the scroller
+    // instead of widening the page on a phone.
+    <div className="card relative overflow-x-auto">
+      <table className="w-full text-sm">
+        {caption ? <caption className="sr-only">{caption}</caption> : null}
+        {children}
+      </table>
+    </div>
+  )
+}
+export const THEAD_ROW = 'border-line text-muted border-b bg-paper/60 text-left text-xs'
+export const TH = 'px-3 py-2 font-medium'
+export const TD = 'px-3 py-2 align-top'
+export const TBODY = 'divide-line divide-y'

@@ -22,12 +22,20 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
 import { DecisionPanel, type DecisionDraft } from '~/components/moderation/DecisionPanel'
 import { FlagsBar } from '~/components/moderation/FlagsBar'
+import {
+  Badge,
+  FieldLabel,
+  Kbd,
+  MessageBlock,
+  Panel,
+  ReviewSkeleton,
+} from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { languageName } from '~/components/moderation/languages'
 import { Timeline } from '~/components/moderation/Timeline'
 import { TrustPanel } from '~/components/moderation/TrustPanel'
 import type { Review } from '~/components/moderation/types'
-import { ErrorNote, formatDate, Loading, StateBadge, timeAgo } from '~/components/ui'
+import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
 import {
   MODERATOR_DECISIONS,
@@ -78,7 +86,9 @@ function Manuscript({ r }: { r: Review }) {
           <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="truncate">{r.file.name ?? 'manuscript'}</span>
           {r.file.size ? (
-            <span className="text-muted shrink-0 text-xs">{Math.round(r.file.size / 1024)} KB</span>
+            <span className="text-muted shrink-0 text-xs">
+              {r.file.size < 1024 ? '<1' : Math.round(r.file.size / 1024).toLocaleString('en')} KB
+            </span>
           ) : null}
         </span>
         <a
@@ -114,8 +124,8 @@ function Manuscript({ r }: { r: Review }) {
 function Changed({ on }: { on: boolean | undefined }) {
   if (!on) return null
   return (
-    <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-2 align-middle">
-      changed in this version
+    <span className="ml-2 align-middle">
+      <Badge tone="brand">changed in this version</Badge>
     </span>
   )
 }
@@ -124,10 +134,7 @@ function Metadata({ r }: { r: Review }) {
   const s = r.submission
   const v = r.version
   return (
-    <section aria-labelledby="meta-h" className="card p-4">
-      <h2 id="meta-h" className="sr-only">
-        Submitted metadata
-      </h2>
+    <Panel id="meta-h" title="Submission">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <StateBadge state={s.state as SubmissionState} />
         {v ? (
@@ -139,26 +146,22 @@ function Metadata({ r }: { r: Review }) {
             {s.version ?? v.currentVersion + 1} of a published preprint
           </Link>
         ) : (
-          <span className="badge border-line text-muted">New preprint</span>
+          <Badge>New preprint</Badge>
         )}
-        {s.language !== 'en' ? (
-          <span className="badge border-sky-300 bg-sky-50 text-sky-900">
-            {languageName(s.language)}
-          </span>
-        ) : null}
+        {s.language !== 'en' ? <Badge tone="info">{languageName(s.language)}</Badge> : null}
         <span className="text-muted">Submitted {timeAgo(s.submittedAt)}</span>
       </div>
 
-      <div className="text-muted mt-2 text-xs font-semibold tracking-wide uppercase">Title</div>
+      <FieldLabel className="mt-3">Title</FieldLabel>
       <p className="text-ink font-serif text-xl leading-snug">
         {s.title}
         <Changed on={v?.changes.title} />
       </p>
       {v?.changes.title ? <p className="text-muted mt-1 text-xs">Was: {v.title}</p> : null}
 
-      <div className="text-muted mt-3 text-xs font-semibold tracking-wide uppercase">
+      <FieldLabel className="mt-3">
         Authors ({r.authors.length}) <Changed on={v?.changes.authors} />
-      </div>
+      </FieldLabel>
       <ol className="mt-1 space-y-1 text-sm">
         {r.authors.map((a, i) => (
           <li key={a.id} className="flex flex-wrap items-baseline gap-x-2">
@@ -185,18 +188,16 @@ function Metadata({ r }: { r: Review }) {
         <p className="text-muted mt-1 text-xs">Was: {v.authors.join(', ')}</p>
       ) : null}
 
-      <div className="text-muted mt-3 text-xs font-semibold tracking-wide uppercase">
+      <FieldLabel className="mt-3">
         Abstract <Changed on={v?.changes.abstract} />
-      </div>
+      </FieldLabel>
       <p className="text-ink-soft mt-1 text-sm leading-relaxed whitespace-pre-line">
         {s.abstract || <em>No abstract.</em>}
       </p>
 
       {s.changeNote ? (
         <>
-          <div className="text-muted mt-3 text-xs font-semibold tracking-wide uppercase">
-            What changed (from the author)
-          </div>
+          <FieldLabel className="mt-3">What changed (from the author)</FieldLabel>
           <p className="text-ink-soft mt-1 text-sm whitespace-pre-line">{s.changeNote}</p>
         </>
       ) : null}
@@ -260,7 +261,7 @@ function Metadata({ r }: { r: Review }) {
           </>
         ) : null}
       </dl>
-    </section>
+    </Panel>
   )
 }
 
@@ -322,7 +323,9 @@ function Crossref({ id }: { id: string }) {
         Crossref deposits start at launch.
       </p>
       {isLoading ? (
-        <Loading />
+        <div className="mt-2">
+          <Loading label="Loading the deposit" variant="block" />
+        </div>
       ) : data ? (
         <pre className="bg-brand-900 text-brand-50 mt-2 max-h-96 overflow-auto rounded-md p-3 text-[11px] leading-relaxed">
           {data}
@@ -368,15 +371,16 @@ function ReviewScreen() {
     }
   }, [id, r?.submission.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Prefetch the next one so it opens instantly.
+  // Prefetch the neighbours so next and previous open instantly, without the skeleton.
   useEffect(() => {
-    const next = r?.queue.nextId
-    if (next)
-      void qc.prefetchQuery({
-        queryKey: ['review', next],
-        queryFn: () => apiGet<Review>(`/api/moderation/submissions/${next}`),
-      })
-  }, [r?.queue.nextId, qc])
+    for (const other of [r?.queue.nextId, r?.queue.prevId]) {
+      if (other)
+        void qc.prefetchQuery({
+          queryKey: ['review', other],
+          queryFn: () => apiGet<Review>(`/api/moderation/submissions/${other}`),
+        })
+    }
+  }, [r?.queue.nextId, r?.queue.prevId, qc])
 
   const go = useCallback(
     (target: string | null | undefined) => target && navigate(`/moderation/${target}`),
@@ -407,12 +411,12 @@ function ReviewScreen() {
     return () => window.removeEventListener('keydown', onKey)
   }, [r, go])
 
-  if (isLoading) return <Loading />
+  if (isLoading) return <ReviewSkeleton />
   if (error || !r)
     return (
-      <div className="page py-8">
+      <Page>
         <ErrorNote error={error ?? 'Not found'} />
-      </div>
+      </Page>
     )
 
   const s = r.submission
@@ -463,37 +467,43 @@ function ReviewScreen() {
   const decidedEvent = !pending ? [...r.events].reverse().find((e) => e.toState === s.state) : null
 
   return (
-    <div className="mx-auto w-full max-w-[110rem] px-4 py-4">
+    <div className="mx-auto w-full max-w-[110rem] px-4 py-6">
       {notice ? (
-        <div
-          role="status"
-          className="mb-3 rounded-md border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm text-emerald-900"
-        >
+        <Notice tone="success" className="mb-3">
           {notice}
-        </div>
+        </Notice>
       ) : null}
 
       {fromOsf ? (
-        <div className="border-brand-200 bg-brand-50 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed px-4 py-2 text-sm">
-          <span className="text-brand-800">
-            <Link to="/moderation/history" className="link mr-2 inline-flex items-center gap-1">
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> OSF history
-            </Link>
+        <>
+          <Link
+            to="/moderation/history"
+            className="text-ink-soft hover:text-ink mb-3 inline-flex items-center gap-1 text-sm"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> OSF history
+          </Link>
+          <Notice
+            tone="info"
+            className="mb-3"
+            title={s.state === 'pending' ? 'Pending on OSF' : 'Decided on OSF'}
+            action={
+              r.osfUrl ? (
+                <a
+                  className="btn btn-secondary btn-sm"
+                  href={r.osfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open on OSF <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              ) : null
+            }
+          >
             {s.state === 'pending'
-              ? 'Pending on OSF. OSF’s moderators decide it there until the move; read-only here.'
-              : 'Decided on OSF, imported for the record. Read-only.'}
-          </span>
-          {r.osfUrl ? (
-            <a
-              className="link inline-flex items-center gap-1"
-              href={r.osfUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open on OSF <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          ) : null}
-        </div>
+              ? 'OSF’s moderators decide it there until the move; read-only here.'
+              : 'Imported for the record. Read-only.'}
+          </Notice>
+        </>
       ) : null}
 
       <div
@@ -544,29 +554,36 @@ function ReviewScreen() {
             {showKeys ? (
               <div
                 role="note"
-                className="border-line bg-surface absolute top-full left-0 z-20 mt-1 w-56 rounded-md border p-3 text-xs shadow-lg"
+                className="border-line bg-surface absolute top-full left-0 z-20 mt-1 w-60 space-y-1.5 rounded-md border p-3 text-xs shadow-lg"
               >
-                <div className="flex justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <span>Next / previous</span>
-                  <kbd>j / k</kbd>
+                  <span className="flex gap-1">
+                    <Kbd>j</Kbd>
+                    <Kbd>k</Kbd>
+                  </span>
                 </div>
-                <div className="mt-1 flex justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <span>Choose an outcome</span>
-                  <kbd>1–4</kbd>
+                  <span className="flex gap-1">
+                    <Kbd>1</Kbd>–<Kbd>4</Kbd>
+                  </span>
                 </div>
-                <div className="mt-1 flex justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <span>Show these keys</span>
-                  <kbd>?</kbd>
+                  <Kbd>?</Kbd>
                 </div>
               </div>
             ) : null}
           </span>
         </div>
         {r.claim && !r.claim.mine ? (
-          <div className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-sm text-amber-950">
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {r.claim.name} opened this{' '}
-            {timeAgo(r.claim.at)}.
-          </div>
+          <Notice tone="warning" className="py-1.5">
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {r.claim.name} opened this{' '}
+              {timeAgo(r.claim.at)}.
+            </span>
+          </Notice>
         ) : null}
       </div>
 
@@ -576,7 +593,7 @@ function ReviewScreen() {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
         <div className="lg:sticky lg:top-16 lg:h-[calc(100vh-5rem)]">
           <div className="h-[70vh] lg:h-full">
             <Manuscript r={r} />
@@ -602,12 +619,10 @@ function ReviewScreen() {
               />
             </>
           ) : (
-            <section className="card p-4 text-sm">
-              <div className="flex items-center gap-2">
+            <Panel id="decided-h" title="Decision" className="text-sm">
+              <div className="flex flex-wrap items-center gap-2">
                 <StateBadge state={s.state as SubmissionState} />
-                {fromOsf ? (
-                  <span className="badge border-brand-200 bg-brand-50 text-brand-700">On OSF</span>
-                ) : null}
+                {fromOsf ? <Badge tone="brand">On OSF</Badge> : null}
                 <span className="text-ink-soft">
                   {decidedEvent
                     ? `by ${decidedEvent.actorName ?? (fromOsf ? 'an OSF moderator' : 'a moderator')}, ${formatDate(decidedEvent.createdAt, true)}`
@@ -617,28 +632,23 @@ function ReviewScreen() {
                 </span>
               </div>
               {decidedEvent?.publicMessage ? (
-                <div className="border-line bg-paper text-ink-soft mt-2 rounded-md border px-3 py-2 whitespace-pre-wrap">
-                  <div className="text-muted mb-1 text-xs font-medium">Sent to the authors</div>
+                <MessageBlock label="Sent to the authors">
                   {decidedEvent.publicMessage}
-                </div>
+                </MessageBlock>
               ) : null}
               {s.state === 'accepted' && s.preprintId ? (
                 <Link className="link mt-2 inline-block" to={`/preprint/${s.preprintId}`}>
                   View the published preprint
                 </Link>
               ) : null}
-            </section>
+            </Panel>
           )}
-          <section aria-labelledby="record-h" className="card space-y-4 p-4">
-            <h2
-              id="record-h"
-              className="text-muted font-sans text-sm font-semibold tracking-wide uppercase"
-            >
-              Record and discussion
-            </h2>
-            <Timeline events={r.events} />
-            {fromOsf ? null : <Discussion id={id} onPosted={() => void refetch()} />}
-          </section>
+          <Panel id="record-h" title="Record and discussion">
+            <div className="space-y-4">
+              <Timeline events={r.events} />
+              {fromOsf ? null : <Discussion id={id} onPosted={() => void refetch()} />}
+            </div>
+          </Panel>
           {fromOsf ? null : <Crossref id={id} />}
         </div>
       </div>
