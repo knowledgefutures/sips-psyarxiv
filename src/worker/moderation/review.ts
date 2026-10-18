@@ -12,6 +12,7 @@ import { db } from '../db'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 import { orcidRecord, type OrcidRecord } from './orcid'
+import { ACTOR_JOINS, ACTOR_NAME, osfHistory, osfPersonForOrcid, type OsfHistory } from './osf'
 import { versionDoi } from './publish'
 
 export const CLAIM_MINUTES = 30
@@ -55,6 +56,9 @@ export interface SubmissionRow {
   decided_by: string | null
   claimed_by: string | null
   claimed_at: string | null
+  /** `osf` — imported history, decided on OSF; read-only here. */
+  source: 'native' | 'osf'
+  osf_id: string | null
   created_at: string
   updated_at: string
 }
@@ -118,8 +122,8 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
       sub.license_id ?? '',
     ),
     env.DB.prepare(
-      `SELECT e.*, u.name AS actor_name, u.role AS actor_role FROM events e
-         LEFT JOIN users u ON u.id = e.actor_id
+      `SELECT e.*, ${ACTOR_NAME} AS actor_name, u.role AS actor_role FROM events e
+         ${ACTOR_JOINS}
          WHERE e.entity_type = 'submission' AND e.entity_id = ? ORDER BY e.created_at, e.rowid`,
     ).bind(id),
     env.DB.prepare(
@@ -129,12 +133,13 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     ).bind(id),
     env.DB.prepare(
       `SELECT state, count(*) AS n FROM submissions WHERE submitter_id = ? AND id != ?
-           AND state != 'draft' GROUP BY state`,
+           AND state != 'draft' AND source = 'native' GROUP BY state`,
     ).bind(sub.submitter_id, id),
     env.DB.prepare(
       `SELECT id, title, submitted_at AS submittedAt FROM submissions
-         WHERE submitter_id = ? AND id != ? AND state = 'pending' ORDER BY submitted_at`,
-    ).bind(sub.submitter_id, id),
+         WHERE submitter_id = ? AND id != ? AND state = 'pending' AND source = ?
+         ORDER BY submitted_at`,
+    ).bind(sub.submitter_id, id, sub.source),
     env.DB.prepare(
       `SELECT count(*) AS n FROM preprints WHERE submitter_id = ? AND state = 'withdrawn'`,
     ).bind(sub.submitter_id),
@@ -143,7 +148,10 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
       `SELECT id, name, languages FROM users WHERE role IN ('moderator', 'admin')
            AND status = 'active' AND languages != '[]'`,
     ),
-    env.DB.prepare(`SELECT id FROM submissions WHERE state = 'pending' ORDER BY submitted_at, id`),
+    env.DB.prepare(
+      `SELECT id FROM submissions WHERE state = 'pending' AND source = 'native'
+       ORDER BY submitted_at, id`,
+    ),
   ])
 
   const authorRows = authorsR!.results as {
@@ -179,17 +187,49 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     catalogPreprints: a.orcid ? (counts.get(a.orcid) ?? 0) : 0,
   }))
 
-  const submitter = submitterR!.results[0] as
+  let submitter = submitterR!.results[0] as
     | {
         id: string
         name: string
-        email: string
+        email: string | null
         orcid: string | null
         affiliation: string | null
         createdAt: string
         status: string
       }
     | undefined
+  // An OSF history submission's submitter is an OSF person, not an account here.
+  // OSF recorded the submitter for only some rejected versions; otherwise use the first author.
+  const osfSubmitterId =
+    sub.source === 'osf'
+      ? sub.submitter_id !== 'osf:unknown'
+        ? sub.submitter_id
+        : ((authorsR!.results[0] as { person_id?: string | null } | undefined)?.person_id ?? null)
+      : null
+  if (!submitter && osfSubmitterId) {
+    const p = await env.DB.prepare(
+      'SELECT id, name, orcid, affiliation, osf_created_at FROM people WHERE id = ?',
+    )
+      .bind(osfSubmitterId)
+      .first<{
+        id: string
+        name: string
+        orcid: string | null
+        affiliation: string | null
+        osf_created_at: string | null
+      }>()
+    if (p) {
+      submitter = {
+        id: p.id,
+        name: p.name,
+        email: null,
+        orcid: p.orcid,
+        affiliation: p.affiliation,
+        createdAt: p.osf_created_at ?? '',
+        status: 'active',
+      }
+    }
+  }
 
   // The submitter's ORCID record: theirs if they gave one on their profile, else the ORCID on
   // their own author entry.
@@ -197,6 +237,15 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     submitter?.orcid ?? authorRows.find((a) => a.user_id === sub.submitter_id)?.orcid ?? null
   let orcid: OrcidRecord | null = null
   if (submitterOrcid) orcid = await orcidRecord(d, submitterOrcid)
+
+  // Their PsyArXiv history on OSF: the submitter themself for imported history, else whoever
+  // OSF knows by the submitter's ORCID.
+  let osf: OsfHistory | null = null
+  if (osfSubmitterId) osf = await osfHistory(env, osfSubmitterId, 'osf-submitter')
+  else if (submitterOrcid) {
+    const personId = await osfPersonForOrcid(env, submitterOrcid)
+    if (personId) osf = await osfHistory(env, personId, 'orcid')
+  }
 
   // Versions: the published preprint and what changed.
   let version: null | {
@@ -271,6 +320,11 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     | undefined
 
   return {
+    source: sub.source,
+    /** OSF history whose submitter wasn't recorded: `submitter` is the first author. */
+    submitterInferred: sub.source === 'osf' && sub.submitter_id === 'osf:unknown',
+    /** For OSF history: the submission on OSF (needs moderator access there). */
+    osfUrl: sub.osf_id ? `https://osf.io/preprints/psyarxiv/${sub.osf_id}/` : null,
     submission: {
       id: sub.id,
       state: sub.state,
@@ -301,7 +355,14 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
           size: sub.file_size,
           mime: sub.file_mime,
         }
-      : null,
+      : sub.osf_id
+        ? {
+            url: `https://osf.io/preprints/psyarxiv/${sub.osf_id}/download`,
+            name: 'Manuscript on OSF',
+            size: null,
+            mime: null,
+          }
+        : null,
     license: license ?? null,
     authors,
     subjects: subjectsR!.results as {
@@ -321,6 +382,7 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
       priorWithdrawals: (withdrawnR!.results[0] as { n: number } | undefined)?.n ?? 0,
       otherPending: otherR!.results as { id: string; title: string; submittedAt: string | null }[],
       submitterBlocked: submitter?.status === 'blocked',
+      osf,
     },
     version,
     events,

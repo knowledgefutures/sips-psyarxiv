@@ -30,6 +30,7 @@ interface Detail {
     decidedByName: string | null
     requesterName: string | null
     requesterEmail: string | null
+    source: 'native' | 'osf'
   }
   preprint: {
     id: string
@@ -67,6 +68,7 @@ function WithdrawalScreen() {
       </div>
     )
   const { request: w, preprint: p } = data
+  const fromOsf = w.source === 'osf'
   const vars = {
     title: p?.title ?? '',
     authorName: w.requesterName ?? 'author',
@@ -121,6 +123,13 @@ function WithdrawalScreen() {
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Withdrawal requests
       </Link>
       <h1 className="mt-3 text-2xl">Withdrawal request</h1>
+      {fromOsf ? (
+        <p className="border-brand-200 bg-brand-50 text-brand-800 mt-2 rounded-md border border-dashed px-4 py-2 text-sm">
+          {w.state === 'pending'
+            ? 'Pending on OSF: OSF’s moderators decide it there until the move. Read-only here.'
+            : `Made and ${w.state} on OSF, imported for the record. Read-only.`}
+        </p>
+      ) : null}
       {done ? (
         <div
           role="status"
@@ -176,7 +185,8 @@ function WithdrawalScreen() {
             </blockquote>
             <p className="text-muted mt-2 text-xs">
               {w.requesterName ?? 'Unknown'} {w.requesterEmail ? `<${w.requesterEmail}>` : ''} ·{' '}
-              {timeAgo(w.createdAt)}. Kept on the record whatever the decision.
+              {fromOsf ? formatDate(w.createdAt) : timeAgo(w.createdAt)}. Kept on the record
+              whatever the decision.
             </p>
           </section>
 
@@ -185,7 +195,7 @@ function WithdrawalScreen() {
               Exchange
             </h2>
             <Timeline events={data.events} />
-            <div>
+            <div className={fromOsf ? 'hidden' : undefined}>
               <label htmlFor="reply" className="label">
                 Write to the requester
               </label>
@@ -209,7 +219,7 @@ function WithdrawalScreen() {
         </div>
 
         <aside className="space-y-4">
-          {w.state === 'pending' ? (
+          {w.state === 'pending' && !fromOsf ? (
             <section className="card p-4">
               <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
                 Decision

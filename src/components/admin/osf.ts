@@ -1,0 +1,86 @@
+/** Shapes and helpers for GET /api/admin/osf (src/worker/routes/admin.ts). */
+import { useQuery } from '@tanstack/react-query'
+
+import { apiGet } from '~/lib/api-client'
+
+export interface OsfMonth {
+  month: string
+  submitted: number
+  accepted: number
+  rejected: number
+  withdrawn: number
+  medianHoursToDecision: number | null
+  activeModerators: number
+  withdrawalRequests: { approved: number; declined: number; pending: number }
+}
+
+export interface OsfSummary {
+  importedAt: string
+  versions: number
+  works: number
+  catalog: number
+  publishedWorks: number
+  withdrawnWorks: number
+  publicVersions: number
+  historySubmissions: { rejected: number; pending: number }
+  people: number
+  peopleWithOrcid: number
+  peopleWithVerifiedOrcid: number
+  peopleWithAffiliation: number
+  reviewActions: number
+  withdrawalRequests: number
+  withdrawalRequestActions: number
+  linkedProjects: { scraped: number; public: number; private: number; deleted: number }
+  fileHistories: { scraped: number; of: number }
+  messageTemplatesFromHistory: number
+  recurringMessagesByKind: Record<string, number>
+  moderators: number
+}
+
+export interface OsfModerator {
+  id: string
+  name: string
+  group: string
+  registered: string | null
+  orcid: string | null
+  /** Role of an account here with the same name, if any. */
+  accountRole: string | null
+}
+
+export interface OsfImport {
+  importedAt: string | null
+  summary: OsfSummary | null
+  monthly: OsfMonth[]
+  moderators: OsfModerator[]
+  provider: Record<string, unknown> | null
+  versions: { imported: number; withFileHistory: number }
+}
+
+export function useOsfImport() {
+  return useQuery({
+    queryKey: ['admin-osf'],
+    queryFn: () => apiGet<OsfImport>('/api/admin/osf'),
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function median(xs: number[]): number | null {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]!
+}
+
+export function formatHours(h: number | null): string {
+  if (h == null) return '—'
+  return h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(1)} d`
+}
+
+/** The last `n` months' median time to decision (the median of the monthly medians). */
+export function recentMedianHours(monthly: OsfMonth[], n = 12): number | null {
+  return median(
+    monthly
+      .slice(-n)
+      .map((m) => m.medianHoursToDecision)
+      .filter((h): h is number => h != null),
+  )
+}

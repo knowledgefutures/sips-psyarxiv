@@ -163,6 +163,14 @@ export default function Messages() {
       title="Message set"
       subtitle="The canned messages moderators choose from with each decision. Keep the most-used first."
     >
+      <p className="card border-brand-200 bg-brand-50 text-brand-900 mb-6 border-dashed p-4 text-sm">
+        Messages marked <strong>From PsyArXiv’s OSF history</strong> are the ones moderators
+        actually sent on OSF, with how often. OSF had a single “reject”; it is split here as the
+        team asked: fixable problems (contact email, author mismatch, title page) are under{' '}
+        <strong>Request revisions</strong>, and final grounds (scope, integrity) under{' '}
+        <strong>Reject</strong>. The earlier hand-written defaults are retired where history has
+        real messages.
+      </p>
       {isLoading ? (
         <Loading />
       ) : error || !data ? (
@@ -172,7 +180,7 @@ export default function Messages() {
           {KINDS.map((k) => {
             const list = data.templates
               .filter((t) => t.kind === k.kind)
-              .sort((a, b) => a.position - b.position)
+              .sort((a, b) => Number(b.active) - Number(a.active) || a.position - b.position)
             return (
               <section key={k.kind} aria-labelledby={`kind-${k.kind}`}>
                 <div className="mb-2 flex items-end justify-between gap-3">
@@ -240,7 +248,15 @@ export default function Messages() {
                               {!t.active ? (
                                 <span className="badge border-line text-muted">retired</span>
                               ) : null}
-                              <span className="text-muted text-xs">used {t.usageCount}×</span>
+                              {t.id.startsWith('osf-tpl-') ? (
+                                <span className="badge border-brand-200 bg-brand-50 text-brand-700">
+                                  From PsyArXiv’s OSF history
+                                </span>
+                              ) : null}
+                              <span className="text-muted text-xs">
+                                used {t.usageCount.toLocaleString('en')}×
+                                {t.id.startsWith('osf-tpl-') ? ' on OSF' : ''}
+                              </span>
                             </div>
                             {t.publicReason ? (
                               <div className="text-ink-soft text-xs">

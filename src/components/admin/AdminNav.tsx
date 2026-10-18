@@ -12,6 +12,7 @@ const LINKS = [
   { to: '/admin/subjects', label: 'Subjects' },
   { to: '/admin/email', label: 'Email log' },
   { to: '/admin/data', label: 'Data' },
+  { to: '/admin/osf', label: 'OSF import' },
 ]
 
 export function AdminFrame({

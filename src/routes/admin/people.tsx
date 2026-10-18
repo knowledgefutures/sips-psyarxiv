@@ -5,6 +5,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 
 import { AdminFrame } from '~/components/admin/AdminNav'
 import { LANGUAGES, languageName } from '~/components/moderation/languages'
@@ -93,8 +94,14 @@ export default function People() {
     queryFn: () =>
       apiGet<{ users: User[] }>(`/api/admin/users?q=${encodeURIComponent(q)}&role=${role}`),
   })
+  // Arriving from Admin → OSF import's roster: the name is known, the email isn't (OSF doesn't
+  // expose emails).
+  const [params] = useSearchParams()
+  const [name, setName] = useState(params.get('name') ?? '')
   const [email, setEmail] = useState('')
-  const [newRole, setNewRole] = useState<Role>('moderator')
+  const [newRole, setNewRole] = useState<Role>(
+    params.get('role') === 'admin' ? 'admin' : 'moderator',
+  )
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-users'] })
@@ -115,6 +122,7 @@ export default function People() {
       const res = await apiPost<{ created?: boolean; updated?: boolean }>('/api/admin/users', {
         email,
         role: newRole,
+        ...(name.trim() ? { name: name.trim() } : {}),
       })
       setMsg({
         ok: true,
@@ -123,6 +131,7 @@ export default function People() {
           : `${email} is now ${ROLE_LABELS[newRole].toLowerCase()}.`,
       })
       setEmail('')
+      setName('')
       refresh()
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
@@ -134,10 +143,29 @@ export default function People() {
       title="People"
       subtitle="Who can moderate and administer PsyArXiv. Everyone else can read and submit."
     >
+      {params.get('name') ? (
+        <p className="border-brand-200 bg-brand-50 text-brand-900 mb-3 rounded-md border border-dashed px-4 py-2 text-sm">
+          Adding <strong>{params.get('name')}</strong> from the OSF moderator roster. OSF doesn’t
+          share email addresses, so enter the one they’ll sign in with.
+        </p>
+      ) : null}
       <form
         onSubmit={add}
-        className="card mb-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+        className="card mb-6 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end"
       >
+        <div>
+          <label htmlFor="add-name" className="label">
+            Name <span className="text-muted font-normal">(optional)</span>
+          </label>
+          <input
+            id="add-name"
+            className="input"
+            placeholder="Until they sign in"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <p className="hint">Their KF name replaces it at first sign-in.</p>
+        </div>
         <div>
           <label htmlFor="add-email" className="label">
             Add someone by email
@@ -146,6 +174,7 @@ export default function People() {
             id="add-email"
             type="email"
             required
+            autoFocus={!!params.get('name')}
             className="input"
             placeholder="name@university.edu"
             value={email}

@@ -356,10 +356,10 @@ export const adminRoutes = new Hono<AppEnv>()
     const [queue, flow, kinds, median, mods, recent] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT
-           (SELECT count(*) FROM submissions WHERE state = 'pending') AS pending,
-           (SELECT min(submitted_at) FROM submissions WHERE state = 'pending') AS oldestPending,
-           (SELECT count(*) FROM submissions WHERE state = 'revisions_requested') AS withAuthors,
-           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending') AS withdrawalsPending,
+           (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
+           (SELECT min(submitted_at) FROM submissions WHERE state = 'pending' AND source = 'native') AS oldestPending,
+           (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
+           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawalsPending,
            (SELECT count(*) FROM users WHERE role IN ('moderator','admin') AND status = 'active') AS moderators,
            (SELECT count(*) FROM users) AS accounts`,
       ),
@@ -369,7 +369,7 @@ export const adminRoutes = new Hono<AppEnv>()
            sum(submitted_at >= datetime('now','-30 days')) AS submitted30,
            sum(decided_at >= datetime('now','-7 days')) AS decided7,
            sum(decided_at >= datetime('now','-30 days')) AS decided30
-         FROM submissions WHERE state != 'draft'`,
+         FROM submissions WHERE state != 'draft' AND source = 'native'`,
       ),
       c.env.DB.prepare(
         `SELECT kind, count(*) AS n FROM events WHERE entity_type = 'submission'
@@ -392,7 +392,8 @@ export const adminRoutes = new Hono<AppEnv>()
       ),
       c.env.DB.prepare(
         `SELECT date(submitted_at) AS day, count(*) AS n FROM submissions
-         WHERE submitted_at >= datetime('now','-30 days') GROUP BY day ORDER BY day`,
+         WHERE submitted_at >= datetime('now','-30 days') AND source = 'native'
+         GROUP BY day ORDER BY day`,
       ),
     ])
     const hours = (median!.results as { hours: number }[]).map((r) => r.hours)
@@ -406,5 +407,55 @@ export const adminRoutes = new Hono<AppEnv>()
       medianHoursToDecision: mid,
       activeModerators: mods!.results,
       submissionsByDay: recent!.results,
+    })
+  })
+
+  /**
+   * The OSF import (tools/osf/build.mjs): its summary, the monthly moderation statistics
+   * computed from OSF's review history, the moderator roster, and the provider's settings.
+   * Roster entries say whether that moderator already has an account here (by name, since OSF
+   * doesn't expose emails).
+   */
+  .get('/osf', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      'SELECT key, value, updated_at AS updatedAt FROM osf_records',
+    ).all<{ key: string; value: string; updatedAt: string }>()
+    const records: Record<string, unknown> = {}
+    let importedAt = ''
+    for (const r of results) {
+      try {
+        records[r.key] = JSON.parse(r.value)
+      } catch {
+        records[r.key] = null
+      }
+      if (r.updatedAt > importedAt) importedAt = r.updatedAt
+    }
+    const roster = (records['moderators'] as { name: string }[] | undefined) ?? []
+    const names = roster.map((m) => m.name.trim().toLowerCase())
+    const existing = names.length
+      ? (
+          await c.env.DB.prepare(
+            `SELECT lower(trim(name)) AS name, role FROM users
+             WHERE lower(trim(name)) IN (SELECT value FROM json_each(?))`,
+          )
+            .bind(JSON.stringify(names))
+            .all<{ name: string; role: string }>()
+        ).results
+      : []
+    const roleByName = new Map(existing.map((e) => [e.name, e.role]))
+    const live = await c.env.DB.prepare(
+      `SELECT count(*) AS n, sum(file_revisions IS NOT NULL) AS withRevisions
+       FROM preprint_versions WHERE osf_id IS NOT NULL`,
+    ).first<{ n: number; withRevisions: number | null }>()
+    return c.json({
+      importedAt: importedAt || null,
+      summary: records['import_summary'] ?? null,
+      monthly: records['moderation_stats'] ?? [],
+      moderators: roster.map((m) => ({
+        ...m,
+        accountRole: roleByName.get(m.name.trim().toLowerCase()) ?? null,
+      })),
+      provider: records['provider'] ?? null,
+      versions: { imported: live?.n ?? 0, withFileHistory: live?.withRevisions ?? 0 },
     })
   })

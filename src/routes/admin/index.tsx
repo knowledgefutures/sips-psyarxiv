@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { AdminFrame, Stat } from '~/components/admin/AdminNav'
+import { formatHours, recentMedianHours, useOsfImport } from '~/components/admin/osf'
 import { ErrorNote, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
@@ -39,6 +40,50 @@ function hours(h: number | null): string {
   return h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(1)} d`
 }
 
+/** Headline numbers from the OSF import, linking to its page. */
+function OsfCard() {
+  const { data } = useOsfImport()
+  const s = data?.summary
+  if (!s) return null
+  const first = data.monthly[0]?.month
+  return (
+    <section className="card border-brand-200 bg-brand-50/40 border-dashed p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg">PsyArXiv on OSF</h2>
+        <Link className="link text-sm" to="/admin/osf">
+          The OSF import
+        </Link>
+      </div>
+      <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <dt className="text-muted text-xs">
+            Review actions{first ? ` since ${first.slice(0, 4)}` : ''}
+          </dt>
+          <dd className="text-ink font-serif text-2xl tabular-nums">
+            {s.reviewActions.toLocaleString('en')}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-xs">Withdrawal requests</dt>
+          <dd className="text-ink font-serif text-2xl tabular-nums">
+            {s.withdrawalRequests.toLocaleString('en')}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-xs">Median time to decision, last 12 months</dt>
+          <dd className="text-ink font-serif text-2xl tabular-nums">
+            {formatHours(recentMedianHours(data.monthly))}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-xs">Moderators on OSF</dt>
+          <dd className="text-ink font-serif text-2xl tabular-nums">{s.moderators}</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
 export default function AdminHome() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-stats'],
@@ -56,6 +101,7 @@ export default function AdminHome() {
         <ErrorNote error={error ?? 'No data'} />
       ) : (
         <div className="space-y-6">
+          <OsfCard />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Stat
               label="In the queue"

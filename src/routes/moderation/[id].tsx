@@ -57,6 +57,19 @@ function Manuscript({ r }: { r: Review }) {
       </div>
     )
   }
+  // OSF history: the file is on OSF behind its moderator sign-in, so it can't be embedded.
+  if (/^https?:/.test(r.file.url)) {
+    return (
+      <div className="card text-ink-soft flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm">
+        <FileText className="text-muted h-8 w-8" aria-hidden="true" />
+        <p>This manuscript is on OSF. Files move over with the migration.</p>
+        <a className="btn btn-secondary btn-sm" href={r.file.url} target="_blank" rel="noreferrer">
+          Open on OSF <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+        <p className="text-muted text-xs">Needs your OSF moderator sign-in.</p>
+      </div>
+    )
+  }
   const pdf = r.file.mime === 'application/pdf' || r.file.name?.toLowerCase().endsWith('.pdf')
   return (
     <div className="card flex h-full flex-col overflow-hidden">
@@ -344,7 +357,7 @@ function ReviewScreen() {
 
   // Soft lock (M10): say we have it open, let go on leaving.
   useEffect(() => {
-    if (!r || r.submission.state !== 'pending') return
+    if (!r || r.submission.state !== 'pending' || r.source === 'osf') return
     void apiPost(`/api/moderation/submissions/${id}/claim`).catch(() => {})
     return () => {
       void fetch(`/api/moderation/submissions/${id}/release`, {
@@ -376,7 +389,11 @@ function ReviewScreen() {
       if (e.key === 'j') go(r.queue.nextId)
       else if (e.key === 'k') go(r.queue.prevId)
       else if (e.key === '?') setShowKeys((s) => !s)
-      else if (r.submission.state === 'pending' && ['1', '2', '3', '4'].includes(e.key)) {
+      else if (
+        r.source !== 'osf' &&
+        r.submission.state === 'pending' &&
+        ['1', '2', '3', '4'].includes(e.key)
+      ) {
         const a = MODERATOR_DECISIONS[Number(e.key) - 1]!
         setDraft((prev) => ({
           action: a,
@@ -408,7 +425,8 @@ function ReviewScreen() {
       ? `${window.location.origin}/preprint/${s.preprintId}`
       : '[link to the preprint]',
   }
-  const pending = s.state === 'pending'
+  const fromOsf = r.source === 'osf'
+  const pending = s.state === 'pending' && !fromOsf
 
   const send = async () => {
     if (!draft.action) return
@@ -455,7 +473,32 @@ function ReviewScreen() {
         </div>
       ) : null}
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      {fromOsf ? (
+        <div className="border-brand-200 bg-brand-50 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed px-4 py-2 text-sm">
+          <span className="text-brand-800">
+            <Link to="/moderation/history" className="link mr-2 inline-flex items-center gap-1">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> OSF history
+            </Link>
+            {s.state === 'pending'
+              ? 'Pending on OSF. OSF’s moderators decide it there until the move; read-only here.'
+              : 'Decided on OSF, imported for the record. Read-only.'}
+          </span>
+          {r.osfUrl ? (
+            <a
+              className="link inline-flex items-center gap-1"
+              href={r.osfUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open on OSF <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        className={`mb-3 flex-wrap items-center justify-between gap-3 ${fromOsf ? 'hidden' : 'flex'}`}
+      >
         <div className="flex items-center gap-3 text-sm">
           <Link
             to="/moderation"
@@ -527,9 +570,11 @@ function ReviewScreen() {
         ) : null}
       </div>
 
-      <div className="mb-3">
-        <FlagsBar r={r} onChange={() => void refetch()} />
-      </div>
+      {fromOsf ? null : (
+        <div className="mb-3">
+          <FlagsBar r={r} onChange={() => void refetch()} />
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
         <div className="lg:sticky lg:top-16 lg:h-[calc(100vh-5rem)]">
@@ -560,12 +605,23 @@ function ReviewScreen() {
             <section className="card p-4 text-sm">
               <div className="flex items-center gap-2">
                 <StateBadge state={s.state as SubmissionState} />
+                {fromOsf ? (
+                  <span className="badge border-brand-200 bg-brand-50 text-brand-700">On OSF</span>
+                ) : null}
                 <span className="text-ink-soft">
                   {decidedEvent
-                    ? `by ${decidedEvent.actorName ?? 'a moderator'}, ${formatDate(decidedEvent.createdAt, true)}`
-                    : ''}
+                    ? `by ${decidedEvent.actorName ?? (fromOsf ? 'an OSF moderator' : 'a moderator')}, ${formatDate(decidedEvent.createdAt, true)}`
+                    : fromOsf && s.decidedAt
+                      ? formatDate(s.decidedAt, true)
+                      : ''}
                 </span>
               </div>
+              {decidedEvent?.publicMessage ? (
+                <div className="border-line bg-paper text-ink-soft mt-2 rounded-md border px-3 py-2 whitespace-pre-wrap">
+                  <div className="text-muted mb-1 text-xs font-medium">Sent to the authors</div>
+                  {decidedEvent.publicMessage}
+                </div>
+              ) : null}
               {s.state === 'accepted' && s.preprintId ? (
                 <Link className="link mt-2 inline-block" to={`/preprint/${s.preprintId}`}>
                   View the published preprint
@@ -581,9 +637,9 @@ function ReviewScreen() {
               Record and discussion
             </h2>
             <Timeline events={r.events} />
-            <Discussion id={id} onPosted={() => void refetch()} />
+            {fromOsf ? null : <Discussion id={id} onPosted={() => void refetch()} />}
           </section>
-          <Crossref id={id} />
+          {fromOsf ? null : <Crossref id={id} />}
         </div>
       </div>
     </div>

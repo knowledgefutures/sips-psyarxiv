@@ -20,8 +20,14 @@ import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
 import { crossrefXml } from '../moderation/crossref'
+import { ACTOR_JOINS, ACTOR_NAME, OSF_SUBMITTER, osfHistory } from '../moderation/osf'
 import { publishSubmission, versionDoi } from '../moderation/publish'
-import { claimIsLive, loadSubmission, reviewPayload } from '../moderation/review'
+import {
+  claimIsLive,
+  loadSubmission,
+  reviewPayload,
+  type SubmissionRow,
+} from '../moderation/review'
 import { notifyAuthors, notifyOne } from '../notify'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -75,6 +81,16 @@ const Withdraw = z.object({
 
 const nonEmpty = (s: string | undefined) => (s && s.length ? s : null)
 
+/**
+ * Imported OSF history is read-only here: OSF's moderators decide those submissions until
+ * cutover, so nothing in this site's queue may act on them.
+ */
+function requireNative(sub: Pick<SubmissionRow, 'source'>) {
+  if (sub.source === 'osf') {
+    throw new HttpError(409, 'This submission is on OSF and is decided there until the move')
+  }
+}
+
 async function bumpTemplate(c: AppContext, templateId: string | undefined) {
   if (!templateId) return
   await c.env.DB.prepare('UPDATE message_templates SET usage_count = usage_count + 1 WHERE id = ?')
@@ -86,7 +102,8 @@ async function bumpTemplate(c: AppContext, templateId: string | undefined) {
 async function nextPending(c: AppContext, exceptId: string | null): Promise<string | null> {
   const me = c.get('user').id
   const { results } = await c.env.DB.prepare(
-    `SELECT id, claimed_by, claimed_at FROM submissions WHERE state = 'pending' AND id != ?
+    `SELECT id, claimed_by, claimed_at FROM submissions
+     WHERE state = 'pending' AND source = 'native' AND id != ?
      ORDER BY submitted_at, id LIMIT 25`,
   )
     .bind(exceptId ?? '')
@@ -113,6 +130,7 @@ async function decide(
 ) {
   const user = c.get('user')
   const sub = await loadSubmission(c.env, id)
+  requireNative(sub)
   if (!canTake(action, sub.state as schema.SubmissionState)) {
     throw new HttpError(
       409,
@@ -217,15 +235,15 @@ export const moderationRoutes = new Hono<AppEnv>()
   /** Header counts for the moderation area. */
   .get('/summary', async (c) => {
     const row = await c.env.DB.prepare(
-      `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending') AS pending,
-              (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending') AS withdrawals`,
+      `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
+              (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals`,
     ).first<{ pending: number; withdrawals: number }>()
     return c.json(row ?? { pending: 0, withdrawals: 0 })
   })
 
   .get('/queue', async (c) => {
     const q = (k: string) => c.req.query(k)?.trim() || undefined
-    const where = ["s.state = 'pending'"]
+    const where = ["s.state = 'pending'", "s.source = 'native'"]
     const binds: unknown[] = []
     const flag = q('flag')
     if (flag) {
@@ -285,7 +303,7 @@ export const moderationRoutes = new Hono<AppEnv>()
            (SELECT json_group_array(name) FROM (SELECT name FROM submission_authors a
               WHERE a.submission_id = s.id ORDER BY position LIMIT 5)) AS authorNames,
            (SELECT count(*) FROM submissions o WHERE o.submitter_id = s.submitter_id
-              AND o.state = 'pending' AND o.id != s.id) AS otherPending,
+              AND o.state = 'pending' AND o.source = 'native' AND o.id != s.id) AS otherPending,
            (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'value', f.value))
               FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL) AS flags
          FROM submissions s
@@ -295,16 +313,17 @@ export const moderationRoutes = new Hono<AppEnv>()
       ).bind(...binds),
       c.env.DB.prepare(
         `SELECT
-           (SELECT count(*) FROM submissions WHERE state = 'pending') AS all_,
-           (SELECT count(*) FROM submissions WHERE state = 'pending' AND preprint_id IS NOT NULL) AS versions,
-           (SELECT count(*) FROM submissions WHERE state = 'pending' AND language != 'en') AS nonEnglish,
-           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending') AS withdrawals`,
+           (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS all_,
+           (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native' AND preprint_id IS NOT NULL) AS versions,
+           (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native' AND language != 'en') AS nonEnglish,
+           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
+           (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory`,
       ),
     ])
     const flagCounts = await c.env.DB.prepare(
       `SELECT f.kind, count(DISTINCT f.submission_id) AS n FROM submission_flags f
        JOIN submissions s ON s.id = f.submission_id
-       WHERE s.state = 'pending' AND f.resolved_at IS NULL GROUP BY f.kind`,
+       WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL GROUP BY f.kind`,
     ).all<{ kind: string; n: number }>()
     const cnt = counts!.results[0] as Record<string, number>
     return c.json({
@@ -321,6 +340,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         versions: cnt['versions'] ?? 0,
         nonEnglish: cnt['nonEnglish'] ?? 0,
         withdrawals: cnt['withdrawals'] ?? 0,
+        osfHistory: cnt['osfHistory'] ?? 0,
         flags: Object.fromEntries(flagCounts.results.map((f) => [f.kind, f.n])),
       },
     })
@@ -367,7 +387,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   .post('/submissions/:id/flags', async (c) => {
     const body = await readBody(c, Flag)
     const id = c.req.param('id')
-    await loadSubmission(c.env, id)
+    requireNative(await loadSubmission(c.env, id))
     if (body.kind === 'language' && !body.value) throw new HttpError(422, 'Choose the language')
     const d = db(c)
     const [flag] = await d
@@ -415,7 +435,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   .post('/submissions/:id/comments', async (c) => {
     const { body } = await readBody(c, z.object({ body: z.string().trim().min(1).max(5000) }))
     const id = c.req.param('id')
-    await loadSubmission(c.env, id)
+    requireNative(await loadSubmission(c.env, id))
     await logEvent(db(c), {
       entityType: 'submission',
       entityId: id,
@@ -429,6 +449,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   .post('/submissions/:id/claim', async (c) => {
     const id = c.req.param('id')
     const sub = await loadSubmission(c.env, id)
+    if (sub.source === 'osf') return c.json({ claimed: false })
     const me = c.get('user').id
     // Advisory: opening a claimed item tells you who has it, and only takes it over once
     // their claim has gone stale.
@@ -504,35 +525,136 @@ export const moderationRoutes = new Hono<AppEnv>()
     const { results } = await c.env.DB.prepare(
       `SELECT id, kind, title, public_reason AS publicReason, body, usage_count AS usageCount
        FROM message_templates WHERE active = 1 ${kind ? 'AND kind = ?' : ''}
-       ORDER BY kind, position, title`,
+       ORDER BY kind, position, usage_count DESC, title`,
     )
       .bind(...(kind ? [kind] : []))
       .all()
     return c.json({ templates: results })
   })
 
+  /**
+   * OSF's moderation history: rejected (and still-pending) submissions from the import, with the
+   * moderator's message. Read-only; the detail is `/submissions/:id`.
+   */
+  .get('/history', async (c) => {
+    const where = ["s.source = 'osf'"]
+    const binds: unknown[] = []
+    const state = c.req.query('state')
+    if (state === 'rejected' || state === 'pending') {
+      where.push('s.state = ?')
+      binds.push(state)
+    }
+    const text = c.req.query('q')?.trim()
+    if (text) {
+      where.push(
+        `(s.title LIKE ? OR pe.name LIKE ? OR EXISTS (SELECT 1 FROM submission_authors a
+           WHERE a.submission_id = s.id AND a.name LIKE ?))`,
+      )
+      binds.push(`%${text}%`, `%${text}%`, `%${text}%`)
+    }
+    const year = Number(c.req.query('year'))
+    if (Number.isInteger(year) && year > 2000) {
+      where.push('s.submitted_at >= ? AND s.submitted_at < ?')
+      binds.push(`${year}-01-01`, `${year + 1}-01-01`)
+    }
+    const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1)
+    const perPage = 50
+    const from = `FROM submissions s LEFT JOIN people pe ON pe.id = ${OSF_SUBMITTER}
+      WHERE ${where.join(' AND ')}`
+    const [rows, total, counts] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT s.id, s.title, s.state, s.version, s.preprint_id AS preprintId,
+           s.submitted_at AS submittedAt, s.decided_at AS decidedAt, pe.id AS submitterId,
+           pe.name AS submitterName, pe.osf_created_at AS submitterSince,
+           s.submitter_id = 'osf:unknown' AS submitterInferred,
+           (SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) AS authorCount,
+           (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
+              AND e.entity_id = s.id AND e.kind = 'osf_reject' ORDER BY e.created_at DESC LIMIT 1) AS message,
+           (SELECT count(*) FROM submissions o WHERE o.source = 'osf' AND o.state = 'rejected'
+              AND (o.submitter_id = pe.id OR EXISTS (SELECT 1 FROM submission_authors oa
+                WHERE oa.submission_id = o.id AND oa.person_id = pe.id))) AS submitterRejections
+         ${from} ORDER BY coalesce(s.decided_at, s.submitted_at) DESC LIMIT ? OFFSET ?`,
+      ).bind(...binds, perPage, (page - 1) * perPage),
+      c.env.DB.prepare(`SELECT count(*) AS n ${from}`).bind(...binds),
+      c.env.DB.prepare(
+        `SELECT state, count(*) AS n FROM submissions WHERE source = 'osf' GROUP BY state`,
+      ),
+    ])
+    return c.json({
+      results: rows!.results,
+      total: (total!.results[0] as { n: number } | undefined)?.n ?? 0,
+      page,
+      perPage,
+      counts: Object.fromEntries(
+        (counts!.results as { state: string; n: number }[]).map((r) => [r.state, r.n]),
+      ),
+    })
+  })
+
   // --- Withdrawals -------------------------------------------------------
 
+  /**
+   * Withdrawal requests. `source=native` (default): requests made here, pending first.
+   * `source=osf`: OSF's history, newest first, filterable by outcome and text, paged — each with
+   * the author's reason and the moderator's message on a decline.
+   */
   .get('/withdrawals', async (c) => {
-    const { results } = await c.env.DB.prepare(
-      `SELECT w.id, w.preprint_id AS preprintId, w.reason, w.state, w.created_at AS createdAt,
-         w.decided_at AS decidedAt, p.title, p.state AS preprintState, u.name AS requesterName,
-         du.name AS decidedByName
-       FROM withdrawal_requests w
+    const source = c.req.query('source') === 'osf' ? 'osf' : 'native'
+    const where = ['w.source = ?']
+    const binds: unknown[] = [source]
+    const state = c.req.query('state')
+    if (state && ['pending', 'approved', 'declined'].includes(state)) {
+      where.push('w.state = ?')
+      binds.push(state)
+    }
+    const text = c.req.query('q')?.trim()
+    if (text) {
+      where.push('(p.title LIKE ? OR w.reason LIKE ? OR coalesce(u.name, pe.name) LIKE ?)')
+      binds.push(`%${text}%`, `%${text}%`, `%${text}%`)
+    }
+    const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1)
+    const perPage = 50
+    const from = `FROM withdrawal_requests w
        LEFT JOIN preprints p ON p.id = w.preprint_id
        LEFT JOIN users u ON u.id = w.requester_id
+       LEFT JOIN people pe ON pe.id = w.requester_id
        LEFT JOIN users du ON du.id = w.decided_by
-       ORDER BY (w.state = 'pending') DESC, w.created_at DESC LIMIT 200`,
-    ).all()
-    return c.json({ results })
+       LEFT JOIN people dpe ON dpe.id = w.decided_by
+       WHERE ${where.join(' AND ')}`
+    const [rows, total] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT w.id, w.preprint_id AS preprintId, w.reason, w.state, w.source,
+           w.created_at AS createdAt, w.decided_at AS decidedAt, p.title, p.state AS preprintState,
+           coalesce(u.name, pe.name) AS requesterName, coalesce(du.name, dpe.name) AS decidedByName,
+           (SELECT e.public_message FROM events e WHERE e.entity_type = 'withdrawal'
+              AND e.entity_id = w.id AND e.kind = 'declined' ORDER BY e.created_at DESC LIMIT 1) AS declineMessage
+         ${from}
+         ORDER BY ${source === 'native' ? "(w.state = 'pending') DESC, " : ''}w.created_at DESC
+         LIMIT ? OFFSET ?`,
+      ).bind(...binds, perPage, (page - 1) * perPage),
+      c.env.DB.prepare(`SELECT count(*) AS n ${from}`).bind(...binds),
+    ])
+    const counts = await c.env.DB.prepare(
+      `SELECT source, state, count(*) AS n FROM withdrawal_requests GROUP BY source, state`,
+    ).all<{ source: string; state: string; n: number }>()
+    return c.json({
+      results: rows!.results,
+      total: (total!.results[0] as { n: number } | undefined)?.n ?? 0,
+      page,
+      perPage,
+      counts: counts.results,
+    })
   })
 
   .get('/withdrawals/:id', async (c) => {
     const id = c.req.param('id')
     const w = await c.env.DB.prepare(
-      `SELECT w.*, u.name AS requester_name, u.email AS requester_email, du.name AS decided_by_name
+      `SELECT w.*, coalesce(u.name, pe.name) AS requester_name, u.email AS requester_email,
+         coalesce(du.name, dpe.name) AS decided_by_name
        FROM withdrawal_requests w LEFT JOIN users u ON u.id = w.requester_id
-       LEFT JOIN users du ON du.id = w.decided_by WHERE w.id = ?`,
+       LEFT JOIN people pe ON pe.id = w.requester_id
+       LEFT JOIN users du ON du.id = w.decided_by
+       LEFT JOIN people dpe ON dpe.id = w.decided_by WHERE w.id = ?`,
     )
       .bind(id)
       .first<Record<string, string | null>>()
@@ -541,8 +663,8 @@ export const moderationRoutes = new Hono<AppEnv>()
     const { results: events } = await c.env.DB.prepare(
       `SELECT e.id, e.kind, e.public_message AS publicMessage, e.private_note AS privateNote,
          e.from_state AS fromState, e.to_state AS toState, e.data, e.created_at AS createdAt,
-         u.name AS actorName, e.actor_id AS actorId
-       FROM events e LEFT JOIN users u ON u.id = e.actor_id
+         ${ACTOR_NAME} AS actorName, e.actor_id AS actorId
+       FROM events e ${ACTOR_JOINS}
        WHERE e.entity_type = 'withdrawal' AND e.entity_id = ? ORDER BY e.created_at, e.rowid`,
     )
       .bind(id)
@@ -559,6 +681,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         requesterId: w['requester_id'],
         requesterName: w['requester_name'],
         requesterEmail: w['requester_email'],
+        source: w['source'],
       },
       preprint,
       events,
@@ -579,10 +702,12 @@ export const moderationRoutes = new Hono<AppEnv>()
         id: string
         preprint_id: string
         state: string
+        source: string
         requester_email: string | null
         title: string
       }>()
     if (!w) throw new HttpError(404, 'No such withdrawal request')
+    if (w.source === 'osf') throw new HttpError(409, 'This request is on OSF and is decided there')
     if (w.state !== 'pending') throw new HttpError(409, 'This request has already been decided')
     if (body.action === 'approve' && !body.publicReason) {
       throw new HttpError(422, 'Give the public reason shown on the tombstone')
@@ -645,13 +770,21 @@ export const moderationRoutes = new Hono<AppEnv>()
     const { message } = await readBody(c, z.object({ message: z.string().trim().min(1).max(5000) }))
     const id = c.req.param('id')
     const w = await c.env.DB.prepare(
-      `SELECT w.id, w.preprint_id, u.email AS requester_email, p.title FROM withdrawal_requests w
+      `SELECT w.id, w.preprint_id, w.source, u.email AS requester_email, p.title
+       FROM withdrawal_requests w
        LEFT JOIN users u ON u.id = w.requester_id LEFT JOIN preprints p ON p.id = w.preprint_id
        WHERE w.id = ?`,
     )
       .bind(id)
-      .first<{ id: string; preprint_id: string; requester_email: string | null; title: string }>()
+      .first<{
+        id: string
+        preprint_id: string
+        source: string
+        requester_email: string | null
+        title: string
+      }>()
     if (!w) throw new HttpError(404, 'No such withdrawal request')
+    if (w.source === 'osf') throw new HttpError(409, 'This request is on OSF; reply there')
     const d = db(c)
     await logEvent(d, {
       entityType: 'withdrawal',
@@ -696,29 +829,41 @@ export const moderationRoutes = new Hono<AppEnv>()
     const id = c.req.param('id')
     const preprint = await getPreprint(c.env, id)
     if (!preprint) throw new HttpError(404, 'No such preprint')
-    const [events, requests, subs] = await c.env.DB.batch([
+    const [events, requests, subs, meta] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT e.id, e.kind, e.public_message AS publicMessage, e.private_note AS privateNote,
            e.from_state AS fromState, e.to_state AS toState, e.data, e.created_at AS createdAt,
-           u.name AS actorName
-         FROM events e LEFT JOIN users u ON u.id = e.actor_id
+           ${ACTOR_NAME} AS actorName, e.actor_id AS actorId
+         FROM events e ${ACTOR_JOINS}
          WHERE e.entity_type = 'preprint' AND e.entity_id = ? ORDER BY e.created_at, e.rowid`,
       ).bind(id),
       c.env.DB.prepare(
-        `SELECT w.id, w.state, w.reason, w.created_at AS createdAt, u.name AS requesterName
+        `SELECT w.id, w.state, w.reason, w.source, w.created_at AS createdAt,
+           w.decided_at AS decidedAt, coalesce(u.name, pe.name) AS requesterName,
+           (SELECT e.public_message FROM events e WHERE e.entity_type = 'withdrawal'
+              AND e.entity_id = w.id AND e.kind = 'declined' ORDER BY e.created_at DESC LIMIT 1) AS declineMessage
          FROM withdrawal_requests w LEFT JOIN users u ON u.id = w.requester_id
+         LEFT JOIN people pe ON pe.id = w.requester_id
          WHERE w.preprint_id = ? ORDER BY w.created_at DESC`,
       ).bind(id),
       c.env.DB.prepare(
-        `SELECT id, state, version, title, submitted_at AS submittedAt, decided_at AS decidedAt
-         FROM submissions WHERE preprint_id = ? AND state != 'draft' ORDER BY created_at DESC`,
+        `SELECT s.id, s.state, s.version, s.title, s.source, s.submitted_at AS submittedAt,
+           s.decided_at AS decidedAt,
+           (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
+              AND e.entity_id = s.id AND e.kind IN ('osf_reject', 'reject', 'decline', 'request_revisions')
+              ORDER BY e.created_at DESC LIMIT 1) AS decisionMessage
+         FROM submissions s WHERE s.preprint_id = ? AND s.state != 'draft' ORDER BY s.created_at DESC`,
       ).bind(id),
+      c.env.DB.prepare('SELECT osf_submitter_id FROM preprints WHERE id = ?').bind(id),
     ])
+    const osfSubmitter = (meta!.results[0] as { osf_submitter_id: string | null } | undefined)
+      ?.osf_submitter_id
     return c.json({
       preprint,
       events: events!.results,
       withdrawalRequests: requests!.results,
       submissions: subs!.results,
+      osfSubmitter: osfSubmitter ? await osfHistory(c.env, osfSubmitter, 'osf-submitter') : null,
     })
   })
 

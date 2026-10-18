@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 
 import { formatDate, timeAgo } from '~/components/ui'
 
+import { OsfHistoryCard } from './OsfHistoryCard'
 import type { Review } from './types'
 
 function Signal({
@@ -49,6 +50,7 @@ export function TrustPanel({ r }: { r: Review }) {
   const history = Object.entries(t.history)
   const orcid = t.orcid
   const catalogHits = r.authors.filter((a) => a.catalogPreprints > 0)
+  const fromOsf = r.source === 'osf'
 
   return (
     <section aria-labelledby="trust-h" className="card p-4">
@@ -67,10 +69,13 @@ export function TrustPanel({ r }: { r: Review }) {
         >
           {t.accountCreatedAt ? (
             <>
-              account created here {timeAgo(t.accountCreatedAt)} ({formatDate(t.accountCreatedAt)}).
-              <span className="text-muted block text-xs">
-                OSF account ages arrive with the full OSF import.
-              </span>
+              account created {fromOsf ? 'on OSF' : 'here'} {timeAgo(t.accountCreatedAt)} (
+              {formatDate(t.accountCreatedAt)}).
+              {r.submitterInferred ? (
+                <span className="text-muted block text-xs">
+                  OSF didn't record who submitted this; shown is the first author.
+                </span>
+              ) : null}
             </>
           ) : (
             'account age unknown.'
@@ -156,6 +161,19 @@ export function TrustPanel({ r }: { r: Review }) {
             'first submission from this account.'
           )}
         </Signal>
+
+        {t.osf ? (
+          <div className="py-2">
+            <OsfHistoryCard
+              h={t.osf}
+              heading={fromOsf ? 'Their PsyArXiv history on OSF' : 'The same person on OSF'}
+            />
+          </div>
+        ) : !fromOsf && t.submitterOrcid ? (
+          <Signal tone="neutral" label="On OSF:">
+            no OSF account carries this ORCID — a first-time PsyArXiv submitter.
+          </Signal>
+        ) : null}
 
         {t.otherPending.length ? (
           <Signal

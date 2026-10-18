@@ -38,6 +38,9 @@ export function ModNav() {
       <NavLink to="/moderation/withdrawals" className={tab}>
         Withdrawal requests <Count n={data?.withdrawals} />
       </NavLink>
+      <NavLink to="/moderation/history" className={tab}>
+        OSF history
+      </NavLink>
       <NavLink to="/about/workflow" className={tab}>
         How decisions work
       </NavLink>

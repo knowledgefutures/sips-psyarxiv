@@ -8,8 +8,9 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { RoleGate } from '~/components/moderation/Gate'
+import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
 import { Timeline } from '~/components/moderation/Timeline'
-import type { TimelineEvent } from '~/components/moderation/types'
+import type { OsfHistory, TimelineEvent } from '~/components/moderation/types'
 import {
   EMPTY_WITHDRAW,
   WithdrawFields,
@@ -38,24 +39,33 @@ interface Detail {
       postedAt: string | null
       state: string
       fileUrl: string | null
+      withdrawalReason: string | null
+      fileRevisions: number | null
     }[]
+    supplements: { url: string; status: string | null } | null
   }
   events: TimelineEvent[]
   withdrawalRequests: {
     id: string
     state: string
     reason: string
+    source: 'native' | 'osf'
     createdAt: string
+    decidedAt: string | null
     requesterName: string | null
+    declineMessage: string | null
   }[]
   submissions: {
     id: string
     state: string
+    source: 'native' | 'osf'
     version: number | null
     title: string
     submittedAt: string | null
     decidedAt: string | null
+    decisionMessage: string | null
   }[]
+  osfSubmitter: OsfHistory | null
 }
 
 function PreprintModeration() {
@@ -150,6 +160,14 @@ function PreprintModeration() {
                         withdrawn
                       </span>
                     ) : null}
+                    {v.fileRevisions && v.fileRevisions > 1 ? (
+                      <span className="badge border-line text-muted ml-2">
+                        {v.fileRevisions} file revisions on OSF
+                      </span>
+                    ) : null}
+                    {v.state === 'withdrawn' && v.withdrawalReason ? (
+                      <span className="text-muted block text-xs">“{v.withdrawalReason}”</span>
+                    ) : null}
                   </span>
                   {v.fileUrl ? (
                     <a className="link text-xs" href={v.fileUrl} target="_blank" rel="noreferrer">
@@ -163,16 +181,35 @@ function PreprintModeration() {
           {data.submissions.length ? (
             <section className="card p-5">
               <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
-                Submissions
+                Submissions that weren't published
               </h2>
               <ul className="divide-line mt-2 divide-y text-sm">
                 {data.submissions.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between gap-2 py-2">
-                    <Link className="link" to={`/moderation/${s.id}`}>
-                      {s.version ? `Version ${s.version}` : 'Submission'} ·{' '}
-                      {formatDate(s.submittedAt)}
-                    </Link>
-                    <StateBadge state={s.state as SubmissionState} />
+                  <li key={s.id} className="py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Link
+                        className="link"
+                        to={
+                          s.source === 'osf' ? `/moderation/history/${s.id}` : `/moderation/${s.id}`
+                        }
+                      >
+                        {s.version ? `Version ${s.version}` : 'Submission'} ·{' '}
+                        {formatDate(s.submittedAt)}
+                      </Link>
+                      <span className="flex gap-1.5">
+                        {s.source === 'osf' ? (
+                          <span className="badge border-brand-200 bg-brand-50 text-brand-700">
+                            On OSF
+                          </span>
+                        ) : null}
+                        <StateBadge state={s.state as SubmissionState} />
+                      </span>
+                    </div>
+                    {s.decisionMessage ? (
+                      <p className="text-ink-soft mt-0.5 line-clamp-2 text-xs">
+                        “{s.decisionMessage}”
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -189,7 +226,19 @@ function PreprintModeration() {
                     <Link className="link" to={`/moderation/withdrawals/${w.id}`}>
                       {w.requesterName ?? 'Author'}, {formatDate(w.createdAt)} — {w.state}
                     </Link>
-                    <p className="text-ink-soft mt-0.5 line-clamp-2">“{w.reason}”</p>
+                    {w.source === 'osf' ? (
+                      <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-2">
+                        On OSF
+                      </span>
+                    ) : null}
+                    <p className="text-ink-soft mt-0.5 line-clamp-2">
+                      <span className="text-muted">Author’s reason: </span>“{w.reason}”
+                    </p>
+                    {w.declineMessage ? (
+                      <p className="text-ink-soft mt-0.5 line-clamp-2">
+                        <span className="text-muted">Moderator: </span>“{w.declineMessage}”
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -199,12 +248,45 @@ function PreprintModeration() {
             <h2 className="text-muted font-sans text-sm font-semibold tracking-wide uppercase">
               Record
             </h2>
+            {p.source === 'osf' ? (
+              <p className="text-muted mt-1 text-xs">
+                Entries marked “On OSF” are OSF’s moderation history for this preprint: who
+                submitted each version, who decided it, and what they wrote.
+              </p>
+            ) : null}
             <div className="mt-3">
               <Timeline events={data.events} />
             </div>
           </section>
         </div>
-        <aside>
+        <aside className="space-y-4">
+          {data.osfSubmitter ? (
+            <OsfHistoryCard h={data.osfSubmitter} heading="Submitter on OSF" compact />
+          ) : null}
+          {p.supplements ? (
+            <section className="card p-4 text-sm">
+              <div className="text-muted text-xs font-semibold tracking-wide uppercase">
+                Supplements on OSF
+              </div>
+              <a
+                className="link mt-1 inline-block"
+                href={p.supplements.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {p.supplements.url.replace('https://', '')}
+              </a>
+              <p className="text-ink-soft mt-1 text-xs">
+                {p.supplements.status === 'public'
+                  ? 'Public project. OSF Projects close in November 2026.'
+                  : p.supplements.status === 'private'
+                    ? 'Private project: readers can’t open it.'
+                    : p.supplements.status === 'deleted'
+                      ? 'Deleted from OSF.'
+                      : 'Not checked yet.'}
+              </p>
+            </section>
+          ) : null}
           {p.state === 'withdrawn' ? (
             <section className="card p-4 text-sm">
               <div className="text-ink font-semibold">Withdrawn {formatDate(p.withdrawnAt)}</div>

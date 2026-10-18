@@ -37,6 +37,12 @@ const LABELS: Record<string, string> = {
   published: 'Published',
   version_published: 'New version published',
   author_reply: 'Author replied',
+  // OSF's review history (tools/osf/build.mjs)
+  osf_submit: 'Submitted',
+  osf_accept: 'Accepted',
+  osf_reject: 'Rejected',
+  osf_withdraw: 'Withdrawn',
+  osf_edit_comment: 'Edited the decision message',
 }
 
 /** Events the author wrote; their message came from them, not to them. */
@@ -48,6 +54,7 @@ const FROM_AUTHOR = new Set([
   'resubmitted',
   'submit',
   'resubmit',
+  'osf_submit',
 ])
 
 const FLAG_LABELS: Record<string, string> = {
@@ -78,16 +85,32 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
         const checklist = data['checklist'] as Record<string, string> | undefined
         const flag = data['flag'] as string | undefined
         const label = LABELS[e.kind] ?? e.kind.replace(/_/g, ' ')
+        const onOsf = data['source'] === 'osf'
+        const version = typeof data['version'] === 'number' ? (data['version'] as number) : null
         return (
-          <li key={e.id} className="border-line relative border-l-2 pl-4">
+          <li
+            key={e.id}
+            className={`relative border-l-2 pl-4 ${onOsf ? 'border-brand-200 border-dashed' : 'border-line'}`}
+          >
             <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              {onOsf ? (
+                <span className="badge border-brand-200 bg-brand-50 text-brand-700">On OSF</span>
+              ) : null}
               <span className="text-ink font-medium">
                 {label}
                 {flag
                   ? ` — ${FLAG_LABELS[flag] ?? flag}${data['value'] ? ` (${String(data['value']).toUpperCase()})` : ''}`
                   : ''}
               </span>
-              <span className="text-ink-soft">{e.actorName ?? 'System'}</span>
+              {version && onOsf ? <span className="text-muted text-xs">v{version}</span> : null}
+              <span className="text-ink-soft">
+                {e.actorName ??
+                  (onOsf
+                    ? FROM_AUTHOR.has(e.kind)
+                      ? 'The submitter'
+                      : 'OSF moderator'
+                    : 'System')}
+              </span>
               <span className="text-muted text-xs">{formatDate(e.createdAt, true)}</span>
               {data['bulk'] ? (
                 <span className="badge border-line text-muted">bulk action</span>

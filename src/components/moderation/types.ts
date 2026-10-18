@@ -39,8 +39,35 @@ export interface QueueResponse {
     versions: number
     nonEnglish: number
     withdrawals: number
+    /** OSF history submissions (read-only), for the link to /moderation/history. */
+    osfHistory?: number
     flags: Partial<Record<Flag['kind'], number>>
   }
+}
+
+/** A person's PsyArXiv history on OSF (src/worker/moderation/osf.ts). */
+export interface OsfHistory {
+  personId: string
+  name: string
+  profileUrl: string
+  matchedBy: 'osf-submitter' | 'orcid'
+  accountCreatedAt: string | null
+  orcid: string | null
+  orcidVerified: boolean
+  affiliation: string | null
+  submitted: { published: number; withdrawn: number }
+  authored: number
+  rejected: number
+  pendingOnOsf: number
+  withdrawalRequests: { approved: number; declined: number; pending: number }
+  recent: {
+    kind: 'rejected' | 'pending' | 'withdrawn' | 'published'
+    id: string
+    title: string
+    date: string | null
+    link: string
+    message: string | null
+  }[]
 }
 
 export interface TimelineEvent {
@@ -67,6 +94,11 @@ export interface OrcidRecord {
 }
 
 export interface Review {
+  /** `osf` — imported OSF history: read-only, decided on OSF. */
+  source: 'native' | 'osf'
+  osfUrl: string | null
+  /** OSF didn't record who submitted it; `submitter` is the first author. */
+  submitterInferred: boolean
   submission: {
     id: string
     state: string
@@ -106,7 +138,7 @@ export interface Review {
   submitter: {
     id: string
     name: string
-    email: string
+    email: string | null
     orcid: string | null
     affiliation: string | null
     createdAt: string
@@ -122,6 +154,7 @@ export interface Review {
     priorWithdrawals: number
     otherPending: { id: string; title: string; submittedAt: string | null }[]
     submitterBlocked: boolean
+    osf: OsfHistory | null
   }
   version: null | {
     preprintId: string

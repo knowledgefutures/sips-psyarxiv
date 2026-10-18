@@ -137,9 +137,15 @@ export function DecisionPanel({
               {templates.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.title}
+                  {t.id.startsWith('osf-tpl-') && t.usageCount
+                    ? ` — used ${t.usageCount.toLocaleString('en')} times on OSF`
+                    : ''}
                 </option>
               ))}
             </select>
+            {templates.some((t) => t.id.startsWith('osf-tpl-')) ? (
+              <p className="hint">PsyArXiv's own messages from OSF, most used first.</p>
+            ) : null}
           </div>
           <div>
             <label htmlFor="msg" className="sr-only">
