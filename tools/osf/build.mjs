@@ -266,9 +266,21 @@ for (const a of actions) {
 }
 for (const list of actionsByVersion.values())
   list.sort((a, b) => a.attributes.date_created.localeCompare(b.attributes.date_created))
+/**
+ * Who submitted a version: the creator of its OSF "submit" action. OSF logged those for only
+ * some versions (2,096 of 7,063 rejected/pending ones), so otherwise the first contributor with
+ * admin permission — on OSF, the submitter is the version's admin.
+ */
 const submitterOf = (versionId) => {
   const s = actionsByVersion.get(versionId)?.find((a) => a.attributes.trigger === 'submit')
-  return s ? `osf:${s.relationships.creator.data.id}` : null
+  if (s) return `osf:${s.relationships.creator.data.id}`
+  const v = versions.get(versionId)
+  const list = extraContributors.get(versionId) ?? v?.embeds?.contributors?.data ?? []
+  const admin = [...list]
+    .sort((a, b) => (a.attributes?.index ?? 0) - (b.attributes?.index ?? 0))
+    .find((c) => c.attributes?.permission === 'admin')
+  const id = admin?.relationships?.users?.data?.id ?? admin?.embeds?.users?.data?.id
+  return id ? `osf:${id}` : null
 }
 
 // --- Works ----------------------------------------------------------------------
