@@ -2,7 +2,8 @@
  * Small shared pieces every area uses: page headers, state badges, empty and loading states,
  * date formatting. Area-specific components live in components/{public,submit,moderation,admin}/.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { NavLink } from 'react-router'
 
 import { STATES, type SubmissionState } from '~/shared/workflow'
 
@@ -56,10 +57,49 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   )
 }
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
+/**
+ * Loading placeholder: shimmering lines that hold roughly the space the content will take, so
+ * the page doesn't jump when it arrives. Invisible for the first 200 ms, so a fast load shows
+ * nothing at all instead of a flash.
+ */
+export function Loading({
+  label = 'Loading',
+  rows = 4,
+  variant = 'list',
+}: {
+  label?: string
+  rows?: number
+  /** `list` — stacked items; `block` — one tall panel; `inline` — a single short line. */
+  variant?: 'list' | 'block' | 'inline'
+}) {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setShown(true), 200)
+    return () => clearTimeout(t)
+  }, [])
   return (
-    <div role="status" className="text-muted py-12 text-center text-sm">
-      {label}
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      className={`transition-opacity duration-300 ${shown ? 'opacity-100' : 'opacity-0'}`}
+    >
+      <span className="sr-only">{label}…</span>
+      {variant === 'inline' ? (
+        <div aria-hidden="true" className="bg-brand-50 h-4 w-40 animate-pulse rounded" />
+      ) : variant === 'block' ? (
+        <div aria-hidden="true" className="bg-brand-50 h-64 w-full animate-pulse rounded-lg" />
+      ) : (
+        <div aria-hidden="true" className="space-y-5">
+          {Array.from({ length: rows }, (_, i) => (
+            <div key={i} className="border-line animate-pulse space-y-2 border-b pb-5">
+              <div className="bg-brand-50 h-3 w-32 rounded" />
+              <div className="bg-brand-100 h-4 w-4/5 rounded" />
+              <div className="bg-brand-50 h-3 w-1/2 rounded" />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -106,4 +146,99 @@ export function timeAgo(d: string | null | undefined): string {
     if (n >= 1) return `${n} ${name}${n === 1 ? '' : 's'} ago`
   }
   return 'just now'
+}
+
+/**
+ * The standard page container. Every page's header starts at the same left edge; `narrow`
+ * (forms) and `reading` (prose) constrain the content's width without re-centring it, so the
+ * title doesn't jump sideways from page to page.
+ */
+export function Page({
+  children,
+  width = 'full',
+  className = '',
+}: {
+  children: ReactNode
+  width?: 'full' | 'narrow' | 'reading'
+  className?: string
+}) {
+  const inner = width === 'narrow' ? 'max-w-2xl' : width === 'reading' ? 'max-w-3xl' : ''
+  return (
+    <div className={`page py-8 sm:py-10 ${className}`}>
+      {inner ? <div className={inner}>{children}</div> : children}
+    </div>
+  )
+}
+
+const NOTICE_TONE = {
+  info: 'border-brand-200 bg-brand-50 text-ink',
+  success: 'border-emerald-300 bg-emerald-50 text-emerald-950',
+  warning: 'border-amber-300 bg-amber-50 text-amber-950',
+  error: 'border-accent-400 bg-accent-50 text-accent-700',
+} as const
+
+/**
+ * A callout: a confirmation, a caution, a note about the prototype. One look everywhere;
+ * `action` sits at the right on wide screens.
+ */
+export function Notice({
+  tone = 'info',
+  title,
+  children,
+  action,
+  className = '',
+}: {
+  tone?: keyof typeof NOTICE_TONE
+  title?: ReactNode
+  children?: ReactNode
+  action?: ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={`flex flex-col gap-2 rounded-md border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between ${NOTICE_TONE[tone]} ${className}`}
+    >
+      <div className="min-w-0">
+        {title ? <div className="font-semibold">{title}</div> : null}
+        {children ? <div className={title ? 'mt-0.5' : ''}>{children}</div> : null}
+      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
+  )
+}
+
+/** Sub-navigation tabs for an area (moderation, admin). */
+export function TabNav({
+  label,
+  items,
+}: {
+  label: string
+  items: { to: string; label: ReactNode; count?: number | null | undefined; end?: boolean }[]
+}) {
+  return (
+    <nav aria-label={label} className="border-line mb-6 flex gap-6 overflow-x-auto border-b">
+      {items.map((it) => (
+        <NavLink
+          key={it.to}
+          to={it.to}
+          end={it.end ?? false}
+          className={({ isActive }) =>
+            `inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-2 text-sm font-medium whitespace-nowrap ${
+              isActive
+                ? 'border-brand-600 text-ink'
+                : 'text-ink-soft hover:border-line hover:text-ink border-transparent'
+            }`
+          }
+        >
+          {it.label}
+          {it.count != null ? (
+            <span className="bg-brand-50 text-brand-700 rounded-full px-2 py-0.5 text-xs tabular-nums">
+              {it.count}
+            </span>
+          ) : null}
+        </NavLink>
+      ))}
+    </nav>
+  )
 }

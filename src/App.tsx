@@ -7,10 +7,12 @@
  * demand: the signed-in areas (submission, moderation, admin) with their forms and tables, and
  * the secondary public pages (stats and its chart library, API docs, about, blog, help).
  */
-import { lazy, Suspense, useLayoutEffect, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, type ComponentType } from 'react'
 import { Route, Routes, useLocation, useNavigationType } from 'react-router'
 
+import { Loading } from '~/components/ui'
 import { SiteLayout } from '~/layouts/SiteLayout'
+import { useAppContext } from '~/lib/context'
 import { buildRoutes } from '~/route-gen'
 import NotFound from '~/routes/_not-found'
 
@@ -46,26 +48,64 @@ const routes = buildRoutes(pages)
 export { routes }
 
 /**
- * A new page starts at the top. Back and forward are left to the browser, and a `#fragment`
- * is left to the page that has it.
+ * A new page starts at the top, instantly. So does a new page of results (`?page=` changes);
+ * other query changes — ticking a filter, changing the sort — keep the reader's place. Back and
+ * forward are left to the browser, and a `#fragment` is left to the page that has it.
  */
 function ScrollToTop() {
-  const { pathname, hash } = useLocation()
+  const { pathname, search, hash } = useLocation()
   const navigationType = useNavigationType()
+  const page = new URLSearchParams(search).get('page') ?? '1'
   useLayoutEffect(() => {
-    // 'instant': a new page appears at its top, it isn't scrolled to.
-    if (navigationType !== 'POP' && !hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    if (navigationType !== 'POP' && !hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    }
     // Only a change of page scrolls; the type and hash are read at that moment, not watched.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname])
+  }, [pathname, page])
   return null
 }
 
+/**
+ * Once the first page is up and the browser is idle, fetch the code for the signed-in areas
+ * this person can use, so their first visit to Submit, Moderation or Admin doesn't wait on a
+ * download. Readers who aren't signed in fetch nothing extra.
+ */
+function usePrefetchAreas() {
+  const { data: ctx } = useAppContext()
+  const signedIn = !!ctx?.user
+  const moderator = !!ctx?.capabilities.isModerator
+  const admin = !!ctx?.capabilities.isAdmin
+  useEffect(() => {
+    if (!signedIn) return
+    const prefixes = ['./routes/submit', './routes/my', './routes/account']
+    if (moderator) prefixes.push('./routes/moderation')
+    if (admin) prefixes.push('./routes/admin')
+    const run = () => {
+      for (const [path, load] of Object.entries(onDemand)) {
+        if (prefixes.some((p) => path.startsWith(p))) void load()
+      }
+    }
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number }
+    if (w.requestIdleCallback) {
+      w.requestIdleCallback(run)
+      return
+    }
+    const t = window.setTimeout(run, 1500)
+    return () => window.clearTimeout(t)
+  }, [signedIn, moderator, admin])
+}
+
 function PageFallback() {
-  return <div className="page text-muted py-16 text-sm">Loading…</div>
+  return (
+    <div className="page py-10">
+      <Loading label="Loading page" />
+    </div>
+  )
 }
 
 export default function App() {
+  usePrefetchAreas()
   return (
     <SiteLayout>
       <Suspense fallback={<PageFallback />}>
