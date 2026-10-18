@@ -41,6 +41,10 @@ export interface AuthorRef {
   id: string
   name: string
   orcid: string | null
+  /** OSF verified the ORCID (the user signed in with it). */
+  orcidVerified: boolean
+  /** Current institution, when the OSF profile has one. */
+  affiliation: string | null
 }
 
 export interface PreprintSummary {
@@ -227,14 +231,18 @@ async function hydrate(env: WorkerEnv, rows: PreprintRow[]): Promise<PreprintSum
     id: string
     name: string
     orcid: string | null
+    orcid_verified: number
+    affiliation: string | null
   }>([
     env.DB.prepare(
-      `SELECT pa.preprint_id, pe.id, pe.name, pe.orcid FROM preprint_authors pa
+      `SELECT pa.preprint_id, pe.id, pe.name, pe.orcid, pe.orcid_verified, pe.affiliation
+       FROM preprint_authors pa
        JOIN people pe ON pe.id = pa.person_id
        WHERE pa.preprint_id IN (SELECT value FROM json_each(?)) ORDER BY pa.preprint_id, pa.position`,
     ).bind(ids),
     env.DB.prepare(
-      `SELECT ps.preprint_id, s.id, s.name, NULL AS orcid FROM preprint_subjects ps
+      `SELECT ps.preprint_id, s.id, s.name, NULL AS orcid, 0 AS orcid_verified, NULL AS affiliation
+       FROM preprint_subjects ps
        JOIN subjects s ON s.id = ps.subject_id
        WHERE ps.preprint_id IN (SELECT value FROM json_each(?)) ORDER BY s.depth, s.name`,
     ).bind(ids),
@@ -250,10 +258,18 @@ async function hydrate(env: WorkerEnv, rows: PreprintRow[]): Promise<PreprintSum
   }
   const a = byPreprint(
     authors!.results,
-    (r: { id: string; name: string; orcid: string | null }) => ({
+    (r: {
+      id: string
+      name: string
+      orcid: string | null
+      orcid_verified: number
+      affiliation: string | null
+    }) => ({
       id: r.id,
       name: r.name,
       orcid: r.orcid,
+      orcidVerified: !!r.orcid_verified,
+      affiliation: r.affiliation,
     }),
   )
   const s = byPreprint(subjects!.results, (r: { id: string; name: string }) => ({
@@ -384,6 +400,13 @@ export interface PreprintVersion {
   /** `/files/<hash>/<name>` for native versions; the OSF link for imported ones. */
   fileUrl: string | null
   fileName: string | null
+  /** The public reason on this version's tombstone. */
+  withdrawalReason: string | null
+  /**
+   * Revisions of this version's file on OSF — how pre-2025 preprints kept earlier manuscripts.
+   * Null while the file history is still being imported.
+   */
+  fileRevisions: number | null
 }
 
 export interface PreprintRecord extends PreprintSummary {
@@ -404,13 +427,18 @@ export interface PreprintRecord extends PreprintSummary {
   fileUrl: string | null
   versions: PreprintVersion[]
   submitterId: string | null
+  /**
+   * The OSF project linked as supplements (data, materials, code). `status` is `public`,
+   * `private` (OSF refuses it to us), `deleted`, or null when not yet checked.
+   */
+  supplements: { url: string; status: string | null } | null
 }
 
 export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintRecord | null> {
   const row = await env.DB.prepare(
     `SELECT ${SUMMARY_COLUMNS}, p.modified_at, p.withdrawn_at, p.withdrawal_reason, p.has_coi,
        p.coi_statement, p.data_links, p.prereg_links, p.materials_status, p.materials_links,
-       p.source, p.osf_url, p.osf_download_url, p.submitter_id
+       p.source, p.osf_url, p.osf_download_url, p.submitter_id, p.osf_node_id, p.osf_node_status
      FROM preprints p LEFT JOIN licenses l ON l.id = p.license_id WHERE p.id = ?`,
   )
     .bind(id)
@@ -429,12 +457,15 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
         osf_url: string | null
         osf_download_url: string | null
         submitter_id: string | null
+        osf_node_id: string | null
+        osf_node_status: string | null
       }
     >()
   if (!row) return null
   const [summary] = await hydrate(env, [row])
   const versions = await env.DB.prepare(
-    `SELECT version, title, doi, posted_at, state, withdrawn_at, file_hash, file_name
+    `SELECT version, title, doi, posted_at, state, withdrawn_at, file_hash, file_name,
+       osf_download_url, file_revisions, withdrawal_reason
      FROM preprint_versions WHERE preprint_id = ? ORDER BY version DESC`,
   )
     .bind(id)
@@ -447,6 +478,9 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       withdrawn_at: string | null
       file_hash: string | null
       file_name: string | null
+      osf_download_url: string | null
+      file_revisions: number | null
+      withdrawal_reason: string | null
     }>()
   const versionList: PreprintVersion[] = versions.results.map((v) => ({
     version: v.version,
@@ -458,9 +492,11 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     fileUrl: v.file_hash
       ? `/files/${v.file_hash}/${encodeURIComponent(v.file_name ?? 'manuscript')}`
       : row.source === 'osf'
-        ? row.osf_download_url
+        ? (v.osf_download_url ?? row.osf_download_url)
         : null,
     fileName: v.file_name,
+    withdrawalReason: v.withdrawal_reason,
+    fileRevisions: v.file_revisions,
   }))
   const current = versionList.find((v) => v.version === row.current_version)
   return {
@@ -481,6 +517,9 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     fileUrl: current?.fileUrl ?? null,
     versions: versionList,
     submitterId: row.submitter_id,
+    supplements: row.osf_node_id
+      ? { url: `https://osf.io/${row.osf_node_id}/`, status: row.osf_node_status }
+      : null,
   }
 }
 
@@ -488,16 +527,39 @@ export interface AuthorRecord {
   id: string
   name: string
   orcid: string | null
+  orcidVerified: boolean
+  affiliation: string | null
+  /** Employment and education from the OSF profile, as OSF returns them. */
+  employment: Record<string, unknown>[]
+  education: Record<string, unknown>[]
+  /** The OSF profile, for imported authors. */
+  osfProfileUrl: string | null
   preprintCount: number
   coauthors: { id: string; name: string; count: number }[]
   subjects: { id: string; name: string; count: number }[]
 }
 
 export async function getAuthor(env: WorkerEnv, id: string): Promise<AuthorRecord | null> {
-  const person = await env.DB.prepare('SELECT id, name, orcid FROM people WHERE id = ?')
+  const person = await env.DB.prepare(
+    'SELECT id, name, orcid, orcid_verified, affiliation, profile FROM people WHERE id = ?',
+  )
     .bind(id)
-    .first<{ id: string; name: string; orcid: string | null }>()
+    .first<{
+      id: string
+      name: string
+      orcid: string | null
+      orcid_verified: number
+      affiliation: string | null
+      profile: string | null
+    }>()
   if (!person) return null
+  let profile: { employment?: Record<string, unknown>[]; education?: Record<string, unknown>[] } =
+    {}
+  try {
+    profile = person.profile ? JSON.parse(person.profile) : {}
+  } catch {
+    profile = {}
+  }
   const [count, coauthors, subjects] = await env.DB.batch([
     env.DB.prepare(
       `SELECT count(*) AS n FROM preprint_authors pa JOIN preprints p ON p.id = pa.preprint_id
@@ -517,7 +579,14 @@ export async function getAuthor(env: WorkerEnv, id: string): Promise<AuthorRecor
     ).bind(id),
   ])
   return {
-    ...person,
+    id: person.id,
+    name: person.name,
+    orcid: person.orcid,
+    orcidVerified: !!person.orcid_verified,
+    affiliation: person.affiliation,
+    employment: profile.employment ?? [],
+    education: profile.education ?? [],
+    osfProfileUrl: person.id.startsWith('osf:') ? `https://osf.io/${person.id.slice(4)}/` : null,
     preprintCount: (count!.results[0] as { n: number } | undefined)?.n ?? 0,
     coauthors: coauthors!.results as AuthorRecord['coauthors'],
     subjects: subjects!.results as AuthorRecord['subjects'],
