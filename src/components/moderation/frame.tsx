@@ -1,10 +1,11 @@
 /**
- * The moderation area's shared frame and controls, so the queue, the OSF history and the
+ * The moderation area's shared frame and controls, so the queue, the decision history and the
  * withdrawal lists look and behave alike: one page header, one tab bar, one segmented control,
  * one filter bar with a visible label on every control, one list-row card.
  */
-import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { LayoutList, Table2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
 
 import { Loading, Page, PageHeader } from '~/components/ui'
 
@@ -321,5 +322,133 @@ export function Kbd({ children }: { children: ReactNode }) {
     <kbd className="border-line bg-paper text-ink-soft rounded border px-1.5 py-0.5 font-mono text-[11px]">
       {children}
     </kbd>
+  )
+}
+
+// --- Cards or table -----------------------------------------------------------
+
+export type ListLayout = 'cards' | 'table'
+const LAYOUT_KEY = 'psyarxiv:mod-layout'
+
+/**
+ * Cards or a table for the moderation lists — one choice for the queue and the decision
+ * history, remembered in this browser. Both are offered so the moderators can say which they
+ * work better in.
+ */
+export function useListLayout(): [ListLayout, (l: ListLayout) => void] {
+  const [layout, setLayout] = useState<ListLayout>(() => {
+    try {
+      return localStorage.getItem(LAYOUT_KEY) === 'table' ? 'table' : 'cards'
+    } catch {
+      return 'cards'
+    }
+  })
+  const set = (l: ListLayout) => {
+    setLayout(l)
+    try {
+      localStorage.setItem(LAYOUT_KEY, l)
+    } catch {
+      // Not remembered; the choice still applies to this page.
+    }
+  }
+  return [layout, set]
+}
+
+export function LayoutToggle({
+  value,
+  onChange,
+}: {
+  value: ListLayout
+  onChange: (l: ListLayout) => void
+}) {
+  const opt = (l: ListLayout, label: string, Icon: typeof Table2) => (
+    <button
+      type="button"
+      aria-pressed={value === l}
+      onClick={() => onChange(l)}
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
+        value === l ? 'bg-brand-600 text-white' : 'text-ink-soft hover:bg-brand-50 hover:text-ink'
+      }`}
+    >
+      <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+    </button>
+  )
+  return (
+    <div
+      role="group"
+      aria-label="Layout"
+      className="border-line bg-surface inline-flex overflow-hidden border"
+      style={{ borderRadius: 'var(--radius-button)' }}
+    >
+      {opt('cards', 'Cards', LayoutList)}
+      {opt('table', 'Table', Table2)}
+    </div>
+  )
+}
+
+/**
+ * A dense table for the moderation lists. Each row opens its item on click; the first cell's
+ * link is there for keyboard and screen-reader users (and middle-click).
+ */
+export function ModTable({
+  caption,
+  head,
+  stale = false,
+  children,
+}: {
+  caption: string
+  head: ReactNode[]
+  stale?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div
+      className={`card overflow-x-auto transition-opacity ${stale ? 'opacity-60' : 'opacity-100'}`}
+      aria-busy={stale}
+    >
+      <table className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-line bg-paper text-muted border-b text-left text-xs font-semibold tracking-wide uppercase">
+            {head.map((h, i) => (
+              <th key={i} scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-line divide-y">{children}</tbody>
+      </table>
+    </div>
+  )
+}
+
+export function ModTableRow({ to, children }: { to: string; children: ReactNode }) {
+  const navigate = useNavigate()
+  return (
+    <tr
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('a,button')) return
+        navigate(to)
+      }}
+      className="hover:bg-brand-50 cursor-pointer align-top"
+    >
+      {children}
+    </tr>
+  )
+}
+
+/** A table cell; `nowrap` for dates and counts. */
+export function Td({
+  children,
+  nowrap = false,
+  className = '',
+}: {
+  children: ReactNode
+  nowrap?: boolean
+  className?: string
+}) {
+  return (
+    <td className={`px-3 py-2.5 ${nowrap ? 'whitespace-nowrap' : ''} ${className}`}>{children}</td>
   )
 }

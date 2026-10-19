@@ -36,6 +36,20 @@
       "when": 1792421099530,
       "tag": "0004_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1792435784738,
+      "tag": "0005_decision_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1792436032179,
+      "tag": "0006_events_created_index",
+      "breakpoints": true
     }
   ]
 }

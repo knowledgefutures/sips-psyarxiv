@@ -15,18 +15,23 @@ import {
   Users,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { FLAG_STYLE } from '~/components/moderation/flags'
 import {
   Badge,
   Field,
   FilterBar,
+  LayoutToggle,
   ListRow,
-  RowMeta,
   ModFrame,
+  ModTable,
+  ModTableRow,
   RowList,
+  RowMeta,
   Segmented,
+  Td,
+  useListLayout,
 } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { languageName, LANGUAGES } from '~/components/moderation/languages'
@@ -124,12 +129,87 @@ function Row({ r }: { r: QueueRow }) {
   )
 }
 
+/** The queue as a table: one line per submission, for scanning many at once. */
+function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
+  return (
+    <ModTable
+      caption="Submissions awaiting a decision"
+      stale={stale}
+      head={['Submission', 'Authors', 'Submitter', 'Language', 'Submitted', 'Notes']}
+    >
+      {rows.map((r) => {
+        const age = accountAge(r.submitterSince)
+        const solo = r.authorCount === 1
+        return (
+          <ModTableRow key={r.id} to={`/moderation/${r.id}`}>
+            <Td className="min-w-[18rem]">
+              <Link
+                to={`/moderation/${r.id}`}
+                className="text-ink hover:text-brand-700 font-medium"
+              >
+                {r.title || '(untitled)'}
+              </Link>
+              {r.preprintId ? <span className="text-muted"> · v{r.version ?? '?'}</span> : null}
+              {r.flags.length ? (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {r.flags.map((f) => (
+                    <span key={f.id} className={`badge ${FLAG_STYLE[f.kind].tone}`}>
+                      <FlagIcon className="h-3 w-3" aria-hidden="true" /> {FLAG_STYLE[f.kind].label}
+                      {f.value ? ` · ${f.value.toUpperCase()}` : ''}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </Td>
+            <Td>
+              <span className={`font-medium ${solo ? 'text-amber-800' : 'text-ink'}`}>
+                {solo ? 'Solo' : r.authorCount}
+              </span>
+              <div className="text-muted line-clamp-1 max-w-[14rem] text-xs">
+                {r.authorNames.join(', ')}
+              </div>
+            </Td>
+            <Td className="min-w-[10rem]">
+              <span className="text-ink-soft">{r.submitterName ?? 'unknown'}</span>
+              <div
+                className={`text-xs ${age.fresh ? 'text-accent-700 font-semibold' : 'text-muted'}`}
+              >
+                account {age.text}
+              </div>
+            </Td>
+            <Td nowrap className="text-ink-soft">
+              {r.language === 'en' ? 'English' : languageName(r.language)}
+            </Td>
+            <Td nowrap className="text-ink-soft">
+              {timeAgo(r.submittedAt)}
+            </Td>
+            <Td className="text-xs">
+              {r.otherPending ? (
+                <div className="font-medium text-amber-800">+{r.otherPending} from submitter</div>
+              ) : null}
+              {r.claimLive && r.claimedByName ? (
+                <div className="text-ink-soft inline-flex items-center gap-1">
+                  <Lock className="h-3 w-3" aria-hidden="true" /> {r.claimedByName}
+                </div>
+              ) : null}
+              {!r.otherPending && !(r.claimLive && r.claimedByName) ? (
+                <span className="text-muted">—</span>
+              ) : null}
+            </Td>
+          </ModTableRow>
+        )
+      })}
+    </ModTable>
+  )
+}
+
 function QueuePage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const tabKey = params.get('tab') ?? 'all'
   const tab = TABS.find((t) => t.key === tabKey) ?? TABS[0]!
   const [text, setText] = useState(params.get('q') ?? '')
+  const [layout, setLayout] = useListLayout()
 
   const query = useMemo(() => {
     const qs = new URLSearchParams(tab.params)
@@ -173,15 +253,18 @@ function QueuePage() {
       title="Submissions awaiting a decision"
       subtitle="Oldest first. Flag anything that will take a while, so it gets a second pair of eyes instead of sinking to the back."
       actions={
-        data?.results.length ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => navigate(`/moderation/${data.results[0]!.id}`)}
-          >
-            Start reviewing <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : null
+        <>
+          <LayoutToggle value={layout} onChange={setLayout} />
+          {data?.results.length ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => navigate(`/moderation/${data.results[0]!.id}`)}
+            >
+              Start reviewing <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : null}
+        </>
       }
     >
       <Segmented
@@ -285,6 +368,8 @@ function QueuePage() {
             ? 'The queue is empty. New submissions appear as soon as authors submit them.'
             : 'No submissions in this view.'}
         </Empty>
+      ) : layout === 'table' ? (
+        <QueueTable rows={data.results} stale={isPlaceholderData} />
       ) : (
         <RowList stale={isPlaceholderData}>
           {data.results.map((r) => (

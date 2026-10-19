@@ -480,7 +480,7 @@ function ReviewScreen() {
             to="/moderation/history"
             className="text-ink-soft hover:text-ink mb-3 inline-flex items-center gap-1 text-sm"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> OSF history
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Decision history
           </Link>
           <Notice
             tone="info"

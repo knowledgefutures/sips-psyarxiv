@@ -1,57 +1,180 @@
 /**
- * OSF's moderation history, imported: every rejected submission (and the few still pending on
- * OSF) with the moderator's message, searchable. Read-only — the record moderators consult
- * when a name comes back, and the evidence base for the new message set.
+ * The decision history: every accept, reject, revision request and withdrawal — OSF's, imported
+ * from 2018 on, and the ones made here — with the moderator, the message sent and the submitter.
+ * Filter by outcome, source, year or text; "Pending on OSF" lists what OSF's moderators haven't
+ * decided yet. Each row opens the preprint's moderation page or, for a rejection, the
+ * submission read-only. Cards or a table, as the moderators prefer.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Search, UserRound, Users } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import {
   Badge,
   Field,
   FilterBar,
+  LayoutToggle,
   ListRow,
-  RowMeta,
   ModFrame,
+  ModTable,
+  ModTableRow,
   RowList,
+  RowMeta,
+  Segmented,
+  Td,
+  useListLayout,
 } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { Pager } from '~/components/moderation/Pager'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
-interface HistoryRow {
+type Outcome = 'accepted' | 'rejected' | 'declined' | 'revisions' | 'withdrawn' | 'pending'
+
+interface DecisionRow {
   id: string
-  title: string
-  state: 'rejected' | 'pending'
+  outcome: Outcome
+  source: 'osf' | 'here'
+  title: string | null
   version: number | null
-  preprintId: string | null
-  submittedAt: string | null
-  decidedAt: string | null
-  submitterId: string | null
+  at: string
+  moderatorName: string | null
+  /** The submitter took this action themselves (OSF logs a requested withdrawal this way). */
+  byAuthor: boolean
+  message: string | null
   submitterName: string | null
   submitterSince: string | null
-  submitterInferred: number
-  authorCount: number
-  message: string | null
-  submitterRejections: number
+  link: string
 }
 
-interface HistoryResponse {
-  results: HistoryRow[]
+interface DecisionsResponse {
+  results: DecisionRow[]
   total: number
   page: number
   perPage: number
-  counts: Record<string, number>
+  counts: Record<'accepted' | 'rejected' | 'revisions' | 'withdrawn' | 'pending', number>
+}
+
+const OUTCOME: Record<
+  Outcome,
+  { label: string; tone: 'success' | 'danger' | 'warning' | 'info' | 'neutral' }
+> = {
+  accepted: { label: 'Accepted', tone: 'success' },
+  rejected: { label: 'Rejected', tone: 'danger' },
+  declined: { label: 'Declined', tone: 'danger' },
+  revisions: { label: 'Revisions requested', tone: 'info' },
+  withdrawn: { label: 'Withdrawn', tone: 'neutral' },
+  pending: { label: 'Pending on OSF', tone: 'warning' },
 }
 
 const YEARS = Array.from({ length: 2026 - 2018 + 1 }, (_, i) => 2026 - i)
 
-function HistoryList() {
+function OutcomeBadge({ o }: { o: Outcome }) {
+  return <Badge tone={OUTCOME[o].tone}>{OUTCOME[o].label}</Badge>
+}
+
+function SourceBadge({ s }: { s: 'osf' | 'here' }) {
+  return s === 'osf' ? <Badge tone="neutral">On OSF</Badge> : <Badge tone="brand">Here</Badge>
+}
+
+function who(r: DecisionRow): string {
+  if (r.byAuthor) return r.outcome === 'withdrawn' ? "At the author's request" : 'The author'
+  return r.moderatorName ?? (r.source === 'osf' ? 'An OSF moderator' : 'A moderator')
+}
+
+function DecisionCard({ r }: { r: DecisionRow }) {
+  const osf = r.source === 'osf'
+  return (
+    <ListRow to={r.link} osf={osf}>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <OutcomeBadge o={r.outcome} />
+            <SourceBadge s={r.source} />
+            {r.version && r.version > 1 ? <Badge tone="brand">Version {r.version}</Badge> : null}
+          </div>
+          <div className="text-ink mt-1 font-serif text-lg leading-snug">
+            {r.title || '(untitled)'}
+          </div>
+          {r.submitterName ? (
+            <div className="text-ink-soft mt-0.5 text-sm">
+              Submitted by <span className="text-ink">{r.submitterName}</span>
+              {r.submitterSince ? (
+                <span className="text-muted">
+                  {' '}
+                  · OSF account {timeAgo(r.submitterSince).replace(' ago', '')}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {r.message ? (
+            <p className="text-ink-soft mt-1.5 line-clamp-2 text-sm">“{r.message}”</p>
+          ) : null}
+        </div>
+        <RowMeta>
+          <div>
+            {r.outcome === 'pending' ? 'Submitted' : 'Decided'} {formatDate(r.at)}
+          </div>
+          {r.outcome !== 'pending' ? (
+            <div className="mt-0.5">{r.byAuthor ? who(r) : `by ${who(r)}`}</div>
+          ) : null}
+        </RowMeta>
+      </div>
+    </ListRow>
+  )
+}
+
+function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean }) {
+  return (
+    <ModTable
+      caption="Decisions"
+      stale={stale}
+      head={['Outcome', 'Preprint', 'Submitter', 'Moderator', 'Date', 'Message']}
+    >
+      {rows.map((r) => (
+        <ModTableRow key={r.id} to={r.link}>
+          <Td nowrap>
+            <div className="flex flex-col items-start gap-1">
+              <OutcomeBadge o={r.outcome} />
+              <SourceBadge s={r.source} />
+            </div>
+          </Td>
+          <Td className="min-w-[18rem]">
+            <Link to={r.link} className="text-ink hover:text-brand-700 font-medium">
+              {r.title || '(untitled)'}
+            </Link>
+            {r.version && r.version > 1 ? (
+              <span className="text-muted"> · v{r.version}</span>
+            ) : null}
+          </Td>
+          <Td className="text-ink-soft">
+            {r.submitterName ?? '—'}
+            {r.submitterSince ? (
+              <div className="text-muted text-xs">since {r.submitterSince.slice(0, 4)}</div>
+            ) : null}
+          </Td>
+          <Td className="text-ink-soft">{r.outcome === 'pending' ? '—' : who(r)}</Td>
+          <Td nowrap className="text-ink-soft tabular-nums">
+            {formatDate(r.at)}
+          </Td>
+          <Td className="text-ink-soft max-w-[22rem]">
+            {r.message ? (
+              <span className="line-clamp-2">{r.message}</span>
+            ) : (
+              <span className="text-muted">—</span>
+            )}
+          </Td>
+        </ModTableRow>
+      ))}
+    </ModTable>
+  )
+}
+
+function DecisionList() {
   const [params, setParams] = useSearchParams()
   const [text, setText] = useState(params.get('q') ?? '')
+  const [layout, setLayout] = useListLayout()
   const set = (k: string, v: string | null) => {
     const next = new URLSearchParams(params)
     if (v) next.set(k, v)
@@ -61,17 +184,34 @@ function HistoryList() {
   }
   const qs = params.toString()
   const { data, error, isLoading, isPlaceholderData } = useQuery({
-    queryKey: ['mod-history', qs],
-    queryFn: () => apiGet<HistoryResponse>(`/api/moderation/history?${qs}`),
+    queryKey: ['mod-decisions', qs],
+    queryFn: () => apiGet<DecisionsResponse>(`/api/moderation/decisions?${qs}`),
     placeholderData: keepPreviousData,
   })
-  const state = params.get('state') ?? ''
+  const outcome = params.get('outcome') ?? ''
+  const c = data?.counts
+  const all = c ? c.accepted + c.rejected + c.revisions + c.withdrawn : undefined
 
   return (
     <ModFrame
-      title="OSF history"
-      subtitle="Every submission OSF's moderators rejected, with the message they sent, imported from OSF. Read-only: decisions here start with the move."
+      title="Decision history"
+      subtitle="Every decision moderators have made — on OSF since 2018, and here — with the message the authors received. Rejections open read-only; accepted and withdrawn preprints open with their full history."
+      actions={<LayoutToggle value={layout} onChange={setLayout} />}
     >
+      <Segmented
+        label="Outcome"
+        value={outcome || 'all'}
+        onChange={(k) => set('outcome', k === 'all' ? null : k)}
+        options={[
+          { key: 'all', label: 'All decisions', count: all },
+          { key: 'accepted', label: 'Accepted', count: c?.accepted },
+          { key: 'rejected', label: 'Rejected', count: c?.rejected },
+          { key: 'revisions', label: 'Revisions requested', count: c?.revisions },
+          { key: 'withdrawn', label: 'Withdrawn', count: c?.withdrawn },
+          { key: 'pending', label: 'Pending on OSF', count: c?.pending },
+        ]}
+      />
+
       <form
         role="search"
         onSubmit={(e) => {
@@ -86,7 +226,7 @@ function HistoryList() {
                 id="hq"
                 type="search"
                 className="input"
-                placeholder="Titles, submitters and authors"
+                placeholder="Titles and submitters"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
@@ -95,32 +235,26 @@ function HistoryList() {
               </button>
             </div>
           </Field>
-          <Field id="hstate" label="Outcome">
+          <Field id="hsource" label="Made">
             <select
-              id="hstate"
+              id="hsource"
               className="input"
-              value={state}
-              onChange={(e) => set('state', e.target.value || null)}
+              value={params.get('source') ?? ''}
+              onChange={(e) => set('source', e.target.value || null)}
+              disabled={outcome === 'pending'}
             >
-              <option value="">
-                All (
-                {((data?.counts['rejected'] ?? 0) + (data?.counts['pending'] ?? 0)).toLocaleString(
-                  'en',
-                )}
-                )
-              </option>
-              <option value="rejected">
-                Rejected ({(data?.counts['rejected'] ?? 0).toLocaleString('en')})
-              </option>
-              <option value="pending">Pending on OSF ({data?.counts['pending'] ?? 0})</option>
+              <option value="">On OSF and here</option>
+              <option value="osf">On OSF</option>
+              <option value="here">Here</option>
             </select>
           </Field>
-          <Field id="hyear" label="Submitted in">
+          <Field id="hyear" label="Year">
             <select
               id="hyear"
               className="input"
               value={params.get('year') ?? ''}
               onChange={(e) => set('year', e.target.value || null)}
+              disabled={outcome === 'pending'}
             >
               <option value="">Any year</option>
               {YEARS.map((y) => (
@@ -133,75 +267,29 @@ function HistoryList() {
         </FilterBar>
       </form>
 
-      <p className="text-muted mb-3 text-xs">
-        OSF keeps few rejections from before 2025, so most of this history is from 2025–26.
-      </p>
+      {outcome === 'rejected' ? (
+        <p className="text-muted mb-3 text-xs">
+          OSF keeps few rejected submissions from before 2025, so most rejections here are from
+          2025–26.
+        </p>
+      ) : null}
 
       {error ? <ErrorNote error={error} /> : null}
       {isLoading ? <Loading label="Loading the history" rows={6} /> : null}
       {data && !data.results.length ? (
-        <Empty title="Nothing matches">Try fewer words, or another year.</Empty>
+        <Empty title="Nothing matches">Try fewer words, another outcome or another year.</Empty>
       ) : null}
       {data?.results.length ? (
         <>
-          <RowList stale={isPlaceholderData}>
-            {data.results.map((r) => (
-              <ListRow key={r.id} to={`/moderation/history/${r.id}`} osf>
-                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={r.state === 'pending' ? 'warning' : 'danger'}>
-                        {r.state === 'pending' ? 'Pending on OSF' : 'Rejected'}
-                      </Badge>
-                      {r.preprintId ? (
-                        <Badge tone="brand">
-                          Version {r.version ?? '?'} of a published preprint
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <div className="text-ink mt-1 font-serif text-lg leading-snug">
-                      {r.title || '(untitled)'}
-                    </div>
-                    <div className="text-ink-soft mt-0.5 flex flex-wrap items-center gap-x-3 text-sm">
-                      <span className="inline-flex items-center gap-1">
-                        {r.authorCount === 1 ? (
-                          <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : (
-                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        {r.authorCount === 1 ? 'Solo author' : `${r.authorCount} authors`}
-                      </span>
-                      {r.submitterName ? (
-                        <span>
-                          {r.submitterInferred ? 'First author ' : 'Submitted by '}
-                          <span className="text-ink">{r.submitterName}</span>
-                          {r.submitterSince ? (
-                            <span className="text-muted">
-                              {' '}
-                              · OSF account {timeAgo(r.submitterSince).replace(' ago', '')}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : null}
-                      {r.submitterRejections > 1 ? (
-                        <span className="text-accent-700">
-                          {r.submitterRejections} rejections for this person
-                        </span>
-                      ) : null}
-                    </div>
-                    {r.message ? (
-                      <p className="text-ink-soft mt-1.5 line-clamp-2 text-sm">“{r.message}”</p>
-                    ) : null}
-                  </div>
-                  <RowMeta>
-                    {r.decidedAt
-                      ? `Decided ${formatDate(r.decidedAt)}`
-                      : `Submitted ${formatDate(r.submittedAt)}`}
-                  </RowMeta>
-                </div>
-              </ListRow>
-            ))}
-          </RowList>
+          {layout === 'table' ? (
+            <DecisionTable rows={data.results} stale={isPlaceholderData} />
+          ) : (
+            <RowList stale={isPlaceholderData}>
+              {data.results.map((r) => (
+                <DecisionCard key={r.id} r={r} />
+              ))}
+            </RowList>
+          )}
           <Pager
             page={data.page}
             perPage={data.perPage}
@@ -214,10 +302,10 @@ function HistoryList() {
   )
 }
 
-export default function ModerationHistory() {
+export default function DecisionHistory() {
   return (
     <RoleGate need="moderator">
-      <HistoryList />
+      <DecisionList />
     </RoleGate>
   )
 }

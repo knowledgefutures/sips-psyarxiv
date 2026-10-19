@@ -20,7 +20,7 @@ export function ModNav() {
       items={[
         { to: '/moderation', label: 'Submissions', count: data?.pending, end: true },
         { to: '/moderation/withdrawals', label: 'Withdrawal requests', count: data?.withdrawals },
-        { to: '/moderation/history', label: 'OSF history' },
+        { to: '/moderation/history', label: 'Decision history' },
         { to: '/about/workflow', label: 'How decisions work' },
       ]}
     />

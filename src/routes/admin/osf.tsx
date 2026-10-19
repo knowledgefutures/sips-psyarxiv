@@ -179,7 +179,7 @@ function OsfBody({
           value={n(s.historySubmissions.rejected)}
           hint={
             <Link className="link" to="/moderation/history">
-              Browse the history ({s.historySubmissions.pending} still pending on OSF)
+              Browse the decision history ({s.historySubmissions.pending} still pending on OSF)
             </Link>
           }
         />

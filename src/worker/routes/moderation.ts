@@ -20,7 +20,7 @@ import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
 import { crossrefXml } from '../moderation/crossref'
-import { ACTOR_JOINS, ACTOR_NAME, OSF_SUBMITTER, osfHistory } from '../moderation/osf'
+import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
 import { publishSubmission, versionDoi } from '../moderation/publish'
 import {
   claimIsLive,
@@ -227,6 +227,37 @@ async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<s
     .bind(preprintId)
     .first<{ id: string }>()
   return row?.id ?? null
+}
+
+/**
+ * The decision history's outcome counts (one grouped scan of the event log, ~170 ms). They change
+ * only when someone decides something, so each isolate keeps them for a minute.
+ */
+let countsCache: { at: number; value: Record<string, number> } | null = null
+
+async function decisionCounts(db: D1Database, all: string[]): Promise<Record<string, number>> {
+  if (countsCache && Date.now() - countsCache.at < 60_000) return countsCache.value
+  const [counts, pending] = await db.batch<{ state?: string; n: number }>([
+    db
+      .prepare(
+        `SELECT to_state AS state, count(*) AS n FROM events
+         WHERE to_state IN (SELECT value FROM json_each(?))
+           AND entity_type IN ('preprint', 'submission') AND kind != 'osf_edit_comment'
+         GROUP BY to_state`,
+      )
+      .bind(JSON.stringify(all)),
+    db.prepare(`SELECT count(*) AS n FROM submissions WHERE source = 'osf' AND state = 'pending'`),
+  ])
+  const byState = Object.fromEntries(counts!.results.map((r) => [r.state, r.n]))
+  const value = {
+    accepted: byState['accepted'] ?? 0,
+    rejected: (byState['rejected'] ?? 0) + (byState['declined'] ?? 0),
+    revisions: byState['revisions_requested'] ?? 0,
+    withdrawn: byState['withdrawn'] ?? 0,
+    pending: pending!.results[0]?.n ?? 0,
+  }
+  countsCache = { at: Date.now(), value }
+  return value
 }
 
 export const moderationRoutes = new Hono<AppEnv>()
@@ -533,68 +564,174 @@ export const moderationRoutes = new Hono<AppEnv>()
   })
 
   /**
-   * OSF's moderation history: rejected (and still-pending) submissions from the import, with the
-   * moderator's message. Read-only; the detail is `/submissions/:id`.
+   * The decision history: every accept, reject, revision request and withdrawal, newest first —
+   * OSF's (imported, `data.source = 'osf'`) and the ones made here — from the event log, with
+   * the moderator, the message sent and the submitter. `outcome=pending` lists the submissions
+   * still waiting on OSF instead (they have no decision yet).
+   *
+   * Filters: outcome (accepted | rejected | revisions | withdrawn | pending), source (osf |
+   * here), year, q (title or submitter). 50 a page.
    */
-  .get('/history', async (c) => {
-    const where = ["s.source = 'osf'"]
-    const binds: unknown[] = []
-    const state = c.req.query('state')
-    if (state === 'rejected' || state === 'pending') {
-      where.push('s.state = ?')
-      binds.push(state)
+  .get('/decisions', async (c) => {
+    const OUTCOMES: Record<string, string[]> = {
+      accepted: ['accepted'],
+      rejected: ['rejected', 'declined'],
+      revisions: ['revisions_requested'],
+      withdrawn: ['withdrawn'],
     }
+    const ALL = Object.values(OUTCOMES).flat()
+    const outcome = c.req.query('outcome') ?? ''
+    const source = c.req.query('source')
     const text = c.req.query('q')?.trim()
-    if (text) {
-      where.push(
-        `(s.title LIKE ? OR pe.name LIKE ? OR EXISTS (SELECT 1 FROM submission_authors a
-           WHERE a.submission_id = s.id AND a.name LIKE ?))`,
-      )
-      binds.push(`%${text}%`, `%${text}%`, `%${text}%`)
-    }
     const year = Number(c.req.query('year'))
-    if (Number.isInteger(year) && year > 2000) {
-      where.push('s.submitted_at >= ? AND s.submitted_at < ?')
-      binds.push(`${year}-01-01`, `${year + 1}-01-01`)
-    }
     const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1)
     const perPage = 50
-    // The importer now resolves every OSF submitter (tools/osf/build.mjs), so the join is a plain
-    // key lookup; OSF_SUBMITTER's first-author fallback is kept only for imports made before.
-    const from = `FROM submissions s LEFT JOIN people pe ON pe.id = CASE
-        WHEN s.submitter_id = 'osf:unknown' THEN ${OSF_SUBMITTER} ELSE s.submitter_id END
-      WHERE ${where.join(' AND ')}`
-    const [rows, total, counts] = await c.env.DB.batch([
-      c.env.DB.prepare(
-        `SELECT s.id, s.title, s.state, s.version, s.preprint_id AS preprintId,
-           s.submitted_at AS submittedAt, s.decided_at AS decidedAt, pe.id AS submitterId,
-           pe.name AS submitterName, pe.osf_created_at AS submitterSince,
-           s.submitter_id = 'osf:unknown' AS submitterInferred,
-           (SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) AS authorCount,
-           (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
-              AND e.entity_id = s.id AND e.kind = 'osf_reject' ORDER BY e.created_at DESC LIMIT 1) AS message,
-           -- Prior rejections where this person submitted or is an author: two indexed lookups
-           -- (submissions by submitter; author rows by person), not a scan per row.
-           (SELECT count(*) FROM submissions o WHERE o.source = 'osf' AND o.submitter_id = pe.id
-              AND o.state = 'rejected')
-           + (SELECT count(*) FROM submission_authors oa JOIN submissions o ON o.id = oa.submission_id
-              WHERE oa.person_id = pe.id AND o.source = 'osf' AND o.state = 'rejected'
-                AND o.submitter_id != pe.id) AS submitterRejections
-         ${from} ORDER BY coalesce(s.decided_at, s.submitted_at) DESC LIMIT ? OFFSET ?`,
-      ).bind(...binds, perPage, (page - 1) * perPage),
-      c.env.DB.prepare(`SELECT count(*) AS n ${from}`).bind(...binds),
-      c.env.DB.prepare(
-        `SELECT state, count(*) AS n FROM submissions WHERE source = 'osf' GROUP BY state`,
-      ),
+    const db = c.env.DB
+
+    const countsOut = await decisionCounts(db, ALL)
+
+    // Pending on OSF: submissions, not events.
+    if (outcome === 'pending') {
+      const rows = await db
+        .prepare(
+          `SELECT s.id, s.title, s.version, s.submitted_at AS at, pe.name AS submitterName,
+             pe.osf_created_at AS submitterSince
+           FROM submissions s LEFT JOIN people pe ON pe.id = s.submitter_id
+           WHERE s.source = 'osf' AND s.state = 'pending'
+             ${text ? 'AND (s.title LIKE ? OR pe.name LIKE ?)' : ''}
+           ORDER BY s.submitted_at DESC LIMIT ? OFFSET ?`,
+        )
+        .bind(...(text ? [`%${text}%`, `%${text}%`] : []), perPage, (page - 1) * perPage)
+        .all<{
+          id: string
+          title: string
+          version: number | null
+          at: string
+          submitterName: string | null
+          submitterSince: string | null
+        }>()
+      return c.json({
+        results: rows.results.map((r) => ({
+          id: r.id,
+          outcome: 'pending',
+          source: 'osf',
+          title: r.title,
+          version: r.version,
+          at: r.at,
+          moderatorName: null,
+          byAuthor: false,
+          message: null,
+          submitterName: r.submitterName,
+          submitterSince: r.submitterSince,
+          link: `/moderation/history/${r.id}`,
+        })),
+        total: countsOut.pending,
+        page,
+        perPage,
+        counts: countsOut,
+      })
+    }
+
+    const states = OUTCOMES[outcome] ?? ALL
+    const where = [
+      'e.to_state IN (SELECT value FROM json_each(?))',
+      "e.entity_type IN ('preprint', 'submission')",
+      "e.kind != 'osf_edit_comment'",
+    ]
+    const binds: unknown[] = [JSON.stringify(states)]
+    if (source === 'osf') where.push("json_extract(e.data, '$.source') = 'osf'")
+    if (source === 'here') where.push("json_extract(e.data, '$.source') IS NULL")
+    if (Number.isInteger(year) && year > 2000) {
+      where.push('e.created_at >= ? AND e.created_at < ?')
+      binds.push(`${year}-01-01`, `${year + 1}-01-01`)
+    }
+    const joins = `
+      LEFT JOIN preprints p ON e.entity_type = 'preprint' AND p.id = e.entity_id
+      LEFT JOIN submissions s ON e.entity_type = 'submission' AND s.id = e.entity_id
+      LEFT JOIN people sp ON sp.id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id)
+      LEFT JOIN users su ON su.id = coalesce(s.submitter_id, p.submitter_id)`
+    if (text) {
+      where.push('(coalesce(s.title, p.title) LIKE ? OR coalesce(su.name, sp.name) LIKE ?)')
+      binds.push(`%${text}%`, `%${text}%`)
+    }
+    const whereSql = where.join(' AND ')
+    // Without a text filter, choose the page of events first (an index range read) and join only
+    // those 50 to their preprints and people; joining all ~32,000 decisions before sorting read
+    // 188,000 rows for the first page. A text filter needs the joins to match on.
+    const source_ = text
+      ? `events e ${joins} WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
+      : `(SELECT * FROM events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}
+          WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
+    const [rows, total] = await db.batch([
+      db
+        .prepare(
+          `SELECT e.id, e.entity_type AS entityType, e.entity_id AS entityId, e.to_state AS toState,
+             e.kind, e.created_at AS at, e.public_message AS message,
+             json_extract(e.data, '$.source') AS source, json_extract(e.data, '$.version') AS dataVersion,
+             coalesce(s.title, p.title) AS title, s.version AS subVersion, s.source AS subSource,
+             coalesce(su.name, sp.name) AS submitterName, sp.osf_created_at AS submitterSince,
+             coalesce(u.name, pe.name) AS moderatorName,
+             e.actor_id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id) AS byAuthor
+           FROM ${source_}
+           LEFT JOIN users u ON u.id = e.actor_id LEFT JOIN people pe ON pe.id = e.actor_id
+           ORDER BY e.created_at DESC`,
+        )
+        .bind(...binds, perPage, (page - 1) * perPage),
+      // Without a text filter the count needs no joins.
+      db
+        .prepare(`SELECT count(*) AS n FROM events e ${text ? joins : ''} WHERE ${whereSql}`)
+        .bind(...binds),
     ])
+    type Row = {
+      id: string
+      entityType: 'preprint' | 'submission'
+      entityId: string
+      toState: string
+      kind: string
+      at: string
+      message: string | null
+      source: string | null
+      dataVersion: number | null
+      title: string | null
+      subVersion: number | null
+      subSource: string | null
+      submitterName: string | null
+      submitterSince: string | null
+      moderatorName: string | null
+      byAuthor: number | null
+    }
+    const OUTCOME_OF: Record<string, string> = {
+      accepted: 'accepted',
+      rejected: 'rejected',
+      declined: 'declined',
+      revisions_requested: 'revisions',
+      withdrawn: 'withdrawn',
+    }
     return c.json({
-      results: rows!.results,
+      results: (rows!.results as Row[]).map((r) => ({
+        id: r.id,
+        outcome: OUTCOME_OF[r.toState] ?? r.toState,
+        source: r.source === 'osf' ? 'osf' : 'here',
+        title: r.title,
+        version: r.dataVersion ?? r.subVersion,
+        at: r.at,
+        moderatorName: r.moderatorName,
+        // OSF records a withdrawal granted on request under the requesting author.
+        byAuthor: !!r.byAuthor,
+        message: r.message,
+        submitterName: r.submitterName,
+        submitterSince: r.submitterSince,
+        link:
+          r.entityType === 'preprint'
+            ? `/moderation/preprint/${r.entityId}`
+            : r.subSource === 'osf'
+              ? `/moderation/history/${r.entityId}`
+              : `/moderation/${r.entityId}`,
+      })),
       total: (total!.results[0] as { n: number } | undefined)?.n ?? 0,
       page,
       perPage,
-      counts: Object.fromEntries(
-        (counts!.results as { state: string; n: number }[]).map((r) => [r.state, r.n]),
-      ),
+      counts: countsOut,
     })
   })
 
