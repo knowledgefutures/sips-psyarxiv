@@ -172,7 +172,7 @@ async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
   }
 }
 
-/** One scheduled run: seed if due, then copy up to MIRROR_BATCH files. */
+/** One scheduled run: seed if due, then copy up to MIRROR_BATCH files, a few at a time. */
 export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   if (env.MIRROR_FILES !== '1') return
   const db = env.DB
@@ -195,20 +195,25 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
     .bind(batch)
     .all<QueueRow>()
 
+  // MIRROR_CONCURRENCY copies in flight, each worker taking the next row; a 429 stops them all.
+  const concurrency = Math.max(1, Math.min(6, Number(env.MIRROR_CONCURRENCY) || 3))
   let copied = 0
-  for (const row of results) {
-    if (Date.now() - now > BUDGET_MS) break
-    const outcome = await copyOne(env, row)
-    if (outcome === 'throttled') {
-      state.backoffMs = Math.min((state.backoffMs ?? 30_000) * 2, 3_600_000)
-      state.pausedUntil = Date.now() + state.backoffMs
-      console.warn(`[mirror] OSF throttled; paused ${Math.round(state.backoffMs / 1000)} s`)
-      break
+  let next = 0
+  let throttled = false
+  const worker = async () => {
+    while (!throttled && next < results.length && Date.now() - now < BUDGET_MS) {
+      const outcome = await copyOne(env, results[next++]!)
+      if (outcome === 'throttled') throttled = true
+      if (outcome === 'done') copied++
     }
-    if (outcome === 'done') {
-      copied++
-      delete state.backoffMs
-    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, worker))
+  if (throttled) {
+    state.backoffMs = Math.min((state.backoffMs ?? 30_000) * 2, 3_600_000)
+    state.pausedUntil = Date.now() + state.backoffMs
+    console.warn(`[mirror] OSF throttled; paused ${Math.round(state.backoffMs / 1000)} s`)
+  } else if (copied) {
+    delete state.backoffMs
   }
   state.leaseUntil = 0
   state.lastRunAt = new Date().toISOString()

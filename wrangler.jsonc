@@ -66,9 +66,11 @@
     "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org",
 
     // Copying OSF manuscripts into R2 (src/worker/mirror.ts): "1" runs a batch each minute from
-    // the cron trigger below; anything else stops it. MIRROR_BATCH is files per minute.
+    // the cron trigger below; anything else stops it. MIRROR_BATCH caps the files a run takes
+    // (a run also stops after 45 s); MIRROR_CONCURRENCY is how many copy at once.
     "MIRROR_FILES": "1",
-    "MIRROR_BATCH": "30",
+    "MIRROR_BATCH": "90",
+    "MIRROR_CONCURRENCY": "3",
   },
 
   "triggers": { "crons": ["* * * * *"] },
