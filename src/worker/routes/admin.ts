@@ -15,6 +15,7 @@ import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { HttpError, intParam, now, readBody } from '../http'
 import { requireRole } from '../middleware'
+import { readMirrorState } from '../mirror'
 import { notifyOne, systemNotice } from '../notify'
 
 const Languages = z
@@ -559,7 +560,24 @@ export const adminRoutes = new Hono<AppEnv>()
       `SELECT count(*) AS n, sum(file_revisions IS NOT NULL) AS withRevisions
        FROM preprint_versions WHERE osf_id IS NOT NULL`,
     ).first<{ n: number; withRevisions: number | null }>()
+    const [copies] = (
+      await c.env.DB.prepare(
+        `SELECT count(*) AS total, sum(status = 'done') AS done, sum(status = 'pending') AS pending,
+           sum(status = 'failed') AS failed, sum(status = 'gone') AS gone,
+           sum(CASE WHEN status = 'done' THEN size END) AS bytes,
+           sum(latest) AS currentTotal, sum(latest AND status = 'done') AS currentDone
+         FROM osf_files`,
+      ).all<Record<string, number | null>>()
+    ).results
+    const mirror = await readMirrorState(c.env.DB)
     return c.json({
+      copies: {
+        ...copies,
+        enabled: c.env.MIRROR_FILES === '1',
+        pausedUntil:
+          mirror.pausedUntil && mirror.pausedUntil > Date.now() ? mirror.pausedUntil : null,
+        lastRunAt: mirror.lastRunAt ?? null,
+      },
       importedAt: importedAt || null,
       summary: records['import_summary'] ?? null,
       monthly: records['moderation_stats'] ?? [],

@@ -40,6 +40,7 @@ import {
 } from '~/components/admin/osf'
 import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
+import { formatBytes } from '~/lib/catalog'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
 
@@ -198,8 +199,17 @@ function OsfBody({ data }: { data: OsfImport }) {
   const [to, setTo] = useState(today)
   const { start, end } = rangeDates(range, from, to)
   const { rows, unit } = rowsFor(data, start, end)
-  const fileTotal = s.fileHistories.of
-  const fileDone = Math.max(data.versions.withFileHistory, s.fileHistories.scraped)
+  const cp = {
+    total: data.copies?.total ?? 0,
+    done: data.copies?.done ?? 0,
+    currentTotal: data.copies?.currentTotal ?? 0,
+    currentDone: data.copies?.currentDone ?? 0,
+    gone: data.copies?.gone ?? 0,
+    failed: data.copies?.failed ?? 0,
+    bytes: data.copies?.bytes ?? 0,
+    enabled: data.copies?.enabled ?? false,
+    pausedUntil: data.copies?.pausedUntil ?? null,
+  }
   const p = data.provider ?? {}
 
   return (
@@ -276,23 +286,29 @@ function OsfBody({ data }: { data: OsfImport }) {
           <div className="text-muted text-xs font-semibold tracking-wide uppercase">
             Still arriving
           </div>
-          <h3 className="mt-1 text-lg">File revision history</h3>
+          <h3 className="mt-1 text-lg">Manuscript copies</h3>
           <p className="text-ink-soft mt-1 text-sm">
-            {n(fileDone)} of {n(fileTotal)} versions imported. Preprints posted before 2025 kept
-            earlier manuscripts as file revisions. The import is expected to finish early Monday
-            morning, after which they will appear on each preprint.
+            {n(cp.done)} of {n(cp.total)} files copied from OSF to PsyArXiv storage
+            {cp.bytes ? ` (${formatBytes(cp.bytes)})` : ''}, current files first:{' '}
+            {n(cp.currentDone)} of {n(cp.currentTotal)}.{' '}
+            {cp.pausedUntil
+              ? `Paused by OSF's rate limit until ${new Date(cp.pausedUntil).toLocaleTimeString()}.`
+              : cp.enabled
+                ? 'A batch is copied each minute.'
+                : 'Copying is switched off.'}
+            {cp.gone || cp.failed ? ` ${n(cp.gone)} no longer on OSF, ${n(cp.failed)} failed.` : ''}
           </p>
           <div
             className="bg-brand-50 mt-3 h-2 overflow-hidden rounded-full"
             role="progressbar"
             aria-valuemin={0}
-            aria-valuemax={fileTotal}
-            aria-valuenow={fileDone}
-            aria-label="File revision history imported"
+            aria-valuemax={cp.total}
+            aria-valuenow={cp.done}
+            aria-label="Manuscript files copied"
           >
             <div
               className="bg-brand-500 h-full"
-              style={{ width: `${fileTotal ? Math.min(100, (fileDone / fileTotal) * 100) : 0}%` }}
+              style={{ width: `${cp.total ? Math.min(100, (cp.done / cp.total) * 100) : 0}%` }}
             />
           </div>
         </div>

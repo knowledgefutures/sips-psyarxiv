@@ -50,6 +50,20 @@ export interface OsfModerator {
 }
 
 export interface OsfImport {
+  /** Copies of OSF manuscripts in R2 (src/worker/mirror.ts). Counts are null on an empty queue. */
+  copies?: {
+    total: number | null
+    done: number | null
+    pending: number | null
+    failed: number | null
+    gone: number | null
+    bytes: number | null
+    currentTotal: number | null
+    currentDone: number | null
+    enabled: boolean
+    pausedUntil: number | null
+    lastRunAt: string | null
+  }
   importedAt: string | null
   summary: OsfSummary | null
   monthly: OsfMonth[]

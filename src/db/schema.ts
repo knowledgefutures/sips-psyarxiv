@@ -550,6 +550,43 @@ export const osfRecords = sqliteTable('osf_records', {
 })
 
 // =====================================================================
+// Copies of OSF manuscripts
+// =====================================================================
+
+export const OSF_FILE_STATUSES = ['pending', 'done', 'failed', 'gone'] as const
+export type OsfFileStatus = (typeof OSF_FILE_STATUSES)[number]
+
+/**
+ * The queue for copying imported manuscripts off OSF into R2 (`osf/<version id>/r<n>`): one row
+ * per file revision of a public version, filled from `preprint_versions.file_history` and worked
+ * through by the Worker's scheduled job (src/worker/mirror.ts).
+ */
+export const osfFiles = sqliteTable(
+  'osf_files',
+  {
+    /** `<OSF version id>/<revision>`, e.g. `qup53_v1/2`. */
+    id: text('id').primaryKey(),
+    preprintId: text('preprint_id').notNull(),
+    osfVersionId: text('osf_version_id').notNull(),
+    revision: integer('revision').notNull(),
+    /** The version's current file: copied first. */
+    latest: integer('latest', { mode: 'boolean' }).notNull().default(false),
+    url: text('url').notNull(),
+    postedAt: text('posted_at'),
+    status: text('status').notNull().$type<OsfFileStatus>().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    r2Key: text('r2_key'),
+    fileName: text('file_name'),
+    contentType: text('content_type'),
+    size: integer('size'),
+    error: text('error'),
+    copiedAt: text('copied_at'),
+    ...timestamps,
+  },
+  (t) => [index('osf_files_queue_idx').on(t.status, t.latest, t.postedAt)],
+)
+
+// =====================================================================
 // Beta feedback
 // =====================================================================
 

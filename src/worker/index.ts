@@ -15,6 +15,7 @@ import type { AppEnv } from './env'
 import { serveFile } from './files'
 import { HttpError } from './http'
 import { loadUser } from './middleware'
+import { mirrorBatch } from './mirror'
 import { adminRoutes } from './routes/admin'
 import { context } from './routes/context'
 import { meRoutes } from './routes/me'
@@ -105,4 +106,8 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
+  // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts).
+  scheduled: (_event, env, ctx) => {
+    ctx.waitUntil(mirrorBatch(env))
+  },
 } satisfies ExportedHandler<Env>

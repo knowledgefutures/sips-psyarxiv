@@ -1,0 +1,217 @@
+/**
+ * Copies imported manuscripts off OSF into R2, a batch each minute from the Worker's cron
+ * trigger. The queue is `osf_files`: one row per file revision of a public version, seeded
+ * from `preprint_versions.file_history` (and re-seeded hourly, so a re-import adds new files).
+ * The current file of each version goes first, newest versions first.
+ *
+ * Each copy is `osf/<OSF version id>/r<revision>` in the FILES bucket, with the original file
+ * name and type. OSF throttles per IP with a bare 429: on one, the job pauses (doubling, up to an
+ * hour) and picks up where it stopped. `MIRROR_FILES` is the off switch.
+ *
+ * Serving the copies, and later writing them to an Underlay collection, are separate steps.
+ */
+import type { WorkerEnv } from './env'
+
+const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
+/** Stop starting new copies after this long, so a run ends well inside the minute. */
+const BUDGET_MS = 45_000
+/** A run that died without releasing its lease frees it after this long. */
+const LEASE_MS = 5 * 60_000
+const MAX_ATTEMPTS = 5
+
+interface MirrorState {
+  seededAt?: string
+  pausedUntil?: number
+  backoffMs?: number
+  leaseUntil?: number
+  lastRunAt?: string
+  lastRunCopied?: number
+}
+
+interface QueueRow {
+  id: string
+  osfVersionId: string
+  revision: number
+  url: string
+  attempts: number
+}
+
+const SEED = `
+  INSERT OR IGNORE INTO osf_files (id, preprint_id, osf_version_id, revision, latest, url, posted_at)
+  SELECT v.osf_id || '/' || json_extract(r.value, '$.n'), v.preprint_id, v.osf_id,
+    json_extract(r.value, '$.n'),
+    json_extract(r.value, '$.n') = (SELECT max(json_extract(x.value, '$.n')) FROM json_each(v.file_history) x),
+    json_extract(r.value, '$.url'), json_extract(r.value, '$.at')
+  FROM preprint_versions v, json_each(v.file_history) r
+  WHERE v.file_history IS NOT NULL AND v.osf_id IS NOT NULL AND v.state = 'published'
+    AND json_extract(r.value, '$.url') IS NOT NULL`
+
+export async function readMirrorState(db: D1Database): Promise<MirrorState> {
+  const r = await db
+    .prepare(`SELECT value FROM osf_records WHERE key = 'mirror_state'`)
+    .first<{ value: string }>()
+  try {
+    return r ? (JSON.parse(r.value) as MirrorState) : {}
+  } catch {
+    return {}
+  }
+}
+
+async function writeState(db: D1Database, s: MirrorState) {
+  await db
+    .prepare(
+      `INSERT INTO osf_records (key, value) VALUES ('mirror_state', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+    )
+    .bind(JSON.stringify(s))
+    .run()
+}
+
+/** The file name OSF's storage gives in Content-Disposition, or in the signed URL's parameter. */
+function fileNameOf(res: Response): string | null {
+  const fromUrl = new URL(res.url).searchParams.get('response-content-disposition')
+  const cd = res.headers.get('content-disposition') ?? fromUrl ?? ''
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(cd)
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]!.trim())
+    } catch {
+      /* fall through to the plain form */
+    }
+  }
+  return /filename="?([^";]+)"?/i.exec(cd)?.[1]?.trim() ?? null
+}
+
+const TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  doc: 'application/msword',
+  odt: 'application/vnd.oasis.opendocument.text',
+  rtf: 'application/rtf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  html: 'text/html',
+  htm: 'text/html',
+}
+
+function typeOf(name: string | null, header: string | null): string {
+  const ext = name?.split('.').pop()?.toLowerCase()
+  if (ext && TYPES[ext]) return TYPES[ext]!
+  if (header && !header.startsWith('application/octet-stream')) return header.split(';')[0]!
+  return 'application/octet-stream'
+}
+
+type Outcome = 'done' | 'gone' | 'retry' | 'throttled'
+
+async function setFailed(db: D1Database, row: QueueRow, error: string): Promise<Outcome> {
+  const attempts = row.attempts + 1
+  await db
+    .prepare(
+      `UPDATE osf_files SET attempts = ?, status = ?, error = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+    .bind(attempts, attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', error.slice(0, 500), row.id)
+    .run()
+  return 'retry'
+}
+
+async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
+  let res: Response
+  try {
+    res = await fetch(row.url, { headers: { 'User-Agent': UA }, redirect: 'follow' })
+  } catch (err) {
+    return setFailed(env.DB, row, `fetch: ${String(err)}`)
+  }
+  if (res.status === 429) {
+    await res.body?.cancel()
+    return 'throttled'
+  }
+  if ([403, 404, 410].includes(res.status)) {
+    await res.body?.cancel()
+    await env.DB.prepare(
+      `UPDATE osf_files SET status = 'gone', error = ?, updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(`HTTP ${res.status}`, row.id)
+      .run()
+    return 'gone'
+  }
+  if (!res.ok || !res.body) {
+    await res.body?.cancel()
+    return setFailed(env.DB, row, `HTTP ${res.status}`)
+  }
+  const name = fileNameOf(res)
+  const contentType = typeOf(name, res.headers.get('content-type'))
+  const key = `osf/${row.osfVersionId}/r${row.revision}`
+  const length = Number(res.headers.get('content-length'))
+  try {
+    // R2 takes a stream only when its length is known; otherwise read it whole.
+    let body: ReadableStream | ArrayBuffer
+    if (length > 0) {
+      const { readable, writable } = new FixedLengthStream(length)
+      res.body.pipeTo(writable).catch(() => {})
+      body = readable
+    } else {
+      body = await res.arrayBuffer()
+    }
+    const obj = await env.FILES.put(key, body, {
+      httpMetadata: {
+        contentType,
+        ...(name ? { contentDisposition: `inline; filename="${name.replace(/"/g, '')}"` } : {}),
+      },
+      customMetadata: { source: row.url, osfVersion: row.osfVersionId },
+    })
+    await env.DB.prepare(
+      `UPDATE osf_files SET status = 'done', r2_key = ?, file_name = ?, content_type = ?, size = ?,
+         error = NULL, copied_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(key, name, contentType, obj?.size ?? (length || null), row.id)
+      .run()
+    return 'done'
+  } catch (err) {
+    return setFailed(env.DB, row, `store: ${String(err)}`)
+  }
+}
+
+/** One scheduled run: seed if due, then copy up to MIRROR_BATCH files. */
+export async function mirrorBatch(env: WorkerEnv): Promise<void> {
+  if (env.MIRROR_FILES !== '1') return
+  const db = env.DB
+  const state = await readMirrorState(db)
+  const now = Date.now()
+  if ((state.pausedUntil ?? 0) > now || (state.leaseUntil ?? 0) > now) return
+  state.leaseUntil = now + LEASE_MS
+  if (!state.seededAt || now - Date.parse(state.seededAt) > 3_600_000) {
+    await db.prepare(SEED).run()
+    state.seededAt = new Date().toISOString()
+  }
+  await writeState(db, state)
+
+  const batch = Math.max(1, Math.min(200, Number(env.MIRROR_BATCH) || 30))
+  const { results } = await db
+    .prepare(
+      `SELECT id, osf_version_id AS osfVersionId, revision, url, attempts FROM osf_files
+       WHERE status = 'pending' ORDER BY latest DESC, posted_at DESC LIMIT ?`,
+    )
+    .bind(batch)
+    .all<QueueRow>()
+
+  let copied = 0
+  for (const row of results) {
+    if (Date.now() - now > BUDGET_MS) break
+    const outcome = await copyOne(env, row)
+    if (outcome === 'throttled') {
+      state.backoffMs = Math.min((state.backoffMs ?? 30_000) * 2, 3_600_000)
+      state.pausedUntil = Date.now() + state.backoffMs
+      console.warn(`[mirror] OSF throttled; paused ${Math.round(state.backoffMs / 1000)} s`)
+      break
+    }
+    if (outcome === 'done') {
+      copied++
+      delete state.backoffMs
+    }
+  }
+  state.leaseUntil = 0
+  state.lastRunAt = new Date().toISOString()
+  state.lastRunCopied = copied
+  await writeState(db, state)
+}

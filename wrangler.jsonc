@@ -64,7 +64,14 @@
     // Comma-separated addresses promoted to admin on sign-in (only ever upward). Everyone else
     // is added by an admin under Admin → People.
     "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org",
+
+    // Copying OSF manuscripts into R2 (src/worker/mirror.ts): "1" runs a batch each minute from
+    // the cron trigger below; anything else stops it. MIRROR_BATCH is files per minute.
+    "MIRROR_FILES": "1",
+    "MIRROR_BATCH": "30",
   },
+
+  "triggers": { "crons": ["* * * * *"] },
 
   "routes": [{ "pattern": "next.psyarxiv.org", "custom_domain": true }],
 
