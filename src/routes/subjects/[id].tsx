@@ -12,7 +12,7 @@ export default function SubjectPage() {
   const { id = '' } = useParams()
   const { data, error, isLoading } = useSubjects()
   if (isLoading) return <PageLoading label="Loading subject" />
-  if (error || !data) return <StatusPage title="Subjects couldn't be loaded" error={error} />
+  if (error || !data) return <StatusPage title="Subjects could not be loaded" error={error} />
   const subject = data.find((s) => s.id === id)
   if (!subject)
     return (
@@ -24,7 +24,7 @@ export default function SubjectPage() {
           </Link>
         }
       >
-        <p>The taxonomy may have changed since this link was made.</p>
+        <p>The subject taxonomy may have changed since this link was created.</p>
       </StatusPage>
     )
   const byId = new Map(data.map((s) => [s.id, s]))
@@ -71,10 +71,7 @@ export default function SubjectPage() {
           ))}
         </ul>
       ) : null}
-      <PreprintList
-        filter={{ subject: id }}
-        emptyText="No published preprints in this subject yet."
-      />
+      <PreprintList filter={{ subject: id }} emptyText="No published preprints in this subject." />
     </Page>
   )
 }

@@ -8,10 +8,10 @@ export default function About() {
     <Page width="reading">
       <PageHeader
         title="PsyArXiv"
-        subtitle="A free, community-led preprint service for the psychological sciences."
+        subtitle="A free, moderated preprint service for the psychological sciences."
       />
 
-      <Notice className="mb-8" title="You are looking at a prototype of the new platform.">
+      <Notice className="mb-8" title="This is a prototype of the new platform.">
         PsyArXiv's live service is still at{' '}
         <a className="link" href="https://osf.io/preprints/psyarxiv">
           osf.io/preprints/psyarxiv
@@ -23,20 +23,20 @@ export default function About() {
       <div className="prose-body">
         <h2>What PsyArXiv is</h2>
         <p>
-          PsyArXiv hosts preprints, postprints and other work across psychology and its neighbouring
-          fields. Posting is free, reading is free, and every submission is checked by a volunteer
-          moderator before it appears, usually within 24 to 72 hours. Since 2016 researchers have
-          shared more than 55,000 works here.
+          PsyArXiv hosts preprints, postprints, and other scholarly work in psychology and related
+          fields. Submission and access are free. All submissions are reviewed by a volunteer
+          moderator before they are posted, usually within 24 to 72 hours. Since 2016, researchers
+          have posted more than 55,000 works on PsyArXiv.
         </p>
         <p>
           Moderation is a check of fit and completeness, not peer review: moderators confirm that a
           submission is scholarly work in the psychological sciences, that its metadata matches the
           manuscript, and that it meets the posting guidelines.{' '}
-          <Link to="/about/workflow">How moderation works</Link> sets out every state a submission
-          can be in and who can move it.
+          <Link to="/about/workflow">How moderation works</Link> lists the states a submission can
+          be in and who may change them.
         </p>
 
-        <h2>Who runs it</h2>
+        <h2>Governance</h2>
         <p>
           PsyArXiv is owned and run by the{' '}
           <a href="https://improvingpsych.org">
@@ -51,19 +51,19 @@ export default function About() {
         <p>
           PsyArXiv is moving from the Open Science Framework to a platform built and hosted by{' '}
           <a href="https://www.knowledgefutures.org">Knowledge Futures</a>, a non-profit that builds
-          open infrastructure for research communities. The code is open source. SIPS keeps every
-          decision about policy, moderation and the data, and PsyArXiv will register its own DOIs
+          open infrastructure for research communities. The code is open source. SIPS retains
+          authority over policy, moderation, and the data, and PsyArXiv will register its own DOIs
           with Crossref.
         </p>
         <p>What changes for readers and researchers:</p>
         <ul>
           <li>
-            <Link to="/help/search">Search</Link> with Boolean operators, exact phrases, truncation
-            and field limits, and export results to RIS, BibTeX or CSV for systematic reviews.
+            <Link to="/help/search">Search</Link> with Boolean operators, exact phrases, truncation,
+            and field limits, and export results to RIS, BibTeX, or CSV for systematic reviews.
           </li>
           <li>
-            An <Link to="/api">open API</Link> with no key, and yearly bulk downloads of the whole
-            catalog.
+            An <Link to="/api">open API</Link> that requires no key, and yearly bulk downloads of
+            the full catalog.
           </li>
           <li>
             Each version of a preprint keeps its own DOI and date, and a preprint's first-posted
@@ -75,8 +75,8 @@ export default function About() {
           </li>
         </ul>
         <p>
-          Existing preprint links and DOIs will keep working: old OSF addresses will redirect to the
-          same preprint here.
+          Existing preprint links and DOIs will continue to work. Old OSF addresses will redirect to
+          the same preprint on this site.
         </p>
 
         <h2>Contact</h2>

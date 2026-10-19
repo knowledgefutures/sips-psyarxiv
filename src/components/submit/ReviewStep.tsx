@@ -38,7 +38,7 @@ export function ReviewStep({
     <div>
       <StepIntro title="Review and submit">
         {editable
-          ? 'Check everything once more. After you submit, the submission is locked while a moderator reviews it.'
+          ? 'Review the details below. Once submitted, the submission cannot be edited while a moderator reviews it.'
           : 'This is what the moderators received.'}
       </StepIntro>
 
@@ -47,12 +47,12 @@ export function ReviewStep({
           <h3 id="req-h" className="text-lg">
             {ready
               ? 'Ready to submit'
-              : `${sub.missing.length} thing${sub.missing.length === 1 ? '' : 's'} left`}
+              : `${sub.missing.length} item${sub.missing.length === 1 ? '' : 's'} outstanding`}
           </h3>
           {ready ? (
             <p className="mt-1 flex items-center gap-2 text-sm text-emerald-800">
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Everything required is in
-              place.
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> All required information is
+              complete.
             </p>
           ) : (
             <ul className="mt-2 space-y-1.5">
@@ -82,7 +82,7 @@ export function ReviewStep({
       <dl className="card divide-line divide-y text-sm">
         {(
           [
-            ['Title', sub.title || '—', 'details'],
+            ['Title', sub.title || '–', 'details'],
             [
               'Version',
               sub.preprint
@@ -90,28 +90,28 @@ export function ReviewStep({
                 : 'New preprint',
               null,
             ],
-            ['Manuscript', sub.file?.name ?? '—', 'file'],
-            ['Authors', sub.authors.map((a) => a.name).join(', ') || '—', 'authors'],
-            ['Subjects', sub.subjects.map((s) => s.name).join(', ') || '—', 'subjects'],
+            ['Manuscript', sub.file?.name ?? '–', 'file'],
+            ['Authors', sub.authors.map((a) => a.name).join(', ') || '–', 'authors'],
+            ['Subjects', sub.subjects.map((s) => s.name).join(', ') || '–', 'subjects'],
             ['Language', languageName(sub.language), 'details'],
-            ['Keywords', sub.tags.join(', ') || '—', 'details'],
+            ['Keywords', sub.tags.join(', ') || '–', 'details'],
             [
               'Conflict of interest',
-              sub.hasCoi == null ? '—' : sub.hasCoi ? `Yes: ${sub.coiStatement ?? ''}` : 'None',
+              sub.hasCoi == null ? '–' : sub.hasCoi ? `Yes: ${sub.coiStatement ?? ''}` : 'None',
               'statements',
             ],
             [
               'Data',
               sub.dataStatus
                 ? `${ASSERTION_LABEL[sub.dataStatus]}${sub.dataLinks.length ? ` · ${sub.dataLinks.join(', ')}` : ''}`
-                : '—',
+                : '–',
               'statements',
             ],
             [
               'Preregistration',
               sub.preregStatus
                 ? `${ASSERTION_LABEL[sub.preregStatus]}${sub.preregLinks.length ? ` · ${sub.preregLinks.join(', ')}` : ''}`
-                : '—',
+                : '–',
               'statements',
             ],
             [
@@ -121,7 +121,7 @@ export function ReviewStep({
                 : 'Not stated',
               'statements',
             ],
-            ['License', licenseName ?? '—', 'statements'],
+            ['License', licenseName ?? '–', 'statements'],
             ...(sub.publicationDoi
               ? [['Published article', sub.publicationDoi, 'details'] as const]
               : []),
@@ -172,8 +172,8 @@ export function ReviewStep({
                 : 'Submit for moderation'}
           </button>
           <p className="text-muted text-xs">
-            All authors with an email address get a confirmation. Most submissions are decided
-            within 24–72 hours.
+            Authors with an email address will receive a confirmation. Most submissions receive a
+            decision within 24–72 hours.
           </p>
           {error ? (
             <p role="alert" className="text-accent-700 text-sm">

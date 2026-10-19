@@ -41,7 +41,7 @@ export default function RequestWithdrawal() {
     return (
       <StatusPage
         title="Withdraw a preprint"
-        error="This isn't one of your posted preprints. Only the submitter can request a withdrawal."
+        error="This is not one of your posted preprints. Only the submitter can request a withdrawal."
         actions={
           <Link to="/my" className="btn btn-secondary">
             My preprints
@@ -145,20 +145,21 @@ export default function RequestWithdrawal() {
         <section className="mt-6 space-y-4">
           <Notice title="Withdrawal is permanent and public.">
             <p>
-              The preprint is replaced by a notice giving the title, authors and a short reason. Its
-              DOI keeps resolving to that notice, and the file is no longer available to readers.
+              The preprint is replaced by a notice giving the title, authors, and a short reason.
+              Its DOI continues to resolve to that notice, and the file is no longer available to
+              readers.
             </p>
             <p className="mt-2">
-              A moderator reviews each request. If you only need to fix something, a{' '}
+              A moderator reviews each request. If only a correction is needed, a{' '}
               <Link to={`/submit/new?version=${preprint.id}`} className="link">
                 new version
               </Link>{' '}
-              is usually the better route.
+              is usually more appropriate.
             </p>
           </Notice>
           <div>
             <label htmlFor="reason" className="label">
-              Why do you want to withdraw it?
+              Reason for withdrawal
               <span className="text-accent-600 ml-1" aria-hidden="true">
                 *
               </span>
@@ -172,7 +173,7 @@ export default function RequestWithdrawal() {
               aria-describedby="reason-hint"
             />
             <p id="reason-hint" className="hint">
-              For the moderators. The public notice uses a short, general reason.
+              Seen only by the moderators. The public notice gives a short, general reason.
             </p>
           </div>
           <button

@@ -19,7 +19,7 @@ const ASSERTION_OPTIONS: { value: Assertion; label: string }[] = [
 
 const LICENSE_TEXT: Record<string, string> = {
   'CC BY 4.0':
-    'Anyone may share and adapt it, for any purpose, as long as they credit you. The most common choice.',
+    'Anyone may share and adapt the work for any purpose, provided they give credit. The most widely used option.',
   'CC0 1.0': 'Public domain: anyone may use it without conditions, including without credit.',
 }
 
@@ -50,7 +50,7 @@ export function StatementsStep({
   return (
     <div className="space-y-8">
       <StepIntro title="Statements and license">
-        Every question needs an answer; none is filled in for you.
+        All questions require an answer. No answers are preselected.
       </StepIntro>
 
       <section className="space-y-3">
@@ -102,7 +102,7 @@ export function StatementsStep({
           [
             'materials',
             'Are the materials or code available? (optional)',
-            'Stimuli, questionnaires, analysis code.',
+            'For example, stimuli, questionnaires, or analysis code.',
             'Materials links',
           ],
         ] as const
@@ -134,7 +134,7 @@ export function StatementsStep({
       <section>
         <Choice
           legend="License"
-          hint="The license readers may reuse the preprint under. You keep the copyright either way."
+          hint="The license under which readers may reuse the preprint. Authors retain copyright under either license."
           value={sub.licenseId}
           options={licenses.map((l) => ({
             value: l.id,

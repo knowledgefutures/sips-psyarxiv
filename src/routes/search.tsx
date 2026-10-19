@@ -70,7 +70,7 @@ function ExportMenu({ query, total }: { query: URLSearchParams; total: number })
       <div className="card absolute right-0 z-30 mt-2 w-72 p-2 text-sm shadow-lg">
         <p className="text-muted px-2 pt-1 pb-2 text-xs">
           {total > 1000
-            ? `Exports the first 1,000 of ${formatNumber(total)} results, in the current order. For everything, use the API or the bulk files.`
+            ? `Exports the first 1,000 of ${formatNumber(total)} results, in the current order. For the full result set, use the API or the bulk files.`
             : `Exports all ${formatNumber(total)} results.`}
         </p>
         {formats.map(([f, label, hint]) => (
@@ -278,7 +278,7 @@ export default function SearchPage() {
       {err ? (
         <Notice
           tone="error"
-          title="That search couldn't be read."
+          title="This search could not be read."
           className="mt-4"
           action={
             <Link to="/help/search" className="btn btn-secondary btn-sm">
@@ -407,7 +407,7 @@ export default function SearchPage() {
               {!data && results.isLoading ? <PreprintListSkeleton /> : null}
               {data && data.results.length === 0 ? (
                 <div className="py-10 text-center">
-                  <p className="font-medium">No preprints match.</p>
+                  <p className="font-medium">No preprints match this search.</p>
                   <p className="text-muted mt-1 text-sm">
                     Try fewer words, truncation (memor*), OR between synonyms, or removing a filter.
                   </p>

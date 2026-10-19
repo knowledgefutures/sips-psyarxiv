@@ -17,7 +17,7 @@ export default function Login() {
     <Page width="narrow">
       <PageHeader
         title="Sign in"
-        subtitle="PsyArXiv uses Knowledge Futures accounts. Reading needs no account; you need one to submit."
+        subtitle="PsyArXiv uses Knowledge Futures accounts. An account is required to submit but not to read."
       />
       <a href={loginUrl(returnTo)} className="btn btn-primary">
         Continue with Knowledge Futures

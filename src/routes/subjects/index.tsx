@@ -107,7 +107,7 @@ export default function SubjectsPage() {
   }, [raw, setParams])
 
   if (isLoading) return <PageLoading label="Loading subjects" variant="block" />
-  if (error || !data) return <StatusPage title="Subjects couldn't be loaded" error={error} />
+  if (error || !data) return <StatusPage title="Subjects could not be loaded" error={error} />
 
   const visible = data.filter((s) => s.active || s.count > 0)
   const groups = buildGroups(visible)
@@ -123,7 +123,7 @@ export default function SubjectsPage() {
     <Page width="reading">
       <PageHeader
         title="Subjects"
-        subtitle={`${formatNumber(visible.length)} subjects. Counts are published preprints, including everything filed under a subject's subfields.`}
+        subtitle={`${formatNumber(visible.length)} subjects. Counts are of published preprints and include those filed under a subject's subfields.`}
       />
 
       <div className="relative mb-2">

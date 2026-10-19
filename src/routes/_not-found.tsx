@@ -18,7 +18,7 @@ export default function NotFound() {
       }
     >
       <p>
-        There's nothing at this address. If you followed a link to a preprint, try searching for it.
+        No page exists at this address. If you followed a link to a preprint, try searching for it.
       </p>
     </StatusPage>
   )

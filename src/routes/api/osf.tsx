@@ -51,20 +51,20 @@ export default function OsfGuide() {
       <div className="max-w-4xl">
         <PageHeader
           eyebrow="API & data"
-          title="Coming from the OSF API"
-          subtitle="If you have scripts that read PsyArXiv through api.osf.io, this is where everything went. Ids carry over, so most scripts need a new base URL and simpler parsing."
+          title="Migrating from the OSF API"
+          subtitle="A guide for scripts that read PsyArXiv through api.osf.io. Identifiers carry over, so most scripts need only a new base URL and simpler parsing."
         />
 
         <div className="prose-body">
-          <h2>The short version</h2>
+          <h2>Summary</h2>
           <ul>
             <li>
               Base URL: <code>https://api.osf.io/v2</code> becomes <code>{origin}/api/v1</code>. No
-              provider filter is needed: everything here is PsyArXiv.
+              provider filter is needed, since this API serves only PsyArXiv.
             </li>
             <li>
               Plain JSON instead of JSON:API. Fields sit directly on each record, not under{' '}
-              <code>data.attributes</code>, and contributors, subjects and license are included
+              <code>data.attributes</code>, and contributors, subjects, and license are included
               instead of being separate relationship requests.
             </li>
             <li>
@@ -75,8 +75,8 @@ export default function OsfGuide() {
               <code>10.31234/osf.io/&lt;id&gt;_v&lt;n&gt;</code> since versioned DOIs began in 2025.
             </li>
             <li>
-              Search is real Boolean search with phrases, truncation and field limits, instead of a
-              single free-text filter.
+              Search supports Boolean operators, phrases, truncation, and field limits, in place of
+              a single free-text filter.
             </li>
           </ul>
 
@@ -94,7 +94,7 @@ export default function OsfGuide() {
             [
               'GET /v2/preprints/{id}/',
               'GET /api/v1/preprints/{id}',
-              'Includes authors, subjects, license, versions',
+              'Includes authors, subjects, license, and versions',
             ],
             [
               'GET /v2/preprints/{id}/contributors/',
@@ -104,7 +104,7 @@ export default function OsfGuide() {
             [
               'GET /v2/preprints/{id}/versions/',
               'GET /api/v1/preprints/{id}/versions',
-              'Each version with its own DOI, file link and withdrawal state',
+              'Each version with its own DOI, file link, and withdrawal state',
             ],
             [
               'GET /v2/files/{id}/versions/',
@@ -114,7 +114,7 @@ export default function OsfGuide() {
             [
               'GET /v2/users/{id}/',
               'GET /api/v1/authors/osf:{id}',
-              'Name, affiliation, verified ORCID, employment and education',
+              'Name, affiliation, verified ORCID, employment, and education',
             ],
             [
               'GET /v2/providers/preprints/psyarxiv/taxonomies/',
@@ -128,7 +128,7 @@ export default function OsfGuide() {
               'Author ids keep the OSF user guid',
             ],
             ['(no equivalent)', 'GET /api/v1/stats', 'Totals and time series'],
-            ['(no equivalent)', 'GET /api/v1/dumps', 'Whole catalog, gzipped JSON Lines by year'],
+            ['(no equivalent)', 'GET /api/v1/dumps', 'Full catalog, gzipped JSON Lines by year'],
           ]}
         />
 
@@ -198,7 +198,7 @@ export default function OsfGuide() {
             [
               'relationships.node',
               'supplements',
-              '{ url, status }: the linked OSF project, public, private or deleted',
+              '{ url, status }: the linked OSF project, public, private, or deleted',
             ],
           ]}
         />
@@ -277,7 +277,7 @@ while url:
         </div>
 
         <div className="prose-body mt-8">
-          <h2>What isn't here yet</h2>
+          <h2>Not yet available</h2>
           <ul>
             <li>
               Download and view counts. They are awaiting an export from the Center for Open
@@ -292,12 +292,12 @@ while url:
               are copied over.
             </li>
             <li>
-              Write access. Submitting goes through the site; an authoring API can follow if there's
-              demand.
+              Write access. Submissions are made through the site; an authoring API may be added if
+              there is demand.
             </li>
           </ul>
           <p>
-            Something missing that your work depends on? Tell us at{' '}
+            If your work depends on something not listed here, write to{' '}
             <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. The full
             reference is in the <Link to="/api">API documentation</Link>.
           </p>

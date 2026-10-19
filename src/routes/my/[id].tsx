@@ -44,8 +44,8 @@ export default function MySubmission() {
 
       {params.get('submitted') && sub.state === 'pending' ? (
         <Notice tone="success" title="Submitted. Thank you." className="mb-6">
-          It's in the moderation queue. All authors with an email address have been sent a
-          confirmation, and you'll hear from us when there's a decision.
+          Your submission is in the moderation queue. All authors with an email address have been
+          sent a confirmation and will be notified of the decision.
         </Notice>
       ) : null}
 
@@ -92,8 +92,8 @@ export default function MySubmission() {
         <div className="card mt-4 p-5 text-sm">
           <p className="text-ink font-medium">Cancel this submission?</p>
           <p className="text-ink-soft mt-1">
-            It leaves moderation and can't be reopened. It was never public, so it does not count as
-            a withdrawal.
+            It will be removed from moderation and cannot be reopened. It was never public, so it
+            does not count as a withdrawal.
           </p>
           <div className="mt-3 flex gap-2">
             <button
@@ -110,7 +110,7 @@ export default function MySubmission() {
               className="btn btn-ghost btn-sm"
               onClick={() => setConfirmCancel(false)}
             >
-              Keep it
+              Keep submission
             </button>
           </div>
           {write.transition.error ? (

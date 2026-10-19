@@ -21,8 +21,8 @@ function Revisions({ v }: { v: PreprintVersion }) {
     return (
       <div className="mt-1.5">
         <span className="badge border-line bg-paper text-muted">
-          <History className="h-3 w-3" aria-hidden="true" /> File revision history importing from
-          OSF
+          <History className="h-3 w-3" aria-hidden="true" /> File revision history being imported
+          from OSF
         </span>
       </div>
     )
@@ -32,8 +32,8 @@ function Revisions({ v }: { v: PreprintVersion }) {
     return (
       <p className="text-ink-soft mt-1 flex items-center gap-1 text-xs">
         <History className="h-3 w-3 shrink-0" aria-hidden="true" />
-        {earlier} earlier file revision{earlier === 1 ? '' : 's'} on OSF (pre-2025 versions kept
-        them here)
+        {earlier} earlier file revision{earlier === 1 ? '' : 's'} on OSF (versions before 2025
+        stored earlier manuscripts this way)
       </p>
     )
   }
@@ -133,11 +133,11 @@ export function Supplements({ p }: { p: PreprintRecord }) {
       <h3 className="text-ink font-sans text-sm font-semibold">Supplemental materials</h3>
       {s.status === 'private' ? (
         <p className="text-ink-soft mt-1 flex items-center gap-1.5 text-sm">
-          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Linked OSF project is
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> The linked OSF project is
           private.
         </p>
       ) : s.status === 'deleted' ? (
-        <p className="text-ink-soft mt-1 text-sm">Linked OSF project is no longer available.</p>
+        <p className="text-ink-soft mt-1 text-sm">The linked OSF project is no longer available.</p>
       ) : (
         <p className="mt-1 text-sm">
           <a
@@ -154,7 +154,7 @@ export function Supplements({ p }: { p: PreprintRecord }) {
         </p>
       )}
       <p className="text-muted mt-1 text-xs">
-        Supplements linked from OSF move to PsyArXiv with the migration.
+        Supplements linked from OSF will move to PsyArXiv during the migration.
       </p>
     </div>
   )

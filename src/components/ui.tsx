@@ -118,7 +118,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 
 /** `2024-08-23 17:00:34` (UTC) → "23 Aug 2024". */
 export function formatDate(d: string | null | undefined, withTime = false): string {
-  if (!d) return '—'
+  if (!d) return '–'
   const date = new Date(d.includes('T') ? d : d.replace(' ', 'T') + 'Z')
   if (Number.isNaN(date.getTime())) return d
   return date.toLocaleDateString('en-GB', {
@@ -131,7 +131,7 @@ export function formatDate(d: string | null | undefined, withTime = false): stri
 
 /** "3 days ago", "2 years ago" — for account age and queue age. */
 export function timeAgo(d: string | null | undefined): string {
-  if (!d) return '—'
+  if (!d) return '–'
   const date = new Date(d.includes('T') ? d : d.replace(' ', 'T') + 'Z')
   const s = (Date.now() - date.getTime()) / 1000
   const units: [number, string][] = [

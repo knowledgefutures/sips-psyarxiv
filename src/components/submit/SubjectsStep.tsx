@@ -135,8 +135,8 @@ export function SubjectsStep({
   return (
     <div>
       <StepIntro title="Subjects">
-        Choose up to {MAX_SUBJECTS}. Pick the most specific terms that fit; readers browsing a
-        broader subject will still find it.
+        Choose up to {MAX_SUBJECTS}. Select the most specific terms that apply; the preprint also
+        appears under the broader subjects that contain them.
       </StepIntro>
 
       <div className="mb-3 flex min-h-8 flex-wrap gap-2" aria-live="polite">
@@ -157,7 +157,7 @@ export function SubjectsStep({
             </span>
           ))
         ) : (
-          <span className="text-muted text-sm">None chosen yet.</span>
+          <span className="text-muted text-sm">No subjects selected.</span>
         )}
         <span className="text-muted ml-auto text-xs">
           {chosen.size} / {MAX_SUBJECTS}

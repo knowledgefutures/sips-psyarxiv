@@ -108,8 +108,8 @@ export default function SubmissionEditor() {
             <p className="whitespace-pre-line">{sub.lastDecision.message}</p>
           ) : null}
           <p className="mt-2 text-xs opacity-80">
-            Make the changes, then resubmit from the Review step. It returns to the queue with this
-            history attached.
+            Make the requested changes, then resubmit from the Review step. The submission returns
+            to the queue with this history attached.
           </p>
         </Notice>
       ) : null}
@@ -120,7 +120,7 @@ export default function SubmissionEditor() {
           className="mb-6"
           action={
             <Link to={`/my/${sub.id}`} className="btn btn-secondary btn-sm">
-              See its history
+              View history
             </Link>
           }
         >
@@ -296,15 +296,15 @@ function CancelSubmission({
     <div className="card p-4 text-sm">
       <p className="text-ink font-medium">Cancel this submission?</p>
       <p className="text-muted mt-1 text-xs">
-        It leaves moderation and can't be reopened. It was never public, so it does not count as a
-        withdrawal.
+        It will be removed from moderation and cannot be reopened. It was never public, so it does
+        not count as a withdrawal.
       </p>
       <div className="mt-3 flex gap-2">
         <button type="button" className="btn btn-danger btn-sm" onClick={onConfirm}>
           Cancel submission
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
-          Keep it
+          Keep submission
         </button>
       </div>
     </div>

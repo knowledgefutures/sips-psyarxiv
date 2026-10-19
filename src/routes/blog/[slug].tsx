@@ -12,14 +12,14 @@ export default function BlogPost() {
   const post = data?.find((p) => p.slug === slug)
 
   useEffect(() => {
-    if (post) document.title = `${stripHtml(post.title)} — PsyArXiv`
+    if (post) document.title = `${stripHtml(post.title)} | PsyArXiv`
     return () => {
       document.title = 'PsyArXiv'
     }
   }, [post])
 
   if (isLoading) return <PageLoading label="Loading post" variant="block" />
-  if (error) return <StatusPage title="This post couldn't be loaded" error={error} />
+  if (error) return <StatusPage title="This post could not be loaded" error={error} />
   if (!post)
     return (
       <StatusPage
@@ -30,7 +30,9 @@ export default function BlogPost() {
           </Link>
         }
       >
-        <p>There's no post at this address. It may have been renamed when the blog moved here.</p>
+        <p>
+          No post exists at this address. It may have been renamed when the blog moved to this site.
+        </p>
       </StatusPage>
     )
   return (

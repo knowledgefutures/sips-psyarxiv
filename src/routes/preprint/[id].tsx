@@ -47,7 +47,7 @@ function LinkList({
         </ul>
       ) : (
         <p className="text-muted mt-1 text-sm">
-          {status === 'no' ? 'Authors report none.' : 'Not applicable, per the authors.'}
+          {status === 'no' ? 'The authors report none.' : 'Not applicable, per the authors.'}
         </p>
       )}
     </div>
@@ -104,7 +104,7 @@ export default function PreprintPage() {
   const { data: ctx } = useAppContext()
 
   useEffect(() => {
-    if (p) document.title = `${p.title} — PsyArXiv`
+    if (p) document.title = `${p.title} | PsyArXiv`
     return () => {
       document.title = 'PsyArXiv'
     }
@@ -121,10 +121,10 @@ export default function PreprintPage() {
           </Link>
         }
       >
-        <p>There's no preprint with the id “{id}”.</p>
+        <p>No preprint has the identifier “{id}”.</p>
       </StatusPage>
     )
-  if (error || !p) return <StatusPage title="This preprint couldn't be loaded" error={error} />
+  if (error || !p) return <StatusPage title="This preprint could not be loaded" error={error} />
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
@@ -197,7 +197,7 @@ export default function PreprintPage() {
                 rel="noreferrer"
                 className="btn btn-secondary"
               >
-                <Code2 className="h-4 w-4" aria-hidden="true" /> Data in the API
+                <Code2 className="h-4 w-4" aria-hidden="true" /> API record
               </a>
               {p.source === 'osf' ? (
                 <span className="text-muted text-xs">

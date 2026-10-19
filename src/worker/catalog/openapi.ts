@@ -15,7 +15,7 @@ const searchParameters = [
     name: 'q',
     in: 'query',
     description:
-      'Search query. Words are ANDed. Supports "exact phrases", truncation (memor*), AND / OR / NOT, -exclusion, (grouping) and fields: title:, abstract:, author:, tag:, subject: (or ti: ab: au: kw: su:). See /help/search.',
+      'Search query. Words are ANDed. Supports "exact phrases", truncation (memor*), AND / OR / NOT, -exclusion, (grouping), and fields: title:, abstract:, author:, tag:, subject: (or ti: ab: au: kw: su:). See /help/search.',
     schema: str,
     example: 'ti:"working memory" AND (child* OR adolescen*)',
   },
@@ -67,7 +67,7 @@ const searchParameters = [
   {
     name: 'format',
     in: 'query',
-    description: 'json (default), or an export: ris, bibtex, csv, jsonl.',
+    description: 'json (default), or an export: ris, bibtex, csv, or jsonl.',
     schema: { type: 'string', enum: ['json', 'ris', 'bibtex', 'csv', 'jsonl'] },
   },
 ]
@@ -109,7 +109,7 @@ export function openApiSpec(baseUrl: string) {
       title: 'PsyArXiv API',
       version: '1.0.0',
       description:
-        'Read-only access to the PsyArXiv catalog. No key needed; CORS is open. For the whole catalog at once, use /dumps.',
+        'Read-only access to the PsyArXiv catalog. No key is required, and CORS is open. For the full catalog, use /dumps.',
     },
     servers: [{ url: `${baseUrl}/api/v1` }],
     paths: {
@@ -149,7 +149,7 @@ export function openApiSpec(baseUrl: string) {
       },
       '/preprints/{id}': {
         get: {
-          summary: 'One preprint, with all versions',
+          summary: 'One preprint, with its versions',
           parameters: [
             { name: 'id', in: 'path', required: true, schema: str },
             {

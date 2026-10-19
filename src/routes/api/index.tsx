@@ -13,24 +13,24 @@ import { formatBytes, formatNumber, useDumps } from '~/lib/catalog'
 const ENDPOINTS: [string, string][] = [
   [
     '/api/v1/preprints',
-    'Search and list preprints. Filters, sorting, pagination, facets, exports.',
+    'Search and list preprints, with filters, sorting, pagination, facets, and exports.',
   ],
   [
     '/api/v1/preprints/{id}',
-    'One preprint with every version (each with its DOI, file link and file-revision count) and its linked supplements. Add ?format=ris|bibtex|csv|jsonl to export it.',
+    'One preprint with its versions (each with its DOI, file link, and file-revision count) and its linked supplements. Add ?format=ris|bibtex|csv|jsonl to export it.',
   ],
   [
     '/api/v1/preprints/{id}/versions',
-    "Version history; each version has its own DOI (OSF's, unchanged), date and file link.",
+    "Version history; each version has its own DOI (OSF's, unchanged), date, and file link.",
   ],
   [
     '/api/v1/authors/{id}',
-    'An author: affiliation, ORCID (and whether OSF verified it), employment and education, frequent coauthors and subjects. List their work with /preprints?author={id}.',
+    'An author: affiliation, ORCID (and whether OSF verified it), employment and education, frequent coauthors, and subjects. List their work with /preprints?author={id}.',
   ],
   ['/api/v1/subjects', 'The subject taxonomy (three levels) with counts.'],
   ['/api/v1/licenses', 'Licenses with counts.'],
-  ['/api/v1/stats', 'Catalog totals, per-year and per-month series.'],
-  ['/api/v1/dumps', 'Bulk files: the whole catalog as gzipped JSON Lines, one file per year.'],
+  ['/api/v1/stats', 'Catalog totals, with series by year and by month.'],
+  ['/api/v1/dumps', 'Bulk files: the full catalog as gzipped JSON Lines, one file per year.'],
   [
     '/api/v1/openapi.json',
     'OpenAPI 3.1 description, for generating clients or loading into Postman.',
@@ -49,8 +49,8 @@ const PARAMS: [string, string][] = [
   ['state', 'published (default), withdrawn, or all.'],
   ['sort', 'relevance (default with q), newest (default without), oldest, title.'],
   ['page, per_page', 'Pagination. per_page up to 100 for JSON, up to 1000 with format=.'],
-  ['facets', 'true to include counts by year, subject, license, data and preregistration.'],
-  ['format', 'json (default), ris, bibtex, csv or jsonl.'],
+  ['facets', 'true to include counts by year, subject, license, data, and preregistration.'],
+  ['format', 'json (default), ris, bibtex, csv, or jsonl.'],
 ]
 
 function TryIt({ origin }: { origin: string }) {
@@ -126,7 +126,7 @@ function Bulk() {
   if (!data?.length)
     return (
       <Empty title="Bulk files are being prepared">
-        Until they're published, page through /api/v1/preprints or export up to 1,000 records per
+        Until they are published, page through /api/v1/preprints or export up to 1,000 records per
         request.
       </Empty>
     )
@@ -203,7 +203,7 @@ import pandas as pd
 
 BASE = "${origin}/api/v1"
 
-# Every preprint with open data first posted since 2023, into a DataFrame.
+# Preprints with open data first posted since 2023, into a DataFrame.
 rows, page = [], 1
 while True:
     r = requests.get(f"{BASE}/preprints", params={
@@ -237,7 +237,7 @@ resp <- request(base) |>
 resp$total
 as_tibble(resp$facets$years)
 
-# Or read a whole year from the bulk files.
+# Or read one year from the bulk files.
 tmp <- tempfile(fileext = ".jsonl.gz")
 download.file(paste0(base, "/dumps/psyarxiv-2024.jsonl.gz"), tmp, mode = "wb")
 df <- jsonlite::stream_in(gzfile(tmp))`
@@ -246,14 +246,14 @@ df <- jsonlite::stream_in(gzfile(tmp))`
     <Page>
       <PageHeader
         title="The PsyArXiv API"
-        subtitle="Read access to the whole catalog. No key, no sign-up, open to any origin. The site itself is built on these same endpoints."
+        subtitle="Read access to the full catalog. No key or registration is required, and requests are accepted from any origin. The site itself uses the same endpoints."
         actions={
           <>
             <a href="/api/v1/openapi.json" className="btn btn-secondary">
               OpenAPI <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
             <Link to="/api/osf" className="btn btn-secondary">
-              Coming from the OSF API
+              Migrating from the OSF API
             </Link>
           </>
         }
@@ -286,9 +286,9 @@ df <- jsonlite::stream_in(gzfile(tmp))`
         <div className="prose-body max-w-3xl min-w-0 [&_h2]:scroll-mt-20">
           <h2 id="start">Quick start</h2>
           <p>
-            The base URL is <code>{origin}/api/v1</code>. Every endpoint is a GET that returns JSON.
-            There is no authentication and CORS is open, so you can call it from a script, a
-            notebook or a browser page.
+            The base URL is <code>{origin}/api/v1</code>. All endpoints are GET requests that return
+            JSON. There is no authentication and CORS is open, so the API can be called from a
+            script, a notebook, or a browser page.
           </p>
           <CodeBlock code={`curl "${origin}/api/v1/preprints?q=priming&per_page=3"`} />
 
@@ -326,13 +326,13 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           <h2 id="search">Searching</h2>
           <p>
             <code>q</code> takes the same syntax as the search page. Words are combined with AND
-            unless you say otherwise. The full reference, with examples for systematic reviews, is
-            on the <Link to="/help/search">search syntax</Link> page.
+            unless another operator is given. The full reference, with examples for systematic
+            reviews, is on the <Link to="/help/search">search syntax</Link> page.
           </p>
           <ul>
             <li>
-              <code>"working memory"</code> — exact phrase; <code>memor*</code> — truncation (there
-              is no automatic stemming)
+              <code>"working memory"</code> for an exact phrase; <code>memor*</code> for truncation
+              (there is no automatic stemming)
             </li>
             <li>
               <code>anxiety OR depression</code>, <code>anxiety NOT depression</code> or{' '}
@@ -418,7 +418,7 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           <p>
             Follow <code>links.next</code> until it is <code>null</code>. Timestamps are UTC.
             Responses are served from an edge cache: lists are at most a minute behind, single
-            records at most five minutes, so a just-accepted preprint can take that long to appear.
+            records at most five minutes, so a newly accepted preprint may take that long to appear.
           </p>
           <p>
             A single record (<code>/api/v1/preprints/{'{id}'}</code>) adds the full version history
@@ -449,17 +449,17 @@ df <- jsonlite::stream_in(gzfile(tmp))`
             <code>fileRevisions</code> counts the revisions OSF kept of that version's file
             (pre-2025 preprints kept earlier manuscripts this way); it is <code>null</code> while
             the file history is still being imported. <code>supplements.status</code> is{' '}
-            <code>public</code>, <code>private</code> (the OSF project is not open) or{' '}
+            <code>public</code>, <code>private</code> (the OSF project is not open), or{' '}
             <code>deleted</code>.
           </p>
 
           <h2 id="exports">Exports</h2>
           <p>
-            Add <code>format=ris</code>, <code>bibtex</code>, <code>csv</code> or <code>jsonl</code>{' '}
-            to any search or record to get a file instead of JSON, with up to 1,000 records per
-            request. RIS imports into EndNote, Zotero, Covidence and Rayyan; CSV opens in Excel
-            (UTF-8 with a byte-order mark) and R. The search page's Export menu uses exactly these
-            links.
+            Add <code>format=ris</code>, <code>bibtex</code>, <code>csv</code>, or{' '}
+            <code>jsonl</code> to any search or record to get a file instead of JSON, with up to
+            1,000 records per request. RIS imports into EndNote, Zotero, Covidence, and Rayyan; CSV
+            opens in Excel (UTF-8 with a byte-order mark) and R. The search page's Export menu uses
+            the same links.
           </p>
 
           <h2 id="examples">Examples</h2>
@@ -479,10 +479,9 @@ df <- jsonlite::stream_in(gzfile(tmp))`
 
           <h2 id="bulk">Bulk downloads</h2>
           <p>
-            For the whole catalog at once, download the yearly files: gzipped JSON Lines, one
-            preprint per line, the same record shape as the API. Files are grouped by the year a
-            preprint was first posted and include withdrawn records (with{' '}
-            <code>state: "withdrawn"</code>).
+            For the full catalog, download the yearly files: gzipped JSON Lines, one preprint per
+            line, the same record shape as the API. Files are grouped by the year a preprint was
+            first posted and include withdrawn records (with <code>state: "withdrawn"</code>).
           </p>
           <div>
             <Bulk />
@@ -496,8 +495,8 @@ df <- jsonlite::stream_in(gzfile(tmp))`
               the blog first.
             </li>
             <li>
-              <strong>Fair use.</strong> There is no key and no hard limit today. For large jobs,
-              prefer the bulk files to paging through everything.
+              <strong>Fair use.</strong> There is currently no key and no hard rate limit. For large
+              jobs, use the bulk files rather than paging through the API.
             </li>
             <li>
               <strong>Licensing.</strong> Metadata is free to reuse. Each preprint carries its own

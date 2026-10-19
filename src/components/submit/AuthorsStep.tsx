@@ -87,8 +87,8 @@ export function AuthorsStep({
   return (
     <div>
       <StepIntro title="Authors">
-        Everyone in the manuscript's author list, in the same order. Each author with an email
-        address is told about the submission and every decision on it.
+        List all authors in the order they appear in the manuscript. Authors with an email address
+        are notified of the submission and of each decision on it.
       </StepIntro>
 
       <ol className="space-y-3">
@@ -163,7 +163,7 @@ export function AuthorsStep({
                       onChange={(e) => edit(i, field, e.target.value)}
                     />
                     {bad ? (
-                      <p className="hint text-accent-700">This ORCID iD doesn't check out.</p>
+                      <p className="hint text-accent-700">This ORCID iD is not valid.</p>
                     ) : null}
                   </div>
                 )
@@ -211,8 +211,8 @@ export function AuthorsStep({
             Paste authors, one per line
           </label>
           <p className="hint mb-2">
-            Name, email, ORCID, affiliation — separated by commas or tabs (a spreadsheet copy
-            works). Only the name is required.
+            Name, email, ORCID, and affiliation, separated by commas or tabs (rows copied from a
+            spreadsheet also work). Only the name is required.
           </p>
           <textarea
             id="bulk-authors"
@@ -242,9 +242,9 @@ export function AuthorsStep({
                   {preview.slice(0, 50).map((a, i) => (
                     <tr key={i} className="border-line border-t">
                       <td className="py-1 pr-2">{a.name}</td>
-                      <td className="py-1 pr-2">{a.email || '—'}</td>
-                      <td className="py-1 pr-2">{a.orcid || '—'}</td>
-                      <td className="py-1">{a.affiliation || '—'}</td>
+                      <td className="py-1 pr-2">{a.email || '–'}</td>
+                      <td className="py-1 pr-2">{a.orcid || '–'}</td>
+                      <td className="py-1">{a.affiliation || '–'}</td>
                     </tr>
                   ))}
                 </tbody>

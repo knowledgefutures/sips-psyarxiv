@@ -66,7 +66,7 @@ function DataTable({
 export default function StatsPage() {
   const { data: s, error, isLoading } = useStats()
   if (isLoading) return <PageLoading label="Loading statistics" variant="block" />
-  if (error || !s) return <StatusPage title="Statistics couldn't be loaded" error={error} />
+  if (error || !s) return <StatusPage title="Statistics could not be loaded" error={error} />
   const t = s.totals
   const pct = (n: number) => `${Math.round((n / Math.max(1, t.published)) * 100)}%`
   const monthly = s.monthly.slice(-60)
@@ -74,7 +74,7 @@ export default function StatsPage() {
   return (
     <Page>
       <PageHeader
-        title="PsyArXiv in numbers"
+        title="Catalog statistics"
         subtitle={`The public catalog, counted by the date each preprint's first version was posted. Covers ${formatDate(t.firstPosted)} to ${formatDate(t.lastPosted)}.`}
       />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -95,7 +95,7 @@ export default function StatsPage() {
           label="Later published in a journal"
           hint="With a publication DOI"
         />
-        <Tile value={formatNumber(t.withdrawn)} label="Withdrawn" hint="Tombstones kept" />
+        <Tile value={formatNumber(t.withdrawn)} label="Withdrawn" hint="Records retained" />
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">

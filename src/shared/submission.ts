@@ -79,14 +79,14 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
     })
   }
   if (!s.dataStatus) {
-    out.push({ key: 'data', label: 'Say whether data are available', step: 'statements' })
+    out.push({ key: 'data', label: 'State whether data are available', step: 'statements' })
   } else if (s.dataStatus === 'available' && !s.dataLinks.length) {
     out.push({ key: 'data_links', label: 'Link to the data', step: 'statements' })
   }
   if (!s.preregStatus) {
     out.push({
       key: 'prereg',
-      label: 'Say whether the study was preregistered',
+      label: 'State whether the study was preregistered',
       step: 'statements',
     })
   } else if (s.preregStatus === 'available' && !s.preregLinks.length) {

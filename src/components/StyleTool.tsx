@@ -140,7 +140,7 @@ function ContrastPanel({ values }: { values: TokenValues }) {
           <div key={p.label} className="flex items-center justify-between text-xs">
             <span className="text-ink-soft">{p.label}</span>
             <span className={ok ? 'font-medium text-emerald-700' : 'text-accent-700 font-semibold'}>
-              {r == null ? '—' : `${r.toFixed(1)}:1`} {ok ? '✓' : '✗'}
+              {r == null ? '–' : `${r.toFixed(1)}:1`} {ok ? '✓' : '✗'}
             </span>
           </div>
         )
@@ -309,7 +309,7 @@ export function StyleTool() {
             <div>
               <div className="text-sm font-semibold">Style tool</div>
               <div className="text-muted text-[11px]">
-                Live on every page, saved in this browser only.
+                Applies across the site; saved in this browser only.
               </div>
             </div>
             <button

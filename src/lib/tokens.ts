@@ -11,7 +11,7 @@
 
 export const STORAGE_KEY = 'psyarxiv:tokens'
 
-export type TokenGroup = 'Layout' | 'Colour' | 'Type' | 'Space & shape'
+export type TokenGroup = 'Layout' | 'Color' | 'Type' | 'Space & shape'
 
 interface Base {
   key: string
@@ -94,42 +94,42 @@ export const TOKENS: Token[] = [
     group: 'Layout',
     kind: 'choice',
     default: 'classic',
-    hint: 'How the home page, header, lists and section titles are arranged.',
+    hint: 'How the home page, header, lists, and section titles are arranged.',
     options: LOOKS.map((l) => ({ value: l.id, label: l.label, vars: {} })),
   },
   // Colour
   {
     key: '--brand',
     label: 'Brand',
-    group: 'Colour',
+    group: 'Color',
     kind: 'color',
     default: '#22326c',
-    hint: 'Buttons, links, header; every brand shade is mixed from this.',
+    hint: 'Buttons, links, and header. The other brand shades are derived from this color.',
   },
   {
     key: '--accent',
     label: 'Accent',
-    group: 'Colour',
+    group: 'Color',
     kind: 'color',
     default: '#c1272d',
     hint: 'Highlights and calls to action.',
   },
-  { key: '--ink', label: 'Text', group: 'Colour', kind: 'color', default: '#101733' },
+  { key: '--ink', label: 'Text', group: 'Color', kind: 'color', default: '#101733' },
   {
     key: '--ink-soft',
     label: 'Secondary text',
-    group: 'Colour',
+    group: 'Color',
     kind: 'color',
     default: '#384156',
   },
-  { key: '--muted', label: 'Muted text', group: 'Colour', kind: 'color', default: '#5d6474' },
-  { key: '--line', label: 'Borders', group: 'Colour', kind: 'color', default: '#e2e4ec' },
-  { key: '--paper', label: 'Page background', group: 'Colour', kind: 'color', default: '#f8f7f4' },
-  { key: '--surface', label: 'Cards', group: 'Colour', kind: 'color', default: '#ffffff' },
+  { key: '--muted', label: 'Muted text', group: 'Color', kind: 'color', default: '#5d6474' },
+  { key: '--line', label: 'Borders', group: 'Color', kind: 'color', default: '#e2e4ec' },
+  { key: '--paper', label: 'Page background', group: 'Color', kind: 'color', default: '#f8f7f4' },
+  { key: '--surface', label: 'Cards', group: 'Color', kind: 'color', default: '#ffffff' },
   {
     key: 'header',
     label: 'Header',
-    group: 'Colour',
+    group: 'Color',
     kind: 'choice',
     default: 'dark',
     options: [
@@ -238,7 +238,7 @@ export const TOKENS: Token[] = [
     max: 0.32,
     step: 0.005,
     unit: 'rem',
-    hint: 'The unit every padding, margin and gap is a multiple of.',
+    hint: 'The base unit for padding, margins, and gaps.',
   },
   {
     key: '--radius-unit',
@@ -291,7 +291,7 @@ export const TOKENS: Token[] = [
   },
 ]
 
-export const TOKEN_GROUPS: TokenGroup[] = ['Layout', 'Colour', 'Type', 'Space & shape']
+export const TOKEN_GROUPS: TokenGroup[] = ['Layout', 'Color', 'Type', 'Space & shape']
 
 /** Token key → chosen value (colour hex, number, or option value). Only non-defaults stored. */
 export type TokenValues = Record<string, string | number>
@@ -319,7 +319,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'editorial',
     name: 'Editorial',
-    feel: 'A journal on warm paper: serif throughout, quiet and spacious',
+    feel: 'Journal style on warm paper: serif throughout, generous spacing',
     values: {
       layout: 'editorial',
       '--brand': '#6b1d2a',
@@ -347,7 +347,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'minimal',
     name: 'Minimal',
-    feel: 'Software-like: monochrome, sans-serif, tight, a single blue accent',
+    feel: 'Monochrome and sans-serif, compact, with a single blue accent',
     values: {
       layout: 'minimal',
       '--brand': '#111827',
@@ -375,7 +375,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'bright',
     name: 'Open science',
-    feel: 'Friendly and approachable: teal and orange, rounded, very legible',
+    feel: 'Teal and orange, rounded corners, large legible type',
     values: {
       layout: 'bright',
       '--brand': '#0f6e66',
@@ -431,7 +431,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'archive',
     name: 'Archive',
-    feel: 'Black and white, square, high contrast: a reference library',
+    feel: 'Black and white, square corners, high contrast',
     values: {
       layout: 'archive',
       '--brand': '#000000',
@@ -562,7 +562,7 @@ export function exportTokens(values: TokenValues, startedFrom?: string | null): 
   const preset = startedFrom ? PRESETS.find((p) => p.id === startedFrom) : null
   const exact = matchingPreset(values)
   return [
-    '/* PsyArXiv style tool — replace these in src/global.css :root */',
+    '/* PsyArXiv style tool: replace these in src/global.css :root */',
     ...(exact
       ? [`/* The "${exact.name}" look, unchanged. */`]
       : preset
@@ -574,7 +574,7 @@ export function exportTokens(values: TokenValues, startedFrom?: string | null): 
     ...(lookOf(values) !== 'classic'
       ? [
           '',
-          `/* Layout: "${lookOf(values)}" — set as the default data-look on <html> (index.html). */`,
+          `/* Layout: "${lookOf(values)}". Set it as the default data-look on <html> (index.html). */`,
         ]
       : []),
     '',

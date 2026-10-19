@@ -189,8 +189,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             <div className="max-w-sm">
               <Logo className="text-ink h-8 w-auto" />
               <p className="mt-3 leading-relaxed">
-                A free, community-led preprint service for the psychological sciences, run by the
-                Society for the Improvement of Psychological Science.
+                A free preprint service for the psychological sciences, operated by the Society for
+                the Improvement of Psychological Science.
               </p>
               <p className="mt-2 text-xs">
                 Prototype of the new platform. PsyArXiv's live home is still{' '}
@@ -202,7 +202,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             </div>
             <div className="grid grid-cols-2 gap-10 sm:grid-cols-3">
               <FooterList
-                title="Explore"
+                title="Browse"
                 links={[
                   ['/search', 'Search'],
                   ['/subjects', 'Subjects'],
@@ -224,7 +224,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 links={[
                   ['/api', 'API'],
                   ['/api#bulk', 'Bulk downloads'],
-                  ['/api/osf', 'Coming from the OSF API'],
+                  ['/api/osf', 'Migrating from the OSF API'],
                   ['/help/search', 'Search syntax'],
                 ]}
               />

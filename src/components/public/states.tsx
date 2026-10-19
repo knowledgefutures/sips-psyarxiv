@@ -70,8 +70,8 @@ export function SignInRequired({
     >
       {children ?? (
         <p>
-          PsyArXiv uses Knowledge Futures accounts. If you don't have one yet, you can create it on
-          the next screen.
+          PsyArXiv uses Knowledge Futures accounts. If you do not have an account, you can create
+          one on the next screen.
         </p>
       )}
     </StatusPage>

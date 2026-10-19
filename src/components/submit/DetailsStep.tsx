@@ -80,7 +80,8 @@ export function DetailsStep({
             ))}
           </select>
           <p className="hint">
-            Manuscripts in any language are welcome; this routes yours to a moderator who reads it.
+            Manuscripts in any language are accepted. The language determines which moderators
+            review the submission.
           </p>
         </div>
         <div>

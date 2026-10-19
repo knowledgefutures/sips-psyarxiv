@@ -74,11 +74,11 @@ export default function AuthorPage() {
         }
       >
         <p>
-          There's no author with this id. Author pages are reached from a preprint's author list.
+          No author has this identifier. Author pages are linked from the author list of a preprint.
         </p>
       </StatusPage>
     )
-  if (error || !a) return <StatusPage title="This author couldn't be loaded" error={error} />
+  if (error || !a) return <StatusPage title="This author could not be loaded" error={error} />
 
   const hasProfile = ordered(a.employment).length > 0 || ordered(a.education).length > 0
 
@@ -116,7 +116,7 @@ export default function AuthorPage() {
           <History title="Education" entries={a.education} role="degree" />
           {!hasProfile && a.osfProfileUrl ? (
             <p className="text-muted text-xs">
-              No employment or education on this author's OSF profile.
+              This author's OSF profile lists no employment or education.
             </p>
           ) : null}
           {a.coauthors.length ? (

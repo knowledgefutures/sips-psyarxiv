@@ -10,17 +10,17 @@ const NEEDS = [
   {
     icon: FileText,
     title: 'The manuscript',
-    body: 'PDF preferred; Word, OpenDocument or Markdown also accepted, up to 50 MB. Include a title page with a contact email.',
+    body: 'PDF preferred; Word, OpenDocument, and Markdown are also accepted, up to 50 MB. Include a title page with a contact email.',
   },
   {
     icon: Fingerprint,
     title: 'Your ORCID iD',
-    body: 'Required for submitters. Moderators use ORCID records to confirm authorship. Free at orcid.org.',
+    body: 'Required for submitters. Moderators use ORCID records to confirm authorship. Registration is free at orcid.org.',
   },
   {
     icon: Users,
     title: 'Co-author details',
-    body: 'Names in manuscript order, and emails if you want them notified. Long lists can be pasted in one go.',
+    body: 'Names in manuscript order, with email addresses for co-authors who should be notified. Long author lists can be pasted in a single step.',
   },
   {
     icon: Scale,
@@ -52,14 +52,14 @@ export default function SubmitLanding() {
   return (
     <Page>
       <PageHeader
-        title="Share your research on PsyArXiv"
-        subtitle="PsyArXiv is free to submit to and free to read. Every submission is checked by a volunteer moderator before it is posted."
+        title="Submit to PsyArXiv"
+        subtitle="Submission and access are free. All submissions are reviewed by a volunteer moderator before they are posted."
         actions={start}
       />
 
       {drafts.length ? (
         <section className="card mb-8 p-5">
-          <h2 className="text-lg">Continue where you left off</h2>
+          <h2 className="text-lg">Submissions in progress</h2>
           <ul className="divide-line mt-3 divide-y">
             {drafts.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-3 py-2">
@@ -79,9 +79,9 @@ export default function SubmitLanding() {
             <h2 className="text-2xl">What PsyArXiv accepts</h2>
             <ul className="text-ink-soft mt-3 space-y-2">
               {[
-                'Research in the psychological sciences, broadly: from neuroscience to social psychology, methods and metascience.',
+                'Research in the psychological sciences, broadly defined, including neuroscience, social psychology, methods, and metascience.',
                 'Preprints before peer review, postprints of accepted articles (where the journal allows), and registered reports.',
-                'Manuscripts in any language. Tell us the language so a moderator who reads it can review it.',
+                'Manuscripts in any language. Please state the language so that the submission can be reviewed by a moderator who reads it.',
                 'Not accepted: work outside the field, papers without a scholarly structure, or material you do not have the right to share.',
               ].map((t) => (
                 <li key={t} className="flex gap-2">
@@ -96,7 +96,7 @@ export default function SubmitLanding() {
           </section>
 
           <section>
-            <h2 className="text-2xl">What you'll need</h2>
+            <h2 className="text-2xl">What you will need</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {NEEDS.map(({ icon: Icon, title, body }) => (
                 <div key={title} className="card p-5">
@@ -119,12 +119,12 @@ export default function SubmitLanding() {
                 scope.
               </li>
               <li>
-                Most submissions are decided within 24–72 hours. Every author with an email is told
-                the outcome.
+                Most submissions receive a decision within 24–72 hours. Authors with an email
+                address on the submission are notified of the outcome.
               </li>
               <li>
-                Accepted preprints are posted with a DOI. If something needs fixing, you'll get a
-                clear request and can resubmit.
+                Accepted preprints are posted with a DOI. If changes are needed, the moderator
+                describes them and you can resubmit.
               </li>
             </ol>
             <Link to="/about/workflow" className="link mt-3 inline-block text-sm">
@@ -132,7 +132,7 @@ export default function SubmitLanding() {
             </Link>
           </div>
           <div className="card text-ink-soft p-5 text-sm">
-            Need help with a submission? Email{' '}
+            For help with a submission, email{' '}
             <a className="link" href="mailto:psyarxiv@improvingpsych.org">
               psyarxiv@improvingpsych.org
             </a>

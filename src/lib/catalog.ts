@@ -297,7 +297,7 @@ export function useBlog() {
 // --- Formatting -------------------------------------------------------------
 
 export const formatNumber = (n: number | null | undefined) =>
-  n == null ? '—' : n.toLocaleString('en-US')
+  n == null ? '–' : n.toLocaleString('en-US')
 
 export function stripHtml(html: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')

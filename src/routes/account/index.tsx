@@ -23,7 +23,7 @@ export default function Account() {
   if (!ctx?.user) {
     return (
       <SignInRequired title="Profile" returnTo="/account">
-        <p>Sign in to add your ORCID iD, affiliation and the languages you read.</p>
+        <p>Sign in to add your ORCID iD, affiliation, and the languages you read.</p>
       </SignInRequired>
     )
   }
@@ -116,29 +116,29 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
               </p>
             ) : orcidState === 'invalid' ? (
               <p className="text-accent-700 font-medium">
-                That isn't a valid ORCID iD. It's 16 digits (the last may be X), e.g.
-                0000-0002-1825-0097.
+                This is not a valid ORCID iD. An ORCID iD has 16 digits (the last may be X), for
+                example 0000-0002-1825-0097.
               </p>
             ) : null}
             <p>
-              Required to submit. Moderators look at your ORCID record to confirm authorship, so
-              keep your works on it up to date. Don't have one?{' '}
+              Required to submit. Moderators consult your ORCID record to confirm authorship, so
+              please keep the works listed on it up to date. If you do not have an iD,{' '}
               <a
                 href="https://orcid.org/register"
                 target="_blank"
                 rel="noreferrer"
                 className="link"
               >
-                Register free at orcid.org
-              </a>
-              , or{' '}
+                register at orcid.org
+              </a>{' '}
+              (free), or{' '}
               <a
                 href="https://orcid.org/orcid-search/search"
                 target="_blank"
                 rel="noreferrer"
                 className="link"
               >
-                find yours
+                search for an existing one
               </a>
               .
             </p>
@@ -162,8 +162,8 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         <fieldset>
           <legend className="label">Languages you read</legend>
           <p className="hint mb-2">
-            If you moderate, submissions in these languages are routed to you. Authors can skip
-            this.
+            For moderators: submissions in these languages are routed to you. Authors may leave this
+            blank.
           </p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
             {LANGUAGES.map((l) => (

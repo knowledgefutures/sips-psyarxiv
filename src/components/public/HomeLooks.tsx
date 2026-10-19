@@ -48,7 +48,7 @@ function SearchForm({
   buttonClass,
   buttonLabel = 'Search',
   icon = true,
-  placeholder = 'Search titles, abstracts, authors and keywords',
+  placeholder = 'Search titles, abstracts, authors, and keywords',
 }: {
   id: string
   className: string
@@ -143,9 +143,9 @@ function ClassicHome() {
               Psychology research, openly shared.
             </h1>
             <p className="text-brand-100 mt-4 max-w-2xl text-lg">
-              PsyArXiv is a free, community-led service run by the Society for the Improvement of
-              Psychological Science. Every submission is checked by a volunteer moderator before it
-              goes live.
+              PsyArXiv is a free preprint service for the psychological sciences, operated by the
+              Society for the Improvement of Psychological Science. All submissions are reviewed by
+              a volunteer moderator before they are posted.
             </p>
             <SearchForm
               id="home-q"
@@ -214,10 +214,10 @@ function SubmitCard() {
   return (
     <div className="card p-5">
       <FileUp className="text-accent-500 h-6 w-6" aria-hidden="true" />
-      <h2 className="mt-2 text-xl">Share your work</h2>
+      <h2 className="mt-2 text-xl">For authors</h2>
       <p className="text-ink-soft mt-1 text-sm">
-        Post a preprint, a postprint or a registered report. Free to submit and to read. Moderators
-        usually decide within 24 to 72 hours.
+        Submit a preprint, a postprint, or a registered report. Submission and access are free.
+        Moderators usually reach a decision within 24 to 72 hours.
       </p>
       <Link to="/submit" className="btn btn-accent mt-4 w-full">
         Submit a preprint
@@ -232,8 +232,8 @@ function DataCard() {
       <Database className="text-brand-500 h-6 w-6" aria-hidden="true" />
       <h2 className="mt-2 text-xl">For metascientists</h2>
       <p className="text-ink-soft mt-1 text-sm">
-        The whole catalog through an open API with no key, Boolean search and exports, plus yearly
-        bulk downloads.
+        The full catalog is available through an open API with Boolean search and exports, and as
+        yearly bulk downloads. No key is required.
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Link to="/api" className="btn btn-secondary btn-sm">
@@ -290,8 +290,8 @@ function EditorialHome() {
             Psychology research, openly shared.
           </h1>
           <p className="text-ink-soft mx-auto mt-6 max-w-2xl font-serif text-xl italic">
-            A free, community-led service of the Society for the Improvement of Psychological
-            Science — every submission read by a volunteer moderator before it goes live.
+            A free service of the Society for the Improvement of Psychological Science. All
+            submissions are reviewed by a volunteer moderator before they are posted.
           </p>
           <SearchForm
             id="home-q"
@@ -318,7 +318,7 @@ function EditorialHome() {
           <SectionTitle
             id="latest"
             title="Latest preprints"
-            action={<MoreLink to="/search?sort=newest">All new work</MoreLink>}
+            action={<MoreLink to="/search?sort=newest">All recent preprints</MoreLink>}
           />
           {recent ? (
             <ol className="divide-line divide-y">
@@ -353,8 +353,8 @@ function EditorialHome() {
           <div className="border-ink border-t-2 pt-4">
             <h2 className="text-xl">Contribute</h2>
             <p className="text-ink-soft mt-2 font-serif">
-              Post a preprint, postprint or registered report. Free to submit and to read; moderated
-              within 24 to 72 hours.
+              Submit a preprint, postprint, or registered report. Submission and access are free,
+              and moderation usually takes 24 to 72 hours.
             </p>
             <Link
               to="/submit"
@@ -366,7 +366,7 @@ function EditorialHome() {
           <div className="border-ink border-t-2 pt-4">
             <h2 className="text-xl">For metascientists</h2>
             <p className="text-ink-soft mt-2 font-serif">
-              The whole catalog through an open API, exports and yearly bulk files.
+              The catalog is available through an open API, as exports, and in yearly bulk files.
             </p>
             <Link
               to="/api"
@@ -423,7 +423,7 @@ function MinimalHome() {
         <h1 className="max-w-4xl text-5xl leading-[1.02] sm:text-7xl">
           Psychology preprints.
           <br />
-          <span className="text-muted">Open, moderated, free.</span>
+          <span className="text-muted">Moderated and openly available.</span>
         </h1>
         <SearchForm
           id="home-q"
@@ -482,7 +482,9 @@ function MinimalHome() {
           >
             <span>
               <span className="block text-lg font-semibold">Submit a preprint</span>
-              <span className="text-muted text-sm">Free. Moderated within 24–72 hours.</span>
+              <span className="text-muted text-sm">
+                Free to submit. Moderated within 24–72 hours.
+              </span>
             </span>
             <ArrowRight className="h-5 w-5" aria-hidden="true" />
           </Link>
@@ -493,7 +495,7 @@ function MinimalHome() {
             <span>
               <span className="block text-lg font-semibold">API and bulk data</span>
               <span className="text-muted text-sm">
-                No key. Boolean search, exports, yearly dumps.
+                Open access with no key. Exports and yearly bulk files.
               </span>
             </span>
             <ArrowRight className="h-5 w-5" aria-hidden="true" />
@@ -566,18 +568,17 @@ function BrightHome() {
           />
           <div className="relative max-w-2xl">
             <h1 className="text-4xl leading-tight text-white sm:text-6xl">
-              Share psychology research with everyone.
+              Open access to psychology research.
             </h1>
             <p className="mt-4 max-w-xl text-lg text-white/90">
-              Free to post, free to read, checked by volunteer moderators. Run by the community, for
-              the community.
+              Free to submit and free to read. Submissions are reviewed by volunteer moderators, and
+              the service is operated by the Society for the Improvement of Psychological Science.
             </p>
             <SearchForm
               id="home-q"
               className="text-ink mt-8 flex max-w-xl items-center gap-2 rounded-full bg-white p-1.5 shadow-xl"
               inputClass="w-full min-w-0 bg-transparent py-2.5 text-base text-ink placeholder:text-muted focus:outline-none"
               buttonClass="btn btn-accent shrink-0"
-              placeholder="What are you curious about?"
             />
             {stats?.topSubjects.length ? (
               <div className="mt-5 flex flex-wrap gap-2">
@@ -612,8 +613,8 @@ function BrightHome() {
       <div className="page space-y-16 py-14">
         <section>
           <SectionTitle
-            title="Fresh from the community"
-            action={<MoreLink to="/search?sort=newest">See everything new</MoreLink>}
+            title="Recently posted"
+            action={<MoreLink to="/search?sort=newest">Browse all</MoreLink>}
           />
           {recent ? (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -647,8 +648,8 @@ function BrightHome() {
           >
             <FileUp className="h-10 w-10 shrink-0" aria-hidden="true" />
             <span>
-              <span className="block text-2xl font-bold">Post your preprint</span>
-              <span className="text-white/90">Free, moderated in 24–72 hours</span>
+              <span className="block text-2xl font-bold">Submit a preprint</span>
+              <span className="text-white/90">Free to submit. Moderated within 24–72 hours.</span>
             </span>
           </Link>
           <Link
@@ -658,8 +659,8 @@ function BrightHome() {
           >
             <Database className="h-10 w-10 shrink-0" aria-hidden="true" />
             <span>
-              <span className="block text-2xl font-bold">Open data for research</span>
-              <span className="text-white/90">API, exports and bulk downloads</span>
+              <span className="block text-2xl font-bold">API and bulk data</span>
+              <span className="text-white/90">API, exports, and bulk downloads</span>
             </span>
           </Link>
         </div>
@@ -691,14 +692,14 @@ function HumanistHome() {
       <section className="page grid items-center gap-12 py-16 lg:grid-cols-[1.1fr_1fr] lg:py-24">
         <div>
           <p className="text-accent-600 font-serif text-lg italic">
-            A home for psychological science
+            Society for the Improvement of Psychological Science
           </p>
           <h1 className="mt-3 text-5xl leading-[1.08] sm:text-6xl">
-            Ideas in psychology, shared early and openly.
+            Psychological research, shared early and openly.
           </h1>
           <p className="text-ink-soft mt-5 max-w-xl text-lg">
-            PsyArXiv is run by the Society for the Improvement of Psychological Science. Every
-            preprint is read by a volunteer moderator before it appears.
+            PsyArXiv is a free preprint service for the psychological sciences. All preprints are
+            reviewed by a volunteer moderator before they are posted.
           </p>
           <SearchForm
             id="home-q"
@@ -886,7 +887,7 @@ function ArchiveHome() {
                     {authorsLine(p, 2)}
                   </td>
                   <td className="text-ink-soft hidden py-2.5 lg:table-cell">
-                    {p.subjects[0]?.name ?? '—'}
+                    {p.subjects[0]?.name ?? '–'}
                   </td>
                 </tr>
               ))}
@@ -921,13 +922,13 @@ function ArchiveHome() {
             <li className="border-line flex gap-4 border-b py-1.5">
               <span className="look-mono text-muted w-24 shrink-0">Submit</span>
               <Link to="/submit" className="text-ink hover:underline">
-                Post a preprint — free, moderated in 24–72 hours
+                Submit a preprint (free; moderated within 24–72 hours)
               </Link>
             </li>
             <li className="border-line flex gap-4 border-b py-1.5">
               <span className="look-mono text-muted w-24 shrink-0">Data</span>
               <Link to="/api" className="text-ink hover:underline">
-                API, exports and yearly bulk files
+                API, exports, and yearly bulk files
               </Link>
             </li>
             {blog?.slice(0, 4).map((post) => (
@@ -944,8 +945,8 @@ function ArchiveHome() {
         </section>
       </div>
       <p className="text-muted flex items-center gap-2 text-xs">
-        <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> Catalog data is open: every listing
-        on this page is available from the API.
+        <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> Catalog data is open. All listings
+        on this page are available from the API.
       </p>
     </div>
   )

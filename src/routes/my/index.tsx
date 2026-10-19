@@ -154,7 +154,7 @@ export default function MyPreprints() {
     return (
       <SignInRequired title="My preprints" returnTo="/my">
         <p>
-          Sign in to see your submissions, every decision on them, and the preprints you've posted.
+          Sign in to see your submissions, the decisions on them, and the preprints you have posted.
         </p>
       </SignInRequired>
     )
@@ -167,7 +167,7 @@ export default function MyPreprints() {
     <Page>
       <PageHeader
         title="My preprints"
-        subtitle="Your submissions and what's happening with them, and the preprints you've posted."
+        subtitle="Your submissions and their status, and the preprints you have posted."
         actions={
           <Link to="/submit/new" className="btn btn-accent">
             <FilePlus2 className="h-4 w-4" aria-hidden="true" /> New submission
@@ -179,8 +179,8 @@ export default function MyPreprints() {
       ) : mine.error ? (
         <ErrorNote error={mine.error} />
       ) : !subs.length && !preprints.length ? (
-        <Empty title="Nothing here yet">
-          When you submit a preprint it appears here, with every decision on it.{' '}
+        <Empty title="No submissions">
+          Submissions you make will be listed here, with the decisions on them.{' '}
           <Link to="/submit" className="link">
             Start a submission
           </Link>

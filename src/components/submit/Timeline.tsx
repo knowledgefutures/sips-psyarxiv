@@ -42,7 +42,7 @@ export function Timeline({
     (of === 'withdrawal' ? WITHDRAWAL_LABELS[kind] : undefined) ??
     LABELS[kind] ??
     kind.replace(/_/g, ' ')
-  if (!entries.length) return <p className="text-muted text-sm">Nothing yet.</p>
+  if (!entries.length) return <p className="text-muted text-sm">No activity recorded.</p>
   return (
     <ol className="border-line relative space-y-5 border-l pl-5">
       {entries.map((e, i) => (

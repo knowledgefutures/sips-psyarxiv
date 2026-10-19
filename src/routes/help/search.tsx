@@ -13,10 +13,13 @@ const SYNTAX: [string, string][] = [
   ['anxiety OR worry', 'Either term.'],
   ['anxiety NOT depression', 'The first without the second. "anxiety -depression" means the same.'],
   ['(anxiety OR worry) AND sleep', 'Group with parentheses.'],
-  ['title:priming', 'Limit a term to one field: title, abstract, author, tag (keywords), subject.'],
+  [
+    'title:priming',
+    'Limit a term to one field: title, abstract, author, tag (keywords), or subject.',
+  ],
   ['ti:priming  ab:  au:  kw:  su:', 'The same fields, abbreviated as in PsycINFO.'],
   ['ti:"growth mindset"', 'A field with a phrase.'],
-  ['au:vazire', 'Author search matches any part of any author name.'],
+  ['au:vazire', 'Matches any part of an author name.'],
 ]
 
 const EXAMPLES: [string, string][] = [
@@ -32,8 +35,8 @@ const EXAMPLES: [string, string][] = [
     'Children and working memory, in the title only',
     'ti:"working memory" AND (ti:child* OR ti:adolescen*)',
   ],
-  ['Anything by an author, by surname', 'au:Lakens'],
-  ['Keyword-tagged open-science papers', 'kw:"open science" OR kw:reproducibility'],
+  ['Works by one author, searched by surname', 'au:Lakens'],
+  ['Papers with open-science keywords', 'kw:"open science" OR kw:reproducibility'],
 ]
 
 export default function SearchHelp() {
@@ -42,7 +45,7 @@ export default function SearchHelp() {
       <PageHeader
         eyebrow="Help"
         title="Search syntax"
-        subtitle="The search box and the API's q parameter read the same syntax, built for precise, reproducible searches."
+        subtitle="The search box and the API's q parameter use the same syntax, which supports precise and reproducible searches."
       />
 
       <div className="card overflow-x-auto">
@@ -111,7 +114,7 @@ export default function SearchHelp() {
             Accents are ignored: <code>Muller</code> finds Müller.
           </li>
           <li>
-            A query that can't be read, such as one that starts with <code>NOT</code> or ends with{' '}
+            A query that cannot be read, such as one that starts with <code>NOT</code> or ends with{' '}
             <code>AND</code>, is refused with an explanation rather than guessed at.
           </li>
           <li>
@@ -124,9 +127,9 @@ export default function SearchHelp() {
         <p>
           With a query, results are sorted by relevance using BM25, the standard ranking for
           full-text search. A match counts for more in some fields than others: title 10, author 6,
-          keywords 5, abstract 4, subject 2. Without a query, the newest versions come first. You
-          can always sort by date or title instead, which is what a reproducible review usually
-          wants.
+          keywords 5, abstract 4, subject 2. Without a query, the newest versions come first.
+          Results can also be sorted by date or title, which is usually preferable for a
+          reproducible review.
         </p>
 
         <h2>Dates</h2>
@@ -140,8 +143,8 @@ export default function SearchHelp() {
         <h2>Exporting results</h2>
         <p>
           The Export menu on the results page downloads the current search as RIS (EndNote, Zotero,
-          Covidence, Rayyan), BibTeX, CSV or JSON Lines, up to 1,000 records at a time, and can copy
-          the equivalent API address. For larger sets use the <Link to="/api">API</Link> or the{' '}
+          Covidence, Rayyan), BibTeX, CSV, or JSON Lines, up to 1,000 records at a time, and can
+          copy the equivalent API address. For larger sets use the <Link to="/api">API</Link> or the{' '}
           <Link to="/api#bulk">bulk files</Link>.
         </p>
       </div>

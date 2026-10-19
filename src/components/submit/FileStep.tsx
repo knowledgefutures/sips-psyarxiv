@@ -34,12 +34,12 @@ export function FileStep({
     const ext = (file.name.split('.').pop() ?? '').toLowerCase()
     if (!OK_EXT.includes(ext)) {
       setError(
-        'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.',
+        'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown, or plain-text file.',
       )
       return
     }
     if (file.size > MAX) {
-      setError(`That file is ${formatBytes(file.size)}; the limit is 50 MB.`)
+      setError(`This file is ${formatBytes(file.size)}; the limit is 50 MB.`)
       return
     }
     setProgress(0)
@@ -65,8 +65,8 @@ export function FileStep({
   return (
     <div>
       <StepIntro title="Manuscript file">
-        The complete manuscript, including the title page with a contact email. PDF is best:
-        moderators read it right here, and so will you before submitting.
+        Upload the complete manuscript, including a title page with a contact email. PDF is
+        preferred: moderators read it in the browser, and you can preview it here before submitting.
       </StepIntro>
 
       {editable ? (
@@ -86,7 +86,7 @@ export function FileStep({
             {sub.file ? 'Drop a file here to replace it' : 'Drop your manuscript here'}
           </p>
           <p className="text-muted text-sm">
-            PDF, Word, OpenDocument, Markdown or text · up to 50 MB
+            PDF, Word, OpenDocument, Markdown, or text · up to 50 MB
           </p>
           <button
             type="button"

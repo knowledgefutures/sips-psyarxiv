@@ -39,7 +39,7 @@ export default function NewSubmission() {
   if (error) {
     return (
       <StatusPage
-        title={version ? "Can't start a new version" : "Can't start a submission"}
+        title={version ? 'Unable to start a new version' : 'Unable to start a submission'}
         error={error.message}
         actions={
           <>

@@ -98,7 +98,7 @@ export default function Workflow() {
         <PageHeader
           eyebrow="About"
           title="How moderation works"
-          subtitle="Every state a submission can be in, every action that moves it, and who may take it. The site enforces exactly this table."
+          subtitle="The states a submission can be in, the actions that move it between them, and who may take each action. The site enforces this table."
         />
 
         <Diagram />
@@ -189,8 +189,8 @@ export default function Workflow() {
         <section className="mt-10">
           <h2 className="mb-3 text-2xl">What a moderator checks</h2>
           <p className="text-ink-soft mb-3 text-sm">
-            Each decision records which of these the moderator confirmed and which failed, so
-            whoever looks at a resubmission starts from what was wrong rather than from scratch.
+            Each decision records which items the moderator confirmed and which failed, so that a
+            resubmission can be reviewed against the earlier findings.
           </p>
           <ol className="card list-decimal space-y-1 py-3 pr-4 pl-9 text-sm">
             {CHECKLIST.map((c) => (
@@ -200,12 +200,12 @@ export default function Workflow() {
         </section>
 
         <section className="prose-body mt-10">
-          <h2>Decisions this design makes</h2>
+          <h2>Design decisions</h2>
           <ul>
             <li>
-              <strong>Two ways to say no.</strong> <em>Reject</em> means "not in this form; you may
-              submit again". <em>Decline</em> means "please do not send this back", and closes the
-              work to resubmission.
+              <strong>Reject and decline are distinct.</strong> <em>Reject</em> means "not in this
+              form; you may submit again". <em>Decline</em> means "please do not send this back",
+              and closes the work to resubmission.
             </li>
             <li>
               <strong>Revisions stay in one submission.</strong> A request for changes goes back to
@@ -215,7 +215,7 @@ export default function Workflow() {
             <li>
               <strong>Cancelling is not withdrawing.</strong> An author who pulls a submission
               before it is decided cancels it. Only a public preprint can be withdrawn, so
-              withdrawal figures count real retractions.
+              withdrawal figures count only retractions of posted work.
             </li>
             <li>
               <strong>Versions come only from a published preprint.</strong> A new version is
@@ -223,12 +223,12 @@ export default function Workflow() {
               at a time. Nothing can be versioned on top of a rejected submission.
             </li>
             <li>
-              <strong>No decision is preselected.</strong> Accept, request revisions, reject and
+              <strong>No decision is preselected.</strong> Accept, request revisions, reject, and
               decline are equal choices; nothing is published by pressing Enter.
             </li>
           </ul>
           <p>
-            Questions about this workflow can go to{' '}
+            Questions about this workflow may be sent to{' '}
             <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. Authors
             can start at <Link to="/submit">Submit a preprint</Link>.
           </p>
