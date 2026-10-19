@@ -31,8 +31,14 @@ import {
   TH,
   THEAD_ROW,
 } from '~/components/admin/AdminNav'
-import { formatHours, recentMedianHours, useOsfImport, type OsfMonth } from '~/components/admin/osf'
-import { Badge, Segmented } from '~/components/moderation/frame'
+import {
+  formatHours,
+  recentMedianHours,
+  useOsfImport,
+  type OsfImport,
+  type OsfMonth,
+} from '~/components/admin/osf'
+import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
@@ -53,12 +59,14 @@ function ChartCard({
   title,
   subtitle,
   rows,
+  unit,
   columns,
   children,
 }: {
   title: string
   subtitle?: string
   rows: OsfMonth[]
+  unit: 'week' | 'month'
   columns: { label: string; value: (m: OsfMonth) => string | number }[]
   children: React.ReactElement
 }) {
@@ -78,7 +86,7 @@ function ChartCard({
             <thead>
               <tr className="border-line border-b">
                 <th scope="col" className="py-1 pr-3 font-medium">
-                  Month
+                  {unit === 'week' ? 'Week of' : 'Month'}
                 </th>
                 {columns.map((c) => (
                   <th key={c.label} scope="col" className="py-1 pr-3 font-medium">
@@ -108,16 +116,59 @@ function ChartCard({
   )
 }
 
-const RANGES = [
-  { key: '24', label: 'Last 2 years', months: 24 },
-  { key: '60', label: 'Last 5 years', months: 60 },
-  { key: 'all', label: 'Since 2018', months: 0 },
+const RANGES: { key: string; label: string; days?: number }[] = [
+  { key: '30d', label: 'Last 30 days', days: 30 },
+  { key: '90d', label: 'Last 90 days', days: 90 },
+  { key: '6m', label: 'Last 6 months', days: 183 },
+  { key: 'ytd', label: 'Year to date' },
+  { key: '1y', label: 'Last 12 months', days: 365 },
+  { key: '2y', label: 'Last 2 years', days: 730 },
+  { key: '5y', label: 'Last 5 years', days: 1826 },
+  { key: 'all', label: 'Since 2018' },
+  { key: 'custom', label: 'Custom range' },
 ]
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10)
+const daysAgo = (n: number) => isoDay(new Date(Date.now() - n * 86_400_000))
+
+/** The dates a range covers; null means open-ended. */
+function rangeDates(
+  key: string,
+  from: string,
+  to: string,
+): { start: string | null; end: string | null } {
+  if (key === 'custom') return { start: from || null, end: to || null }
+  if (key === 'ytd') return { start: `${new Date().getUTCFullYear()}-01-01`, end: null }
+  const days = RANGES.find((r) => r.key === key)?.days
+  return { start: days ? daysAgo(days) : null, end: null }
+}
+
+/**
+ * The rows for a range: weekly when it spans about six months or less, monthly otherwise. A
+ * week is labelled by its Monday and kept when any of its days falls in the range.
+ */
+function rowsFor(data: OsfImport, start: string | null, end: string | null) {
+  const span =
+    (Date.parse(end ?? isoDay(new Date())) - Date.parse(start ?? '2018-01-01')) / 86_400_000
+  const weekly = span <= 200 && (data.weekly?.length ?? 0) > 0
+  const series = (weekly ? data.weekly! : data.monthly).map((m) => ({
+    ...m,
+    month: m.month ?? m.period ?? '',
+  }))
+  const lo = start
+    ? weekly
+      ? isoDay(new Date(Date.parse(start) - 6 * 86_400_000))
+      : start.slice(0, 7)
+    : null
+  const hi = end ? (weekly ? end : end.slice(0, 7)) : null
+  return {
+    unit: weekly ? ('week' as const) : ('month' as const),
+    rows: series.filter((m) => (!lo || m.month >= lo) && (!hi || m.month <= hi)),
+  }
+}
 
 export default function OsfImportPage() {
   const { data, isLoading, error } = useOsfImport()
-  const [range, setRange] = useState('24')
-  const months = RANGES.find((r) => r.key === range)?.months ?? 24
 
   return (
     <AdminFrame
@@ -133,25 +184,19 @@ export default function OsfImportPage() {
           The OSF import hasn't been loaded into this database yet.
         </Empty>
       ) : (
-        <OsfBody data={data} months={months} range={range} setRange={setRange} />
+        <OsfBody data={data} />
       )}
     </AdminFrame>
   )
 }
 
-function OsfBody({
-  data,
-  months,
-  range,
-  setRange,
-}: {
-  data: NonNullable<ReturnType<typeof useOsfImport>['data']>
-  months: number
-  range: string
-  setRange: (r: string) => void
-}) {
+function OsfBody({ data }: { data: OsfImport }) {
   const s = data.summary!
-  const rows = months ? data.monthly.slice(-months) : data.monthly
+  const [range, setRange] = useState('2y')
+  const [from, setFrom] = useState(daysAgo(365))
+  const [to, setTo] = useState(isoDay(new Date()))
+  const { start, end } = rangeDates(range, from, to)
+  const { rows, unit } = rowsFor(data, start, end)
   const fileTotal = s.fileHistories.of
   const fileDone = Math.max(data.versions.withFileHistory, s.fileHistories.scraped)
   const p = data.provider ?? {}
@@ -265,27 +310,75 @@ function OsfBody({
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-2xl">Moderation on OSF, month by month</h2>
+            <h2 className="text-2xl">
+              Moderation on OSF, {unit === 'week' ? 'week by week' : 'month by month'}
+            </h2>
             <p className="text-muted mt-1 text-sm">
               Median time to decision over the last 12 months:{' '}
               <strong className="text-ink">{formatHours(recentMedianHours(data.monthly))}</strong>{' '}
               (target 24–72 h).
             </p>
           </div>
-          <Segmented
-            label="Range"
-            value={range}
-            onChange={setRange}
-            options={RANGES.map((r) => ({ key: r.key, label: r.label }))}
-          />
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="osf-range" className="label">
+                Range
+              </label>
+              <select
+                id="osf-range"
+                className="input w-auto"
+                value={range}
+                onChange={(e) => setRange(e.target.value)}
+              >
+                {RANGES.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {range === 'custom' ? (
+              <>
+                <div>
+                  <label htmlFor="osf-from" className="label">
+                    From
+                  </label>
+                  <input
+                    id="osf-from"
+                    type="date"
+                    className="input w-auto"
+                    min="2018-01-01"
+                    max={to}
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="osf-to" className="label">
+                    To
+                  </label>
+                  <input
+                    id="osf-to"
+                    type="date"
+                    className="input w-auto"
+                    min={from}
+                    max={isoDay(new Date())}
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
+          </div>
         </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
           title="Submissions and decisions"
-          subtitle="Submitted, accepted and rejected per month"
+          subtitle={`Submitted, accepted, and rejected per ${unit}`}
           rows={rows}
+          unit={unit}
           columns={[
             { label: 'Submitted', value: (m) => m.submitted },
             { label: 'Accepted', value: (m) => m.accepted },
@@ -331,6 +424,7 @@ function OsfBody({
           title="Time to decision"
           subtitle="Median hours from submission to accept or reject"
           rows={rows}
+          unit={unit}
           columns={[{ label: 'Median', value: (m) => formatHours(m.medianHoursToDecision) }]}
         >
           <LineChart data={rows}>
@@ -352,8 +446,9 @@ function OsfBody({
 
         <ChartCard
           title="Active moderators"
-          subtitle="People who accepted or rejected something that month"
+          subtitle={`People who accepted or rejected a submission that ${unit}`}
           rows={rows}
+          unit={unit}
           columns={[{ label: 'Moderators', value: (m) => m.activeModerators }]}
         >
           <BarChart data={rows}>
@@ -372,8 +467,9 @@ function OsfBody({
 
         <ChartCard
           title="Withdrawal requests"
-          subtitle="By outcome, per month requested"
+          subtitle={`By outcome, per ${unit} requested`}
           rows={rows}
+          unit={unit}
           columns={[
             { label: 'Approved', value: (m) => m.withdrawalRequests.approved },
             { label: 'Declined', value: (m) => m.withdrawalRequests.declined },

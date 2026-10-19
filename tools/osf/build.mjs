@@ -825,65 +825,75 @@ if (kindsFromHistory.length) {
   )
 }
 
-// --- Moderation statistics (monthly) -------------------------------------------------
+// --- Moderation statistics (monthly and weekly) ---------------------------------------
 
-const months = new Map()
 const month = (d) => d.slice(0, 7)
-const m = (key) => {
-  if (!months.has(key))
-    months.set(key, {
-      month: key,
-      submitted: 0,
-      accepted: 0,
-      rejected: 0,
-      withdrawn: 0,
-      hours: [],
-      moderators: new Set(),
-    })
-  return months.get(key)
-}
-for (const [vid, list] of actionsByVersion) {
-  const submit = list.find((x) => x.attributes.trigger === 'submit')
-  for (const x of list) {
-    const at = x.attributes
-    const row = m(month(at.date_created))
-    if (at.trigger === 'submit') row.submitted++
-    if (at.trigger === 'accept' || at.trigger === 'reject') {
-      row[at.trigger === 'accept' ? 'accepted' : 'rejected']++
-      row.moderators.add(x.relationships.creator.data.id)
-      if (submit)
-        row.hours.push(
-          (Date.parse(at.date_created) - Date.parse(submit.attributes.date_created)) / 3_600_000,
-        )
-    }
-    if (at.trigger === 'withdraw') row.withdrawn++
-  }
-  void vid
-}
-const requestMonths = new Map()
-for (const r of requests) {
-  const k = month(r.attributes.created)
-  const x = requestMonths.get(k) ?? { approved: 0, declined: 0, pending: 0 }
-  x[REQUEST_STATE[r.attributes.machine_state] ?? 'pending']++
-  requestMonths.set(k, x)
+/** The Monday that starts the week of a date, as YYYY-MM-DD. */
+const weekOf = (d) => {
+  const t = new Date(`${d.slice(0, 10)}T00:00:00Z`)
+  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7))
+  return t.toISOString().slice(0, 10)
 }
 const median = (xs) => {
   if (!xs.length) return null
   const s = [...xs].sort((a, b) => a - b)
   return Math.round(s[Math.floor(s.length / 2)] * 10) / 10
 }
-const moderationStats = [...months.values()]
-  .sort((a, b) => a.month.localeCompare(b.month))
-  .map((x) => ({
-    month: x.month,
-    submitted: x.submitted,
-    accepted: x.accepted,
-    rejected: x.rejected,
-    withdrawn: x.withdrawn,
-    medianHoursToDecision: median(x.hours),
-    activeModerators: x.moderators.size,
-    withdrawalRequests: requestMonths.get(x.month) ?? { approved: 0, declined: 0, pending: 0 },
-  }))
+/** Submissions, decisions and median hours to decision per period (`keyOf` maps a date). */
+function periodStats(keyOf) {
+  const periods = new Map()
+  const at = (key) => {
+    if (!periods.has(key))
+      periods.set(key, {
+        period: key,
+        submitted: 0,
+        accepted: 0,
+        rejected: 0,
+        withdrawn: 0,
+        hours: [],
+        moderators: new Set(),
+        requests: { approved: 0, declined: 0, pending: 0 },
+      })
+    return periods.get(key)
+  }
+  for (const list of actionsByVersion.values()) {
+    const submit = list.find((x) => x.attributes.trigger === 'submit')
+    for (const x of list) {
+      const a = x.attributes
+      const row = at(keyOf(a.date_created))
+      if (a.trigger === 'submit') row.submitted++
+      if (a.trigger === 'accept' || a.trigger === 'reject') {
+        row[a.trigger === 'accept' ? 'accepted' : 'rejected']++
+        row.moderators.add(x.relationships.creator.data.id)
+        if (submit)
+          row.hours.push(
+            (Date.parse(a.date_created) - Date.parse(submit.attributes.date_created)) / 3_600_000,
+          )
+      }
+      if (a.trigger === 'withdraw') row.withdrawn++
+    }
+  }
+  for (const r of requests) {
+    at(keyOf(r.attributes.created)).requests[
+      REQUEST_STATE[r.attributes.machine_state] ?? 'pending'
+    ]++
+  }
+  return [...periods.values()]
+    .sort((a, b) => a.period.localeCompare(b.period))
+    .map((x) => ({
+      period: x.period,
+      submitted: x.submitted,
+      accepted: x.accepted,
+      rejected: x.rejected,
+      withdrawn: x.withdrawn,
+      medianHoursToDecision: median(x.hours),
+      activeModerators: x.moderators.size,
+      withdrawalRequests: x.requests,
+    }))
+}
+// `month` stays for readers of the earlier shape.
+const moderationStats = periodStats(month).map((x) => ({ month: x.period, ...x }))
+const moderationStatsWeekly = periodStats(weekOf)
 
 // --- osf_records ----------------------------------------------------------------------
 
@@ -925,6 +935,7 @@ const summary = {
 const records = {
   import_summary: summary,
   moderation_stats: moderationStats,
+  moderation_stats_weekly: moderationStatsWeekly,
   moderators: moderators.map((x) => ({
     id: x.embeds?.user?.data?.id ?? x.id,
     name: x.attributes.full_name,

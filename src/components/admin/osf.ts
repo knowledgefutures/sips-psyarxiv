@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 
 import { apiGet } from '~/lib/api-client'
 
+/** One period of moderation statistics: a month (`month` set) or a week (`period` is its Monday). */
 export interface OsfMonth {
   month: string
+  period?: string
   submitted: number
   accepted: number
   rejected: number
@@ -51,6 +53,8 @@ export interface OsfImport {
   importedAt: string | null
   summary: OsfSummary | null
   monthly: OsfMonth[]
+  /** Weekly rows, from imports since 2026-10-19; `month` is absent, `period` is the Monday. */
+  weekly?: (Omit<OsfMonth, 'month'> & { month?: string; period: string })[]
   moderators: OsfModerator[]
   provider: Record<string, unknown> | null
   versions: { imported: number; withFileHistory: number }

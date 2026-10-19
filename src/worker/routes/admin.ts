@@ -452,6 +452,7 @@ export const adminRoutes = new Hono<AppEnv>()
       importedAt: importedAt || null,
       summary: records['import_summary'] ?? null,
       monthly: records['moderation_stats'] ?? [],
+      weekly: records['moderation_stats_weekly'] ?? [],
       moderators: roster.map((m) => ({
         ...m,
         accountRole: roleByName.get(m.name.trim().toLowerCase()) ?? null,
