@@ -61,8 +61,19 @@ export interface OsfImport {
     currentTotal: number | null
     currentDone: number | null
     enabled: boolean
+    manualPause: boolean
     pausedUntil: number | null
     lastRunAt: string | null
+    runs: {
+      startedAt: string
+      copied: number
+      bytes: number
+      retried: number
+      gone: number
+      throttled: number
+      note: string | null
+    }[]
+    errors: { status: string; error: string; n: number }[]
   }
   importedAt: string | null
   summary: OsfSummary | null

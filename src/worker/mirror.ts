@@ -6,7 +6,13 @@
  *
  * Each copy is `osf/<OSF version id>/r<revision>` in the FILES bucket, with the original file
  * name and type. OSF throttles per IP with a bare 429: on one, the job pauses (doubling, up to an
- * hour) and picks up where it stopped. `MIRROR_FILES` is the off switch.
+ * hour) and picks up where it stopped. `MIRROR_FILES` is the off switch; admins can also pause it
+ * from Admin → OSF import, which sets `manualPause` in the state.
+ *
+ * Safe to stop and restart at any point: a file is `done` only after R2 holds it at the length
+ * OSF sent, keys are fixed (a repeat copy overwrites the same object), seeding only inserts
+ * missing rows, and an interrupted run leaves its files `pending`. Each run that does anything
+ * writes a `mirror_runs` row; `tools/osf/mirror-status.mjs` prints the queue and the log.
  *
  * Serving the copies, and later writing them to an Underlay collection, are separate steps.
  */
@@ -26,6 +32,8 @@ interface MirrorState {
   leaseUntil?: number
   lastRunAt?: string
   lastRunCopied?: number
+  /** Set from Admin → OSF import; the job does nothing until it is cleared. */
+  manualPause?: boolean
 }
 
 interface QueueRow {
@@ -57,7 +65,7 @@ export async function readMirrorState(db: D1Database): Promise<MirrorState> {
   }
 }
 
-async function writeState(db: D1Database, s: MirrorState) {
+export async function writeMirrorState(db: D1Database, s: MirrorState) {
   await db
     .prepare(
       `INSERT INTO osf_records (key, value) VALUES ('mirror_state', ?)
@@ -101,7 +109,7 @@ function typeOf(name: string | null, header: string | null): string {
   return 'application/octet-stream'
 }
 
-type Outcome = 'done' | 'gone' | 'retry' | 'throttled'
+type Outcome = { kind: 'done'; bytes: number } | { kind: 'gone' | 'retry' | 'throttled' }
 
 async function setFailed(db: D1Database, row: QueueRow, error: string): Promise<Outcome> {
   const attempts = row.attempts + 1
@@ -112,7 +120,8 @@ async function setFailed(db: D1Database, row: QueueRow, error: string): Promise<
     )
     .bind(attempts, attempts >= MAX_ATTEMPTS ? 'failed' : 'pending', error.slice(0, 500), row.id)
     .run()
-  return 'retry'
+  console.warn(`[mirror] ${row.id} attempt ${attempts}: ${error.slice(0, 200)}`)
+  return { kind: 'retry' }
 }
 
 async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
@@ -124,7 +133,7 @@ async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
   }
   if (res.status === 429) {
     await res.body?.cancel()
-    return 'throttled'
+    return { kind: 'throttled' }
   }
   if ([403, 404, 410].includes(res.status)) {
     await res.body?.cancel()
@@ -133,7 +142,8 @@ async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
     )
       .bind(`HTTP ${res.status}`, row.id)
       .run()
-    return 'gone'
+    console.warn(`[mirror] ${row.id} gone: HTTP ${res.status}`)
+    return { kind: 'gone' }
   }
   if (!res.ok || !res.body) {
     await res.body?.cancel()
@@ -166,7 +176,7 @@ async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
     )
       .bind(key, name, contentType, obj?.size ?? (length || null), row.id)
       .run()
-    return 'done'
+    return { kind: 'done', bytes: obj?.size ?? length }
   } catch (err) {
     return setFailed(env.DB, row, `store: ${String(err)}`)
   }
@@ -178,13 +188,13 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   const db = env.DB
   const state = await readMirrorState(db)
   const now = Date.now()
-  if ((state.pausedUntil ?? 0) > now || (state.leaseUntil ?? 0) > now) return
+  if (state.manualPause || (state.pausedUntil ?? 0) > now || (state.leaseUntil ?? 0) > now) return
   state.leaseUntil = now + LEASE_MS
   if (!state.seededAt || now - Date.parse(state.seededAt) > 3_600_000) {
     await db.prepare(SEED).run()
     state.seededAt = new Date().toISOString()
   }
-  await writeState(db, state)
+  await writeMirrorState(db, state)
 
   const batch = Math.max(1, Math.min(200, Number(env.MIRROR_BATCH) || 30))
   const { results } = await db
@@ -198,13 +208,24 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   // MIRROR_CONCURRENCY copies in flight, each worker taking the next row; a 429 stops them all.
   const concurrency = Math.max(1, Math.min(6, Number(env.MIRROR_CONCURRENCY) || 3))
   let copied = 0
+  let bytes = 0
+  let retried = 0
+  let gone = 0
+  let lastFileId: string | null = null
   let next = 0
   let throttled = false
   const worker = async () => {
     while (!throttled && next < results.length && Date.now() - now < BUDGET_MS) {
-      const outcome = await copyOne(env, results[next++]!)
-      if (outcome === 'throttled') throttled = true
-      if (outcome === 'done') copied++
+      const row = results[next++]!
+      const outcome = await copyOne(env, row)
+      if (outcome.kind === 'throttled') throttled = true
+      else if (outcome.kind === 'gone') gone++
+      else if (outcome.kind === 'retry') retried++
+      else if (outcome.kind === 'done') {
+        copied++
+        bytes += outcome.bytes
+        lastFileId = row.id
+      }
     }
   }
   await Promise.all(Array.from({ length: concurrency }, worker))
@@ -218,5 +239,27 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   state.leaseUntil = 0
   state.lastRunAt = new Date().toISOString()
   state.lastRunCopied = copied
-  await writeState(db, state)
+  await writeMirrorState(db, state)
+  if (copied || retried || gone || throttled) {
+    await db
+      .prepare(
+        `INSERT INTO mirror_runs (started_at, finished_at, copied, bytes, retried, gone, throttled,
+           last_file_id, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        new Date(now).toISOString(),
+        state.lastRunAt,
+        copied,
+        bytes,
+        retried,
+        gone,
+        throttled ? 1 : 0,
+        lastFileId,
+        throttled ? `paused ${Math.round((state.backoffMs ?? 0) / 1000)} s` : null,
+      )
+      .run()
+  }
+  console.log(
+    `[mirror] copied ${copied} (${Math.round(bytes / 1e6)} MB), retry ${retried}, gone ${gone}${throttled ? ', throttled' : ''}`,
+  )
 }

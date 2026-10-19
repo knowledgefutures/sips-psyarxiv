@@ -259,8 +259,18 @@ const PHASES = {
       }
     }
     versions.sort((a, b) => b.at.localeCompare(a.at))
-    const todo = versions.filter((v) => !existsSync(join(OUT, `version_actions/${v.id}.json.gz`)))
-    log(`version_actions: ${versions.length} versions without actions, ${todo.length} to fetch`)
+    // Resumable: a version is fetched again if it has no file yet, or its file records an error.
+    let retrying = 0
+    const todo = versions.filter((v) => {
+      const path = `version_actions/${v.id}.json.gz`
+      if (!existsSync(join(OUT, path))) return true
+      if (!readPage(path).error) return false
+      retrying++
+      return true
+    })
+    log(
+      `version_actions: ${versions.length} versions without actions, ${todo.length} to fetch (${retrying} earlier errors)`,
+    )
     await pool(todo, async ({ id }) => {
       try {
         const data = []

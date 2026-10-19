@@ -586,6 +586,28 @@ export const osfFiles = sqliteTable(
   (t) => [index('osf_files_queue_idx').on(t.status, t.latest, t.postedAt)],
 )
 
+/**
+ * One row per run of the copy job that did anything: what it copied, what failed, and whether
+ * OSF throttled it. The record of where the job got to; the queue itself is `osf_files`.
+ */
+export const mirrorRuns = sqliteTable(
+  'mirror_runs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at').notNull(),
+    copied: integer('copied').notNull().default(0),
+    bytes: integer('bytes').notNull().default(0),
+    retried: integer('retried').notNull().default(0),
+    gone: integer('gone').notNull().default(0),
+    throttled: integer('throttled', { mode: 'boolean' }).notNull().default(false),
+    /** The last file the run copied, for reading the log against the queue. */
+    lastFileId: text('last_file_id'),
+    note: text('note'),
+  },
+  (t) => [index('mirror_runs_started_idx').on(t.startedAt)],
+)
+
 // =====================================================================
 // Beta feedback
 // =====================================================================

@@ -15,7 +15,7 @@ import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { HttpError, intParam, now, readBody } from '../http'
 import { requireRole } from '../middleware'
-import { readMirrorState } from '../mirror'
+import { readMirrorState, writeMirrorState } from '../mirror'
 import { notifyOne, systemNotice } from '../notify'
 
 const Languages = z
@@ -207,6 +207,30 @@ export const adminRoutes = new Hono<AppEnv>()
     const res = await d.update(schema.users).set(set).where(eq(schema.users.id, id)).returning()
     if (!res.length) throw new HttpError(404, 'No such user')
     return c.json(res[0])
+  })
+
+  // --- Manuscript copies (mirror.ts) -------------------------------------------
+
+  /** Pause or resume the copy job; it stays where it is in the queue either way. */
+  .post('/osf/copies/pause', async (c) => {
+    const { paused } = await readBody(c, z.object({ paused: z.boolean() }))
+    const state = await readMirrorState(c.env.DB)
+    state.manualPause = paused
+    if (!paused) delete state.pausedUntil
+    await writeMirrorState(c.env.DB, state)
+    return c.json({ paused })
+  })
+
+  /** Put failed (or gone) files back in the queue with a fresh count of attempts. */
+  .post('/osf/copies/retry', async (c) => {
+    const { status } = await readBody(c, z.object({ status: z.enum(['failed', 'gone']) }))
+    const r = await c.env.DB.prepare(
+      `UPDATE osf_files SET status = 'pending', attempts = 0, updated_at = datetime('now')
+       WHERE status = ?`,
+    )
+      .bind(status)
+      .run()
+    return c.json({ requeued: r.meta.changes })
   })
 
   // --- Beta testers and their feedback ---------------------------------------
@@ -570,13 +594,26 @@ export const adminRoutes = new Hono<AppEnv>()
       ).all<Record<string, number | null>>()
     ).results
     const mirror = await readMirrorState(c.env.DB)
+    const [runs, errors] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `SELECT started_at AS startedAt, copied, bytes, retried, gone, throttled, note
+         FROM mirror_runs ORDER BY id DESC LIMIT 12`,
+      ),
+      c.env.DB.prepare(
+        `SELECT status, error, count(*) AS n FROM osf_files WHERE error IS NOT NULL
+         GROUP BY status, error ORDER BY n DESC LIMIT 10`,
+      ),
+    ])
     return c.json({
       copies: {
         ...copies,
         enabled: c.env.MIRROR_FILES === '1',
+        manualPause: !!mirror.manualPause,
         pausedUntil:
           mirror.pausedUntil && mirror.pausedUntil > Date.now() ? mirror.pausedUntil : null,
         lastRunAt: mirror.lastRunAt ?? null,
+        runs: runs!.results,
+        errors: errors!.results,
       },
       importedAt: importedAt || null,
       summary: records['import_summary'] ?? null,

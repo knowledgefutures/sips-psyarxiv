@@ -4,6 +4,7 @@
  * the import are still arriving: file revision history (the scrape finishes Monday morning) and
  * view/download counts (awaiting an export from COS).
  */
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import {
@@ -40,6 +41,7 @@ import {
 } from '~/components/admin/osf'
 import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
+import { apiPost } from '~/lib/api-client'
 import { formatBytes } from '~/lib/catalog'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
@@ -193,6 +195,7 @@ export default function OsfImportPage() {
 
 function OsfBody({ data }: { data: OsfImport }) {
   const s = data.summary!
+  const qc = useQueryClient()
   const [range, setRange] = useState('2y')
   const [today] = useState(() => isoDay(new Date()))
   const [from, setFrom] = useState(() => daysAgo(365))
@@ -208,7 +211,14 @@ function OsfBody({ data }: { data: OsfImport }) {
     failed: data.copies?.failed ?? 0,
     bytes: data.copies?.bytes ?? 0,
     enabled: data.copies?.enabled ?? false,
+    manualPause: data.copies?.manualPause ?? false,
     pausedUntil: data.copies?.pausedUntil ?? null,
+    runs: data.copies?.runs ?? [],
+    errors: data.copies?.errors ?? [],
+  }
+  const copyAction = async (path: string, body: Record<string, unknown>) => {
+    await apiPost(`/api/admin/osf/copies/${path}`, body)
+    void qc.invalidateQueries({ queryKey: ['admin-osf'] })
   }
   const p = data.provider ?? {}
 
@@ -291,11 +301,13 @@ function OsfBody({ data }: { data: OsfImport }) {
             {n(cp.done)} of {n(cp.total)} files copied from OSF to PsyArXiv storage
             {cp.bytes ? ` (${formatBytes(cp.bytes)})` : ''}, current files first:{' '}
             {n(cp.currentDone)} of {n(cp.currentTotal)}.{' '}
-            {cp.pausedUntil
-              ? `Paused by OSF's rate limit until ${new Date(cp.pausedUntil).toLocaleTimeString()}.`
-              : cp.enabled
-                ? 'A batch is copied each minute.'
-                : 'Copying is switched off.'}
+            {!cp.enabled
+              ? 'Copying is switched off (MIRROR_FILES).'
+              : cp.manualPause
+                ? 'Paused by an admin.'
+                : cp.pausedUntil
+                  ? `Paused by OSF's rate limit until ${new Date(cp.pausedUntil).toLocaleTimeString()}.`
+                  : 'A batch is copied each minute.'}
             {cp.gone || cp.failed ? ` ${n(cp.gone)} no longer on OSF, ${n(cp.failed)} failed.` : ''}
           </p>
           <div
@@ -311,6 +323,82 @@ function OsfBody({ data }: { data: OsfImport }) {
               style={{ width: `${cp.total ? Math.min(100, (cp.done / cp.total) * 100) : 0}%` }}
             />
           </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => copyAction('pause', { paused: !cp.manualPause })}
+            >
+              {cp.manualPause ? 'Resume copying' : 'Pause copying'}
+            </button>
+            {cp.failed ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => copyAction('retry', { status: 'failed' })}
+              >
+                Retry {n(cp.failed)} failed
+              </button>
+            ) : null}
+            {cp.gone ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => copyAction('retry', { status: 'gone' })}
+              >
+                Retry {n(cp.gone)} not found
+              </button>
+            ) : null}
+          </div>
+          {cp.runs.length ? (
+            <details className="mt-3 text-sm">
+              <summary className="btn-link cursor-pointer">Recent runs and errors</summary>
+              <table className="mt-2 w-full text-left text-xs tabular-nums">
+                <caption className="sr-only">Recent copy runs</caption>
+                <thead>
+                  <tr className="border-line text-muted border-b">
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Started
+                    </th>
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Copied
+                    </th>
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Size
+                    </th>
+                    <th scope="col" className="py-1 pr-2 font-medium">
+                      Retry, not found
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Note
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cp.runs.map((r) => (
+                    <tr key={r.startedAt} className="border-line border-b">
+                      <td className="py-1 pr-2">{timeAgo(r.startedAt)}</td>
+                      <td className="py-1 pr-2">{r.copied}</td>
+                      <td className="py-1 pr-2">{r.bytes ? formatBytes(r.bytes) : '–'}</td>
+                      <td className="py-1 pr-2">
+                        {r.retried}, {r.gone}
+                      </td>
+                      <td className="py-1">{r.throttled ? `Throttled; ${r.note ?? ''}` : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {cp.errors.length ? (
+                <ul className="text-ink-soft mt-2 space-y-0.5 text-xs">
+                  {cp.errors.map((e) => (
+                    <li key={`${e.status}-${e.error}`}>
+                      {n(e.n)} {e.status}: {e.error}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </details>
+          ) : null}
         </div>
         <div className="card border-dashed p-5">
           <div className="text-muted text-xs font-semibold tracking-wide uppercase">

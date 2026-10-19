@@ -76,3 +76,21 @@ lists `https://next.psyarxiv.org/auth/callback`, `https://www.psyarxiv.org/auth/
 
 Before cutover: `APP_URL` → `https://www.psyarxiv.org`, `INDEXING` → `on`, add the www custom
 domain, decide `EMAIL_TRANSPORT=cloudflare`.
+
+## Moving off OSF: the long-running jobs
+
+Both are safe to stop and restart; each picks up where it stopped.
+
+**OSF scrape** (`tools/osf/scrape.mjs`, run locally, raw pages in `~/psyarxiv-osf`). Every phase
+skips what is already on disk; `version_actions` also refetches versions whose saved file
+records an error. `scrape.log` there records every request. After a scrape:
+`node tools/osf/build.mjs`, then `node tools/import/load.mjs --remote --dir data/import-osf`.
+Each import file is one transaction, and the first ones only delete OSF rows, so a load that
+fails partway is fixed by running it again from the start.
+
+**Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
+`osf_files` (one row per file revision, `pending` until R2 holds it at the length OSF sent),
+re-seeded hourly from the import; each run that does anything writes a `mirror_runs` row.
+`node tools/osf/mirror-status.mjs` prints the queue, the job's state, recent runs, throughput
+and errors. Pause, resume and retry failures from Admin → OSF import; `MIRROR_FILES`,
+`MIRROR_BATCH` and `MIRROR_CONCURRENCY` in `wrangler.jsonc` switch it off or set its pace.
