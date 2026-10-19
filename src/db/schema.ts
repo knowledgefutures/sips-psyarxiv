@@ -476,6 +476,8 @@ export const TEMPLATE_KINDS = [
   'withdraw',
   'approve_withdrawal',
   'decline_withdrawal',
+  /** Emails the site sends by itself (received, new in the queue…), keyed by fixed `sys-` ids. */
+  'system',
 ] as const
 export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
 
@@ -487,6 +489,8 @@ export const messageTemplates = sqliteTable('message_templates', {
   id: uuid(),
   kind: text('kind').notNull().$type<TemplateKind>(),
   title: text('title').notNull(),
+  /** The subject line, for `system` emails; decision emails take theirs from the action. */
+  subject: text('subject'),
   /** A vague, public-safe reason, for withdrawal templates (W2). */
   publicReason: text('public_reason'),
   body: text('body').notNull(),

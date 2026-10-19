@@ -5,9 +5,10 @@
  * The moderator's message (a canned one, possibly edited) is the body; this wraps it with the
  * title, a link and a footer.
  */
-import { eq } from 'drizzle-orm'
+import { eq, ne } from 'drizzle-orm'
 
 import * as schema from '~/db/schema'
+import { atLeast } from '~/shared/roles'
 
 import type { Db } from './db'
 import { escapeHtml, sendEmail } from './email'
@@ -95,4 +96,55 @@ export async function notifyOne(
 /** `{{title}}`-style placeholders in a canned message, filled before the moderator edits it. */
 export function fillTemplate(body: string, vars: Record<string, string>): string {
   return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? '')
+}
+
+/** The ids of the site's own emails (seeded in migration 0008, edited under Admin → Messages). */
+export type SystemEmail =
+  | 'sys-submission-received'
+  | 'sys-version-received'
+  | 'sys-resubmission-received'
+  | 'sys-withdrawal-received'
+  | 'sys-moderators-new-submission'
+  | 'sys-moderators-new-withdrawal'
+  | 'sys-moderator-added'
+
+/**
+ * A system email's subject and body, filled. An admin's edit wins; a retired or missing template
+ * falls back to `fallback`, so a send never fails for want of text.
+ */
+export async function systemNotice(
+  d: Db,
+  id: SystemEmail,
+  vars: Record<string, string>,
+  fallback: { subject: string; body: string },
+  link?: string,
+): Promise<Notice> {
+  const [t] = await d
+    .select({
+      subject: schema.messageTemplates.subject,
+      body: schema.messageTemplates.body,
+      active: schema.messageTemplates.active,
+    })
+    .from(schema.messageTemplates)
+    .where(eq(schema.messageTemplates.id, id))
+  const use = t?.active ? { subject: t.subject || fallback.subject, body: t.body } : fallback
+  return {
+    subject: fillTemplate(use.subject, vars),
+    body: fillTemplate(use.body, vars),
+    ...(link ? { link } : {}),
+    templateName: id,
+  }
+}
+
+/** Moderators and admins who can act on the queue: each gets one email. */
+export async function notifyModerators(d: Db, env: WorkerEnv, n: Notice): Promise<number> {
+  const rows = await d
+    .select({ email: schema.users.email, role: schema.users.role, status: schema.users.status })
+    .from(schema.users)
+    .where(ne(schema.users.role, 'author'))
+  const to = rows
+    .filter((r) => r.status !== 'blocked' && atLeast(r.role, 'moderator'))
+    .map((r) => r.email)
+  for (const addr of to) await notifyOne(d, env, addr, n)
+  return to.length
 }

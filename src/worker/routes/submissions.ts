@@ -27,7 +27,7 @@ import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { notifyAuthors } from '../notify'
+import { notifyAuthors, notifyModerators, notifyOne, systemNotice } from '../notify'
 import {
   detail,
   lastDecision,
@@ -180,16 +180,42 @@ async function transition(
   if (action === 'submit' || action === 'resubmit') {
     const title = row.title.trim()
     const isVersion = !!row.preprintId
-    await notifyAuthors(d, c.env, row.id, {
-      subject: `${action === 'resubmit' ? 'Resubmitted' : 'Received'}: ${title}`,
-      body: [
-        `${user.name} ${action === 'resubmit' ? 'resubmitted' : 'submitted'} "${title}"${isVersion ? ` as version ${patch.version}` : ''} to PsyArXiv, listing you as an author.`,
-        'A volunteer moderator will review it, usually within 24–72 hours. You will be notified of the decision by email.',
-        'If you did not expect this message, please reply to let us know.',
-      ].join('\n\n'),
-      link: `/my/${row.id}`,
-      templateName: action === 'resubmit' ? 'author_resubmitted' : 'author_submitted',
-    })
+    const vars = { title, submitterName: user.name, version: String(patch.version ?? '') }
+    const id =
+      action === 'resubmit'
+        ? 'sys-resubmission-received'
+        : isVersion
+          ? 'sys-version-received'
+          : 'sys-submission-received'
+    await notifyAuthors(
+      d,
+      c.env,
+      row.id,
+      await systemNotice(
+        d,
+        id,
+        vars,
+        {
+          subject: `${action === 'resubmit' ? 'Resubmitted' : 'Received'}: ${title}`,
+          body: `${user.name} ${action === 'resubmit' ? 'resubmitted' : 'submitted'} "${title}"${isVersion ? ` as version ${patch.version}` : ''} to PsyArXiv, listing you as an author. A volunteer moderator will review it, usually within 24 to 72 hours. You will be notified of the decision by email.`,
+        },
+        `/my/${row.id}`,
+      ),
+    )
+    await notifyModerators(
+      d,
+      c.env,
+      await systemNotice(
+        d,
+        'sys-moderators-new-submission',
+        vars,
+        {
+          subject: `New submission: ${title}`,
+          body: `${user.name} submitted "${title}". It is in the moderation queue.`,
+        },
+        `/moderation/${row.id}`,
+      ),
+    )
   }
   return respond(c, d, row.id)
 }
@@ -298,6 +324,42 @@ export const submissionRoutes = new Hono<AppEnv>()
       kind: 'withdrawal_requested',
       data: { requestId: id },
     })
+    const vars = {
+      title: p.title,
+      submitterName: user.name,
+      recipientName: user.name,
+      reason: body.reason,
+    }
+    await notifyOne(
+      d,
+      c.env,
+      user.email,
+      await systemNotice(
+        d,
+        'sys-withdrawal-received',
+        vars,
+        {
+          subject: `Withdrawal request received: ${p.title}`,
+          body: `We have received your request to withdraw "${p.title}" from PsyArXiv. You will be notified of the decision by email.`,
+        },
+        `/preprint/${p.id}`,
+      ),
+      { type: 'withdrawal', id },
+    )
+    await notifyModerators(
+      d,
+      c.env,
+      await systemNotice(
+        d,
+        'sys-moderators-new-withdrawal',
+        vars,
+        {
+          subject: `Withdrawal request: ${p.title}`,
+          body: `${user.name} has asked to withdraw "${p.title}".\n\nReason given:\n${body.reason}`,
+        },
+        `/moderation/withdrawals/${id}`,
+      ),
+    )
     return c.json({ id }, 201)
   })
 

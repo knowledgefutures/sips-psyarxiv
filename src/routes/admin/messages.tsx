@@ -16,6 +16,7 @@ interface Template {
   id: string
   kind: string
   title: string
+  subject: string | null
   publicReason: string | null
   body: string
   position: number
@@ -58,14 +59,22 @@ function Editor({
   publicReason: boolean
   onDone: () => void
 }) {
+  const system = kind === 'system'
   const [title, setTitle] = useState(initial?.title ?? '')
+  const [subject, setSubject] = useState(initial?.subject ?? '')
   const [reason, setReason] = useState(initial?.publicReason ?? '')
   const [body, setBody] = useState(initial?.body ?? '')
   const [err, setErr] = useState<string | null>(null)
   const prefix = initial?.id ?? `new-${kind}`
   const save = async () => {
     try {
-      const payload = { kind, title, body, publicReason: publicReason ? reason || null : null }
+      const payload = {
+        kind,
+        title,
+        body,
+        publicReason: publicReason ? reason || null : null,
+        ...(system ? { subject: subject || null } : {}),
+      }
       if (initial) await api(`/api/admin/templates/${initial.id}`, { method: 'PUT', body: payload })
       else await apiPost('/api/admin/templates', payload)
       onDone()
@@ -75,17 +84,31 @@ function Editor({
   }
   return (
     <div className="border-brand-200 bg-brand-50/40 space-y-3 rounded-md border p-4">
-      <div>
-        <label htmlFor={`${prefix}-title`} className="label">
-          Name <span className="text-muted font-normal">(what moderators pick from)</span>
-        </label>
-        <input
-          id={`${prefix}-title`}
-          className="input"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </div>
+      {system ? (
+        <div>
+          <label htmlFor={`${prefix}-subject`} className="label">
+            Subject line
+          </label>
+          <input
+            id={`${prefix}-subject`}
+            className="input"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+          />
+        </div>
+      ) : (
+        <div>
+          <label htmlFor={`${prefix}-title`} className="label">
+            Name <span className="text-muted font-normal">(what moderators pick from)</span>
+          </label>
+          <input
+            id={`${prefix}-title`}
+            className="input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </div>
+      )}
       {publicReason ? (
         <div>
           <label htmlFor={`${prefix}-reason`} className="label">
@@ -109,11 +132,21 @@ function Editor({
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
-        <p className="hint">
-          Placeholders: <code>{'{{title}}'}</code> the preprint's title,{' '}
-          <code>{'{{authorName}}'}</code> the first author, <code>{'{{url}}'}</code> its address on
-          PsyArXiv. Moderators can edit the message before sending.
-        </p>
+        {system ? (
+          <p className="hint">
+            Placeholders: <code>{'{{title}}'}</code> the preprint&apos;s title,{' '}
+            <code>{'{{submitterName}}'}</code> the submitting author,{' '}
+            <code>{'{{recipientName}}'}</code> the person receiving it, <code>{'{{version}}'}</code>{' '}
+            the version number, <code>{'{{reason}}'}</code> the withdrawal reason. A link to the
+            relevant page is added below the message.
+          </p>
+        ) : (
+          <p className="hint">
+            Placeholders: <code>{'{{title}}'}</code> the preprint&apos;s title,{' '}
+            <code>{'{{authorName}}'}</code> the first author, <code>{'{{url}}'}</code> its address
+            on PsyArXiv. Moderators can edit the message before sending.
+          </p>
+        )}
       </div>
       {err ? <Notice tone="error">{err}</Notice> : null}
       <div className="flex gap-2">
@@ -130,6 +163,83 @@ function Editor({
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * The emails the site sends by itself. A fixed set (the code sends each by id), so they can be
+ * edited and retired but not added or reordered; a retired one falls back to built-in text.
+ */
+function SystemEmails({
+  list,
+  editing,
+  setEditing,
+  refresh,
+}: {
+  list: Template[]
+  editing: string | null
+  setEditing: (id: string | null) => void
+  refresh: () => void
+}) {
+  return (
+    <section aria-labelledby="kind-system">
+      <h2 id="kind-system" className="text-xl">
+        Sent automatically
+      </h2>
+      <p className="text-muted mb-2 text-sm">
+        Confirmations and notices the site sends without a moderator. The set follows OSF&apos;s
+        preprint notifications, reworded for PsyArXiv. Retiring one restores the built-in wording.
+      </p>
+      <ul className="space-y-2">
+        {list.map((t) => (
+          <li key={t.id}>
+            {editing === t.id ? (
+              <Editor initial={t} kind="system" publicReason={false} onDone={refresh} />
+            ) : (
+              <div className={`card flex items-start gap-3 p-3 ${t.active ? '' : 'opacity-60'}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-ink font-medium">{t.title}</span>
+                    {!t.active ? <Badge>Built-in wording</Badge> : null}
+                  </div>
+                  {t.subject ? (
+                    <div className="text-ink-soft text-xs">Subject: {t.subject}</div>
+                  ) : null}
+                  <p className="text-ink-soft mt-1 line-clamp-2 text-sm">{t.body}</p>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setEditing(t.id)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => {
+                      await api(`/api/admin/templates/${t.id}`, {
+                        method: 'PUT',
+                        body: { active: !t.active },
+                      })
+                      refresh()
+                    }}
+                  >
+                    {t.active ? 'Retire' : 'Restore'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+        {!list.length ? (
+          <li className="text-muted text-sm">
+            None yet. Apply the latest database migration to add them.
+          </li>
+        ) : null}
+      </ul>
+    </section>
   )
 }
 
@@ -158,7 +268,7 @@ export default function Messages() {
   return (
     <AdminFrame
       title="Message set"
-      subtitle="The canned messages moderators choose from with each decision. Keep the most-used first."
+      subtitle="The messages moderators choose from with each decision, and the emails the site sends automatically."
     >
       <Notice tone="info" className="mb-6" title="From PsyArXiv’s OSF history">
         These are the messages moderators sent on OSF, with the number of times each was used. OSF
@@ -290,6 +400,14 @@ export default function Messages() {
               </section>
             )
           })}
+          <SystemEmails
+            list={data.templates
+              .filter((t) => t.kind === 'system')
+              .sort((a, b) => a.position - b.position)}
+            editing={editing}
+            setEditing={setEditing}
+            refresh={refresh}
+          />
         </div>
       )}
     </AdminFrame>

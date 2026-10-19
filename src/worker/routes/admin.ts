@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { atLeast } from '~/shared/roles'
 
 import { purge } from '../cache'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
@@ -14,6 +15,7 @@ import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { HttpError, intParam, now, readBody } from '../http'
 import { requireRole } from '../middleware'
+import { notifyOne, systemNotice } from '../notify'
 
 const Languages = z
   .array(
@@ -41,6 +43,7 @@ const PatchUser = z.object({
 const Template = z.object({
   kind: z.enum(schema.TEMPLATE_KINDS),
   title: z.string().trim().min(1),
+  subject: z.string().trim().nullable().optional(),
   publicReason: z.string().trim().nullable().optional(),
   body: z.string().trim().min(1),
   active: z.boolean().optional(),
@@ -55,6 +58,26 @@ const SubjectPatch = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   active: z.boolean().optional(),
 })
+
+/** The email a new moderator gets (OSF sends the same on joining a provider's moderators). */
+async function welcomeModerator(c: AppContext, email: string, name: string) {
+  const d = db(c)
+  await notifyOne(
+    d,
+    c.env,
+    email,
+    await systemNotice(
+      d,
+      'sys-moderator-added',
+      { recipientName: name },
+      {
+        subject: 'You have been added as a PsyArXiv moderator',
+        body: `Dear ${name},\n\nYou have been added as a moderator of PsyArXiv. Sign in with this email address to see the moderation queue.`,
+      },
+      '/moderation',
+    ),
+  )
+}
 
 /** Rewrite the FTS `subject` column for preprints tagged with any of these subjects. */
 async function refreshSubjectIndex(c: AppContext, subjectIds: string[]) {
@@ -141,12 +164,15 @@ export const adminRoutes = new Hono<AppEnv>()
         .update(schema.users)
         .set({ role: body.role, updatedAt: now() })
         .where(eq(schema.users.id, existing.id))
+      if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator'))
+        await welcomeModerator(c, existing.email, existing.name)
       return c.json({ id: existing.id, updated: true })
     }
     const [row] = await d
       .insert(schema.users)
       .values({ email: body.email, name: body.name || body.email.split('@')[0]!, role: body.role })
       .returning()
+    if (atLeast(body.role, 'moderator')) await welcomeModerator(c, row!.email, row!.name)
     return c.json({ id: row!.id, created: true }, 201)
   })
 
@@ -205,6 +231,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const set: Partial<typeof schema.messageTemplates.$inferInsert> = { updatedAt: now() }
     if (body.kind) set.kind = body.kind
     if (body.title) set.title = body.title
+    if (body.subject !== undefined) set.subject = body.subject
     if (body.publicReason !== undefined) set.publicReason = body.publicReason
     if (body.body) set.body = body.body
     if (body.active !== undefined) set.active = body.active

@@ -556,7 +556,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const kind = c.req.query('kind')
     const { results } = await c.env.DB.prepare(
       `SELECT id, kind, title, public_reason AS publicReason, body, usage_count AS usageCount
-       FROM message_templates WHERE active = 1 ${kind ? 'AND kind = ?' : ''}
+       FROM message_templates WHERE active = 1 AND kind != 'system' ${kind ? 'AND kind = ?' : ''}
        ORDER BY kind, position, usage_count DESC, title`,
     )
       .bind(...(kind ? [kind] : []))
