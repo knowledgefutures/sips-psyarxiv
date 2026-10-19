@@ -50,6 +50,13 @@
       "when": 1792436032179,
       "tag": "0006_events_created_index",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1792442712392,
+      "tag": "0007_file_history",
+      "breakpoints": true
     }
   ]
 }

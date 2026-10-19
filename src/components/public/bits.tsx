@@ -1,5 +1,12 @@
 /** Small presentational pieces for the public pages. */
-import { ArrowRight, ChevronLeft, ChevronRight, Database, FileCheck2 } from 'lucide-react'
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  FileCheck2,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -52,6 +59,38 @@ export function SideCard({
       </h2>
       {children}
     </section>
+  )
+}
+
+/**
+ * A sidebar card that folds: the heading and a one-line summary stay visible when closed. A
+ * native <details>, so it opens with the keyboard and works without script.
+ */
+export function SideSection({
+  title,
+  summary,
+  defaultOpen = false,
+  children,
+}: {
+  title: string
+  summary?: ReactNode
+  defaultOpen?: boolean
+  children: ReactNode
+}) {
+  return (
+    <details className="card group" open={defaultOpen}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
+        <h2 className="font-sans text-sm font-semibold">{title}</h2>
+        {summary ? (
+          <span className="text-muted ml-auto min-w-0 truncate text-xs">{summary}</span>
+        ) : null}
+        <ChevronDown
+          className={`text-muted h-4 w-4 shrink-0 transition-transform group-open:rotate-180 ${summary ? '' : 'ml-auto'}`}
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="border-line border-t px-5 pt-3 pb-5">{children}</div>
+    </details>
   )
 }
 

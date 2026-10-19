@@ -143,8 +143,31 @@ for (const f of pages('nodes')) {
   )
 }
 const fileRevisions = new Map()
-for (const f of pages('files'))
-  fileRevisions.set(f.replace('.json.gz', ''), read(`files/${f}`).versions?.length ?? null)
+// Each version's file revisions, oldest first: the app shows them as sub-versions (1.1, 1.2…).
+const fileHistory = new Map()
+for (const f of pages('files')) {
+  const id = f.replace('.json.gz', '')
+  const revs = read(`files/${f}`).versions
+  fileRevisions.set(id, revs?.length ?? null)
+  if (revs?.length)
+    fileHistory.set(
+      id,
+      revs
+        // OSF's viewer link is its region's MFR host plus the download link, so only a
+        // non-US host is stored (`mfr`); the app rebuilds the link (src/shared/osf-files.ts).
+        .map((r) => {
+          const mfr = r.links?.render?.split('/render?')[0]
+          return {
+            n: Number(r.id),
+            at: ts(r.attributes?.date_created),
+            size: r.attributes?.size ?? null,
+            url: r.links?.download ?? null,
+            ...(mfr && mfr !== 'https://mfr.osf.io' ? { mfr } : {}),
+          }
+        })
+        .sort((a, b) => a.n - b.n),
+    )
+}
 const provider = existsSync(join(SRC, 'provider/provider.json.gz'))
   ? read('provider/provider.json.gz').data
   : null
@@ -463,6 +486,7 @@ catalog.forEach((w, i) => {
         q(v.relationships?.primary_file?.data?.id ?? null),
         q(downloadOf(v)),
         q(fileRevisions.get(v.id) ?? null),
+        fileHistory.has(v.id) ? json(fileHistory.get(v.id)) : 'NULL',
       ),
     )
   }
@@ -678,7 +702,7 @@ insertRows(
   preprintRows,
 )
 insertRows(
-  'INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at, state, withdrawn_at, withdrawal_reason, osf_id, osf_file_id, osf_download_url, file_revisions)',
+  'INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at, state, withdrawn_at, withdrawal_reason, osf_id, osf_file_id, osf_download_url, file_revisions, file_history)',
   versionRows,
 )
 insertRows('INSERT OR IGNORE INTO preprint_authors (preprint_id, person_id, position)', authorRows)

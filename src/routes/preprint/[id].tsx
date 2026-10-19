@@ -1,16 +1,25 @@
 /**
- * A preprint: metadata, versions (each with its own DOI — crum V1), file, citation and sharing.
+ * A preprint: the header, the abstract and the manuscript itself in the main column (kept for
+ * article content: the PDF now, HTML later), and the metadata in a dense sidebar whose longer
+ * sections fold. Versions each have their own DOI (crum V1); pre-2025 versions list their
+ * replaced files as sub-versions (1.1, 1.2…), and any of them can be opened in the viewer.
  * A withdrawn preprint is a tombstone: title, authors, date and the public reason, no file.
  * Moderators get a link to its history; its submitter gets "new version" and "request
  * withdrawal".
  */
 import { Code2, Download, ExternalLink, FilePlus2, ShieldAlert, Undo2 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { AuthorLinks, DataBadge, MetaRow, PreregBadge } from '~/components/public/bits'
+import { AuthorLinks, DataBadge, MetaRow, PreregBadge, SideSection } from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
-import { AuthorDetails, Supplements, VersionHistory } from '~/components/public/PreprintExtras'
+import {
+  AuthorDetails,
+  currentViewing,
+  Supplements,
+  VersionHistory,
+  type Viewing,
+} from '~/components/public/PreprintExtras'
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
 import { doiUrl, usePreprint, type PreprintRecord } from '~/lib/catalog'
@@ -98,10 +107,122 @@ function Tombstone({ p }: { p: PreprintRecord }) {
   )
 }
 
+/** Abstracts past this length start folded to a few lines. */
+const LONG_ABSTRACT = 700
+
+function Abstract({ text }: { text: string }) {
+  const long = text.length > LONG_ABSTRACT
+  const [open, setOpen] = useState(!long)
+  return (
+    <section className="mt-6" aria-labelledby="abstract-h">
+      <h2 id="abstract-h" className="mb-2 text-xl">
+        Abstract
+      </h2>
+      <p
+        id="abstract-text"
+        className={`text-ink-soft leading-relaxed whitespace-pre-line ${open ? '' : 'line-clamp-5'}`}
+      >
+        {text}
+      </p>
+      {long ? (
+        <button
+          type="button"
+          className="btn-link mt-1"
+          aria-expanded={open}
+          aria-controls="abstract-text"
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? 'Show less' : 'Show full abstract'}
+        </button>
+      ) : null}
+    </section>
+  )
+}
+
+/**
+ * The manuscript, embedded: OSF's viewer for imported files, our own copy for native PDFs. The
+ * main column is reserved for this, so HTML renderings can take its place later.
+ */
+function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
+  const native = p.source === 'native'
+  return (
+    <section className="mt-8" aria-labelledby="manuscript-h">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="manuscript-h" className="scroll-mt-24 text-xl">
+          Manuscript
+        </h2>
+        <p className="text-muted text-xs">
+          Version {viewing.label}
+          {viewing.postedAt ? `, ${formatDate(viewing.postedAt)}` : ''}
+          {native ? '' : '. Served from OSF until the migration.'}
+          {viewing.viewUrl ? (
+            <>
+              {' '}
+              <a
+                href={viewing.viewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="link inline-flex items-center gap-1"
+              >
+                Open in a new tab <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </>
+          ) : null}
+        </p>
+      </div>
+      {viewing.viewUrl ? (
+        <iframe
+          key={viewing.viewUrl}
+          title={`Manuscript, version ${viewing.label}: ${p.title}`}
+          src={native ? `${viewing.viewUrl}#view=FitH` : viewing.viewUrl}
+          className="border-line bg-paper h-[85vh] min-h-[32rem] w-full rounded-md border"
+          loading="lazy"
+        />
+      ) : (
+        <div className="card text-ink-soft flex flex-col items-center gap-3 p-8 text-center text-sm">
+          <p>This file cannot be displayed in the browser.</p>
+          {viewing.fileUrl ? (
+            <a href={viewing.fileUrl} className="btn btn-secondary btn-sm">
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download the manuscript
+            </a>
+          ) : null}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Disclosures({ p }: { p: PreprintRecord }) {
+  const marks = [p.hasData ? 'Data' : null, p.hasPrereg ? 'Preregistered' : null]
+    .filter(Boolean)
+    .join(', ')
+  return (
+    <SideSection title="Open science and disclosures" summary={marks || undefined} defaultOpen>
+      <div className="space-y-3">
+        <LinkList title="Data" status={p.dataStatus} links={p.dataLinks} />
+        <LinkList title="Preregistration" status={p.preregStatus} links={p.preregLinks} />
+        <LinkList title="Materials and code" status={p.materialsStatus} links={p.materialsLinks} />
+        <Supplements p={p} />
+        <div>
+          <h3 className="text-ink font-sans text-sm font-semibold">Conflict of interest</h3>
+          <p className="text-ink-soft mt-1 text-sm">
+            {p.hasCoi == null
+              ? 'Not stated.'
+              : p.hasCoi
+                ? p.coiStatement || 'The authors declare a conflict of interest.'
+                : 'The authors declare no conflict of interest.'}
+          </p>
+        </div>
+      </div>
+    </SideSection>
+  )
+}
+
 export default function PreprintPage() {
   const { id = '' } = useParams()
   const { data: p, error, isLoading } = usePreprint(id)
   const { data: ctx } = useAppContext()
+  const [picked, setPicked] = useState<{ id: string; viewing: Viewing } | null>(null)
 
   useEffect(() => {
     if (p) document.title = `${p.title} | PsyArXiv`
@@ -128,6 +249,11 @@ export default function PreprintPage() {
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
+  const viewing = picked?.id === p.id ? picked.viewing : currentViewing(p)
+  const view = (v: Viewing) => {
+    setPicked({ id: p.id, viewing: v })
+    document.getElementById('manuscript-h')?.scrollIntoView({ block: 'start' })
+  }
 
   const moderatorBar = isModerator ? (
     <div className="border-line bg-brand-50 border-b">
@@ -152,7 +278,7 @@ export default function PreprintPage() {
     <>
       {moderatorBar}
       <Page>
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_20rem]">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <article className="min-w-0">
             <div className="mb-3 flex flex-wrap gap-2">
               {p.subjects.map((s) => (
@@ -184,11 +310,10 @@ export default function PreprintPage() {
               </div>
             ) : null}
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center gap-3">
               {p.fileUrl ? (
                 <a href={p.fileUrl} target="_blank" rel="noreferrer" className="btn btn-accent">
-                  <Download className="h-4 w-4" aria-hidden="true" />{' '}
-                  {p.source === 'native' ? 'View manuscript' : 'Download PDF'}
+                  <Download className="h-4 w-4" aria-hidden="true" /> Download PDF
                 </a>
               ) : null}
               <a
@@ -199,15 +324,10 @@ export default function PreprintPage() {
               >
                 <Code2 className="h-4 w-4" aria-hidden="true" /> API record
               </a>
-              {p.source === 'osf' ? (
-                <span className="text-muted text-xs">
-                  Version {p.version} file, served from OSF until migration.
-                </span>
-              ) : null}
             </div>
 
             {isSubmitter ? (
-              <div className="border-line bg-paper mt-6 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
+              <div className="border-line bg-paper mt-5 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
                 <span className="mr-2 font-medium">You submitted this preprint.</span>
                 <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
                   <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
@@ -218,58 +338,13 @@ export default function PreprintPage() {
               </div>
             ) : null}
 
-            {p.abstract ? (
-              <section className="mt-8">
-                <h2 className="mb-2 text-xl">Abstract</h2>
-                <p className="text-ink-soft leading-relaxed whitespace-pre-line">{p.abstract}</p>
-              </section>
-            ) : null}
+            {p.abstract ? <Abstract text={p.abstract} /> : null}
 
-            <AuthorDetails p={p} />
-
-            {p.tags.length ? (
-              <section className="mt-8">
-                <h2 className="mb-2 text-xl">Keywords</h2>
-                <ul className="flex flex-wrap gap-2">
-                  {p.tags.map((t) => (
-                    <li key={t}>
-                      <Link
-                        to={`/search?q=${encodeURIComponent(`tag:"${t}"`)}`}
-                        className="badge border-line bg-surface text-ink-soft hover:border-brand-300"
-                      >
-                        {t}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-
-            <section className="mt-8 space-y-4">
-              <h2 className="text-xl">Open science and disclosures</h2>
-              <LinkList title="Data" status={p.dataStatus} links={p.dataLinks} />
-              <LinkList title="Preregistration" status={p.preregStatus} links={p.preregLinks} />
-              <LinkList
-                title="Materials and code"
-                status={p.materialsStatus}
-                links={p.materialsLinks}
-              />
-              <Supplements p={p} />
-              <div>
-                <h3 className="text-ink font-sans text-sm font-semibold">Conflict of interest</h3>
-                <p className="text-ink-soft mt-1 text-sm">
-                  {p.hasCoi == null
-                    ? 'Not stated.'
-                    : p.hasCoi
-                      ? p.coiStatement || 'The authors declare a conflict of interest.'
-                      : 'The authors declare no conflict of interest.'}
-                </p>
-              </div>
-            </section>
+            <Manuscript p={p} viewing={viewing} />
           </article>
 
-          <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-            <div className="card p-5">
+          <aside className="space-y-3">
+            <div className="card px-5 py-2">
               <dl>
                 <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
                 <MetaRow label="This version">
@@ -295,11 +370,28 @@ export default function PreprintPage() {
                   </MetaRow>
                 ) : null}
                 <MetaRow label="License">{p.license?.name ?? 'None'}</MetaRow>
-                <MetaRow label="Authors">{p.authorCount}</MetaRow>
                 <MetaRow label="Language">{p.language.toUpperCase()}</MetaRow>
               </dl>
             </div>
-            <VersionHistory p={p} />
+            <VersionHistory p={p} viewing={viewing.label} onView={view} />
+            <Disclosures p={p} />
+            <AuthorDetails p={p} />
+            {p.tags.length ? (
+              <SideSection title="Keywords" summary={`${p.tags.length} keywords`}>
+                <ul className="flex flex-wrap gap-1.5">
+                  {p.tags.map((t) => (
+                    <li key={t}>
+                      <Link
+                        to={`/search?q=${encodeURIComponent(`tag:"${t}"`)}`}
+                        className="badge border-line bg-surface text-ink-soft hover:border-brand-300"
+                      >
+                        {t}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </SideSection>
+            ) : null}
             <CiteBox p={p} />
             <ShareLinks p={p} />
           </aside>

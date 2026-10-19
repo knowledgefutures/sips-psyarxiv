@@ -1,0 +1,1 @@
+ALTER TABLE `preprint_versions` ADD `file_history` text;

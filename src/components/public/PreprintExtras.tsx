@@ -1,55 +1,76 @@
 /**
  * Preprint-page sections built on the OSF import: the full version history (each version its
- * own DOI and file, with the OSF file-revision history where pre-2025 versions kept earlier
- * manuscripts), the linked supplements, and the author list with affiliations and ORCID
- * verification.
+ * own DOI and file; pre-2025 versions' replaced files as sub-versions 1.1, 1.2…), the linked
+ * supplements, and the author list with affiliations and ORCID verification.
  */
-import { Download, ExternalLink, FolderOpen, History, Lock } from 'lucide-react'
-import { useState } from 'react'
+import { Download, ExternalLink, Eye, FolderOpen, Lock } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { formatDate } from '~/components/ui'
 import { doiUrl, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
 
-import { OrcidBadge, SideCard } from './bits'
+import { OrcidBadge, SideSection } from './bits'
 
-const COLLAPSED = 5
+/** What the manuscript viewer shows: a version, or one of its sub-versions. */
+export interface Viewing {
+  label: string
+  postedAt: string | null
+  viewUrl: string | null
+  fileUrl: string | null
+}
 
-/** The revision line under a version: earlier manuscripts on OSF, or the import placeholder. */
-function Revisions({ v }: { v: PreprintVersion }) {
-  if (v.fileRevisions == null) {
-    return (
-      <div className="mt-1.5">
-        <span className="badge border-line bg-paper text-muted">
-          <History className="h-3 w-3" aria-hidden="true" /> File revision history being imported
-          from OSF
-        </span>
-      </div>
-    )
+/** The current version's latest file, which the page opens on. */
+export function currentViewing(p: PreprintRecord): Viewing {
+  const v = p.versions.find((x) => x.version === p.version)
+  const last = v?.subVersions?.at(-1)
+  return {
+    label: last?.label ?? String(p.version),
+    postedAt: last?.postedAt ?? v?.postedAt ?? p.versionPostedAt,
+    viewUrl: p.viewUrl ?? v?.viewUrl ?? null,
+    fileUrl: last?.fileUrl ?? p.fileUrl,
   }
-  if (v.fileRevisions > 1) {
-    const earlier = v.fileRevisions - 1
-    return (
-      <p className="text-ink-soft mt-1 flex items-center gap-1 text-xs">
-        <History className="h-3 w-3 shrink-0" aria-hidden="true" />
-        {earlier} earlier file revision{earlier === 1 ? '' : 's'} on OSF (versions before 2025
-        stored earlier manuscripts this way)
-      </p>
-    )
-  }
-  return null
+}
+
+function ViewButton({
+  viewing,
+  target,
+  onView,
+}: {
+  viewing: string | undefined
+  target: Viewing
+  onView?: ((v: Viewing) => void) | undefined
+}) {
+  if (!onView || !target.viewUrl) return null
+  const active = viewing === target.label
+  return (
+    <button
+      type="button"
+      className="btn-link text-xs"
+      aria-pressed={active}
+      onClick={() => onView(target)}
+    >
+      <Eye className="h-3 w-3" aria-hidden="true" /> {active ? 'Showing' : 'View'}
+      <span className="sr-only"> version {target.label}</span>
+    </button>
+  )
 }
 
 function VersionItem({
   v,
   current,
   files,
+  viewing,
+  onView,
 }: {
   v: PreprintVersion
   current: boolean
   files: boolean
+  viewing?: string | undefined
+  onView?: ((v: Viewing) => void) | undefined
 }) {
   const withdrawn = v.state === 'withdrawn'
+  const subs = v.subVersions ?? []
   return (
     <li className="border-line border-b pb-3 text-sm last:border-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-2">
@@ -80,47 +101,126 @@ function VersionItem({
           <span className="font-semibold">Withdrawn {formatDate(v.withdrawnAt)}.</span>{' '}
           {v.withdrawalReason ?? ''}
         </div>
+      ) : files && subs.length ? (
+        <ol className="border-line mt-2 space-y-1.5 border-l-2 pl-3">
+          {subs.map((s) => (
+            <li key={s.label} className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="min-w-0">
+                <span className="text-ink font-medium">{s.label}</span>
+                <span className="text-muted"> · {formatDate(s.postedAt)}</span>
+              </span>
+              <span className="flex shrink-0 gap-2.5">
+                <ViewButton
+                  viewing={viewing}
+                  target={{
+                    label: s.label,
+                    postedAt: s.postedAt,
+                    viewUrl: s.viewUrl,
+                    fileUrl: s.fileUrl,
+                  }}
+                  onView={onView}
+                />
+                {s.fileUrl ? (
+                  <a href={s.fileUrl} className="btn-link text-xs">
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    <span className="sr-only">Download version {s.label}</span>
+                  </a>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ol>
       ) : files && v.fileUrl ? (
-        <div className="mt-1">
+        <div className="mt-1 flex gap-3">
+          <ViewButton
+            viewing={viewing}
+            target={{
+              label: String(v.version),
+              postedAt: v.postedAt,
+              viewUrl: v.viewUrl ?? null,
+              fileUrl: v.fileUrl,
+            }}
+            onView={onView}
+          />
           <a href={v.fileUrl} target="_blank" rel="noreferrer" className="btn-link text-xs">
-            <Download className="h-3 w-3" aria-hidden="true" /> Version {v.version} file
-            <span className="sr-only"> (opens in a new tab)</span>
+            <Download className="h-3 w-3" aria-hidden="true" /> Download
+            <span className="sr-only"> version {v.version} (opens in a new tab)</span>
           </a>
         </div>
       ) : null}
-      {!withdrawn ? <Revisions v={v} /> : null}
     </li>
   )
 }
 
 /**
- * Every version, newest first, each with its own DOI (crum V1). `files` is false on a
- * tombstone: the history stays, the manuscripts don't.
+ * Version numbers with no public version: OSF keeps the number of a version that was submitted
+ * and not posted (rejected, or still under review), so the list can skip from 1 to 3.
  */
-export function VersionHistory({ p, files = true }: { p: PreprintRecord; files?: boolean }) {
-  const [all, setAll] = useState(false)
-  const shown = all ? p.versions : p.versions.slice(0, COLLAPSED)
+function gapNote(from: number, to: number): string {
+  return from === to
+    ? `Version ${from} was submitted but not posted.`
+    : `Versions ${from} to ${to} were submitted but not posted.`
+}
+
+/**
+ * Every version, newest first, each with its own DOI (crum V1), and the sub-versions of
+ * pre-2025 versions. `files` is false on a tombstone: the history stays, the manuscripts don't.
+ * Folded by default unless there is a single version with a single file.
+ */
+export function VersionHistory({
+  p,
+  files = true,
+  viewing,
+  onView,
+}: {
+  p: PreprintRecord
+  files?: boolean
+  viewing?: string | undefined
+  onView?: ((v: Viewing) => void) | undefined
+}) {
+  const subCount = p.versions.reduce((n, v) => n + (v.subVersions?.length ?? 0), 0)
+  const items: ReactNode[] = []
+  p.versions.forEach((v, i) => {
+    items.push(
+      <VersionItem
+        key={v.version}
+        v={v}
+        current={v.version === p.version}
+        files={files}
+        viewing={viewing}
+        onView={onView}
+      />,
+    )
+    const below = p.versions[i + 1]?.version ?? 0
+    if (v.version - below > 1) {
+      items.push(
+        <li key={`gap-${v.version}`} className="text-muted border-line border-b pb-3 text-xs">
+          {gapNote(below + 1, v.version - 1)}
+        </li>,
+      )
+    }
+  })
+  const summary = [
+    p.versions.length === 1 ? '1 version' : `${p.versions.length} versions`,
+    subCount ? `${subCount} sub-versions` : null,
+  ]
+    .filter(Boolean)
+    .join(', ')
   return (
-    <SideCard
-      id="versions"
-      title={p.versions.length === 1 ? 'Version' : `${p.versions.length} versions`}
+    <SideSection
+      title="Versions"
+      summary={summary}
+      defaultOpen={p.versions.length === 1 && !subCount}
     >
-      <ol className="space-y-3">
-        {shown.map((v) => (
-          <VersionItem key={v.version} v={v} current={v.version === p.version} files={files} />
-        ))}
-      </ol>
-      {p.versions.length > COLLAPSED ? (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm mt-3 w-full"
-          aria-expanded={all}
-          onClick={() => setAll((a) => !a)}
-        >
-          {all ? 'Show fewer' : `Show all ${p.versions.length} versions`}
-        </button>
+      <ol className="space-y-3">{items}</ol>
+      {subCount ? (
+        <p className="text-muted mt-3 text-xs">
+          On OSF, a replacement manuscript could be stored as a new file within the same version,
+          which was the usual practice before 2025. These files are listed as sub-versions (for
+          example, 1.1 and 1.2) and share that version&apos;s DOI.
+        </p>
       ) : null}
-    </SideCard>
+    </SideSection>
   )
 }
 
@@ -150,7 +250,6 @@ export function Supplements({ p }: { p: PreprintRecord }) {
             Project files on OSF
             <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
           </a>
-          <span className="text-muted ml-2 text-xs">Hosted on OSF</span>
         </p>
       )}
       <p className="text-muted mt-1 text-xs">
@@ -165,44 +264,32 @@ export function Supplements({ p }: { p: PreprintRecord }) {
  * marked verified when OSF confirmed it. Shown only when at least one author has either.
  */
 export function AuthorDetails({ p }: { p: PreprintRecord }) {
-  const [all, setAll] = useState(false)
   const informative = p.authors.some((a) => a.affiliation || a.orcid)
   if (!informative) return null
-  const shown = all ? p.authors : p.authors.slice(0, 10)
+  const withOrcid = p.authors.filter((a) => a.orcid).length
   return (
-    <section className="mt-8" aria-labelledby="authors">
-      <h2 id="authors" className="mb-3 text-xl">
-        Authors
-      </h2>
+    <SideSection
+      title="Authors and affiliations"
+      summary={withOrcid ? `${withOrcid} with ORCID` : `${p.authors.length} authors`}
+    >
       <ol className="divide-line divide-y">
-        {shown.map((a, i) => (
-          <li
-            key={`${a.id}-${i}`}
-            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2"
-          >
-            <div className="min-w-0">
-              <Link
-                to={`/authors/${encodeURIComponent(a.id)}`}
-                className="text-ink hover:text-brand-700 font-medium hover:underline"
-              >
-                {a.name}
-              </Link>
-              {a.affiliation ? <div className="text-muted text-sm">{a.affiliation}</div> : null}
-            </div>
-            {a.orcid ? <OrcidBadge orcid={a.orcid} verified={a.orcidVerified} /> : null}
+        {p.authors.map((a, i) => (
+          <li key={`${a.id}-${i}`} className="py-2 text-sm first:pt-0 last:pb-0">
+            <Link
+              to={`/authors/${encodeURIComponent(a.id)}`}
+              className="text-ink hover:text-brand-700 font-medium hover:underline"
+            >
+              {a.name}
+            </Link>
+            {a.affiliation ? <div className="text-muted text-xs">{a.affiliation}</div> : null}
+            {a.orcid ? (
+              <div className="mt-0.5">
+                <OrcidBadge orcid={a.orcid} verified={a.orcidVerified} />
+              </div>
+            ) : null}
           </li>
         ))}
       </ol>
-      {p.authors.length > 10 ? (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm mt-2"
-          aria-expanded={all}
-          onClick={() => setAll((x) => !x)}
-        >
-          {all ? 'Show fewer' : `Show all ${p.authors.length} authors`}
-        </button>
-      ) : null}
-    </section>
+    </SideSection>
   )
 }

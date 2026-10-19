@@ -438,6 +438,8 @@ df <- jsonlite::stream_in(gzfile(tmp))`
       "state": "published",
       "fileUrl": "https://osf.io/preprints/psyarxiv/pr4u6_v7/download",
       "fileRevisions": 1,
+      "viewUrl": "https://mfr.osf.io/render?url=…",
+      "subVersions": [],
       "withdrawalReason": null
     },
     …
@@ -446,11 +448,12 @@ df <- jsonlite::stream_in(gzfile(tmp))`
 }`}
           />
           <p>
-            <code>fileRevisions</code> counts the revisions OSF kept of that version's file
-            (pre-2025 preprints kept earlier manuscripts this way); it is <code>null</code> while
-            the file history is still being imported. <code>supplements.status</code> is{' '}
-            <code>public</code>, <code>private</code> (the OSF project is not open), or{' '}
-            <code>deleted</code>.
+            <code>fileRevisions</code> counts the revisions OSF kept of that version&apos;s file
+            (pre-2025 preprints kept earlier manuscripts this way). When there is more than one,{' '}
+            <code>subVersions</code> lists them oldest first as 1.1, 1.2, and so on, each with its
+            date, size, download link (<code>fileUrl</code>), and viewer link (<code>viewUrl</code>
+            ). <code>supplements.status</code> is <code>public</code>, <code>private</code> (the OSF
+            project is not open), or <code>deleted</code>.
           </p>
 
           <h2 id="exports">Exports</h2>

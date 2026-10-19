@@ -69,6 +69,19 @@ export interface PreprintVersion {
   withdrawalReason: string | null
   /** Revisions of this version's file on OSF; null while the file history is importing. */
   fileRevisions: number | null
+  /** An embeddable view of the file (OSF's viewer or our PDF). Absent in older cached records. */
+  viewUrl?: string | null
+  /** OSF file revisions as sub-versions (1.1, 1.2…), oldest first; empty if never replaced. */
+  subVersions?: SubVersion[]
+}
+
+export interface SubVersion {
+  label: string
+  revision: number
+  postedAt: string | null
+  size: number | null
+  fileUrl: string | null
+  viewUrl: string | null
 }
 
 /** The OSF project linked as supplements. */
@@ -92,6 +105,7 @@ export interface PreprintRecord extends PreprintSummary {
   source: 'osf' | 'native'
   osfUrl: string | null
   fileUrl: string | null
+  viewUrl?: string | null
   versions: PreprintVersion[]
   submitterId: string | null
   supplements: Supplements | null

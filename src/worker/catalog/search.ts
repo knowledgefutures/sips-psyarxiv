@@ -6,6 +6,8 @@
  * `json_each(?)` so a page of 100 results binds one parameter, not 100 (D1 caps a statement at
  * 100 bound parameters — see ../d1.ts).
  */
+import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
+
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 import { QuerySyntaxError, toFts } from './query'
@@ -407,6 +409,22 @@ export interface PreprintVersion {
    * Null while the file history is still being imported.
    */
   fileRevisions: number | null
+  /** An embeddable view of this version's file: OSF's viewer, or our own copy of a PDF. */
+  viewUrl: string | null
+  /**
+   * OSF file revisions as sub-versions (1.1, 1.2…), oldest first. Empty when the file was never
+   * replaced. The last one is the version's current file.
+   */
+  subVersions: SubVersion[]
+}
+
+export interface SubVersion {
+  label: string
+  revision: number
+  postedAt: string | null
+  size: number | null
+  fileUrl: string | null
+  viewUrl: string | null
 }
 
 export interface PreprintRecord extends PreprintSummary {
@@ -425,6 +443,8 @@ export interface PreprintRecord extends PreprintSummary {
   osfUrl: string | null
   /** Where the current version's file is read from. */
   fileUrl: string | null
+  /** An embeddable view of the current version's file, when there is one. */
+  viewUrl: string | null
   versions: PreprintVersion[]
   submitterId: string | null
   /**
@@ -465,7 +485,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
   const [summary] = await hydrate(env, [row])
   const versions = await env.DB.prepare(
     `SELECT version, title, doi, posted_at, state, withdrawn_at, file_hash, file_name,
-       osf_download_url, file_revisions, withdrawal_reason
+       osf_download_url, file_revisions, file_history, withdrawal_reason
      FROM preprint_versions WHERE preprint_id = ? ORDER BY version DESC`,
   )
     .bind(id)
@@ -480,24 +500,41 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       file_name: string | null
       osf_download_url: string | null
       file_revisions: number | null
+      file_history: string | null
       withdrawal_reason: string | null
     }>()
-  const versionList: PreprintVersion[] = versions.results.map((v) => ({
-    version: v.version,
-    title: v.title,
-    doi: v.doi,
-    postedAt: v.posted_at,
-    state: v.state,
-    withdrawnAt: v.withdrawn_at,
-    fileUrl: v.file_hash
+  const versionList: PreprintVersion[] = versions.results.map((v) => {
+    const history = parseFileHistory(v.file_history)
+    const revisions = history.map((r) => ({
+      label: `${v.version}.${r.n}`,
+      revision: r.n,
+      postedAt: r.at,
+      size: r.size,
+      fileUrl: r.url,
+      viewUrl: r.url ? osfViewUrl(r.url, r.mfr) : null,
+    }))
+    const own = v.file_hash
       ? `/files/${v.file_hash}/${encodeURIComponent(v.file_name ?? 'manuscript')}`
-      : row.source === 'osf'
-        ? (v.osf_download_url ?? row.osf_download_url)
-        : null,
-    fileName: v.file_name,
-    withdrawalReason: v.withdrawal_reason,
-    fileRevisions: v.file_revisions,
-  }))
+      : null
+    return {
+      version: v.version,
+      title: v.title,
+      doi: v.doi,
+      postedAt: v.posted_at,
+      state: v.state,
+      withdrawnAt: v.withdrawn_at,
+      fileUrl: own ?? (row.source === 'osf' ? (v.osf_download_url ?? row.osf_download_url) : null),
+      fileName: v.file_name,
+      withdrawalReason: v.withdrawal_reason,
+      fileRevisions: v.file_revisions,
+      viewUrl: own
+        ? /\.pdf$/i.test(v.file_name ?? '')
+          ? own
+          : null
+        : (revisions.at(-1)?.viewUrl ?? null),
+      subVersions: revisions.length > 1 ? revisions : [],
+    }
+  })
   const current = versionList.find((v) => v.version === row.current_version)
   return {
     ...summary!,
@@ -515,6 +552,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     source: row.source,
     osfUrl: row.osf_url,
     fileUrl: current?.fileUrl ?? null,
+    viewUrl: current?.state === 'published' ? current.viewUrl : null,
     versions: versionList,
     submitterId: row.submitter_id,
     supplements: row.osf_node_id

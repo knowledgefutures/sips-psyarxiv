@@ -223,6 +223,11 @@ export const preprintVersions = sqliteTable(
     osfDownloadUrl: text('osf_download_url'),
     /** Revisions of the file on OSF (legacy versions kept them here); null until scraped. */
     fileRevisions: integer('file_revisions'),
+    /**
+     * Those revisions, oldest first, as JSON `[{ n, at, size, url, mfr? }]`: shown as
+     * sub-versions (1.1, 1.2…). See `src/shared/osf-files.ts`.
+     */
+    fileHistory: text('file_history'),
     /** The public reason shown on this version's tombstone. */
     withdrawalReason: text('withdrawal_reason'),
     ...timestamps,
