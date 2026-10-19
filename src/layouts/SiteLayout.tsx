@@ -136,7 +136,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 Psychological sciences · since 2016
               </div>
               <Link to="/" aria-label="PsyArXiv home" className="justify-self-center">
-                <Logo className="h-11 w-auto" />
+                <Logo className="h-12.5 w-auto" />
               </Link>
               <div className="justify-self-end">{actions}</div>
             </div>
@@ -148,7 +148,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           <div className="page flex items-center justify-between gap-4 py-2.5">
             <div className="flex items-center gap-8">
               <Link to="/" className="flex shrink-0 items-center" aria-label="PsyArXiv home">
-                <Logo className={look === 'minimal' ? 'h-6 w-auto' : 'h-8 w-auto'} />
+                <Logo className={look === 'minimal' ? 'h-7 w-auto' : 'h-9 w-auto'} />
               </Link>
               {look === 'minimal' || look === 'archive' ? (
                 <MainNav items={nav} className="hidden items-center gap-1 md:flex" />
@@ -187,7 +187,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         <div className="page text-muted py-10 text-sm">
           <div className="flex flex-col gap-8 md:flex-row md:justify-between">
             <div className="max-w-sm">
-              <Logo className="text-ink h-7 w-auto" />
+              <Logo className="text-ink h-8 w-auto" />
               <p className="mt-3 leading-relaxed">
                 A free, community-led preprint service for the psychological sciences, run by the
                 Society for the Improvement of Psychological Science.
