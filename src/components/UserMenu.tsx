@@ -7,7 +7,7 @@ import { ChevronDown } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
-import { useAppContext } from '~/lib/context'
+import { forgetContext, useAppContext } from '~/lib/context'
 import { ROLE_LABELS } from '~/shared/roles'
 
 function initials(name: string): string {
@@ -126,7 +126,7 @@ export function UserMenu() {
             </Link>
           )}
           <div className="border-line my-1 border-t" />
-          <a role="menuitem" href="/auth/logout" className={item}>
+          <a role="menuitem" href="/auth/logout" onClick={forgetContext} className={item}>
             Sign out
           </a>
         </div>

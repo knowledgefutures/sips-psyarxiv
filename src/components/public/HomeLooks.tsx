@@ -87,17 +87,6 @@ function SearchForm({
   )
 }
 
-function SyntaxHint({ className = '' }: { className?: string }) {
-  return (
-    <p className={`text-sm ${className}`}>
-      AND, OR, NOT, "exact phrases" and field searches.{' '}
-      <Link to="/help/search" className="underline">
-        Search syntax
-      </Link>
-    </p>
-  )
-}
-
 function figures(stats: ReturnType<typeof useStats>['data']) {
   if (!stats) return null
   return [
@@ -150,11 +139,7 @@ function ClassicHome() {
         />
         <div className="page relative py-14 sm:py-20">
           <div className="max-w-3xl">
-            <p className="text-brand-100 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium">
-              <span className="bg-accent-400 h-1.5 w-1.5 rounded-full" aria-hidden="true" />
-              The preprint server for the psychological sciences
-            </p>
-            <h1 className="mt-5 text-4xl leading-[1.1] text-white sm:text-5xl">
+            <h1 className="text-4xl leading-[1.1] text-white sm:text-5xl">
               Psychology research, openly shared.
             </h1>
             <p className="text-brand-100 mt-4 max-w-2xl text-lg">
@@ -164,11 +149,10 @@ function ClassicHome() {
             </p>
             <SearchForm
               id="home-q"
-              className="mt-8 flex max-w-2xl items-center gap-2 rounded-full bg-white p-1.5 shadow-lg"
+              className="mt-8 flex max-w-2xl items-center gap-2 rounded-[calc(var(--radius-button)*2)] bg-white p-1.5 shadow-lg"
               inputClass="w-full min-w-0 bg-transparent py-2 text-base text-ink placeholder:text-muted focus:outline-none"
-              buttonClass="bg-accent-500 hover:bg-accent-600 shrink-0 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+              buttonClass="btn btn-accent shrink-0"
             />
-            <SyntaxHint className="text-brand-100 mt-3" />
             {f ? (
               <dl className="mt-10 grid grid-cols-2 gap-6 sm:grid-cols-4">
                 {f.map((x) => (
@@ -302,10 +286,7 @@ function EditorialHome() {
     <>
       <section className="border-line border-b">
         <div className="page max-w-4xl py-14 text-center sm:py-20">
-          <p className="text-accent-600 text-xs font-semibold tracking-[0.25em] uppercase">
-            The preprint server for the psychological sciences
-          </p>
-          <h1 className="mx-auto mt-6 max-w-3xl text-5xl leading-[1.05] sm:text-7xl">
+          <h1 className="mx-auto max-w-3xl text-5xl leading-[1.05] sm:text-7xl">
             Psychology research, openly shared.
           </h1>
           <p className="text-ink-soft mx-auto mt-6 max-w-2xl font-serif text-xl italic">
@@ -450,7 +431,6 @@ function MinimalHome() {
           inputClass="w-full min-w-0 bg-transparent py-2 text-base text-ink placeholder:text-muted focus:outline-none"
           buttonClass="btn btn-primary shrink-0"
         />
-        <SyntaxHint className="text-muted mt-3" />
         {f ? (
           <dl className="sm:divide-line border-line mt-14 grid grid-cols-2 gap-x-6 border-y sm:grid-cols-4 sm:gap-x-0 sm:divide-x">
             {f.map((x) => (
@@ -726,7 +706,6 @@ function HumanistHome() {
             inputClass="w-full min-w-0 bg-transparent py-2 text-base text-ink placeholder:text-muted focus:outline-none"
             buttonClass="btn btn-primary shrink-0"
           />
-          <SyntaxHint className="text-muted mt-3" />
         </div>
         {featured ? (
           <Link
@@ -839,7 +818,6 @@ function ArchiveHome() {
             buttonLabel="Search"
             placeholder='title:"working memory" AND child*'
           />
-          <SyntaxHint className="text-muted mt-2" />
         </div>
         {f && stats ? (
           <table className="look-mono w-full self-end text-sm">

@@ -22,6 +22,41 @@ export interface AppContext {
   devLogin: boolean
 }
 
+const CACHE_KEY = 'psyarxiv:context'
+
+/**
+ * The last context this browser saw. The header renders from it at once — avatar, Moderation,
+ * Admin — instead of waiting a round trip to find out who is signed in, and the real answer
+ * replaces it a moment later. It only decides what the page shows first: every endpoint checks
+ * the session and role itself, so a stale copy can't grant anything.
+ */
+function cachedContext(): AppContext | undefined {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    return raw ? (JSON.parse(raw) as AppContext) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function remember(ctx: AppContext) {
+  try {
+    if (ctx.user) localStorage.setItem(CACHE_KEY, JSON.stringify(ctx))
+    else localStorage.removeItem(CACHE_KEY)
+  } catch {
+    // Storage unavailable: the header just waits for the server, as before.
+  }
+}
+
+/** Forget the cached sign-in (on sign-out), so the next page doesn't show the old avatar. */
+export function forgetContext() {
+  try {
+    localStorage.removeItem(CACHE_KEY)
+  } catch {
+    // Nothing cached to forget.
+  }
+}
+
 /** Who is signed in. One request per page load, shared by every component that asks. */
 export function useAppContext() {
   return useQuery<AppContext>({
@@ -29,8 +64,13 @@ export function useAppContext() {
     queryFn: async () => {
       const res = await fetch('/api/context', { credentials: 'include' })
       if (!res.ok) throw new Error('Failed to load context')
-      return res.json()
+      const ctx = (await res.json()) as AppContext
+      remember(ctx)
+      return ctx
     },
+    // Show the cached copy immediately but treat it as stale, so it's confirmed right away.
+    initialData: cachedContext,
+    initialDataUpdatedAt: 0,
     staleTime: 60_000,
   })
 }

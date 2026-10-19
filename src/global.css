@@ -242,9 +242,11 @@
   .nav-link.is-active {
     @apply bg-white/15 opacity-100;
   }
+  /* A rounded rectangle on the token radius, not a full pill (the Open science look's pill
+     buttons still make it one). */
   .header-search,
   .header-signin {
-    border-radius: 999px;
+    border-radius: calc(var(--radius-button) * 1.5);
   }
   .site-header {
     border-bottom: 1px solid rgb(0 0 0 / 0.1);

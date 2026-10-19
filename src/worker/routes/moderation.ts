@@ -559,7 +559,10 @@ export const moderationRoutes = new Hono<AppEnv>()
     }
     const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1)
     const perPage = 50
-    const from = `FROM submissions s LEFT JOIN people pe ON pe.id = ${OSF_SUBMITTER}
+    // The importer now resolves every OSF submitter (tools/osf/build.mjs), so the join is a plain
+    // key lookup; OSF_SUBMITTER's first-author fallback is kept only for imports made before.
+    const from = `FROM submissions s LEFT JOIN people pe ON pe.id = CASE
+        WHEN s.submitter_id = 'osf:unknown' THEN ${OSF_SUBMITTER} ELSE s.submitter_id END
       WHERE ${where.join(' AND ')}`
     const [rows, total, counts] = await c.env.DB.batch([
       c.env.DB.prepare(
@@ -570,9 +573,13 @@ export const moderationRoutes = new Hono<AppEnv>()
            (SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) AS authorCount,
            (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
               AND e.entity_id = s.id AND e.kind = 'osf_reject' ORDER BY e.created_at DESC LIMIT 1) AS message,
-           (SELECT count(*) FROM submissions o WHERE o.source = 'osf' AND o.state = 'rejected'
-              AND (o.submitter_id = pe.id OR EXISTS (SELECT 1 FROM submission_authors oa
-                WHERE oa.submission_id = o.id AND oa.person_id = pe.id))) AS submitterRejections
+           -- Prior rejections where this person submitted or is an author: two indexed lookups
+           -- (submissions by submitter; author rows by person), not a scan per row.
+           (SELECT count(*) FROM submissions o WHERE o.source = 'osf' AND o.submitter_id = pe.id
+              AND o.state = 'rejected')
+           + (SELECT count(*) FROM submission_authors oa JOIN submissions o ON o.id = oa.submission_id
+              WHERE oa.person_id = pe.id AND o.source = 'osf' AND o.state = 'rejected'
+                AND o.submitter_id != pe.id) AS submitterRejections
          ${from} ORDER BY coalesce(s.decided_at, s.submitted_at) DESC LIMIT ? OFFSET ?`,
       ).bind(...binds, perPage, (page - 1) * perPage),
       c.env.DB.prepare(`SELECT count(*) AS n ${from}`).bind(...binds),

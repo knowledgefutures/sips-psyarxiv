@@ -18,18 +18,34 @@ export interface DumpFile {
   url: string
 }
 
+/**
+ * Dumps built outside the Worker (tools/import/dumps.mjs, uploaded with wrangler, which can't
+ * set custom metadata) carry their counts in `dumps/manifest.json` instead.
+ */
+type Manifest = Record<string, { records: number; builtAt: string }>
+
 export async function listDumps(env: WorkerEnv): Promise<DumpFile[]> {
-  const list = await env.FILES.list({ prefix: DUMP_PREFIX, include: ['customMetadata'] })
+  const [list, manifestObj] = await Promise.all([
+    env.FILES.list({ prefix: DUMP_PREFIX, include: ['customMetadata'] }),
+    env.FILES.get(`${DUMP_PREFIX}manifest.json`),
+  ])
+  let manifest: Manifest = {}
+  try {
+    manifest = manifestObj ? ((await manifestObj.json()) as Manifest) : {}
+  } catch {
+    manifest = {}
+  }
   return list.objects
     .filter((o) => o.key.endsWith('.jsonl.gz'))
     .map((o) => {
       const name = o.key.slice(DUMP_PREFIX.length)
+      const m = manifest[name]
       return {
         name,
         year: Number(o.customMetadata?.year ?? name.match(/(\d{4})/)?.[1] ?? 0),
         size: o.size,
-        records: Number(o.customMetadata?.records ?? 0),
-        builtAt: o.customMetadata?.builtAt ?? o.uploaded.toISOString(),
+        records: Number(o.customMetadata?.records ?? m?.records ?? 0),
+        builtAt: o.customMetadata?.builtAt ?? m?.builtAt ?? o.uploaded.toISOString(),
         url: `/api/v1/dumps/${name}`,
       }
     })
