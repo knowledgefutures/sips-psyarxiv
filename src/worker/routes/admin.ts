@@ -31,6 +31,7 @@ const NewUser = z.object({
   email: z.email().transform((e) => e.trim().toLowerCase()),
   name: z.string().trim().optional(),
   role: z.enum(schema.ROLES),
+  betaTester: z.boolean().optional(),
 })
 
 const PatchUser = z.object({
@@ -38,6 +39,7 @@ const PatchUser = z.object({
   status: z.enum(schema.USER_STATUSES).optional(),
   languages: Languages.optional(),
   name: z.string().trim().min(1).optional(),
+  betaTester: z.boolean().optional(),
 })
 
 const Template = z.object({
@@ -129,13 +131,14 @@ export const adminRoutes = new Hono<AppEnv>()
       where.push('(u.email LIKE ? OR u.name LIKE ?)')
       binds.push(`%${q}%`, `%${q}%`)
     }
-    if (role && schema.ROLES.includes(role as schema.Role)) {
+    if (role === 'beta') where.push('u.beta_tester = 1')
+    else if (role && schema.ROLES.includes(role as schema.Role)) {
       where.push('u.role = ?')
       binds.push(role)
     }
     const { results } = await c.env.DB.prepare(
       `SELECT u.id, u.email, u.name, u.role, u.status, u.orcid, u.languages,
-         u.last_seen_at AS lastSeenAt, u.created_at AS createdAt,
+         u.last_seen_at AS lastSeenAt, u.created_at AS createdAt, u.beta_tester AS betaTester,
          (SELECT count(*) FROM submissions s WHERE s.submitter_id = u.id AND s.state != 'draft') AS submissions,
          (SELECT count(*) FROM events e WHERE e.actor_id = u.id
             AND e.kind IN ('accept','request_revisions','reject','decline')) AS decisions
@@ -149,6 +152,7 @@ export const adminRoutes = new Hono<AppEnv>()
       users: results.map((u) => ({
         ...u,
         languages: JSON.parse((u['languages'] as string) ?? '[]'),
+        betaTester: !!u['betaTester'],
         // Added by an admin and not yet signed in: the id is ours, not KF's.
         invited: !u['lastSeenAt'],
       })),
@@ -162,7 +166,11 @@ export const adminRoutes = new Hono<AppEnv>()
     if (existing) {
       await d
         .update(schema.users)
-        .set({ role: body.role, updatedAt: now() })
+        .set({
+          role: body.role,
+          ...(body.betaTester !== undefined ? { betaTester: body.betaTester } : {}),
+          updatedAt: now(),
+        })
         .where(eq(schema.users.id, existing.id))
       if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator'))
         await welcomeModerator(c, existing.email, existing.name)
@@ -170,7 +178,12 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     const [row] = await d
       .insert(schema.users)
-      .values({ email: body.email, name: body.name || body.email.split('@')[0]!, role: body.role })
+      .values({
+        email: body.email,
+        name: body.name || body.email.split('@')[0]!,
+        role: body.role,
+        betaTester: body.betaTester ?? false,
+      })
       .returning()
     if (atLeast(body.role, 'moderator')) await welcomeModerator(c, row!.email, row!.name)
     return c.json({ id: row!.id, created: true }, 201)
@@ -189,6 +202,7 @@ export const adminRoutes = new Hono<AppEnv>()
     if (body.status) set.status = body.status
     if (body.languages) set.languages = body.languages
     if (body.name) set.name = body.name
+    if (body.betaTester !== undefined) set.betaTester = body.betaTester
     const res = await d.update(schema.users).set(set).where(eq(schema.users.id, id)).returning()
     if (!res.length) throw new HttpError(404, 'No such user')
     return c.json(res[0])

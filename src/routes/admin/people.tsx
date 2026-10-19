@@ -28,6 +28,7 @@ interface User {
   submissions: number
   decisions: number
   invited: boolean
+  betaTester: boolean
 }
 
 function LanguagesEditor({ user, onSave }: { user: User; onSave: (langs: string[]) => void }) {
@@ -99,11 +100,15 @@ export default function People() {
   const [newRole, setNewRole] = useState<Role>(
     params.get('role') === 'admin' ? 'admin' : 'moderator',
   )
+  const [newBeta, setNewBeta] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-users'] })
 
-  const patch = async (id: string, body: Partial<Pick<User, 'role' | 'status' | 'languages'>>) => {
+  const patch = async (
+    id: string,
+    body: Partial<Pick<User, 'role' | 'status' | 'languages' | 'betaTester'>>,
+  ) => {
     try {
       await api(`/api/admin/users/${id}`, { method: 'PATCH', body })
       setMsg(null)
@@ -119,6 +124,7 @@ export default function People() {
       const res = await apiPost<{ created?: boolean; updated?: boolean }>('/api/admin/users', {
         email,
         role: newRole,
+        betaTester: newBeta,
         ...(name.trim() ? { name: name.trim() } : {}),
       })
       setMsg({
@@ -129,6 +135,7 @@ export default function People() {
       })
       setEmail('')
       setName('')
+      setNewBeta(false)
       refresh()
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
@@ -138,7 +145,7 @@ export default function People() {
   return (
     <AdminFrame
       title="People"
-      subtitle="Who can moderate and administer PsyArXiv. Other users can read and submit."
+      subtitle="Who can moderate and administer PsyArXiv, and who is testing it. Other users can read and submit."
     >
       {params.get('name') ? (
         <Notice tone="info" className="mb-3">
@@ -195,6 +202,10 @@ export default function People() {
           </div>
           <button className="btn btn-primary">Add</button>
         </div>
+        <label className="mt-3 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={newBeta} onChange={(e) => setNewBeta(e.target.checked)} />
+          Beta tester <span className="text-muted">(sees the Feedback button)</span>
+        </label>
         <p className="hint mt-2">
           Use the address they use to sign in to Knowledge Futures. The role takes effect at their
           first sign-in, and their Knowledge Futures name replaces the one entered here.
@@ -230,6 +241,7 @@ export default function People() {
                 {ROLE_LABELS[r]}
               </option>
             ))}
+            <option value="beta">Beta testers</option>
           </select>
         </Field>
       </FilterBar>
@@ -250,6 +262,9 @@ export default function People() {
               </th>
               <th scope="col" className={TH}>
                 Reads
+              </th>
+              <th scope="col" className={TH}>
+                Beta tester
               </th>
               <th scope="col" className={TH}>
                 Activity
@@ -301,6 +316,14 @@ export default function People() {
                         onSave={(languages) => patch(u.id, { languages })}
                       />
                     )}
+                  </td>
+                  <td className={TD}>
+                    <input
+                      type="checkbox"
+                      checked={u.betaTester}
+                      aria-label={`Beta tester: ${u.name}`}
+                      onChange={(e) => patch(u.id, { betaTester: e.target.checked })}
+                    />
                   </td>
                   <td className={`${TD} text-ink-soft text-xs`}>
                     <div>{u.lastSeenAt ? `Seen ${timeAgo(u.lastSeenAt)}` : 'Never signed in'}</div>

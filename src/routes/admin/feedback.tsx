@@ -69,7 +69,16 @@ function Testers() {
   return (
     <Section
       title="Beta testers"
-      hint="Testers see a Feedback button on every page once they sign in with the address listed here."
+      hint={
+        <>
+          Testers see a Feedback button once they sign in with the address listed here. Each
+          person&apos;s flag is also on the{' '}
+          <Link to="/admin/people" className="link">
+            People
+          </Link>{' '}
+          page. Add many at once below.
+        </>
+      }
     >
       <div className="card mb-4 p-4">
         <label htmlFor="tester-emails" className="label">
