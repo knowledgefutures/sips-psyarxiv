@@ -52,7 +52,18 @@ for (const year of years) {
   writeFileSync(file, gzipSync(lines.join('\n') + '\n'))
   execFileSync(
     'npx',
-    ['wrangler', 'r2', 'object', 'put', `${BUCKET}/dumps/${name}`, '--remote', '--file', file, '--content-type', 'application/gzip'],
+    [
+      'wrangler',
+      'r2',
+      'object',
+      'put',
+      `${BUCKET}/dumps/${name}`,
+      '--remote',
+      '--file',
+      file,
+      '--content-type',
+      'application/gzip',
+    ],
     { stdio: ['ignore', 'ignore', 'inherit'] },
   )
   manifest[name] = { records: lines.length, builtAt: new Date().toISOString() }
@@ -63,7 +74,18 @@ const manifestFile = join(OUT, 'manifest.json')
 writeFileSync(manifestFile, JSON.stringify(manifest, null, 1))
 execFileSync(
   'npx',
-  ['wrangler', 'r2', 'object', 'put', `${BUCKET}/dumps/manifest.json`, '--remote', '--file', manifestFile, '--content-type', 'application/json'],
+  [
+    'wrangler',
+    'r2',
+    'object',
+    'put',
+    `${BUCKET}/dumps/manifest.json`,
+    '--remote',
+    '--file',
+    manifestFile,
+    '--content-type',
+    'application/json',
+  ],
   { stdio: ['ignore', 'ignore', 'inherit'] },
 )
 console.log(`Uploaded ${years.length} files and the manifest.`)

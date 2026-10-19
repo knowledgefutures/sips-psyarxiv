@@ -4,7 +4,9 @@
  */
 import { ArrowDown, ArrowUp, Plus, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
+import { Notice } from '~/components/ui'
 import { normalizeOrcid } from '~/shared/orcid'
 import type { SubmissionAuthor, SubmissionDetail } from '~/shared/submission'
 
@@ -90,6 +92,22 @@ export function AuthorsStep({
         List all authors in the order they appear in the manuscript. Authors with an email address
         are notified of the submission and of each decision on it.
       </StepIntro>
+
+      {sub.missing.some((m) => m.key === 'orcid') ? (
+        <Notice
+          tone="warning"
+          title="Your ORCID iD is required"
+          className="mb-4"
+          action={
+            <Link to="/account" className="btn btn-secondary btn-sm">
+              Add it to your account
+            </Link>
+          }
+        >
+          The submitting author must have an ORCID iD on their account before the submission can be
+          sent to the moderators.
+        </Notice>
+      ) : null}
 
       <ol className="space-y-3">
         {list.map((a, i) => (

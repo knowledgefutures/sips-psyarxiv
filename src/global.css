@@ -26,8 +26,8 @@
   --header-fg: #ffffff;
 
   /* Type */
-  --font-body: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Fraunces', ui-serif, Georgia, serif;
+  --font-body: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
   --root-size: 16px;
   --leading-body: 1.55;
   --heading-weight: 600;

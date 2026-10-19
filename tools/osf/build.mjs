@@ -114,7 +114,12 @@ for (const f of pages('preprints')) {
 const extraContributors = new Map()
 for (const f of pages('contributors'))
   extraContributors.set(f.replace('.json.gz', ''), read(`contributors/${f}`).data)
-const actions = pages('actions').flatMap((f) => read(`actions/${f}`).data)
+// The global action list omits most versions; version_actions fills them in per version.
+const actionById = new Map()
+for (const f of pages('actions')) for (const a of read(`actions/${f}`).data) actionById.set(a.id, a)
+for (const f of pages('version_actions'))
+  for (const a of read(`version_actions/${f}`).data ?? []) actionById.set(a.id, a)
+const actions = [...actionById.values()]
 const requests = pages('withdrawals').flatMap((f) => read(`withdrawals/${f}`).data)
 const requestActions = new Map()
 for (const f of pages('withdrawal_actions'))
@@ -574,6 +579,13 @@ for (const a of actions) {
 }
 
 const REQUEST_STATE = { accepted: 'approved', rejected: 'declined', pending: 'pending' }
+// Works OSF already logs a withdraw review action for. An approved request on any other work
+// gets a preprint 'withdrawn' event, as an approval here does, so the decision history counts it.
+const withdrawActionOn = new Set(
+  actions
+    .filter((a) => a.attributes.trigger === 'withdraw')
+    .map((a) => base(a.relationships?.target?.data?.id ?? '')),
+)
 const requestRows = []
 for (const r of requests) {
   const a = r.attributes
@@ -595,6 +607,27 @@ for (const r of requests) {
       q(ts(a.modified)),
     ),
   )
+  if (
+    decision?.attributes.trigger === 'accept' &&
+    catalogIds.has(base(t)) &&
+    !withdrawActionOn.has(base(t))
+  ) {
+    eventRows.push(
+      row(
+        q(`osf-req-wd-${r.id}`),
+        q('preprint'),
+        q(base(t)),
+        q(`osf:${decision.relationships?.creator?.data?.id ?? 'unknown'}`),
+        q('withdrawn'),
+        q('published'),
+        q('withdrawn'),
+        q(clean(a.comment) || null),
+        'NULL',
+        json({ source: 'osf', withdrawalRequestId: r.id, byRequest: true }),
+        q(ts(decision.attributes.date_created)),
+      ),
+    )
+  }
   for (const x of acts) {
     const xa = x.attributes
     const kind =

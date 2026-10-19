@@ -48,9 +48,9 @@ const SANS = 'ui-sans-serif, system-ui, sans-serif'
 const SERIF = 'ui-serif, Georgia, serif'
 
 const BODY_FONTS = [
+  'Source Sans 3',
   'Inter',
   'Atkinson Hyperlegible',
-  'Source Sans 3',
   'IBM Plex Sans',
   'Public Sans',
   'DM Sans',
@@ -60,6 +60,7 @@ const BODY_FONTS = [
   'Source Serif 4',
 ]
 const DISPLAY_FONTS = [
+  ['Source Sans 3', SANS],
   ['Fraunces', SERIF],
   ['Source Serif 4', SERIF],
   ['Newsreader', SERIF],
@@ -160,7 +161,7 @@ export const TOKENS: Token[] = [
     label: 'Body font',
     group: 'Type',
     kind: 'choice',
-    default: 'Inter',
+    default: 'Source Sans 3',
     options: BODY_FONTS.map((f) => ({
       value: f,
       label: f,
@@ -173,7 +174,7 @@ export const TOKENS: Token[] = [
     label: 'Heading font',
     group: 'Type',
     kind: 'choice',
-    default: 'Fraunces',
+    default: 'Source Sans 3',
     options: DISPLAY_FONTS.map(([f, fb]) => ({
       value: f,
       label: f,
@@ -313,7 +314,7 @@ export const PRESETS: Preset[] = [
   {
     id: 'classic',
     name: 'Classic',
-    feel: 'Navy and crimson from the logo; serif headings',
+    feel: 'Navy and crimson from the logo; Source Sans throughout',
     values: {},
   },
   {
@@ -497,7 +498,7 @@ export function fontsFor(values: TokenValues): string[] {
   for (const t of TOKENS) {
     if (t.kind !== 'choice') continue
     const opt = t.options.find((o) => o.value === (values[t.key] ?? t.default))
-    if (opt?.font && !['Inter', 'Fraunces'].includes(opt.font)) need.push(opt.font)
+    if (opt?.font && opt.font !== 'Source Sans 3') need.push(opt.font)
   }
   return need
 }

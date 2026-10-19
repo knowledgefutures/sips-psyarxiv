@@ -39,13 +39,13 @@ export interface SubmissionDraft {
 export interface Requirement {
   key: string
   label: string
-  step: EditorStep | 'account'
+  step: EditorStep
 }
 
 export function missingRequirements(s: SubmissionDraft): Requirement[] {
   const out: Requirement[] = []
   if (!s.submitterHasOrcid) {
-    out.push({ key: 'orcid', label: 'Add your ORCID iD to your profile', step: 'account' })
+    out.push({ key: 'orcid', label: 'Add your ORCID iD to your account', step: 'authors' })
   }
   if (!s.fileHash) out.push({ key: 'file', label: 'Upload the manuscript file', step: 'file' })
   if (!s.title.trim()) out.push({ key: 'title', label: 'Add a title', step: 'details' })

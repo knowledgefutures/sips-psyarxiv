@@ -13,6 +13,7 @@
  *                 the end instead of shifting earlier pages.
  *   contributors  the full list for preprints whose embedded list was cut at 10.
  *   actions       every review action (submit, accept, reject, withdraw…) with its comment.
+ *   version_actions  the same, per version, for versions the global list omits (most of them).
  *   withdrawals   every withdrawal request, with the requester's comment, whatever the outcome.
  *   moderators    the moderator roster.
  *   taxonomy      the provider's subject tree.
@@ -236,6 +237,47 @@ const PHASES = {
 
   async actions() {
     await pagedList('actions', '/actions/reviews/?sort=date_created')
+  },
+
+  /**
+   * Review actions per version, for versions the global list above has nothing for. That list
+   * silently omits about two thirds of versions (44,206 on 2026-10-19), while each preprint's own
+   * review_actions returns them. Newest versions first, so recent years land early.
+   */
+  async version_actions() {
+    const covered = new Set()
+    for (const f of readdirSync(join(OUT, 'actions')).filter((f) => f.endsWith('.json.gz'))) {
+      for (const a of readPage(`actions/${f}`).data) {
+        const t = a.relationships?.target?.data?.id
+        if (t) covered.add(t)
+      }
+    }
+    const versions = []
+    for (const f of readdirSync(join(OUT, 'preprints')).filter((f) => f.endsWith('.json.gz'))) {
+      for (const p of readPage(`preprints/${f}`).data) {
+        if (!covered.has(p.id)) versions.push({ id: p.id, at: p.attributes.date_created ?? '' })
+      }
+    }
+    versions.sort((a, b) => b.at.localeCompare(a.at))
+    const todo = versions.filter((v) => !existsSync(join(OUT, `version_actions/${v.id}.json.gz`)))
+    log(`version_actions: ${versions.length} versions without actions, ${todo.length} to fetch`)
+    await pool(todo, async ({ id }) => {
+      try {
+        const data = []
+        let url = `/preprints/${id}/review_actions/?page[size]=100`
+        while (url) {
+          const { body } = await get(url)
+          data.push(...body.data)
+          url = body.links?.next ?? null
+        }
+        save(`version_actions/${id}.json.gz`, { data })
+      } catch (err) {
+        save(`version_actions/${id}.json.gz`, {
+          data: [],
+          error: String(err.message).slice(0, 200),
+        })
+      }
+    })
   },
 
   async withdrawals() {

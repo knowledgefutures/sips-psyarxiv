@@ -1,5 +1,6 @@
 /** Data hooks for the author pages. Every write returns the fresh submission, which replaces the cached one. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
 
 import { api, ApiError, apiGet } from '~/lib/api-client'
 import type {
@@ -51,10 +52,25 @@ export function useSubmissionWrite(id: string) {
     void qc.invalidateQueries({ queryKey: ['my-submissions'] })
     void qc.invalidateQueries({ queryKey: ['submission-timeline', id] })
   }
+  // A field shows its new value at once; the server's answer replaces it only when no later
+  // change is still in flight, so quick successive choices don't flicker back.
+  const latest = useRef(0)
   const patch = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       api<SubmissionDetail>(`/api/submissions/${id}`, { method: 'PATCH', body }),
-    onSuccess: set,
+    onMutate: async (body) => {
+      const seq = ++latest.current
+      await qc.cancelQueries({ queryKey: submissionKey(id) })
+      const prev = qc.getQueryData<SubmissionDetail>(submissionKey(id))
+      if (prev) qc.setQueryData(submissionKey(id), { ...prev, ...body })
+      return { prev, seq }
+    },
+    onError: (_err, _body, ctx) => {
+      if (ctx?.prev && ctx.seq === latest.current) qc.setQueryData(submissionKey(id), ctx.prev)
+    },
+    onSuccess: (s, _body, ctx) => {
+      if (ctx?.seq === latest.current) set(s)
+    },
   })
   const authors = useMutation({
     mutationFn: (list: SubmissionAuthor[]) =>

@@ -59,7 +59,7 @@ export function ReviewStep({
               {sub.missing.map((m) => (
                 <li key={m.key} className="flex items-center gap-2 text-sm">
                   <Circle className="text-accent-500 h-4 w-4 shrink-0" aria-hidden="true" />
-                  {m.step === 'account' ? (
+                  {m.key === 'orcid' ? (
                     <Link to="/account" className="link">
                       {m.label}
                     </Link>
@@ -67,7 +67,7 @@ export function ReviewStep({
                     <button
                       type="button"
                       className="btn-link text-left"
-                      onClick={() => goTo(m.step as EditorStep)}
+                      onClick={() => goTo(m.step)}
                     >
                       {m.label}
                     </button>
