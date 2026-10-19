@@ -122,7 +122,8 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
     const user = c.get('user')
     if (!user) throw new HttpError(401, 'Sign in to continue')
     if (user.status === 'blocked') throw new HttpError(403, 'This account has been blocked')
-    if (!atLeast(user.role, min)) throw new HttpError(403, 'You do not have access to this')
+    if (!atLeast(user.role, min))
+      throw new HttpError(403, 'You do not have permission to access this')
     return next()
   }
 }

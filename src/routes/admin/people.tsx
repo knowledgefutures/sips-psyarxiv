@@ -138,12 +138,12 @@ export default function People() {
   return (
     <AdminFrame
       title="People"
-      subtitle="Who can moderate and administer PsyArXiv. Everyone else can read and submit."
+      subtitle="Who can moderate and administer PsyArXiv. Other users can read and submit."
     >
       {params.get('name') ? (
         <Notice tone="info" className="mb-3">
-          Adding <strong>{params.get('name')}</strong> from the OSF moderator roster. OSF doesn’t
-          share email addresses, so enter the one they’ll sign in with.
+          Adding <strong>{params.get('name')}</strong> from the OSF moderator roster. OSF does not
+          share email addresses, so enter the address they will sign in with.
         </Notice>
       ) : null}
       <form onSubmit={add} className="card mb-6 p-4">
@@ -196,8 +196,8 @@ export default function People() {
           <button className="btn btn-primary">Add</button>
         </div>
         <p className="hint mt-2">
-          Use the address they sign in to Knowledge Futures with; they take the role the first time
-          they do, and their KF name replaces the one entered here.
+          Use the address they use to sign in to Knowledge Futures. The role takes effect at their
+          first sign-in, and their Knowledge Futures name replaces the one entered here.
         </p>
       </form>
       {msg ? (
@@ -269,7 +269,7 @@ export default function People() {
                     <div className="text-ink-soft text-xs">{u.email}</div>
                     {u.invited ? (
                       <div className="mt-1">
-                        <Badge tone="warning">Added, hasn't signed in yet</Badge>
+                        <Badge tone="warning">Added, not yet signed in</Badge>
                       </div>
                     ) : null}
                   </td>
@@ -294,7 +294,7 @@ export default function People() {
                   </td>
                   <td className={TD}>
                     {u.role === 'author' ? (
-                      <span className="text-muted text-xs">—</span>
+                      <span className="text-muted text-xs">–</span>
                     ) : (
                       <LanguagesEditor
                         user={u}

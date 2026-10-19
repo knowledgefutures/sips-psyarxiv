@@ -73,7 +73,7 @@ const WithdrawalDecision = z.object({
 })
 
 const Withdraw = z.object({
-  publicReason: z.string().trim().min(3, 'Give the public reason shown on the tombstone'),
+  publicReason: z.string().trim().min(3, 'Enter the public reason shown on the tombstone'),
   message: z.string().trim().optional(),
   privateNote: z.string().trim().optional(),
   templateId: z.string().optional(),
@@ -87,7 +87,7 @@ const nonEmpty = (s: string | undefined) => (s && s.length ? s : null)
  */
 function requireNative(sub: Pick<SubmissionRow, 'source'>) {
   if (sub.source === 'osf') {
-    throw new HttpError(409, 'This submission is on OSF and is decided there until the move')
+    throw new HttpError(409, 'This submission is on OSF and is decided there until the migration')
   }
 }
 
@@ -134,7 +134,7 @@ async function decide(
   if (!canTake(action, sub.state as schema.SubmissionState)) {
     throw new HttpError(
       409,
-      `This submission is ${sub.state.replace('_', ' ')}, so "${ACTIONS[action].label}" isn't available. Someone may have decided it already.`,
+      `This submission is ${sub.state.replace('_', ' ')}, so "${ACTIONS[action].label}" is not available. Another moderator may already have decided it.`,
     )
   }
   const to = ACTIONS[action].to!
@@ -156,7 +156,8 @@ async function decide(
   )
     .bind(to, stamp, user.id, stamp, id, sub.state)
     .run()
-  if (!res.meta.changes) throw new HttpError(409, 'Someone decided this submission a moment ago')
+  if (!res.meta.changes)
+    throw new HttpError(409, 'Another moderator has already decided this submission')
 
   const d = db(c)
   await logEvent(d, {
@@ -854,7 +855,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (w.source === 'osf') throw new HttpError(409, 'This request is on OSF and is decided there')
     if (w.state !== 'pending') throw new HttpError(409, 'This request has already been decided')
     if (body.action === 'approve' && !body.publicReason) {
-      throw new HttpError(422, 'Give the public reason shown on the tombstone')
+      throw new HttpError(422, 'Enter the public reason shown on the tombstone')
     }
     if (body.action === 'approve') await withdrawPreprint(c, w.preprint_id, body.publicReason!)
     const to = body.action === 'approve' ? 'approved' : 'declined'
@@ -928,7 +929,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         title: string
       }>()
     if (!w) throw new HttpError(404, 'No such withdrawal request')
-    if (w.source === 'osf') throw new HttpError(409, 'This request is on OSF; reply there')
+    if (w.source === 'osf') throw new HttpError(409, 'This request is on OSF. Reply there.')
     const d = db(c)
     await logEvent(d, {
       entityType: 'withdrawal',

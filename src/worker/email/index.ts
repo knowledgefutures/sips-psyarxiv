@@ -91,7 +91,7 @@ export function isUndeliverable(address: string): boolean {
 export async function sendEmail(d: Db, env: WorkerEnv, msg: EmailMessage): Promise<SendResult> {
   const from = env.EMAIL_FROM || 'PsyArXiv <psyarxiv@notify.knowledgefutures.org>'
   const result = isUndeliverable(msg.to)
-    ? ({ status: 'skipped', error: 'reserved domain — recorded, not sent' } satisfies SendResult)
+    ? ({ status: 'skipped', error: 'Reserved domain: recorded, not sent' } satisfies SendResult)
     : await emailTransport(env).send(msg, from, env.EMAIL_REPLY_TO || undefined)
 
   try {

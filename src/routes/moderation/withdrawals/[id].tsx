@@ -95,8 +95,8 @@ function WithdrawalScreen() {
       })
       setDone(
         action === 'approve'
-          ? 'Approved. The preprint now shows its tombstone.'
-          : 'Declined. The requester has been told.',
+          ? 'Approved. The preprint now shows a tombstone.'
+          : 'Declined. The requester has been notified.',
       )
       void qc.invalidateQueries({ queryKey: ['mod-withdrawals'] })
       void qc.invalidateQueries({ queryKey: ['mod-summary'] })
@@ -133,7 +133,7 @@ function WithdrawalScreen() {
           title={w.state === 'pending' ? 'Pending on OSF' : 'On OSF'}
         >
           {w.state === 'pending'
-            ? 'OSF’s moderators decide it there until the move. Read-only here.'
+            ? 'OSF’s moderators decide this request on OSF until the migration. Read-only here.'
             : `Made and ${w.state} on OSF, imported for the record. Read-only.`}
         </Notice>
       ) : null}
@@ -190,8 +190,8 @@ function WithdrawalScreen() {
             </blockquote>
             <p className="text-muted mt-2 text-xs">
               {w.requesterName ?? 'Unknown'} {w.requesterEmail ? `<${w.requesterEmail}>` : ''} ·{' '}
-              {fromOsf ? formatDate(w.createdAt) : timeAgo(w.createdAt)}. Kept on the record
-              whatever the decision.
+              {fromOsf ? formatDate(w.createdAt) : timeAgo(w.createdAt)}. Retained on the record
+              regardless of the decision.
             </p>
           </Panel>
 
@@ -206,7 +206,7 @@ function WithdrawalScreen() {
                 className="input mt-0 min-h-20 text-sm"
                 value={reply}
                 onChange={(e) => setReply(e.target.value)}
-                placeholder="Ask for documentation, explain the policy… The reply stays here."
+                placeholder="Request documentation or explain the policy. The reply is kept with the request."
               />
               <button
                 type="button"
@@ -237,7 +237,7 @@ function WithdrawalScreen() {
                     label={a === 'approve' ? 'Approve' : 'Decline'}
                     hint={
                       a === 'approve'
-                        ? 'Withdraw it; leave a tombstone.'
+                        ? 'The preprint is withdrawn and replaced by a tombstone.'
                         : 'The preprint stays public.'
                     }
                   />

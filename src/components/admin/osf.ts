@@ -71,7 +71,7 @@ export function median(xs: number[]): number | null {
 }
 
 export function formatHours(h: number | null): string {
-  if (h == null) return '—'
+  if (h == null) return '–'
   return h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(1)} d`
 }
 

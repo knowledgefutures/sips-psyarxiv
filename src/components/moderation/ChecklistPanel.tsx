@@ -41,8 +41,8 @@ export function ChecklistPanel({
     >
       {failedBefore.length ? (
         <Notice tone="error" className="mb-2">
-          Last time this failed: {failedBefore.map((c) => c.label.toLowerCase()).join('; ')}. Check
-          those first.
+          Failed at the previous review: {failedBefore.map((c) => c.label.toLowerCase()).join('; ')}
+          . Check these first.
         </Notice>
       ) : null}
       <ul className="mt-2 space-y-1.5">

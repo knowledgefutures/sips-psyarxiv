@@ -149,12 +149,12 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
             ) : null}
           </Td>
           <Td className="text-ink-soft">
-            {r.submitterName ?? '—'}
+            {r.submitterName ?? '–'}
             {r.submitterSince ? (
               <div className="text-muted text-xs">since {r.submitterSince.slice(0, 4)}</div>
             ) : null}
           </Td>
-          <Td className="text-ink-soft">{r.outcome === 'pending' ? '—' : who(r)}</Td>
+          <Td className="text-ink-soft">{r.outcome === 'pending' ? '–' : who(r)}</Td>
           <Td nowrap className="text-ink-soft tabular-nums">
             {formatDate(r.at)}
           </Td>
@@ -162,7 +162,7 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
             {r.message ? (
               <span className="line-clamp-2">{r.message}</span>
             ) : (
-              <span className="text-muted">—</span>
+              <span className="text-muted">–</span>
             )}
           </Td>
         </ModTableRow>
@@ -195,7 +195,7 @@ function DecisionList() {
   return (
     <ModFrame
       title="Decision history"
-      subtitle="Every decision moderators have made — on OSF since 2018, and here — with the message the authors received. Rejections open read-only; accepted and withdrawn preprints open with their full history."
+      subtitle="Moderation decisions made on OSF since 2018 and on this site, with the message sent to the authors. Rejected submissions open read-only. Accepted and withdrawn preprints open with their full history."
       actions={<LayoutToggle value={layout} onChange={setLayout} />}
     >
       <Segmented
@@ -269,15 +269,17 @@ function DecisionList() {
 
       {outcome === 'rejected' ? (
         <p className="text-muted mb-3 text-xs">
-          OSF keeps few rejected submissions from before 2025, so most rejections here are from
-          2025–26.
+          OSF retains few rejected submissions from before 2025, so most rejections listed here date
+          from 2025–26.
         </p>
       ) : null}
 
       {error ? <ErrorNote error={error} /> : null}
       {isLoading ? <Loading label="Loading the history" rows={6} /> : null}
       {data && !data.results.length ? (
-        <Empty title="Nothing matches">Try fewer words, another outcome or another year.</Empty>
+        <Empty title="No matching decisions">
+          Try fewer search terms, another outcome, or another year.
+        </Empty>
       ) : null}
       {data?.results.length ? (
         <>

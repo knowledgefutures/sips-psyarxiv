@@ -145,7 +145,7 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     hint: 'Not in this form. The author may submit again.',
   },
   decline: {
-    label: 'Decline — do not resubmit',
+    label: 'Decline, no resubmission',
     actor: 'moderator',
     from: ['pending'],
     to: 'declined',

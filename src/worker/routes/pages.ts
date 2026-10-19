@@ -146,7 +146,7 @@ export const pages = new Hono<AppEnv>()
       .join('\n    ')
 
     return render(shell, {
-      title: `${rec.title} — PsyArXiv`,
+      title: `${rec.title} | PsyArXiv`,
       head: `\n    ${tags}\n    <link rel="canonical" href="${attr(`${base}/preprint/${rec.id}`)}">\n`,
       preload: [{ key: preloadKey.preprint(id), data: rec }],
     })

@@ -63,7 +63,7 @@ export function FlagsBar({ r, onChange }: { r: Review; onChange: () => void }) {
               <span className="font-normal opacity-75"> by {f.createdByName}</span>
             ) : null}
             {who.length ? (
-              <span className="font-normal"> — reads it: {who.map((m) => m.name).join(', ')}</span>
+              <span className="font-normal"> · reads it: {who.map((m) => m.name).join(', ')}</span>
             ) : null}
             <button
               type="button"

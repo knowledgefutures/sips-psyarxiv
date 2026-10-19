@@ -24,6 +24,6 @@ export const LANGUAGES: [string, string][] = [
 const NAMES = new Map(LANGUAGES)
 
 export function languageName(code: string | null | undefined): string {
-  if (!code) return '—'
+  if (!code) return '–'
   return NAMES.get(code) ?? code.toUpperCase()
 }

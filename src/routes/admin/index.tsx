@@ -36,7 +36,7 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 function hours(h: number | null): string {
-  if (h == null) return '—'
+  if (h == null) return '–'
   return h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(1)} d`
 }
 
@@ -95,7 +95,7 @@ export default function AdminHome() {
   return (
     <AdminFrame
       title="Overview"
-      subtitle="Moderation at a glance. Figures cover submissions made on this site."
+      subtitle="Moderation activity. Figures cover submissions made on this site."
     >
       {isLoading ? (
         <Loading label="Loading the overview" variant="block" />
@@ -111,7 +111,7 @@ export default function AdminHome() {
               hint={
                 data.queue.oldestPending
                   ? `Oldest submitted ${timeAgo(data.queue.oldestPending)}`
-                  : 'Nothing waiting'
+                  : 'Queue empty'
               }
             />
             <Stat

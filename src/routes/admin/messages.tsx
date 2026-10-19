@@ -161,11 +161,11 @@ export default function Messages() {
       subtitle="The canned messages moderators choose from with each decision. Keep the most-used first."
     >
       <Notice tone="info" className="mb-6" title="From PsyArXiv’s OSF history">
-        These are the messages moderators actually sent on OSF, with how often. OSF had a single
-        “reject”; it is split here as the team asked: fixable problems (contact email, author
-        mismatch, title page) are under <strong>Request revisions</strong>, and final grounds
-        (scope, integrity) under <strong>Reject</strong>. The earlier hand-written defaults are
-        retired where history has real messages.
+        These are the messages moderators sent on OSF, with the number of times each was used. OSF
+        had a single “reject” outcome; at the team’s request it is divided here. Fixable problems
+        (contact email, author mismatch, title page) are under <strong>Request revisions</strong>,
+        and final grounds (scope, integrity) are under <strong>Reject</strong>. The earlier default
+        messages are retired where the OSF history provides equivalents.
       </Notice>
       {isLoading ? (
         <Loading label="Loading the message set" rows={5} />

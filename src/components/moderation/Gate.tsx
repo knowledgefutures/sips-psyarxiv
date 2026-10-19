@@ -38,8 +38,8 @@ export function RoleGate({ need, children }: { need: 'moderator' | 'admin'; chil
       <Page width="narrow">
         <PageHeader
           eyebrow={area}
-          title="You don't have access to this"
-          subtitle={`This area is for PsyArXiv ${who}. An admin can give your account the role under Admin → People.`}
+          title="Access restricted"
+          subtitle={`This area is for PsyArXiv ${who}. An administrator can assign the role under Admin → People.`}
         />
       </Page>
     )

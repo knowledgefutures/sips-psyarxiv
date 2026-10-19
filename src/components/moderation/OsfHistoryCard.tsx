@@ -70,7 +70,7 @@ export function OsfHistoryCard({
       </div>
       <p className="text-ink mt-1">
         <span className="font-medium">{h.name}</span>
-        {h.matchedBy === 'orcid' ? <span className="text-muted"> — matched by ORCID</span> : null}
+        {h.matchedBy === 'orcid' ? <span className="text-muted"> (matched by ORCID)</span> : null}
       </p>
       <ul className="text-ink-soft mt-1 space-y-0.5">
         <li className={newAccount ? 'font-medium text-amber-900' : undefined}>
@@ -80,7 +80,7 @@ export function OsfHistoryCard({
           {h.accountCreatedAt
             ? `OSF account created ${timeAgo(h.accountCreatedAt)} (${formatDate(h.accountCreatedAt)})`
             : 'OSF account age unknown'}
-          {newAccount ? <span className="sr-only"> — a new account</span> : null}
+          {newAccount ? <span className="sr-only"> (a new account)</span> : null}
         </li>
         {h.orcid ? (
           <li>

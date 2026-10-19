@@ -68,7 +68,7 @@ export function TrustPanel({ r }: { r: Review }) {
               {formatDate(t.accountCreatedAt)}).
               {r.submitterInferred ? (
                 <span className="text-muted block text-xs">
-                  OSF didn't record who submitted this; shown is the first author.
+                  OSF did not record the submitter; the first author is shown.
                 </span>
               ) : null}
             </>
@@ -96,11 +96,11 @@ export function TrustPanel({ r }: { r: Review }) {
               </a>
               {orcid?.error ? (
                 <span className="text-muted block text-xs">
-                  Couldn't read the record: {orcid.error}
+                  The ORCID record could not be read: {orcid.error}
                 </span>
               ) : orcid ? (
                 <>
-                  {' — '}
+                  {': '}
                   {orcid.name ? `${orcid.name}, ` : ''}
                   {orcid.worksCount ?? 0} work{orcid.worksCount === 1 ? '' : 's'} listed.
                   {orcid.works.length ? (
@@ -126,7 +126,7 @@ export function TrustPanel({ r }: { r: Review }) {
           label={t.soloAuthor ? 'Solo author.' : `${r.authors.length} authors,`}
         >
           {t.soloAuthor
-            ? 'Less common in psychology; often a harder case.'
+            ? 'Less common in psychology; may need closer review.'
             : `${t.authorsWithOrcid} with an ORCID.`}
         </Signal>
 
@@ -166,7 +166,7 @@ export function TrustPanel({ r }: { r: Review }) {
           </div>
         ) : !fromOsf && t.submitterOrcid ? (
           <Signal tone="neutral" label="On OSF:">
-            no OSF account carries this ORCID — a first-time PsyArXiv submitter.
+            no OSF account has this ORCID, so this is a first-time PsyArXiv submitter.
           </Signal>
         ) : null}
 
@@ -188,7 +188,7 @@ export function TrustPanel({ r }: { r: Review }) {
               className="link mt-1 inline-block text-xs"
               to={`/moderation?submitter=${r.submitter?.id ?? ''}`}
             >
-              See them together
+              View all from this submitter
             </Link>
           </Signal>
         ) : null}

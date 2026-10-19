@@ -121,7 +121,7 @@ export function DecisionPanel({
                 <option key={t.id} value={t.id}>
                   {t.title}
                   {t.id.startsWith('osf-tpl-') && t.usageCount
-                    ? ` — used ${t.usageCount.toLocaleString('en')} times on OSF`
+                    ? ` (used ${t.usageCount.toLocaleString('en')} times on OSF)`
                     : ''}
                 </option>
               ))}
@@ -141,7 +141,7 @@ export function DecisionPanel({
               onChange={(e) => setDraft({ ...draft, message: e.target.value })}
             />
             <p className="hint">
-              Sent to every author with an email address, and kept on the record.
+              Sent to all authors with an email address and kept on the record.
             </p>
           </div>
           {showNote || draft.privateNote ? (
@@ -164,7 +164,7 @@ export function DecisionPanel({
         </div>
       ) : (
         <p className="text-muted mt-3 text-xs">
-          Nothing is selected until you choose. Keys 1–4 choose an outcome.
+          No outcome is preselected. Keys 1–4 select an outcome.
         </p>
       )}
 

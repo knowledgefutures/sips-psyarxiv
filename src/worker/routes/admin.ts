@@ -155,7 +155,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const id = c.req.param('id')
     const me = c.get('user')
     if (id === me.id && ((body.role && body.role !== 'admin') || body.status === 'blocked')) {
-      throw new HttpError(422, "You can't remove your own admin access. Ask another admin.")
+      throw new HttpError(422, 'You cannot remove your own admin role. Ask another admin.')
     }
     const d = db(c)
     const set: Partial<typeof schema.users.$inferInsert> = { updatedAt: now() }
@@ -346,7 +346,8 @@ export const adminRoutes = new Hono<AppEnv>()
 
   .post('/dumps/:year', async (c) => {
     const year = Number(c.req.param('year'))
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new HttpError(400, 'Bad year')
+    if (!Number.isInteger(year) || year < 2000 || year > 2100)
+      throw new HttpError(400, 'Invalid year')
     return c.json(await buildDump(c.env, year, c.env.APP_URL))
   })
 

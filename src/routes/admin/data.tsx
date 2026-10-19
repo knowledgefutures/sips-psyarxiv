@@ -66,8 +66,8 @@ export default function Data() {
           <Link className="link" to="/api#bulk">
             API page
           </Link>
-          : every preprint, one gzipped JSON Lines file per year first posted. Rebuild after an
-          import or a batch of decisions.
+          : the full catalog, as one gzipped JSON Lines file per year of first posting. Rebuild them
+          after an import or a batch of decisions.
         </>
       }
       actions={
@@ -134,8 +134,8 @@ export default function Data() {
               return (
                 <tr key={y}>
                   <td className={`${TD} font-medium tabular-nums`}>{y}</td>
-                  <td className={`${TD} tabular-nums`}>{d ? d.records.toLocaleString() : '—'}</td>
-                  <td className={`${TD} tabular-nums`}>{d ? mb(d.size) : '—'}</td>
+                  <td className={`${TD} tabular-nums`}>{d ? d.records.toLocaleString() : '–'}</td>
+                  <td className={`${TD} tabular-nums`}>{d ? mb(d.size) : '–'}</td>
                   <td className={`${TD} text-ink-soft`}>
                     {d ? formatDate(d.builtAt, true) : 'Not built'}
                   </td>

@@ -85,7 +85,7 @@ function List() {
   return (
     <ModFrame
       title="Withdrawal requests"
-      subtitle="Accepted preprints are withdrawn only for documented legal or ethical reasons. The author's reason is kept whatever you decide."
+      subtitle="Accepted preprints are withdrawn only for documented legal or ethical reasons. The author's reason remains on the record regardless of the decision."
     >
       <Segmented
         label="Which requests"
@@ -153,10 +153,10 @@ function List() {
       ) : error ? (
         <ErrorNote error={error} />
       ) : !data?.results.length ? (
-        <Empty title={source === 'osf' ? 'Nothing matches' : 'No withdrawal requests'}>
+        <Empty title={source === 'osf' ? 'No matching requests' : 'No withdrawal requests'}>
           {source === 'osf'
-            ? 'Try fewer words or another outcome.'
-            : "Authors request withdrawal from the preprint's page. OSF's 3,547 past requests are under OSF history."}
+            ? 'Try fewer search terms or another outcome.'
+            : "Authors request withdrawal from the preprint's page. The 3,547 earlier requests made on OSF are listed under OSF history."}
         </Empty>
       ) : (
         <>

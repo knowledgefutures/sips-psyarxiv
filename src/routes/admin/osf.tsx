@@ -159,8 +159,8 @@ function OsfBody({
   return (
     <div className="space-y-8">
       <p className="text-muted text-sm">
-        Imported {data.importedAt ? formatDate(data.importedAt, true) : '—'} from the OSF API with a
-        PsyArXiv admin key. Re-running the import refreshes everything below.
+        Imported {data.importedAt ? formatDate(data.importedAt, true) : '–'} from the OSF API with a
+        PsyArXiv admin key. Running the import again refreshes the figures below.
       </p>
 
       <StatGrid>
@@ -172,7 +172,7 @@ function OsfBody({
         <Stat
           label="Review actions"
           value={n(s.reviewActions)}
-          hint="Every submit, accept, reject and withdrawal since 2018, with the moderator's message"
+          hint="Submissions, acceptances, rejections, and withdrawals since 2018, with the moderator's message"
         />
         <Stat
           label="Rejected submissions"
@@ -202,7 +202,7 @@ function OsfBody({
           value={n(s.moderators)}
           hint={
             <a className="link" href="#roster">
-              Invite them below
+              Add them to this site
             </a>
           }
         />
@@ -216,7 +216,7 @@ function OsfBody({
           value={n(s.messageTemplatesFromHistory)}
           hint={
             <Link className="link" to="/admin/messages">
-              Now the message set, ranked by use
+              Now the message set, ordered by use
             </Link>
           }
         />
@@ -232,9 +232,9 @@ function OsfBody({
           </div>
           <h3 className="mt-1 text-lg">File revision history</h3>
           <p className="text-ink-soft mt-1 text-sm">
-            {n(fileDone)} of {n(fileTotal)} versions imported. Pre-2025 preprints kept earlier
-            manuscripts as file revisions; the scrape completes Monday early morning, then they
-            appear on each preprint.
+            {n(fileDone)} of {n(fileTotal)} versions imported. Preprints posted before 2025 kept
+            earlier manuscripts as file revisions. The import is expected to finish early Monday
+            morning, after which they will appear on each preprint.
           </p>
           <div
             className="bg-brand-50 mt-3 h-2 overflow-hidden rounded-full"
@@ -256,8 +256,8 @@ function OsfBody({
           </div>
           <h3 className="mt-1 text-lg">Views and downloads</h3>
           <p className="text-ink-soft mt-1 text-sm">
-            OSF doesn't expose preprint metrics through its API. Awaiting an export from COS; counts
-            will show on preprint pages and here once it lands.
+            The OSF API does not provide preprint metrics. An export has been requested from COS;
+            counts will appear on preprint pages and here once it is received.
           </p>
         </div>
       </section>
@@ -400,7 +400,7 @@ function OsfBody({
       <Section
         className="scroll-mt-24"
         title={`Moderators on OSF (${data.moderators.length})`}
-        hint="PsyArXiv's current OSF moderator roster. OSF doesn't share email addresses, so adding one here asks for the address they'll sign in with."
+        hint="PsyArXiv's current OSF moderator roster. OSF does not share email addresses, so adding a moderator here asks for the address they will sign in with."
       >
         <div id="roster" />
         <Table caption="Moderators on OSF">
@@ -438,9 +438,9 @@ function OsfBody({
                 </td>
                 <td className={`${TD} text-ink-soft capitalize`}>{m.group}</td>
                 <td className={`${TD} text-ink-soft`}>
-                  {m.registered ? timeAgo(m.registered) : '—'}
+                  {m.registered ? timeAgo(m.registered) : '–'}
                 </td>
-                <td className={`${TD} font-mono text-xs`}>{m.orcid ?? '—'}</td>
+                <td className={`${TD} font-mono text-xs`}>{m.orcid ?? '–'}</td>
                 <td className={`${TD} text-right`}>
                   {m.accountRole ? (
                     <Badge tone="success">

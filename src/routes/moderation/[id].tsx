@@ -70,11 +70,11 @@ function Manuscript({ r }: { r: Review }) {
     return (
       <div className="card text-ink-soft flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm">
         <FileText className="text-muted h-8 w-8" aria-hidden="true" />
-        <p>This manuscript is on OSF. Files move over with the migration.</p>
+        <p>This manuscript is held on OSF. Files will be transferred during the migration.</p>
         <a className="btn btn-secondary btn-sm" href={r.file.url} target="_blank" rel="noreferrer">
           Open on OSF <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
-        <p className="text-muted text-xs">Needs your OSF moderator sign-in.</p>
+        <p className="text-muted text-xs">Requires an OSF moderator sign-in.</p>
       </div>
     )
   }
@@ -108,12 +108,12 @@ function Manuscript({ r }: { r: Review }) {
         />
       ) : (
         <div className="text-ink-soft flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-sm">
-          <p>This file type ({r.file.mime ?? 'unknown'}) can't be shown in the browser.</p>
+          <p>This file type ({r.file.mime ?? 'unknown'}) cannot be displayed in the browser.</p>
           <a className="btn btn-secondary btn-sm" href={r.file.url}>
             Download to read
           </a>
           <p className="text-muted text-xs">
-            Word and Markdown files will render here once HTML conversion is in place.
+            Word and Markdown files will be displayed here once HTML conversion is available.
           </p>
         </div>
       )}
@@ -209,12 +209,12 @@ function Metadata({ r }: { r: Review }) {
             ? r.subjects
                 .map((x) => (x.parentName ? `${x.parentName} › ${x.name}` : x.name))
                 .join('; ')
-            : '—'}
+            : '–'}
         </dd>
         <dt className="text-muted">Keywords</dt>
-        <dd className="text-ink">{s.tags.length ? s.tags.join(', ') : '—'}</dd>
+        <dd className="text-ink">{s.tags.length ? s.tags.join(', ') : '–'}</dd>
         <dt className="text-muted">License</dt>
-        <dd className="text-ink">{r.license?.shortName ?? r.license?.name ?? '—'}</dd>
+        <dd className="text-ink">{r.license?.shortName ?? r.license?.name ?? '–'}</dd>
         <dt className="text-muted">Conflict of interest</dt>
         <dd className="text-ink">
           {s.hasCoi == null
@@ -233,7 +233,7 @@ function Metadata({ r }: { r: Review }) {
           <div key={label} className="contents">
             <dt className="text-muted">{label}</dt>
             <dd className="text-ink">
-              {status ? (ASSERTION[status] ?? status) : '—'}
+              {status ? (ASSERTION[status] ?? status) : '–'}
               {links.map((l) => (
                 <a
                   key={l}
@@ -290,7 +290,7 @@ function Discussion({ id, onPosted }: { id: string; onPosted: () => void }) {
       <textarea
         id="comment"
         className="input min-h-16 text-sm"
-        placeholder="Visible to moderators only. Instead of a Slack thread: it stays with the submission."
+        placeholder="Visible to moderators only. The note is kept with the submission."
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
@@ -319,8 +319,8 @@ function Crossref({ id }: { id: string }) {
         What Crossref will receive
       </summary>
       <p className="text-muted mt-2 text-xs">
-        The deposit this version would send when its DOI is registered. A preview: PsyArXiv's own
-        Crossref deposits start at launch.
+        The deposit this version would send when its DOI is registered. This is a preview:
+        PsyArXiv's own Crossref deposits begin at launch.
       </p>
       {isLoading ? (
         <div className="mt-2">
@@ -449,7 +449,7 @@ function ReviewScreen() {
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
       })
       const label = STATES[res.state as SubmissionState]?.label ?? res.state
-      const msg = `“${s.title}” — ${label}${res.published ? ` as ${res.published.doi}` : ''}. Authors notified.`
+      const msg = `“${s.title}”: ${label}${res.published ? ` as ${res.published.doi}` : ''}. Authors notified.`
       void qc.invalidateQueries({ queryKey: ['mod-queue'] })
       void qc.invalidateQueries({ queryKey: ['mod-summary'] })
       // Prefetched neighbours carry queue positions from before this decision: shown at once,
@@ -500,7 +500,7 @@ function ReviewScreen() {
             }
           >
             {s.state === 'pending'
-              ? 'OSF’s moderators decide it there until the move; read-only here.'
+              ? 'OSF’s moderators decide this submission on OSF until the migration. Read-only here.'
               : 'Imported for the record. Read-only.'}
           </Notice>
         </>

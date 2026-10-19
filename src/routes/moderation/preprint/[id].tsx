@@ -179,7 +179,7 @@ function PreprintModeration() {
             </ul>
           </Panel>
           {data.submissions.length ? (
-            <Panel id="pp-subs" title="Submissions that weren't published">
+            <Panel id="pp-subs" title="Unpublished submissions">
               <ul className="divide-line divide-y text-sm">
                 {data.submissions.map((s) => (
                   <li key={s.id} className="py-2">
@@ -214,7 +214,7 @@ function PreprintModeration() {
                 {data.withdrawalRequests.map((w) => (
                   <li key={w.id} className="py-2">
                     <Link className="link" to={`/moderation/withdrawals/${w.id}`}>
-                      {w.requesterName ?? 'Author'}, {formatDate(w.createdAt)} — {w.state}
+                      {w.requesterName ?? 'Author'}, {formatDate(w.createdAt)}: {w.state}
                     </Link>
                     {w.source === 'osf' ? (
                       <span className="ml-2">
@@ -264,7 +264,7 @@ function PreprintModeration() {
                 {p.supplements.status === 'public'
                   ? 'Public project. OSF Projects close in November 2026.'
                   : p.supplements.status === 'private'
-                    ? 'Private project: readers can’t open it.'
+                    ? 'Private project: not accessible to readers.'
                     : p.supplements.status === 'deleted'
                       ? 'Deleted from OSF.'
                       : 'Not checked yet.'}
@@ -274,13 +274,13 @@ function PreprintModeration() {
           {p.state === 'withdrawn' ? (
             <Panel id="pp-withdrawn" title="Withdrawn" className="text-sm">
               <Badge tone="danger">Withdrawn {formatDate(p.withdrawnAt)}</Badge>
-              <p className="text-ink-soft mt-2">Public reason: {p.withdrawalReason ?? '—'}</p>
+              <p className="text-ink-soft mt-2">Public reason: {p.withdrawalReason ?? '–'}</p>
             </Panel>
           ) : open ? (
             <Panel id="pp-withdraw" title="Withdraw this preprint">
               <p className="text-ink-soft mb-3 text-xs">
-                The public page becomes a tombstone with the public reason. Its DOI keeps resolving
-                there. Moderators can still read the file.
+                The public page is replaced by a tombstone showing the public reason, and the DOI
+                continues to resolve to it. Moderators retain access to the file.
               </p>
               <WithdrawFields
                 kind="withdraw"

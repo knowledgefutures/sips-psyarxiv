@@ -36,7 +36,10 @@ export default function EmailLog() {
     placeholderData: keepPreviousData,
   })
   return (
-    <AdminFrame title="Email log" subtitle="Every notification, whether or not it was delivered.">
+    <AdminFrame
+      title="Email log"
+      subtitle="Notifications sent by the site, whether or not they were delivered."
+    >
       {data?.transport === 'log' ? (
         <Notice tone="warning" className="mb-4" title="Log-only mode">
           Messages are recorded here but not delivered. Switch <code>EMAIL_TRANSPORT</code> to{' '}
@@ -63,7 +66,7 @@ export default function EmailLog() {
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : !data.results.length ? (
-        <Empty title={q ? 'Nothing matches' : 'No email yet'}>
+        <Empty title={q ? 'No matching messages' : 'No messages logged'}>
           {q ? 'Try another address or subject.' : 'Notifications appear here as they are sent.'}
         </Empty>
       ) : (

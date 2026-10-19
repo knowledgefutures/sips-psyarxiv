@@ -120,7 +120,7 @@ function Row({ r }: { r: QueueRow }) {
           ) : null}
           {r.claimLive && r.claimedByName ? (
             <div className="text-ink-soft mt-0.5 inline-flex items-center gap-1">
-              <Lock className="h-3 w-3" aria-hidden="true" /> {r.claimedByName} has it open
+              <Lock className="h-3 w-3" aria-hidden="true" /> Open with {r.claimedByName}
             </div>
           ) : null}
         </RowMeta>
@@ -193,7 +193,7 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
                 </div>
               ) : null}
               {!r.otherPending && !(r.claimLive && r.claimedByName) ? (
-                <span className="text-muted">—</span>
+                <span className="text-muted">–</span>
               ) : null}
             </Td>
           </ModTableRow>
@@ -251,7 +251,7 @@ function QueuePage() {
   return (
     <ModFrame
       title="Submissions awaiting a decision"
-      subtitle="Oldest first. Flag anything that will take a while, so it gets a second pair of eyes instead of sinking to the back."
+      subtitle="Listed oldest first. Flag submissions that need more time or a second opinion so that they are not left at the end of the queue."
       actions={
         <>
           <LayoutToggle value={layout} onChange={setLayout} />
@@ -363,9 +363,9 @@ function QueuePage() {
       ) : error ? (
         <ErrorNote error={error} />
       ) : !data?.results.length ? (
-        <Empty title="Nothing waiting here">
+        <Empty title="No submissions awaiting a decision">
           {tab.key === 'all'
-            ? 'The queue is empty. New submissions appear as soon as authors submit them.'
+            ? 'New submissions appear here when authors submit them.'
             : 'No submissions in this view.'}
         </Empty>
       ) : layout === 'table' ? (

@@ -23,7 +23,7 @@ const LABELS: Record<string, string> = {
   accept: 'Accepted',
   request_revisions: 'Requested revisions',
   reject: 'Rejected',
-  decline: 'Declined — no resubmission',
+  decline: 'Declined, not open to resubmission',
   canceled: 'Canceled by the author',
   cancel: 'Canceled by the author',
   flagged: 'Flagged',
@@ -100,7 +100,7 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
               <span className="text-ink font-medium">
                 {label}
                 {flag
-                  ? ` — ${FLAG_LABELS[flag] ?? flag}${data['value'] ? ` (${String(data['value']).toUpperCase()})` : ''}`
+                  ? `: ${FLAG_LABELS[flag] ?? flag}${data['value'] ? ` (${String(data['value']).toUpperCase()})` : ''}`
                   : ''}
               </span>
               {version && onOsf ? <span className="text-muted text-xs">v{version}</span> : null}

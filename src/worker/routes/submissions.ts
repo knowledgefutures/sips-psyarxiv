@@ -64,7 +64,7 @@ const AuthorsBody = z.object({
   authors: z
     .array(
       z.object({
-        name: z.string().trim().min(1, 'Every author needs a name').max(300),
+        name: z.string().trim().min(1, 'Each author needs a name').max(300),
         email: z
           .email('Check the email addresses')
           .max(300)
@@ -98,7 +98,7 @@ function normalizeDoi(raw: string | null | undefined): string | null {
     .replace(/^doi:\s*/i, '')
   if (!v) return null
   if (!/^10\.\d{4,9}\/\S+$/.test(v))
-    throw new HttpError(422, 'That publication DOI does not look right, e.g. 10.1037/abc0000123')
+    throw new HttpError(422, 'The publication DOI is not valid. Use the form 10.1037/abc0000123.')
   return v
 }
 
@@ -130,7 +130,7 @@ async function transition(
   if (!canTake(action, row.state)) {
     throw new HttpError(
       409,
-      `This submission is ${row.state.replace('_', ' ')} and can't be ${kind} now.`,
+      `This submission is ${row.state.replace('_', ' ')} and cannot be ${kind} now.`,
     )
   }
 
@@ -142,7 +142,7 @@ async function transition(
       throw new HttpError(
         422,
         orcid
-          ? 'PsyArXiv needs your ORCID iD before you can submit. Add it to your profile.'
+          ? 'An ORCID iD is required to submit. Add it to your profile.'
           : `Before submitting: ${full.missing.map((m) => m.label.toLowerCase()).join('; ')}.`,
         { missing: full.missing, ...(orcid ? { hint: '/account' } : {}) },
       )
@@ -153,7 +153,7 @@ async function transition(
         .from(schema.preprints)
         .where(eq(schema.preprints.id, row.preprintId))
       if (!p || p.state !== 'published') {
-        throw new HttpError(409, 'The preprint this versions is no longer published.')
+        throw new HttpError(409, 'The preprint this version belongs to is no longer published.')
       }
       patch.version = p.currentVersion + 1
     } else {
@@ -184,8 +184,8 @@ async function transition(
       subject: `${action === 'resubmit' ? 'Resubmitted' : 'Received'}: ${title}`,
       body: [
         `${user.name} ${action === 'resubmit' ? 'resubmitted' : 'submitted'} "${title}"${isVersion ? ` as version ${patch.version}` : ''} to PsyArXiv, listing you as an author.`,
-        'A volunteer moderator will review it, usually within 24–72 hours. You will hear from us when there is a decision.',
-        'If you did not expect this, reply to this message and let us know.',
+        'A volunteer moderator will review it, usually within 24–72 hours. You will be notified of the decision by email.',
+        'If you did not expect this message, please reply to let us know.',
       ].join('\n\n'),
       link: `/my/${row.id}`,
       templateName: action === 'resubmit' ? 'author_resubmitted' : 'author_submitted',
