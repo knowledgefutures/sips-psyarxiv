@@ -347,10 +347,17 @@ const PHASES = {
     await pool(todo, async ({ id, fileId }) => {
       const versions = []
       let url = `/files/${fileId}/versions/?page[size]=100`
-      while (url) {
-        const { body } = await get(url)
-        versions.push(...body.data)
-        url = body.links?.next ?? null
+      try {
+        while (url) {
+          const { body } = await get(url)
+          versions.push(...body.data)
+          url = body.links?.next ?? null
+        }
+      } catch (err) {
+        // A file deleted from OSF (410) or hidden (403/404) is recorded, not fatal.
+        if (!/^(403|404|410) /.test(err.message)) throw err
+        save(`files/${id}.json.gz`, { fileId, versions: null, error: err.message.slice(0, 200) })
+        return
       }
       save(`files/${id}.json.gz`, { fileId, versions })
     })
