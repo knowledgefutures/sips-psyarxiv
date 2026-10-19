@@ -66,6 +66,8 @@ export const users = sqliteTable('users', {
   affiliation: text('affiliation'),
   /** Languages this moderator reads, ISO 639-1, for routing non-English submissions (M7). */
   languages: text('languages', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  /** Sees the feedback button. Admins add testers by email, like other people. */
+  betaTester: integer('beta_tester', { mode: 'boolean' }).notNull().default(false),
   lastSeenAt: text('last_seen_at'),
   ...timestamps,
 })
@@ -546,3 +548,33 @@ export const osfRecords = sqliteTable('osf_records', {
   value: text('value', { mode: 'json' }).$type<unknown>().notNull(),
   ...timestamps,
 })
+
+// =====================================================================
+// Beta feedback
+// =====================================================================
+
+export const FEEDBACK_STATUSES = ['new', 'reviewed', 'resolved'] as const
+export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number]
+
+/**
+ * A beta tester's note on a page: where they were, the element they picked (if any), and what
+ * they said. Admins review them under Admin, Feedback.
+ */
+export const feedback = sqliteTable(
+  'feedback',
+  {
+    id: uuid(),
+    userId: text('user_id').notNull(),
+    path: text('path').notNull(),
+    /** A CSS selector for the element they picked, and its visible text. */
+    selector: text('selector'),
+    elementText: text('element_text'),
+    note: text('note').notNull(),
+    /** Window size and layout look, for reproducing what they saw. */
+    viewport: text('viewport'),
+    look: text('look'),
+    status: text('status').notNull().$type<FeedbackStatus>().default('new'),
+    ...timestamps,
+  },
+  (t) => [index('feedback_status_idx').on(t.status, t.createdAt)],
+)

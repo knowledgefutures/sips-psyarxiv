@@ -5,12 +5,22 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { normalizeOrcid } from '~/shared/orcid'
+import { isAdmin } from '~/shared/roles'
 import { LANGUAGE_CODES } from '~/shared/submission'
 
 import { db } from '../db'
 import type { AppEnv, UserRow } from '../env'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
+
+const FeedbackBody = z.object({
+  path: z.string().trim().min(1).max(500),
+  selector: z.string().max(1000).nullable().optional(),
+  elementText: z.string().max(500).nullable().optional(),
+  note: z.string().trim().min(1).max(5000),
+  viewport: z.string().max(40).nullable().optional(),
+  look: z.string().max(40).nullable().optional(),
+})
 
 const ProfileBody = z.object({
   orcid: z.string().max(60).nullable().optional(),
@@ -67,4 +77,26 @@ export const meRoutes = new Hono<AppEnv>()
     await d.update(schema.users).set(patch).where(eq(schema.users.id, user.id))
     const [fresh] = await d.select().from(schema.users).where(eq(schema.users.id, user.id))
     return c.json(profile(fresh!))
+  })
+
+  /** A beta tester's note on a page; admins review them under Admin, Feedback. */
+  .post('/feedback', async (c) => {
+    const user = c.get('user')
+    if (!user.betaTester && !isAdmin(user.role)) {
+      throw new HttpError(403, 'Feedback is open to beta testers.')
+    }
+    const body = await readBody(c, FeedbackBody)
+    const [row] = await db(c)
+      .insert(schema.feedback)
+      .values({
+        userId: user.id,
+        path: body.path,
+        selector: body.selector ?? null,
+        elementText: body.elementText?.trim() || null,
+        note: body.note,
+        viewport: body.viewport ?? null,
+        look: body.look ?? null,
+      })
+      .returning({ id: schema.feedback.id })
+    return c.json({ id: row!.id }, 201)
   })

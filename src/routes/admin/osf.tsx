@@ -193,8 +193,9 @@ export default function OsfImportPage() {
 function OsfBody({ data }: { data: OsfImport }) {
   const s = data.summary!
   const [range, setRange] = useState('2y')
-  const [from, setFrom] = useState(daysAgo(365))
-  const [to, setTo] = useState(isoDay(new Date()))
+  const [today] = useState(() => isoDay(new Date()))
+  const [from, setFrom] = useState(() => daysAgo(365))
+  const [to, setTo] = useState(today)
   const { start, end } = rangeDates(range, from, to)
   const { rows, unit } = rowsFor(data, start, end)
   const fileTotal = s.fileHistories.of
@@ -362,7 +363,7 @@ function OsfBody({ data }: { data: OsfImport }) {
                     type="date"
                     className="input w-auto"
                     min={from}
-                    max={isoDay(new Date())}
+                    max={today}
                     value={to}
                     onChange={(e) => setTo(e.target.value)}
                   />

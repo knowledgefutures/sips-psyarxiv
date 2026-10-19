@@ -13,6 +13,7 @@ const LINKS = [
   { to: '/admin/messages', label: 'Message set' },
   { to: '/admin/subjects', label: 'Subjects' },
   { to: '/admin/email', label: 'Email log' },
+  { to: '/admin/feedback', label: 'Feedback' },
   { to: '/admin/data', label: 'Data' },
   { to: '/admin/osf', label: 'OSF import' },
 ]

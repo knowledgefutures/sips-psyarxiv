@@ -30,6 +30,7 @@ export const context = new Hono<AppEnv>().get('/', (c) => {
     capabilities: {
       isModerator: isModerator(user?.role),
       isAdmin: isAdmin(user?.role),
+      isBetaTester: !!user?.betaTester,
     },
     accountUrl: c.env.OIDC_ACCOUNT_URL,
     devLogin,

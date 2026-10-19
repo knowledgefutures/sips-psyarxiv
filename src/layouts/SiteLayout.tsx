@@ -11,6 +11,7 @@ import { LogIn, Menu, Search, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 
+import { FeedbackButton } from '~/components/FeedbackButton'
 import { Logo } from '~/components/Logo'
 import { StyleTool } from '~/components/StyleTool'
 import { UserMenu } from '~/components/UserMenu'
@@ -182,6 +183,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <main id="main" className="flex-1">
         {children}
       </main>
+      <FeedbackButton />
 
       <footer className="site-footer border-line bg-surface border-t">
         <div className="page text-muted py-10 text-sm">

@@ -16,7 +16,7 @@ export interface AppContext {
     /** KF profile picture; null for initials. */
     image: string | null
   } | null
-  capabilities: { isModerator: boolean; isAdmin: boolean }
+  capabilities: { isModerator: boolean; isAdmin: boolean; isBetaTester?: boolean }
   accountUrl?: string
   /** True on localhost with DEV_LOGIN=1: the sign-in page offers a no-OIDC sign-in. */
   devLogin: boolean

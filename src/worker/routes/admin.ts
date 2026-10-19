@@ -194,6 +194,76 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json(res[0])
   })
 
+  // --- Beta testers and their feedback ---------------------------------------
+
+  .get('/testers', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT u.id, u.email, u.name, u.last_seen_at AS lastSeenAt,
+         (SELECT count(*) FROM feedback f WHERE f.user_id = u.id) AS feedbackCount
+       FROM users u WHERE u.beta_tester = 1 ORDER BY u.email`,
+    ).all()
+    return c.json({ testers: results })
+  })
+
+  /** Add testers by email, one or many. A new address gets an account row, adopted on sign-in. */
+  .post('/testers', async (c) => {
+    const { emails } = await readBody(
+      c,
+      z.object({ emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(500) }),
+    )
+    const unique = [...new Set(emails)]
+    await c.env.DB.batch(
+      unique.flatMap((email) => [
+        c.env.DB.prepare(
+          `INSERT OR IGNORE INTO users (id, email, name, role) VALUES (?, ?, ?, 'author')`,
+        ).bind(crypto.randomUUID(), email, email.split('@')[0]!),
+        c.env.DB.prepare(
+          `UPDATE users SET beta_tester = 1, updated_at = datetime('now') WHERE email = ?`,
+        ).bind(email),
+      ]),
+    )
+    return c.json({ added: unique.length })
+  })
+
+  .delete('/testers/:id', async (c) => {
+    await c.env.DB.prepare(
+      `UPDATE users SET beta_tester = 0, updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(c.req.param('id'))
+      .run()
+    return c.json({ ok: true })
+  })
+
+  .get('/feedback', async (c) => {
+    const status = c.req.query('status')
+    const ok = status && (schema.FEEDBACK_STATUSES as readonly string[]).includes(status)
+    const { results } = await c.env.DB.prepare(
+      `SELECT f.id, f.path, f.selector, f.element_text AS elementText, f.note, f.viewport, f.look,
+         f.status, f.created_at AS createdAt, u.name AS userName, u.email AS userEmail
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+       ${ok ? 'WHERE f.status = ?' : ''} ORDER BY f.created_at DESC LIMIT 500`,
+    )
+      .bind(...(ok ? [status] : []))
+      .all()
+    const counts = await c.env.DB.prepare(
+      'SELECT status, count(*) AS n FROM feedback GROUP BY status',
+    ).all<{ status: string; n: number }>()
+    return c.json({
+      feedback: results,
+      counts: Object.fromEntries(counts.results.map((r) => [r.status, r.n])),
+    })
+  })
+
+  .patch('/feedback/:id', async (c) => {
+    const { status } = await readBody(c, z.object({ status: z.enum(schema.FEEDBACK_STATUSES) }))
+    await c.env.DB.prepare(
+      `UPDATE feedback SET status = ?, updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(status, c.req.param('id'))
+      .run()
+    return c.json({ ok: true })
+  })
+
   // --- Message set -----------------------------------------------------------
 
   .get('/templates', async (c) => {

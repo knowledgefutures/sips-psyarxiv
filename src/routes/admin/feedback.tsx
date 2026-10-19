@@ -1,0 +1,287 @@
+/**
+ * Beta testing: who the testers are (added by email, one or many at once) and the notes they
+ * send from the feedback button, with the page and element each one is about.
+ */
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link } from 'react-router'
+
+import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
+import { Badge, Segmented } from '~/components/moderation/frame'
+import { Empty, ErrorNote, formatDate, Loading, Notice, timeAgo } from '~/components/ui'
+import { api, apiGet, apiPost } from '~/lib/api-client'
+
+interface Tester {
+  id: string
+  email: string
+  name: string
+  lastSeenAt: string | null
+  feedbackCount: number
+}
+
+interface FeedbackRow {
+  id: string
+  path: string
+  selector: string | null
+  elementText: string | null
+  note: string
+  viewport: string | null
+  look: string | null
+  status: 'new' | 'reviewed' | 'resolved'
+  createdAt: string
+  userName: string | null
+  userEmail: string | null
+}
+
+type Filter = 'new' | 'reviewed' | 'resolved' | 'all'
+
+const STATUS_TONE = { new: 'warning', reviewed: 'info', resolved: 'success' } as const
+
+/** Addresses from pasted text: one per line, or separated by commas or spaces. */
+function parseEmails(text: string): string[] {
+  return [...new Set(text.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()))].filter((e) =>
+    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e),
+  )
+}
+
+function Testers() {
+  const qc = useQueryClient()
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['admin-testers'],
+    queryFn: () => apiGet<{ testers: Tester[] }>('/api/admin/testers'),
+  })
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
+  const emails = parseEmails(text)
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-testers'] })
+
+  const add = async () => {
+    try {
+      const r = await apiPost<{ added: number }>('/api/admin/testers', { emails })
+      setMsg({ tone: 'success', text: `${r.added} tester${r.added === 1 ? '' : 's'} added.` })
+      setText('')
+      refresh()
+    } catch (e) {
+      setMsg({ tone: 'error', text: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
+  return (
+    <Section
+      title="Beta testers"
+      hint="Testers see a Feedback button on every page once they sign in with the address listed here."
+    >
+      <div className="card mb-4 p-4">
+        <label htmlFor="tester-emails" className="label">
+          Add testers <span className="text-muted font-normal">(one email address per line)</span>
+        </label>
+        <textarea
+          id="tester-emails"
+          className="input min-h-24 font-mono text-sm"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setMsg(null)
+          }}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!emails.length}
+            onClick={add}
+          >
+            Add {emails.length ? `${emails.length} ` : ''}tester{emails.length === 1 ? '' : 's'}
+          </button>
+          {msg ? (
+            <span
+              role="status"
+              className={msg.tone === 'error' ? 'text-accent-700 text-sm' : 'text-sm'}
+            >
+              {msg.text}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <Loading label="Loading testers" rows={3} />
+      ) : error || !data ? (
+        <ErrorNote error={error ?? 'No data'} />
+      ) : !data.testers.length ? (
+        <p className="text-muted text-sm">No testers yet.</p>
+      ) : (
+        <Table caption="Beta testers">
+          <thead>
+            <tr className={THEAD_ROW}>
+              <th scope="col" className={TH}>
+                Email
+              </th>
+              <th scope="col" className={TH}>
+                Last signed in
+              </th>
+              <th scope="col" className={TH}>
+                Feedback
+              </th>
+              <th scope="col" className={TH}>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className={TBODY}>
+            {data.testers.map((t) => (
+              <tr key={t.id}>
+                <td className={TD}>
+                  <div className="text-ink">{t.email}</div>
+                  {t.name && !t.email.startsWith(`${t.name}@`) ? (
+                    <div className="text-muted text-xs">{t.name}</div>
+                  ) : null}
+                </td>
+                <td className={`${TD} text-ink-soft`}>
+                  {t.lastSeenAt ? timeAgo(t.lastSeenAt) : 'Not yet'}
+                </td>
+                <td className={`${TD} tabular-nums`}>{t.feedbackCount}</td>
+                <td className={`${TD} text-right`}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => {
+                      await api(`/api/admin/testers/${t.id}`, { method: 'DELETE' })
+                      refresh()
+                    }}
+                  >
+                    Remove<span className="sr-only"> {t.email}</span>
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </Section>
+  )
+}
+
+function FeedbackList() {
+  const qc = useQueryClient()
+  const [filter, setFilter] = useState<Filter>('new')
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['admin-feedback', filter],
+    queryFn: () =>
+      apiGet<{ feedback: FeedbackRow[]; counts: Record<string, number> }>(
+        `/api/admin/feedback${filter === 'all' ? '' : `?status=${filter}`}`,
+      ),
+  })
+  const counts = data?.counts ?? {}
+  const total = Object.values(counts).reduce((a, b) => a + b, 0)
+  const setStatus = async (id: string, status: FeedbackRow['status']) => {
+    await api(`/api/admin/feedback/${id}`, { method: 'PATCH', body: { status } })
+    void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
+  }
+
+  return (
+    <Section title="Feedback" hint="Notes from testers, newest first.">
+      <Segmented<Filter>
+        label="Status"
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { key: 'new', label: 'New', count: counts['new'] ?? 0 },
+          { key: 'reviewed', label: 'Reviewed', count: counts['reviewed'] ?? 0 },
+          { key: 'resolved', label: 'Resolved', count: counts['resolved'] ?? 0 },
+          { key: 'all', label: 'All', count: total },
+        ]}
+      />
+      {isLoading ? (
+        <Loading label="Loading feedback" rows={4} />
+      ) : error || !data ? (
+        <ErrorNote error={error ?? 'No data'} />
+      ) : !data.feedback.length ? (
+        <Empty title="No feedback here">Notes from testers will appear here.</Empty>
+      ) : (
+        <ul className="space-y-3">
+          {data.feedback.map((f) => (
+            <li key={f.id} className="card p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <Badge tone={STATUS_TONE[f.status]}>
+                    {f.status[0]!.toUpperCase() + f.status.slice(1)}
+                  </Badge>
+                  <Link to={f.path} className="link text-sm break-all">
+                    {f.path}
+                  </Link>
+                </div>
+                <span className="text-muted text-xs">
+                  {f.userName ?? f.userEmail ?? 'Unknown'} · {formatDate(f.createdAt, true)}
+                </span>
+              </div>
+              <p className="text-ink mt-2 text-sm whitespace-pre-line">{f.note}</p>
+              {f.selector ? (
+                <div className="border-line bg-paper mt-2 rounded-md border px-3 py-2 text-xs">
+                  <div>
+                    <span className="text-muted">Element: </span>
+                    {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'no visible text'}
+                  </div>
+                  <code className="text-muted mt-0.5 block break-all">{f.selector}</code>
+                </div>
+              ) : null}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted text-xs">
+                  {[f.viewport ? `Window ${f.viewport}` : null, f.look ? `Look: ${f.look}` : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                <div className="flex gap-1">
+                  {f.status !== 'reviewed' ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setStatus(f.id, 'reviewed')}
+                    >
+                      Mark reviewed
+                    </button>
+                  ) : null}
+                  {f.status !== 'resolved' ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setStatus(f.id, 'resolved')}
+                    >
+                      Resolve
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setStatus(f.id, 'new')}
+                    >
+                      Reopen
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  )
+}
+
+export default function FeedbackAdmin() {
+  return (
+    <AdminFrame
+      title="Beta feedback"
+      subtitle="Testers and the notes they send from the Feedback button."
+    >
+      <Notice tone="info" className="mb-6">
+        Each note records the page, the element the tester pointed to (if any), their window size,
+        and the layout look in use.
+      </Notice>
+      <div className="space-y-10">
+        <FeedbackList />
+        <Testers />
+      </div>
+    </AdminFrame>
+  )
+}
