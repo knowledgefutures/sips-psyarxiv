@@ -66,9 +66,21 @@ async function pkceChallenge(verifier: string): Promise<string> {
 }
 
 /** Only relative paths — blocks open redirects. */
-function safeReturnTo(raw: string | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/'
-  return raw
+/**
+ * A path on this site to return to after sign-in; anything else goes home. Resolved as a URL
+ * rather than checked by prefix: browsers read `/\evil.example` (and the same with a tab or
+ * newline inside) as `//evil.example`.
+ */
+export function safeReturnTo(raw: string | undefined): string {
+  // oxlint-disable-next-line no-control-regex
+  if (!raw || !raw.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(raw)) return '/'
+  const base = 'https://return.invalid'
+  try {
+    const u = new URL(raw, base)
+    return u.origin === base ? u.pathname + u.search + u.hash : '/'
+  } catch {
+    return '/'
+  }
 }
 
 function isSecure(c: AppContext): boolean {
