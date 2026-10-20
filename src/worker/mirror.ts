@@ -24,6 +24,8 @@ const BUDGET_MS = 45_000
 /** A run that died without releasing its lease frees it after this long. */
 const LEASE_MS = 5 * 60_000
 const MAX_ATTEMPTS = 5
+/** Longest a single download may take, headers to last byte, before it counts as a failure. */
+const FETCH_TIMEOUT_MS = 90_000
 
 interface MirrorState {
   seededAt?: string
@@ -127,7 +129,12 @@ async function setFailed(db: D1Database, row: QueueRow, error: string): Promise<
 async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
   let res: Response
   try {
-    res = await fetch(row.url, { headers: { 'User-Agent': UA }, redirect: 'follow' })
+    // A stalled download must not hold the run (and its lease) open.
+    res = await fetch(row.url, {
+      headers: { 'User-Agent': UA },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
   } catch (err) {
     return setFailed(env.DB, row, `fetch: ${String(err)}`)
   }
