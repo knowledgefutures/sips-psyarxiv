@@ -75,20 +75,23 @@ export function DocumentPreview({
   className?: string
 }) {
   const kind = documentKind(mime, name)
-  const [state, setState] = useState<
-    | { status: 'loading' }
-    | { status: 'ready'; html: string; warnings: number }
-    | { status: 'error'; message: string }
-  >({ status: 'loading' })
+  // The result is kept with the URL it belongs to, so a new file reads as loading until its
+  // own conversion lands.
+  const [result, setResult] = useState<
+    | { url: string; status: 'ready'; html: string; warnings: number }
+    | { url: string; status: 'error'; message: string }
+    | null
+  >(null)
+  const state = result?.url === url ? result : { status: 'loading' as const }
 
   useEffect(() => {
     if (kind !== 'docx' && kind !== 'markdown') return
     let live = true
-    setState({ status: 'loading' })
     convert(url, kind).then(
-      (r) => live && setState({ status: 'ready', ...r }),
+      (r) => live && setResult({ url, status: 'ready', ...r }),
       (e: unknown) =>
-        live && setState({ status: 'error', message: e instanceof Error ? e.message : String(e) }),
+        live &&
+        setResult({ url, status: 'error', message: e instanceof Error ? e.message : String(e) }),
     )
     return () => {
       live = false
