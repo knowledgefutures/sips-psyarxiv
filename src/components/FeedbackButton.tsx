@@ -257,13 +257,13 @@ export function FeedbackButton() {
       <button
         type="button"
         data-feedback-ui=""
-        className="border-line bg-surface/95 text-ink-soft hover:border-brand-300 hover:text-ink fixed right-4 bottom-4 z-40 inline-flex items-center gap-2 rounded-full border py-1 pr-3 pl-1 text-xs font-medium shadow-sm backdrop-blur transition-colors"
+        className="bg-brand-600 hover:bg-brand-700 fixed right-4 bottom-4 z-40 inline-flex items-center gap-2.5 rounded-full py-2 pr-4 pl-2 text-sm font-semibold text-white shadow-lg transition-colors"
         onClick={() => {
           setOpen(true)
           setState('idle')
         }}
       >
-        <span className="bg-brand-600 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
+        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
           Beta
         </span>
         Testing feedback
