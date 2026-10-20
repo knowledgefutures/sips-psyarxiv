@@ -1,6 +1,6 @@
 /**
  * Beta testing: who the testers are (added by email, one or many at once) and the notes they
- * send from the feedback button, with the page and element each one is about.
+ * send from the Beta testing feedback control, with the page, the element, and a snapshot.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -27,6 +27,7 @@ interface FeedbackRow {
   note: string
   viewport: string | null
   look: string | null
+  hasScreenshot: boolean
   status: 'new' | 'reviewed' | 'resolved'
   createdAt: string
   userName: string | null
@@ -71,8 +72,8 @@ function Testers() {
       title="Beta testers"
       hint={
         <>
-          Testers see a Feedback button once they sign in with the address listed here. Each
-          person&apos;s flag is also on the{' '}
+          Testers see a Beta testing feedback control once they sign in with the address listed
+          here. Each person&apos;s flag is also on the{' '}
           <Link to="/admin/people" className="link">
             People
           </Link>{' '}
@@ -224,16 +225,50 @@ function FeedbackList() {
                   {f.userName ?? f.userEmail ?? 'Unknown'} · {formatDate(f.createdAt, true)}
                 </span>
               </div>
-              <p className="text-ink mt-2 text-sm whitespace-pre-line">{f.note}</p>
-              {f.selector ? (
-                <div className="border-line bg-paper mt-2 rounded-md border px-3 py-2 text-xs">
-                  <div>
-                    <span className="text-muted">Element: </span>
-                    {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'no visible text'}
+              <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start">
+                {f.hasScreenshot ? (
+                  <a
+                    href={`/api/admin/feedback/${f.id}/screenshot`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="border-line block shrink-0 overflow-hidden rounded-md border sm:w-56"
+                  >
+                    <img
+                      src={`/api/admin/feedback/${f.id}/screenshot`}
+                      alt={
+                        f.selector
+                          ? `Snapshot of the element the tester pointed to on ${f.path}`
+                          : `Snapshot of ${f.path} as the tester saw it`
+                      }
+                      loading="lazy"
+                      className="max-h-40 w-full object-contain object-left-top"
+                    />
+                  </a>
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <p className="text-ink text-sm whitespace-pre-line">{f.note}</p>
+                  {f.selector || f.elementText ? (
+                    <p className="text-ink-soft mt-2 text-xs">
+                      <span className="text-muted">Element: </span>
+                      {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'no visible text'}
+                    </p>
+                  ) : null}
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+                    <Link
+                      to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
+                      className="link"
+                    >
+                      View on page
+                    </Link>
+                    {f.selector ? (
+                      <details className="text-muted">
+                        <summary className="cursor-pointer">Technical details</summary>
+                        <code className="mt-1 block break-all">{f.selector}</code>
+                      </details>
+                    ) : null}
                   </div>
-                  <code className="text-muted mt-0.5 block break-all">{f.selector}</code>
                 </div>
-              ) : null}
+              </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-muted text-xs">
                   {[f.viewport ? `Window ${f.viewport}` : null, f.look ? `Look: ${f.look}` : null]
@@ -281,11 +316,12 @@ export default function FeedbackAdmin() {
   return (
     <AdminFrame
       title="Beta feedback"
-      subtitle="Testers and the notes they send from the Feedback button."
+      subtitle="Testers and the notes they send from the Beta testing feedback control."
     >
       <Notice tone="info" className="mb-6">
-        Each note records the page, the element the tester pointed to (if any), their window size,
-        and the layout look in use.
+        Each note records the page, the element the tester pointed to (if any) with a snapshot of
+        it, their window size, and the layout look in use. View on page outlines the element; if the
+        page has changed and it can no longer be found, the snapshot shows what they saw.
       </Notice>
       <div className="space-y-10">
         <FeedbackList />

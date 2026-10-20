@@ -12,6 +12,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 
 import { FeedbackButton } from '~/components/FeedbackButton'
+import { FeedbackLocator } from '~/components/FeedbackLocator'
 import { Logo } from '~/components/Logo'
 import { StyleTool } from '~/components/StyleTool'
 import { UserMenu } from '~/components/UserMenu'
@@ -184,6 +185,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
       <FeedbackButton />
+      <FeedbackLocator />
 
       <footer className="site-footer border-line bg-surface border-t">
         <div className="page text-muted py-10 text-sm">

@@ -632,6 +632,11 @@ export const feedback = sqliteTable(
     /** Window size and layout look, for reproducing what they saw. */
     viewport: text('viewport'),
     look: text('look'),
+    /**
+     * R2 key of a screenshot of what the tester saw, with the element outlined. It stays true
+     * after the page changes, when the selector may no longer find the element.
+     */
+    screenshotKey: text('screenshot_key'),
     status: text('status').notNull().$type<FeedbackStatus>().default('new'),
     ...timestamps,
   },

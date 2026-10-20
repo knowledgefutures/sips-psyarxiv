@@ -20,6 +20,13 @@ const FeedbackBody = z.object({
   note: z.string().trim().min(1).max(5000),
   viewport: z.string().max(40).nullable().optional(),
   look: z.string().max(40).nullable().optional(),
+  /** A JPEG of the window as the tester saw it, as a data URL (about 4 MB at most). */
+  screenshot: z
+    .string()
+    .max(5_500_000)
+    .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/)
+    .nullable()
+    .optional(),
 })
 
 const ProfileBody = z.object({
@@ -86,9 +93,18 @@ export const meRoutes = new Hono<AppEnv>()
       throw new HttpError(403, 'Feedback is open to beta testers.')
     }
     const body = await readBody(c, FeedbackBody)
+    const id = crypto.randomUUID()
+    let screenshotKey: string | null = null
+    if (body.screenshot) {
+      const bytes = Uint8Array.from(atob(body.screenshot.split(',')[1]!), (ch) => ch.charCodeAt(0))
+      screenshotKey = `feedback/${id}.jpg`
+      await c.env.FILES.put(screenshotKey, bytes, { httpMetadata: { contentType: 'image/jpeg' } })
+    }
     const [row] = await db(c)
       .insert(schema.feedback)
       .values({
+        id,
+        screenshotKey,
         userId: user.id,
         path: body.path,
         selector: body.selector ?? null,

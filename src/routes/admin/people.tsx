@@ -285,7 +285,7 @@ export default function People() {
         </div>
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={newBeta} onChange={(e) => setNewBeta(e.target.checked)} />
-          Beta tester <span className="text-muted">(sees the Feedback button)</span>
+          Beta tester <span className="text-muted">(sees the Beta testing feedback control)</span>
         </label>
         <p className="hint mt-2">
           Use the address they use to sign in to Knowledge Futures. The role takes effect at their

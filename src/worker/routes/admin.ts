@@ -278,18 +278,42 @@ export const adminRoutes = new Hono<AppEnv>()
     const ok = status && (schema.FEEDBACK_STATUSES as readonly string[]).includes(status)
     const { results } = await c.env.DB.prepare(
       `SELECT f.id, f.path, f.selector, f.element_text AS elementText, f.note, f.viewport, f.look,
+         f.screenshot_key IS NOT NULL AS hasScreenshot,
          f.status, f.created_at AS createdAt, u.name AS userName, u.email AS userEmail
        FROM feedback f LEFT JOIN users u ON u.id = f.user_id
        ${ok ? 'WHERE f.status = ?' : ''} ORDER BY f.created_at DESC LIMIT 500`,
     )
       .bind(...(ok ? [status] : []))
-      .all()
+      .all<Record<string, unknown>>()
     const counts = await c.env.DB.prepare(
       'SELECT status, count(*) AS n FROM feedback GROUP BY status',
     ).all<{ status: string; n: number }>()
     return c.json({
-      feedback: results,
+      feedback: results.map((r) => ({ ...r, hasScreenshot: !!r['hasScreenshot'] })),
       counts: Object.fromEntries(counts.results.map((r) => [r.status, r.n])),
+    })
+  })
+
+  /** One note, for highlighting its element on the page it was left on. */
+  .get('/feedback/:id', async (c) => {
+    const row = await c.env.DB.prepare(
+      `SELECT f.id, f.path, f.selector, f.element_text AS elementText, f.note,
+         f.screenshot_key IS NOT NULL AS hasScreenshot, f.created_at AS createdAt,
+         u.name AS userName
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id WHERE f.id = ?`,
+    )
+      .bind(c.req.param('id'))
+      .first<Record<string, unknown>>()
+    if (!row) throw new HttpError(404, 'No such feedback')
+    return c.json({ ...row, hasScreenshot: !!row['hasScreenshot'] })
+  })
+
+  /** The screenshot taken with a note. Admin only, like the rest of these routes. */
+  .get('/feedback/:id/screenshot', async (c) => {
+    const obj = await c.env.FILES.get(`feedback/${c.req.param('id')}.jpg`)
+    if (!obj) throw new HttpError(404, 'No screenshot for this feedback')
+    return new Response(obj.body, {
+      headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' },
     })
   })
 

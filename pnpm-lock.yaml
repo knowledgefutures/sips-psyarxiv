@@ -20,6 +20,9 @@ importers:
       hono:
         specifier: ^4.12.32
         version: 4.13.13
+      html-to-image:
+        specifier: 1.11.11
+        version: 1.11.11
       lucide-react:
         specifier: ^1.28.0
         version: 1.58.0(@types/react@19.3.0)(react@19.3.1)
@@ -1743,6 +1746,9 @@ packages:
     resolution: {integrity: sha512-CQ46U0ZkAGmbT/4UxdzzGJpacP2IeKgY4a5/tOI9AABbpOMfK739wfDXmv1usCk+3RkKj1hQy4/fjhiwa2xlrA==}
     engines: {node: '>=16.9.0'}
 
+  html-to-image@1.11.11:
+    resolution: {integrity: sha512-9gux8QhvjRO/erSnDPv28noDZcPZmYE7e1vFsBLKLlRlKDSqNJYebj6Qz1TGd5lsRV+X+xYyjCKjuZdABinWjA==}
+
   immediate@3.0.6:
     resolution: {integrity: sha512-XXOFtyqDjNDAQxVfYxuF7g9Il/IbWmmlQg2MYKOH8ExIT1qg6xc4zyS3HaEEATgs1btfzxq15ciUiY7gjSXRGQ==}
 
@@ -3360,6 +3366,8 @@ snapshots:
   graceful-fs@4.2.11: {}
 
   hono@4.13.13: {}
+
+  html-to-image@1.11.11: {}
 
   immediate@3.0.6: {}
 

@@ -510,6 +510,8 @@ export function loadFonts(families: string[]) {
     const link = document.createElement('link')
     link.id = id
     link.rel = 'stylesheet'
+    // Readable by script, so feedback snapshots can embed the font (FeedbackButton).
+    link.crossOrigin = 'anonymous'
     link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@300;400;500;600;700;800&display=swap`
     document.head.appendChild(link)
   }
