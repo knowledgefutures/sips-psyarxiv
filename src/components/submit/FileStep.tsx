@@ -6,6 +6,7 @@
 import { FileText, UploadCloud } from 'lucide-react'
 import { useRef, useState, type DragEvent } from 'react'
 
+import { DocumentPreview } from '~/components/DocumentPreview'
 import type { SubmissionDetail } from '~/shared/submission'
 
 import { errorMessage, uploadFile } from './api'
@@ -59,14 +60,11 @@ export function FileStep({
     if (f) void send(f)
   }
 
-  const isPdf = sub.file?.mime === 'application/pdf'
-  const isText = sub.file && /^text\//.test(sub.file.mime)
-
   return (
     <div>
       <StepIntro title="Manuscript file">
         Upload the complete manuscript, including a title page with a contact email. PDF is
-        preferred: moderators read it in the browser, and you can preview it here before submitting.
+        preferred. PDF, Word (.docx), and Markdown files can be previewed here before submitting.
       </StepIntro>
 
       {editable ? (
@@ -138,18 +136,15 @@ export function FileStep({
               Open in a new tab
             </a>
           </div>
-          {isPdf || isText ? (
-            <iframe
+          <div className="border-line bg-surface flex h-[70vh] flex-col overflow-hidden rounded-[var(--radius-card)] border">
+            <DocumentPreview
+              url={sub.file.url}
+              mime={sub.file.mime}
+              name={sub.file.name}
               title={`Preview of ${sub.file.name}`}
-              src={sub.file.url}
-              className="border-line bg-surface h-[70vh] w-full rounded-[var(--radius-card)] border"
+              className="min-h-0 flex-1"
             />
-          ) : (
-            <div className="card text-ink-soft px-4 py-6 text-sm">
-              Word and OpenDocument files are converted for reading when the preprint is posted.
-              Open the file to check it is the right one before you continue.
-            </div>
-          )}
+          </div>
         </div>
       ) : null}
     </div>

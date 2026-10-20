@@ -19,6 +19,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
+import { DocumentPreview } from '~/components/DocumentPreview'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
 import { DecisionPanel, type DecisionDraft } from '~/components/moderation/DecisionPanel'
 import { FlagsBar } from '~/components/moderation/FlagsBar'
@@ -78,7 +79,6 @@ function Manuscript({ r }: { r: Review }) {
       </div>
     )
   }
-  const pdf = r.file.mime === 'application/pdf' || r.file.name?.toLowerCase().endsWith('.pdf')
   return (
     <div className="card flex h-full flex-col overflow-hidden">
       <div className="border-line flex items-center justify-between gap-2 border-b px-3 py-2 text-sm">
@@ -100,23 +100,13 @@ function Manuscript({ r }: { r: Review }) {
           Open full size <ExternalLink className="h-3 w-3" aria-hidden="true" />
         </a>
       </div>
-      {pdf ? (
-        <iframe
-          title={`Manuscript: ${r.submission.title}`}
-          src={`${r.file.url}#view=FitH`}
-          className="bg-paper min-h-0 w-full flex-1"
-        />
-      ) : (
-        <div className="text-ink-soft flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-sm">
-          <p>This file type ({r.file.mime ?? 'unknown'}) cannot be displayed in the browser.</p>
-          <a className="btn btn-secondary btn-sm" href={r.file.url}>
-            Download to read
-          </a>
-          <p className="text-muted text-xs">
-            Word and Markdown files will be displayed here once HTML conversion is available.
-          </p>
-        </div>
-      )}
+      <DocumentPreview
+        url={r.file.url}
+        mime={r.file.mime}
+        name={r.file.name}
+        title={`Manuscript: ${r.submission.title}`}
+        className="min-h-0 flex-1"
+      />
     </div>
   )
 }
