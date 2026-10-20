@@ -82,6 +82,31 @@ async function welcomeModerator(c: AppContext, email: string, name: string) {
   )
 }
 
+/**
+ * The invitation a new beta tester gets. One of the emails sent for real while the rest are
+ * logged (`EMAIL_SEND_TEMPLATES`). A name made from the address reads oddly in a greeting, so
+ * that case is greeted by address.
+ */
+async function inviteTester(c: AppContext, email: string, name: string) {
+  const d = db(c)
+  const recipientName = name && name !== email.split('@')[0] ? name : email
+  await notifyOne(
+    d,
+    c.env,
+    email,
+    await systemNotice(
+      d,
+      'sys-beta-tester-added',
+      { recipientName, email },
+      {
+        subject: 'You are invited to test the new PsyArXiv',
+        body: `Dear ${recipientName},\n\nYou have been invited to test the new PsyArXiv. Sign in at the address below with a Knowledge Futures account using this email address (${email}). Once signed in, use the Beta testing feedback control in the bottom-right corner of each page to send us notes.`,
+      },
+      '/login',
+    ),
+  )
+}
+
 /** Rewrite the FTS `subject` column for preprints tagged with any of these subjects. */
 async function refreshSubjectIndex(c: AppContext, subjectIds: string[]) {
   const ids = JSON.stringify(subjectIds)
@@ -175,7 +200,9 @@ export const adminRoutes = new Hono<AppEnv>()
         .where(eq(schema.users.id, existing.id))
       if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator'))
         await welcomeModerator(c, existing.email, existing.name)
-      return c.json({ id: existing.id, updated: true })
+      const invited = !!body.betaTester && !existing.betaTester
+      if (invited) await inviteTester(c, existing.email, existing.name)
+      return c.json({ id: existing.id, updated: true, invited })
     }
     const [row] = await d
       .insert(schema.users)
@@ -187,7 +214,8 @@ export const adminRoutes = new Hono<AppEnv>()
       })
       .returning()
     if (atLeast(body.role, 'moderator')) await welcomeModerator(c, row!.email, row!.name)
-    return c.json({ id: row!.id, created: true }, 201)
+    if (body.betaTester) await inviteTester(c, row!.email, row!.name)
+    return c.json({ id: row!.id, created: true, invited: !!body.betaTester }, 201)
   })
 
   .patch('/users/:id', async (c) => {
@@ -204,9 +232,13 @@ export const adminRoutes = new Hono<AppEnv>()
     if (body.languages) set.languages = body.languages
     if (body.name) set.name = body.name
     if (body.betaTester !== undefined) set.betaTester = body.betaTester
+    const [before] = await d.select().from(schema.users).where(eq(schema.users.id, id))
+    if (!before) throw new HttpError(404, 'No such user')
     const res = await d.update(schema.users).set(set).where(eq(schema.users.id, id)).returning()
-    if (!res.length) throw new HttpError(404, 'No such user')
-    return c.json(res[0])
+    // Ticking the beta tester box sends the invitation once, when it goes from off to on.
+    const invited = body.betaTester === true && !before.betaTester
+    if (invited) await inviteTester(c, before.email, before.name)
+    return c.json({ ...res[0], invited })
   })
 
   // --- Manuscript copies (mirror.ts) -------------------------------------------
@@ -251,6 +283,13 @@ export const adminRoutes = new Hono<AppEnv>()
       z.object({ emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(500) }),
     )
     const unique = [...new Set(emails)]
+    // Only people who were not testers already get an invitation.
+    const { results: already } = await c.env.DB.prepare(
+      `SELECT email FROM users WHERE beta_tester = 1 AND email IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(JSON.stringify(unique))
+      .all<{ email: string }>()
+    const had = new Set(already.map((r) => r.email))
     await c.env.DB.batch(
       unique.flatMap((email) => [
         c.env.DB.prepare(
@@ -261,7 +300,16 @@ export const adminRoutes = new Hono<AppEnv>()
         ).bind(email),
       ]),
     )
-    return c.json({ added: unique.length })
+    const fresh = unique.filter((e) => !had.has(e))
+    if (fresh.length) {
+      const { results: rows } = await c.env.DB.prepare(
+        `SELECT email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,
+      )
+        .bind(JSON.stringify(fresh))
+        .all<{ email: string; name: string }>()
+      for (const r of rows) await inviteTester(c, r.email, r.name)
+    }
+    return c.json({ added: unique.length, invited: fresh.length })
   })
 
   .delete('/testers/:id', async (c) => {

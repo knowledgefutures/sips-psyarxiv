@@ -107,6 +107,7 @@ export type SystemEmail =
   | 'sys-moderators-new-submission'
   | 'sys-moderators-new-withdrawal'
   | 'sys-moderator-added'
+  | 'sys-beta-tester-added'
 
 /**
  * A system email's subject and body, filled. An admin's edit wins; a retired or missing template

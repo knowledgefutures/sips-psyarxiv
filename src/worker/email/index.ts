@@ -6,7 +6,8 @@
  *  - `cloudflare` (production) — the Workers `send_email` binding. No API key; `EMAIL_FROM`
  *    must sit on the onboarded `notify.knowledgefutures.org` or the send is rejected.
  *  - `log` — writes to the email log and console and sends nothing. Local dev uses it, so
- *    nothing can mail a real author by accident.
+ *    nothing can mail a real author by accident. The templates in `EMAIL_SEND_TEMPLATES`
+ *    (invitations an admin sends) still go out for real, except on localhost.
  *
  * Every send is logged, success or not, and a failure is logged rather than thrown: an
  * editor's decision must not be lost because mail had a bad minute.
@@ -73,8 +74,25 @@ class CloudflareTransport implements EmailTransport {
   }
 }
 
-function emailTransport(env: WorkerEnv): EmailTransport {
-  return env.EMAIL_TRANSPORT === 'cloudflare' ? new CloudflareTransport(env) : new LogTransport()
+/**
+ * `EMAIL_SEND_TEMPLATES` lists templates that go out for real even while `EMAIL_TRANSPORT` is
+ * `log`: invitations to people an admin adds by hand. Everything else (notices to co-authors
+ * that reviewers type in, decisions) stays logged. Never on localhost.
+ */
+export function sendsForReal(
+  env: Pick<WorkerEnv, 'EMAIL_TRANSPORT' | 'EMAIL_SEND_TEMPLATES' | 'APP_URL'>,
+  templateName: string | undefined,
+): boolean {
+  if (env.EMAIL_TRANSPORT === 'cloudflare') return true
+  if (!templateName || /localhost|127\.0\.0\.1/.test(env.APP_URL)) return false
+  return (env.EMAIL_SEND_TEMPLATES ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .includes(templateName)
+}
+
+function emailTransport(env: WorkerEnv, templateName: string | undefined): EmailTransport {
+  return sendsForReal(env, templateName) ? new CloudflareTransport(env) : new LogTransport()
 }
 
 /**
@@ -92,7 +110,7 @@ export async function sendEmail(d: Db, env: WorkerEnv, msg: EmailMessage): Promi
   const from = env.EMAIL_FROM || 'PsyArXiv <psyarxiv@notify.knowledgefutures.org>'
   const result = isUndeliverable(msg.to)
     ? ({ status: 'skipped', error: 'Reserved domain: recorded, not sent' } satisfies SendResult)
-    : await emailTransport(env).send(msg, from, env.EMAIL_REPLY_TO || undefined)
+    : await emailTransport(env, msg.templateName).send(msg, from, env.EMAIL_REPLY_TO || undefined)
 
   try {
     await d.insert(schema.emailLog).values({

@@ -58,8 +58,13 @@ function Testers() {
 
   const add = async () => {
     try {
-      const r = await apiPost<{ added: number }>('/api/admin/testers', { emails })
-      setMsg({ tone: 'success', text: `${r.added} tester${r.added === 1 ? '' : 's'} added.` })
+      const r = await apiPost<{ added: number; invited: number }>('/api/admin/testers', { emails })
+      setMsg({
+        tone: 'success',
+        text: `${r.added} tester${r.added === 1 ? '' : 's'} added${
+          r.invited ? `; ${r.invited} invitation email${r.invited === 1 ? '' : 's'} sent` : ''
+        }.`,
+      })
       setText('')
       refresh()
     } catch (e) {

@@ -58,6 +58,9 @@
     // `cloudflare` uses the binding; `log` writes to the email log and sends nothing. The
     // prototype logs: reviewers will type real colleagues' addresses as co-authors.
     "EMAIL_TRANSPORT": "log",
+    // Except these: invitations to people an admin adds under Admin → People (moderators,
+    // admins, beta testers). Comma-separated template names; never sent from localhost.
+    "EMAIL_SEND_TEMPLATES": "sys-moderator-added,sys-beta-tester-added",
     "EMAIL_FROM": "PsyArXiv <psyarxiv@notify.knowledgefutures.org>",
     "EMAIL_REPLY_TO": "",
 

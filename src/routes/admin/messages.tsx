@@ -136,9 +136,11 @@ function Editor({
           <p className="hint">
             Placeholders: <code>{'{{title}}'}</code> the preprint&apos;s title,{' '}
             <code>{'{{submitterName}}'}</code> the submitting author,{' '}
-            <code>{'{{recipientName}}'}</code> the person receiving it, <code>{'{{version}}'}</code>{' '}
-            the version number, <code>{'{{reason}}'}</code> the withdrawal reason. A link to the
-            relevant page is added below the message.
+            <code>{'{{recipientName}}'}</code> the person receiving it, <code>{'{{email}}'}</code>{' '}
+            their address (invitations), <code>{'{{version}}'}</code> the version number,{' '}
+            <code>{'{{reason}}'}</code> the withdrawal reason. A link to the relevant page is added
+            below the message. Invitations to people added by an admin are sent; the other messages
+            are recorded in the Email log until real email is switched on.
           </p>
         ) : (
           <p className="hint">

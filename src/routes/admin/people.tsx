@@ -137,6 +137,7 @@ function RowStatus({
       ) : state?.kind === 'saved' ? (
         <span className="inline-flex items-center gap-1 text-emerald-700">
           <Check className="h-3 w-3" aria-hidden="true" /> Saved
+          {state.text ? `, ${state.text}` : ''}
         </span>
       ) : state?.kind === 'error' ? (
         <span className="text-accent-700">Not saved: {state.text}</span>
@@ -189,11 +190,14 @@ export default function People() {
     clearTimeout(timers.current[id])
     setRow(id, { kind: 'saving' })
     try {
-      await api(`/api/admin/users/${id}`, { method: 'PATCH', body })
+      const res = await api<{ invited?: boolean }>(`/api/admin/users/${id}`, {
+        method: 'PATCH',
+        body,
+      })
       setMsg(null)
       refresh()
-      setRow(id, { kind: 'saved' })
-      timers.current[id] = setTimeout(() => setRow(id, null), 2500)
+      setRow(id, { kind: 'saved', ...(res.invited ? { text: 'invitation sent' } : {}) })
+      timers.current[id] = setTimeout(() => setRow(id, null), res.invited ? 5000 : 2500)
     } catch (e) {
       setRow(id, { kind: 'error', text: e instanceof Error ? e.message : String(e) })
     }
@@ -202,17 +206,23 @@ export default function People() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      const res = await apiPost<{ created?: boolean; updated?: boolean }>('/api/admin/users', {
-        email,
-        role: newRole,
-        betaTester: newBeta,
-        ...(name.trim() ? { name: name.trim() } : {}),
-      })
+      const res = await apiPost<{ created?: boolean; updated?: boolean; invited?: boolean }>(
+        '/api/admin/users',
+        {
+          email,
+          role: newRole,
+          betaTester: newBeta,
+          ...(name.trim() ? { name: name.trim() } : {}),
+        },
+      )
+      const emailed = res.invited || (res.created && newRole !== 'author')
       setMsg({
         ok: true,
-        text: res.created
-          ? `${email} will be ${ROLE_LABELS[newRole].toLowerCase()} the first time they sign in with this address.`
-          : `${email} is now ${ROLE_LABELS[newRole].toLowerCase()}.`,
+        text: `${
+          res.created
+            ? `${email} will be ${ROLE_LABELS[newRole].toLowerCase()} the first time they sign in with this address.`
+            : `${email} is now ${ROLE_LABELS[newRole].toLowerCase()}.`
+        }${emailed ? ' An invitation email has been sent to them (see Email log).' : ''}`,
       })
       setEmail('')
       setName('')
