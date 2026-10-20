@@ -103,7 +103,7 @@ function VersionItem({
         </div>
       ) : files && subs.length ? (
         <ol className="border-line mt-2 space-y-1.5 border-l-2 pl-3">
-          {subs.map((s) => (
+          {[...subs].reverse().map((s) => (
             <li key={s.label} className="flex items-baseline justify-between gap-2 text-xs">
               <span className="min-w-0">
                 <span className="text-ink font-medium">{s.label}</span>

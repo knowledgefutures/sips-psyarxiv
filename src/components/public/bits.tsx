@@ -126,10 +126,31 @@ export function WithdrawnBadge() {
 }
 
 /**
- * An ORCID iD link. A verified iD (the author signed in to OSF with it) is the solid green
- * mark with a tick; an iD typed into a profile but never verified is an outline. The
- * difference is in the label and title too, not colour alone.
+ * ORCID's iD icon, from its brand guidelines. A verified iD (the author signed in to OSF with
+ * it) is the solid green mark; an iD typed into a profile but never verified is an outline in
+ * the muted text colour, so the difference is in shape and label as well as colour.
  */
+export function OrcidIcon({ verified, className = '' }: { verified: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 256 256" aria-hidden="true" focusable="false" className={className}>
+      <circle
+        cx="128"
+        cy="128"
+        r={verified ? 128 : 118}
+        fill={verified ? 'var(--orcid)' : 'none'}
+        stroke={verified ? 'none' : 'currentColor'}
+        strokeWidth="20"
+      />
+      <g fill={verified ? '#fff' : 'currentColor'}>
+        <path d="M86.3 186.2H70.9V79.1h15.4v107.1z" />
+        <path d="M108.9 79.1h41.6c39.6 0 57 28.3 57 53.6 0 27.5-21.5 53.6-56.8 53.6h-41.8V79.1zm15.4 93.3h24.5c34.9 0 42.9-26.5 42.9-39.7 0-21.5-13.7-39.7-43.7-39.7h-23.7v79.4z" />
+        <path d="M88.7 56.8c0 5.5-4.5 10.1-10.1 10.1s-10.1-4.6-10.1-10.1 4.5-10.1 10.1-10.1 10.1 4.6 10.1 10.1z" />
+      </g>
+    </svg>
+  )
+}
+
+/** An ORCID iD link after an author's name: the icon alone, sized and set on the text. */
 export function OrcidLink({
   orcid,
   name,
@@ -149,30 +170,25 @@ export function OrcidLink({
       rel="noreferrer"
       title={verified ? `ORCID ${orcid} · verified` : `ORCID ${orcid} · not verified`}
       aria-label={label}
-      className={`ml-0.5 inline-flex h-3.5 items-center justify-center gap-px rounded-full px-[3px] align-[-1px] text-[8px] font-bold no-underline ${
-        verified ? 'bg-emerald-600 text-white' : 'border-muted text-muted border bg-transparent'
-      }`}
+      className="text-muted ml-1 inline-block align-[-0.125em] leading-none no-underline"
     >
-      iD{verified ? <span aria-hidden="true">✓</span> : null}
+      <OrcidIcon verified={verified} className="h-[0.95em] w-[0.95em]" />
     </a>
   )
 }
 
-/** "ORCID iD ✓ Verified" in full, for author pages and the preprint's author list. */
+/** "ORCID 0000-… · Verified" in full, for author pages and the preprint's author list. */
 export function OrcidBadge({ orcid, verified }: { orcid: string; verified: boolean }) {
   return (
     <a
       href={`https://orcid.org/${orcid}`}
       target="_blank"
       rel="noreferrer"
-      className={`badge no-underline ${
-        verified
-          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-          : 'border-line bg-surface text-ink-soft'
-      }`}
+      className="badge border-line bg-surface text-ink-soft hover:border-brand-300 no-underline"
     >
-      ORCID {orcid}
-      <span className="font-semibold">{verified ? '· ✓ Verified' : '· Not verified'}</span>
+      <OrcidIcon verified={verified} className="text-muted h-3.5 w-3.5" />
+      {orcid}
+      <span className="text-muted">{verified ? '· Verified' : '· Not verified'}</span>
     </a>
   )
 }

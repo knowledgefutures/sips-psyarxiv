@@ -24,6 +24,8 @@
   --surface: #ffffff;
   --header-bg: color-mix(in oklab, var(--brand) 42%, black);
   --header-fg: #ffffff;
+  /* ORCID's own green, for its iD icon (orcid.org brand guidelines); not a theme colour. */
+  --orcid: #a6ce39;
 
   /* Type */
   --font-body: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
