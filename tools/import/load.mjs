@@ -22,12 +22,24 @@ const files = readdirSync(DIR)
   .filter((f) => f.endsWith('.sql'))
   .sort()
 
+// Each file is one transaction and safe to run again, so a transient D1 error (a storage
+// timeout, "Not currently importing anything") is retried before the load gives up. A load that
+// still fails can be rerun from the start.
 for (const f of files) {
-  console.log(`→ ${f}`)
-  execFileSync(
-    'npx',
-    ['wrangler', 'd1', 'execute', 'sips-psyarxiv', target, '--yes', `--file=${join(DIR, f)}`],
-    { stdio: ['ignore', 'inherit', 'inherit'] },
-  )
+  for (let attempt = 1; ; attempt++) {
+    console.log(`→ ${f}${attempt > 1 ? ` (attempt ${attempt})` : ''}`)
+    try {
+      execFileSync(
+        'npx',
+        ['wrangler', 'd1', 'execute', 'sips-psyarxiv', target, '--yes', `--file=${join(DIR, f)}`],
+        { stdio: ['ignore', 'inherit', 'inherit'] },
+      )
+      break
+    } catch (err) {
+      if (attempt >= 3) throw err
+      console.log(`  ${f} failed; retrying in ${attempt * 30} s`)
+      execFileSync('sleep', [String(attempt * 30)])
+    }
+  }
 }
 console.log(`Applied ${files.length} files (${target.slice(2)}).`)
