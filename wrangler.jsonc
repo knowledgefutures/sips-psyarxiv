@@ -59,9 +59,10 @@
     // `cloudflare` uses the binding; `log` writes to the email log and sends nothing. The
     // prototype logs: reviewers will type real colleagues' addresses as co-authors.
     "EMAIL_TRANSPORT": "log",
-    // Except these: invitations to people an admin adds under Admin → People (moderators,
-    // admins, beta testers). Comma-separated template names; never sent from localhost.
-    "EMAIL_SEND_TEMPLATES": "sys-moderator-added,sys-beta-tester-added",
+    // Except these templates, sent for real while the rest are logged. Comma-separated; never
+    // from localhost. Empty: invitations (beta testers, moderators) are sent by KF Auth, not
+    // here (src/worker/invitations.ts).
+    "EMAIL_SEND_TEMPLATES": "",
     "EMAIL_FROM": "PsyArXiv <noreply@notify.psyarxiv.org>",
     "EMAIL_REPLY_TO": "",
 

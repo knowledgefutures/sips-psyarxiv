@@ -99,6 +99,13 @@
       "when": 1792504346821,
       "tag": "0013_beta_invitation",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1792515489907,
+      "tag": "0014_invitation_link",
+      "breakpoints": true
     }
   ]
 }

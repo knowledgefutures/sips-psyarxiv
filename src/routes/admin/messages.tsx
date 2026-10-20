@@ -139,8 +139,11 @@ function Editor({
             <code>{'{{recipientName}}'}</code> the person receiving it, <code>{'{{email}}'}</code>{' '}
             their address (invitations), <code>{'{{version}}'}</code> the version number,{' '}
             <code>{'{{reason}}'}</code> the withdrawal reason. A link to the relevant page is added
-            below the message. Invitations to people added by an admin are sent; the other messages
-            are recorded in the Email log until real email is switched on.
+            below the message. The two invitations (beta tester, moderator) are sent by KF Auth with
+            a one-click sign-in link: put <code>{'{{invitation_url}}'}</code> on a line of its own
+            where the link should go, or leave it out and KF adds an &ldquo;Accept invitation&rdquo;
+            button at the end. The other messages are recorded in the Email log until real email is
+            switched on.
           </p>
         ) : (
           <p className="hint">

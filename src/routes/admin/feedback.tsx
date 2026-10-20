@@ -59,15 +59,21 @@ function Testers() {
 
   const add = async () => {
     try {
-      const r = await apiPost<{ added: number; invited: number }>('/api/admin/testers', {
-        emails,
-        sendInvitations: invite,
-      })
+      const r = await apiPost<{
+        added: number
+        invited: number
+        failed: { email: string; error: string }[]
+      }>('/api/admin/testers', { emails, sendInvitations: invite })
+      const sent = r.invited
+        ? `; KF Auth emailed ${r.invited} invitation${r.invited === 1 ? '' : 's'}`
+        : ''
+      // A failure stops the batch when it would repeat (limits, not enabled): name the first.
+      const failed = r.failed.length
+        ? `. Not invited: ${r.failed.length}${invite && r.failed.length + r.invited < emails.length ? ' or more' : ''} (${r.failed[0]!.error}). Tick them on the People page to try again.`
+        : ''
       setMsg({
-        tone: 'success',
-        text: `${r.added} tester${r.added === 1 ? '' : 's'} added${
-          r.invited ? `; ${r.invited} invitation email${r.invited === 1 ? '' : 's'} sent` : ''
-        }.`,
+        tone: r.failed.length ? 'error' : 'success',
+        text: `${r.added} tester${r.added === 1 ? '' : 's'} added${sent}${failed || '.'}`,
       })
       setText('')
       refresh()
@@ -106,7 +112,10 @@ function Testers() {
         <label className="text-ink-soft mt-2 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
           Email each new tester an invitation{' '}
-          <span className="text-muted">(sent for real; people already testing are skipped)</span>
+          <span className="text-muted">
+            (a sign-in link sent by KF Auth, up to 100 at a time; people already testing are
+            skipped)
+          </span>
         </label>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <button

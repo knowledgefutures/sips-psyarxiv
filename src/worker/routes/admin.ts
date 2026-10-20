@@ -14,9 +14,14 @@ import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { HttpError, intParam, now, readBody } from '../http'
+import {
+  type InvitationResult,
+  type InvitationTemplate,
+  revokeInvitation,
+  sendInvitation,
+} from '../invitations'
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
-import { notifyOne, systemNotice } from '../notify'
 
 const Languages = z
   .array(
@@ -66,49 +71,23 @@ const SubjectPatch = z.object({
   active: z.boolean().optional(),
 })
 
-/** The email a new moderator gets (OSF sends the same on joining a provider's moderators). */
-async function welcomeModerator(c: AppContext, email: string, name: string) {
-  const d = db(c)
-  await notifyOne(
-    d,
-    c.env,
-    email,
-    await systemNotice(
-      d,
-      'sys-moderator-added',
-      { recipientName: name },
-      {
-        subject: 'You have been added as a PsyArXiv moderator',
-        body: `Dear ${name},\n\nYou have been added as a moderator of PsyArXiv. Sign in with this email address to see the moderation queue.`,
-      },
-      '/moderation',
-    ),
-  )
-}
+/** Invitations sent in one bulk add; KF Auth also limits a client to 300 a day. */
+const MAX_BULK_INVITATIONS = 100
 
-/**
- * The invitation a new beta tester gets. One of the emails sent for real while the rest are
- * logged (`EMAIL_SEND_TEMPLATES`). A name made from the address reads oddly in a greeting, so
- * that case is greeted by address.
- */
-async function inviteTester(c: AppContext, email: string, name: string) {
-  const d = db(c)
-  const recipientName = name && name !== email.split('@')[0] ? name : email
-  await notifyOne(
-    d,
-    c.env,
-    email,
-    await systemNotice(
-      d,
-      'sys-beta-tester-added',
-      { recipientName, email },
-      {
-        subject: 'You are invited to test the new PsyArXiv',
-        body: `Dear ${recipientName},\n\nYou have been invited to test the new PsyArXiv. Sign in at the address below with a Knowledge Futures account using this email address (${email}). Once signed in, use the Beta testing feedback control in the bottom-right corner of each page to send us notes.`,
-      },
-      '/login',
-    ),
-  )
+/** An invitation for a user row, sent by KF Auth (../invitations.ts). */
+const invite = (
+  c: AppContext,
+  template: InvitationTemplate,
+  u: { id: string; email: string; name: string },
+) => sendInvitation(c, db(c), { template, userId: u.id, email: u.email, name: u.name })
+
+/** How the invitations in one request went, for the admin who asked. */
+function inviteOutcome(results: InvitationResult[]): { invited: boolean; inviteError?: string } {
+  const failed = results.find((r) => !r.sent)
+  return {
+    invited: results.some((r) => r.sent),
+    ...(failed?.error ? { inviteError: failed.error } : {}),
+  }
 }
 
 /** Rewrite the FTS `subject` column for preprints tagged with any of these subjects. */
@@ -203,19 +182,15 @@ export const adminRoutes = new Hono<AppEnv>()
         })
         .where(eq(schema.users.id, existing.id))
       // Invitations go only when the admin asked for them (an email per toggle would make a
-      // demo of this page send real mail).
-      let invited = false
+      // demo of this page send real mail). KF Auth sends them; see ../invitations.ts.
+      const results: InvitationResult[] = []
       if (body.sendInvitation) {
-        if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator')) {
-          await welcomeModerator(c, existing.email, existing.name)
-          invited = true
-        }
-        if (body.betaTester && !existing.betaTester) {
-          await inviteTester(c, existing.email, existing.name)
-          invited = true
-        }
+        if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator'))
+          results.push(await invite(c, 'sys-moderator-added', existing))
+        if (body.betaTester && !existing.betaTester)
+          results.push(await invite(c, 'sys-beta-tester-added', existing))
       }
-      return c.json({ id: existing.id, updated: true, invited })
+      return c.json({ id: existing.id, updated: true, ...inviteOutcome(results) })
     }
     const [row] = await d
       .insert(schema.users)
@@ -226,13 +201,14 @@ export const adminRoutes = new Hono<AppEnv>()
         betaTester: body.betaTester ?? false,
       })
       .returning()
-    let invited = false
+    // One invitation is enough: a moderator who is also a beta tester gets the moderator one.
+    const results: InvitationResult[] = []
     if (body.sendInvitation) {
-      if (atLeast(body.role, 'moderator')) await welcomeModerator(c, row!.email, row!.name)
-      if (body.betaTester) await inviteTester(c, row!.email, row!.name)
-      invited = atLeast(body.role, 'moderator') || !!body.betaTester
+      if (atLeast(body.role, 'moderator'))
+        results.push(await invite(c, 'sys-moderator-added', row!))
+      else if (body.betaTester) results.push(await invite(c, 'sys-beta-tester-added', row!))
     }
-    return c.json({ id: row!.id, created: true, invited }, 201)
+    return c.json({ id: row!.id, created: true, ...inviteOutcome(results) }, 201)
   })
 
   .patch('/users/:id', async (c) => {
@@ -252,10 +228,14 @@ export const adminRoutes = new Hono<AppEnv>()
     const [before] = await d.select().from(schema.users).where(eq(schema.users.id, id))
     if (!before) throw new HttpError(404, 'No such user')
     const res = await d.update(schema.users).set(set).where(eq(schema.users.id, id)).returning()
-    // The invitation goes only when the admin chose to send it as they ticked the box.
-    const invited = body.betaTester === true && !before.betaTester && !!body.sendInvitation
-    if (invited) await inviteTester(c, before.email, before.name)
-    return c.json({ ...res[0], invited })
+    // The invitation goes only when the admin chose to send it as they ticked the box; unticking
+    // withdraws a link still pending.
+    const results: InvitationResult[] = []
+    if (body.betaTester === true && !before.betaTester && body.sendInvitation)
+      results.push(await invite(c, 'sys-beta-tester-added', before))
+    if (body.betaTester === false && before.betaTester)
+      await revokeInvitation(c, d, before.id, 'sys-beta-tester-added')
+    return c.json({ ...res[0], ...inviteOutcome(results) })
   })
 
   // --- Manuscript copies (mirror.ts) -------------------------------------------
@@ -299,6 +279,7 @@ export const adminRoutes = new Hono<AppEnv>()
       c,
       z.object({
         emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(500),
+        // Invitations in one request are capped (see below); KF also limits a client per day.
         /** Email each new tester an invitation. Off unless asked. */
         sendInvitations: z.boolean().optional(),
       }),
@@ -322,15 +303,33 @@ export const adminRoutes = new Hono<AppEnv>()
       ]),
     )
     const fresh = sendInvitations ? unique.filter((e) => !had.has(e)) : []
+    if (sendInvitations && fresh.length > MAX_BULK_INVITATIONS) {
+      throw new HttpError(
+        422,
+        `Invitations are sent at most ${MAX_BULK_INVITATIONS} at a time. Add the rest in another batch.`,
+      )
+    }
+    const failed: { email: string; error: string }[] = []
+    let invited = 0
     if (fresh.length) {
       const { results: rows } = await c.env.DB.prepare(
-        `SELECT email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,
+        `SELECT id, email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,
       )
         .bind(JSON.stringify(fresh))
-        .all<{ email: string; name: string }>()
-      for (const r of rows) await inviteTester(c, r.email, r.name)
+        .all<{ id: string; email: string; name: string }>()
+      for (const r of rows) {
+        const result = await invite(c, 'sys-beta-tester-added', r)
+        if (result.sent) invited++
+        else failed.push({ email: r.email, error: result.error ?? 'not sent' })
+        // KF's limits answer every later request the same way; stop rather than repeat it.
+        if (
+          !result.sent &&
+          /too many|not enabled|credentials|does not offer/.test(result.error ?? '')
+        )
+          break
+      }
     }
-    return c.json({ added: unique.length, invited: fresh.length })
+    return c.json({ added: unique.length, invited, failed })
   })
 
   .delete('/testers/:id', async (c) => {

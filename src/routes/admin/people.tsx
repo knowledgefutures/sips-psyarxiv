@@ -196,7 +196,9 @@ function BetaToggle({
           <p className="text-ink">
             Make <strong>{user.name}</strong> a beta tester?
           </p>
-          <p className="text-muted mt-1 text-xs">The invitation is a real email to {user.email}.</p>
+          <p className="text-muted mt-1 text-xs">
+            KF Auth emails {user.email} a one-click sign-in link (a real email).
+          </p>
           <div className="mt-3 flex flex-col gap-1.5">
             <button
               type="button"
@@ -227,7 +229,7 @@ function BetaToggle({
 function RowStatus({
   state,
 }: {
-  state: { kind: 'saving' | 'saved' | 'error'; text?: string } | undefined
+  state: { kind: 'saving' | 'saved' | 'partial' | 'error'; text?: string } | undefined
 }) {
   return (
     <span role="status" aria-live="polite" className="text-xs">
@@ -238,6 +240,8 @@ function RowStatus({
           <Check className="h-3 w-3" aria-hidden="true" /> Saved
           {state.text ? `, ${state.text}` : ''}
         </span>
+      ) : state?.kind === 'partial' ? (
+        <span className="text-amber-800">Saved; {state.text}</span>
       ) : state?.kind === 'error' ? (
         <span className="text-accent-700">Not saved: {state.text}</span>
       ) : null}
@@ -272,10 +276,13 @@ export default function People() {
   // Each row says what happened to its last change: Saving…, then Saved (for a few seconds), or
   // the error, so a toggle in the table always gets an answer where it was made.
   const [rowState, setRowState] = useState<
-    Record<string, { kind: 'saving' | 'saved' | 'error'; text?: string }>
+    Record<string, { kind: 'saving' | 'saved' | 'partial' | 'error'; text?: string }>
   >({})
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  const setRow = (id: string, s: { kind: 'saving' | 'saved' | 'error'; text?: string } | null) =>
+  const setRow = (
+    id: string,
+    s: { kind: 'saving' | 'saved' | 'partial' | 'error'; text?: string } | null,
+  ) =>
     setRowState((prev) => {
       const next = { ...prev }
       if (s) next[id] = s
@@ -292,12 +299,17 @@ export default function People() {
     clearTimeout(timers.current[id])
     setRow(id, { kind: 'saving' })
     try {
-      const res = await api<{ invited?: boolean }>(`/api/admin/users/${id}`, {
+      const res = await api<{ invited?: boolean; inviteError?: string }>(`/api/admin/users/${id}`, {
         method: 'PATCH',
         body,
       })
       setMsg(null)
       refresh()
+      if (res.inviteError) {
+        // Saved, but KF Auth did not send the invitation: say why and leave it showing.
+        setRow(id, { kind: 'partial', text: `invitation not sent: ${res.inviteError}` })
+        return
+      }
       setRow(id, { kind: 'saved', ...(res.invited ? { text: 'invitation sent' } : {}) })
       timers.current[id] = setTimeout(() => setRow(id, null), res.invited ? 5000 : 2500)
     } catch (e) {
@@ -308,24 +320,31 @@ export default function People() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      const res = await apiPost<{ created?: boolean; updated?: boolean; invited?: boolean }>(
-        '/api/admin/users',
-        {
-          email,
-          role: newRole,
-          betaTester: newBeta,
-          sendInvitation: newInvite,
-          ...(name.trim() ? { name: name.trim() } : {}),
-        },
-      )
-      const emailed = !!res.invited
+      const res = await apiPost<{
+        created?: boolean
+        updated?: boolean
+        invited?: boolean
+        inviteError?: string
+      }>('/api/admin/users', {
+        email,
+        role: newRole,
+        betaTester: newBeta,
+        sendInvitation: newInvite,
+        ...(name.trim() ? { name: name.trim() } : {}),
+      })
       setMsg({
-        ok: true,
+        ok: !res.inviteError,
         text: `${
           res.created
             ? `${email} will be ${ROLE_LABELS[newRole].toLowerCase()} the first time they sign in with this address.`
             : `${email} is now ${ROLE_LABELS[newRole].toLowerCase()}.`
-        }${emailed ? ' An invitation email has been sent to them (see Email log).' : ''}`,
+        }${
+          res.inviteError
+            ? ` The invitation was not sent: ${res.inviteError}.`
+            : res.invited
+              ? ' KF Auth has emailed them an invitation with a sign-in link.'
+              : ''
+        }`,
       })
       setEmail('')
       setName('')
@@ -410,7 +429,8 @@ export default function People() {
           />
           Email them an invitation{' '}
           <span className="text-muted">
-            (the moderator welcome or the beta tester invitation; sent for real)
+            (the moderator welcome or the beta tester invitation, with a sign-in link; a real email
+            sent by KF Auth)
           </span>
         </label>
         <p className="hint mt-2">

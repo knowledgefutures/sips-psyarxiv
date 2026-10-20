@@ -442,7 +442,8 @@ export const withdrawalRequests = sqliteTable(
  * `data.checklist` records what the moderator verified, so a re-check can start from the one
  * thing that was wrong (M5).
  */
-export const EVENT_ENTITIES = ['submission', 'preprint', 'withdrawal'] as const
+/** `user`: things done to an account, such as an invitation sent through KF Auth. */
+export const EVENT_ENTITIES = ['submission', 'preprint', 'withdrawal', 'user'] as const
 export type EventEntity = (typeof EVENT_ENTITIES)[number]
 
 export const events = sqliteTable(

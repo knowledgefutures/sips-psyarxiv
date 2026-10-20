@@ -112,6 +112,20 @@ export async function sendEmail(d: Db, env: WorkerEnv, msg: EmailMessage): Promi
     ? ({ status: 'skipped', error: 'Reserved domain: recorded, not sent' } satisfies SendResult)
     : await emailTransport(env, msg.templateName).send(msg, from, env.EMAIL_REPLY_TO || undefined)
 
+  await recordEmail(d, from, msg, result)
+  return result
+}
+
+/**
+ * One row in the email log. sendEmail writes it for mail this Worker sends; invitations, which
+ * KF Auth sends (../invitations.ts), write it themselves so the log shows every message.
+ */
+export async function recordEmail(
+  d: Db,
+  from: string,
+  msg: EmailMessage,
+  result: SendResult,
+): Promise<void> {
   try {
     await d.insert(schema.emailLog).values({
       toAddress: msg.to,
@@ -128,8 +142,6 @@ export async function sendEmail(d: Db, env: WorkerEnv, msg: EmailMessage): Promi
   } catch (err) {
     console.error('[email] failed to write email_log', err)
   }
-
-  return result
 }
 
 /** `{{name}}` interpolation. Values are HTML-escaped; unknown placeholders render empty. */
