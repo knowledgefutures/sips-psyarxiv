@@ -2,8 +2,8 @@
  * Notifications to every author of a submission (crum S15) — not just the submitter, which is
  * what OSF does today. One message per address, each logged in `email_log`.
  *
- * The moderator's message (a canned one, possibly edited) is the body; this wraps it with the
- * title, a link and a footer.
+ * The moderator's message (a canned one, possibly edited) is the body; this adds the link to
+ * the relevant page below it. No footer: the message's own sign-off closes it.
  */
 import { eq, ne } from 'drizzle-orm'
 
@@ -30,7 +30,7 @@ function render(env: WorkerEnv, n: Notice): string {
     .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
     .join('\n')
   const link = n.link ? `<p><a href="${env.APP_URL}${n.link}">${env.APP_URL}${n.link}</a></p>` : ''
-  return `${paras}\n${link}\n<p style="color:#666;font-size:12px">PsyArXiv · the preprint server for the psychological sciences</p>`
+  return `${paras}\n${link}`
 }
 
 /** Distinct addresses: the submitter's account email plus every author with an email. */
