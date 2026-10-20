@@ -4,7 +4,7 @@
  * Two transports, chosen by `EMAIL_TRANSPORT`:
  *
  *  - `cloudflare` (production) — the Workers `send_email` binding. No API key; `EMAIL_FROM`
- *    must sit on the onboarded `notify.knowledgefutures.org` or the send is rejected.
+ *    must sit on the onboarded `notify.psyarxiv.org` or the send is rejected.
  *  - `log` — writes to the email log and console and sends nothing. Local dev uses it, so
  *    nothing can mail a real author by accident. The templates in `EMAIL_SEND_TEMPLATES`
  *    (invitations an admin sends) still go out for real, except on localhost.
@@ -107,7 +107,7 @@ export function isUndeliverable(address: string): boolean {
 }
 
 export async function sendEmail(d: Db, env: WorkerEnv, msg: EmailMessage): Promise<SendResult> {
-  const from = env.EMAIL_FROM || 'PsyArXiv <psyarxiv@notify.knowledgefutures.org>'
+  const from = env.EMAIL_FROM || 'PsyArXiv <noreply@notify.psyarxiv.org>'
   const result = isUndeliverable(msg.to)
     ? ({ status: 'skipped', error: 'Reserved domain: recorded, not sent' } satisfies SendResult)
     : await emailTransport(env, msg.templateName).send(msg, from, env.EMAIL_REPLY_TO || undefined)

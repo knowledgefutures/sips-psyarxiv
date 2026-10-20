@@ -35,7 +35,8 @@
     },
   ],
 
-  // Transactional email. EMAIL_FROM must sit on the onboarded notify.knowledgefutures.org.
+  // Transactional email. EMAIL_FROM must sit on notify.psyarxiv.org, onboarded for Cloudflare
+  // Email Sending on 2026-10-20 (`wrangler email sending settings notify.psyarxiv.org`).
   "send_email": [{ "name": "EMAIL", "remote": true }],
 
   "vars": {
@@ -61,7 +62,7 @@
     // Except these: invitations to people an admin adds under Admin → People (moderators,
     // admins, beta testers). Comma-separated template names; never sent from localhost.
     "EMAIL_SEND_TEMPLATES": "sys-moderator-added,sys-beta-tester-added",
-    "EMAIL_FROM": "PsyArXiv <psyarxiv@notify.knowledgefutures.org>",
+    "EMAIL_FROM": "PsyArXiv <noreply@notify.psyarxiv.org>",
     "EMAIL_REPLY_TO": "",
 
     // Comma-separated addresses promoted to admin on sign-in (only ever upward). Everyone else
