@@ -57,6 +57,7 @@ function WithdrawalScreen() {
   const [action, setAction] = useState<'approve' | 'decline' | null>(null)
   const [draft, setDraft] = useState<WithdrawDraft>(EMPTY_WITHDRAW)
   const [reply, setReply] = useState('')
+  const [replyErr, setReplyErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -111,10 +112,13 @@ function WithdrawalScreen() {
   const sendReply = async () => {
     if (!reply.trim()) return
     setBusy(true)
+    setReplyErr(null)
     try {
       await apiPost(`/api/moderation/withdrawals/${id}/reply`, { message: reply.trim() })
       setReply('')
       void refetch()
+    } catch (e) {
+      setReplyErr(e)
     } finally {
       setBusy(false)
     }
@@ -216,6 +220,11 @@ function WithdrawalScreen() {
               >
                 Send message
               </button>
+              {replyErr ? (
+                <div className="mt-2">
+                  <ErrorNote error={replyErr} />
+                </div>
+              ) : null}
             </div>
           </Panel>
         </div>

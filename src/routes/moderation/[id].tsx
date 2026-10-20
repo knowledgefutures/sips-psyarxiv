@@ -258,6 +258,7 @@ function Metadata({ r }: { r: Review }) {
 function Discussion({ id, onPosted }: { id: string; onPosted: () => void }) {
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<unknown>(null)
   return (
     <form
       className="space-y-2"
@@ -265,10 +266,13 @@ function Discussion({ id, onPosted }: { id: string; onPosted: () => void }) {
         e.preventDefault()
         if (!body.trim()) return
         setBusy(true)
+        setErr(null)
         try {
           await apiPost(`/api/moderation/submissions/${id}/comments`, { body: body.trim() })
           setBody('')
           onPosted()
+        } catch (e) {
+          setErr(e)
         } finally {
           setBusy(false)
         }
@@ -287,18 +291,20 @@ function Discussion({ id, onPosted }: { id: string; onPosted: () => void }) {
       <button className="btn btn-secondary btn-sm" disabled={busy || !body.trim()}>
         <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" /> Post note
       </button>
+      {err ? <ErrorNote error={err} /> : null}
     </form>
   )
 }
 
 function Crossref({ id }: { id: string }) {
   const [open, setOpen] = useState(false)
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading } = useQuery({
     queryKey: ['crossref', id],
     queryFn: async () => {
       const res = await fetch(`/api/moderation/submissions/${id}/crossref`, {
         credentials: 'include',
       })
+      if (!res.ok) throw new Error(`The deposit could not be built (HTTP ${res.status}).`)
       return res.text()
     },
     enabled: open,
@@ -315,6 +321,10 @@ function Crossref({ id }: { id: string }) {
       {isLoading ? (
         <div className="mt-2">
           <Loading label="Loading the deposit" variant="block" />
+        </div>
+      ) : error ? (
+        <div className="mt-2">
+          <ErrorNote error={error} />
         </div>
       ) : data ? (
         <pre className="bg-brand-900 text-brand-50 mt-2 max-h-96 overflow-auto rounded-md p-3 text-[11px] leading-relaxed">

@@ -138,18 +138,11 @@ async function decide(
     )
   }
   const to = ACTIONS[action].to!
-  let published: Awaited<ReturnType<typeof publishSubmission>> | null = null
-  if (action === 'accept') published = await publishSubmission(c.env, id)
-
-  // A new preprint has no address until it is published, so the SPA leaves a placeholder in
-  // the message for us to fill.
-  const link = published
-    ? `${c.env.APP_URL}/preprint/${published.preprintId}`
-    : `${c.env.APP_URL}/my/${id}`
-  message = message.replace(/\{\{\s*url\s*\}\}|\[link to the preprint\]/g, link)
 
   const stamp = now()
-  // The state guard in the WHERE makes a race between two moderators lose cleanly.
+  // Take the submission before anything else: the state guard in the WHERE makes a race lose
+  // cleanly — two moderators, or a moderator and an author cancelling — before anything is
+  // published.
   const res = await c.env.DB.prepare(
     `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = NULL,
        claimed_at = NULL, updated_at = ? WHERE id = ? AND state = ?`,
@@ -158,6 +151,29 @@ async function decide(
     .run()
   if (!res.meta.changes)
     throw new HttpError(409, 'Another moderator has already decided this submission')
+
+  let published: Awaited<ReturnType<typeof publishSubmission>> | null = null
+  if (action === 'accept') {
+    try {
+      published = await publishSubmission(c.env, id)
+    } catch (err) {
+      // Put the submission back as it was, so the accept can be tried again.
+      await c.env.DB.prepare(
+        `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, updated_at = ?
+         WHERE id = ? AND state = ?`,
+      )
+        .bind(sub.state, sub.decided_at, sub.decided_by, now(), id, to)
+        .run()
+      throw err
+    }
+  }
+
+  // A new preprint has no address until it is published, so the SPA leaves a placeholder in
+  // the message for us to fill.
+  const link = published
+    ? `${c.env.APP_URL}/preprint/${published.preprintId}`
+    : `${c.env.APP_URL}/my/${id}`
+  message = message.replace(/\{\{\s*url\s*\}\}|\[link to the preprint\]/g, link)
 
   const d = db(c)
   await logEvent(d, {
@@ -876,15 +892,29 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (body.action === 'approve' && !body.publicReason) {
       throw new HttpError(422, 'Enter the public reason shown on the tombstone')
     }
-    if (body.action === 'approve') await withdrawPreprint(c, w.preprint_id, body.publicReason!)
     const to = body.action === 'approve' ? 'approved' : 'declined'
+    // Take the request first; the state guard makes a second moderator's decision lose cleanly.
     // The requester's reason stays on the row, whatever the outcome (W3).
-    await c.env.DB.prepare(
+    const res = await c.env.DB.prepare(
       `UPDATE withdrawal_requests SET state = ?, decided_by = ?, decided_at = ?, updated_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND state = 'pending'`,
     )
       .bind(to, user.id, now(), now(), id)
       .run()
+    if (!res.meta.changes) throw new HttpError(409, 'This request has already been decided')
+    if (body.action === 'approve') {
+      try {
+        await withdrawPreprint(c, w.preprint_id, body.publicReason!)
+      } catch (err) {
+        await c.env.DB.prepare(
+          `UPDATE withdrawal_requests SET state = 'pending', decided_by = NULL, decided_at = NULL,
+             updated_at = ? WHERE id = ? AND state = ?`,
+        )
+          .bind(now(), id, to)
+          .run()
+        throw err
+      }
+    }
     const d = db(c)
     await logEvent(d, {
       entityType: 'withdrawal',
@@ -1057,10 +1087,10 @@ export const moderationRoutes = new Hono<AppEnv>()
     await bumpTemplate(c, body.templateId)
     // Close any pending author request for it: the preprint is withdrawn either way.
     await c.env.DB.prepare(
-      `UPDATE withdrawal_requests SET state = 'approved', decided_by = ?, decided_at = ?
-       WHERE preprint_id = ? AND state = 'pending'`,
+      `UPDATE withdrawal_requests SET state = 'approved', decided_by = ?, decided_at = ?,
+         updated_at = ? WHERE preprint_id = ? AND state = 'pending'`,
     )
-      .bind(user.id, now(), id)
+      .bind(user.id, now(), now(), id)
       .run()
     let notified = 0
     if (body.message) {

@@ -2,25 +2,14 @@
  * Step 4: subjects from PsyArXiv's own taxonomy (crum S7), shown as the tree it is (Q5).
  * Search narrows the tree to matches and their ancestors. Choosing saves immediately.
  */
-import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { Loading } from '~/components/ui'
-import { apiGet } from '~/lib/api-client'
+import { useSubjects, type SubjectNode as Node } from '~/lib/catalog'
 import { MAX_SUBJECTS, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro } from './fields'
-
-interface Node {
-  id: string
-  name: string
-  parentId: string | null
-  depth: number
-  position: number
-  active: boolean
-  count: number
-}
 
 export function SubjectsStep({
   sub,
@@ -33,17 +22,14 @@ export function SubjectsStep({
   save: (ids: string[]) => void
   error: string | null
 }) {
-  const { data } = useQuery<{ subjects: Node[] }>({
-    queryKey: ['subjects'],
-    queryFn: () => apiGet('/api/v1/subjects'),
-    staleTime: 10 * 60_000,
-  })
+  // Shared with the catalog pages: one ['subjects'] cache entry, one shape.
+  const { data } = useSubjects()
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
   const chosen = useMemo(() => new Set(sub.subjects.map((s) => s.id)), [sub.subjects])
 
   const { children, roots, byId } = useMemo(() => {
-    const nodes = (data?.subjects ?? []).filter((n) => n.active)
+    const nodes = (data ?? []).filter((n) => n.active)
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const children = new Map<string | null, Node[]>()
     for (const n of nodes) {
