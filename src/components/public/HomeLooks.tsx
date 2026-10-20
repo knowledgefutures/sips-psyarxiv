@@ -140,7 +140,9 @@ function ClassicHome() {
         <div className="page relative py-14 sm:py-20">
           <div className="max-w-3xl">
             <h1 className="text-4xl leading-[1.1] text-white sm:text-5xl">
-              Psychology research, openly shared.
+              Psychology research,
+              <br />
+              openly shared.
             </h1>
             <p className="text-brand-100 mt-4 max-w-2xl text-lg">
               PsyArXiv is a free preprint service for the psychological sciences, operated by the
@@ -287,7 +289,9 @@ function EditorialHome() {
       <section className="border-line border-b">
         <div className="page max-w-4xl py-14 text-center sm:py-20">
           <h1 className="mx-auto max-w-3xl text-5xl leading-[1.05] sm:text-7xl">
-            Psychology research, openly shared.
+            Psychology research,
+            <br />
+            openly shared.
           </h1>
           <p className="text-ink-soft mx-auto mt-6 max-w-2xl font-serif text-xl italic">
             A free service of the Society for the Improvement of Psychological Science. All
