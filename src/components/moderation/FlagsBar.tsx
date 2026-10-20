@@ -46,8 +46,10 @@ export function FlagsBar({ r, onChange }: { r: Review; onChange: () => void }) {
     onChange()
   }
 
+  // `contents`: the flags and the button sit in the moderation toolbar's own row, and the form
+  // (basis-full) opens on a line of its own below it.
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="contents">
       {r.flags.map((f) => {
         const who = f.kind === 'language' && f.value ? readers(f.value) : []
         return (
@@ -77,7 +79,7 @@ export function FlagsBar({ r, onChange }: { r: Review; onChange: () => void }) {
         )
       })}
       {adding ? (
-        <div className="border-line bg-paper flex w-full flex-wrap items-end gap-2 rounded-md border p-3">
+        <div className="border-line bg-paper flex basis-full flex-wrap items-end gap-2 rounded-md border p-3">
           <div>
             <label htmlFor="flag-kind" className="label text-xs">
               Flag

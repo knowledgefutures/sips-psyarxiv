@@ -16,7 +16,7 @@ import {
   Lock,
   MessageSquare,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
@@ -347,6 +347,27 @@ function ReviewScreen() {
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [showKeys, setShowKeys] = useState(false)
+  const keysRef = useRef<HTMLSpanElement>(null)
+  // The keys popover closes on a click anywhere outside it, or on Escape.
+  useEffect(() => {
+    if (!showKeys) return
+    const onDown = (e: MouseEvent) => {
+      if (!keysRef.current?.contains(e.target as Node)) setShowKeys(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowKeys(false)
+    }
+    // A click in the manuscript frame never reaches this document; the window losing focus does.
+    const onBlur = () => setShowKeys(false)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [showKeys])
 
   // Soft lock (M10): say we have it open, let go on leaving.
   useEffect(() => {
@@ -499,7 +520,7 @@ function ReviewScreen() {
       <div
         className={`mb-3 flex-wrap items-center justify-between gap-3 ${fromOsf ? 'hidden' : 'flex'}`}
       >
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
           <Link
             to="/moderation"
             className="text-ink-soft hover:text-ink inline-flex items-center gap-1"
@@ -531,7 +552,7 @@ function ReviewScreen() {
               Skip <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </span>
-          <span className="relative">
+          <span className="relative" ref={keysRef}>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -566,6 +587,7 @@ function ReviewScreen() {
               </div>
             ) : null}
           </span>
+          <FlagsBar r={r} onChange={() => void refetch()} />
         </div>
         {r.claim && !r.claim.mine ? (
           <Notice tone="warning" className="py-1.5">
@@ -576,12 +598,6 @@ function ReviewScreen() {
           </Notice>
         ) : null}
       </div>
-
-      {fromOsf ? null : (
-        <div className="mb-3">
-          <FlagsBar r={r} onChange={() => void refetch()} />
-        </div>
-      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
         <div className="lg:sticky lg:top-16 lg:h-[calc(100vh-5rem)]">
