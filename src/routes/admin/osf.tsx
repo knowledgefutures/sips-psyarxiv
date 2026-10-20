@@ -282,7 +282,7 @@ function OsfBody({ data }: { data: OsfImport }) {
           value={n(s.messageTemplatesFromHistory)}
           hint={
             <Link className="link" to="/admin/messages">
-              Now the message set, ordered by use
+              Now the message templates, ordered by use
             </Link>
           }
         />

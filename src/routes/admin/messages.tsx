@@ -1,5 +1,5 @@
 /**
- * The moderators' message set (crum M13): the canned messages offered with each decision,
+ * The moderators' message templates (crum M13): the canned messages offered with each decision,
  * replacing the external document they copy and paste from today. Ordered by how often each
  * is used; editable, reorderable, and retire-able without losing its history.
  */
@@ -267,7 +267,7 @@ export default function Messages() {
 
   return (
     <AdminFrame
-      title="Message set"
+      title="Message templates"
       subtitle="The messages moderators choose from with each decision, and the emails the site sends automatically."
     >
       <Notice tone="info" className="mb-6" title="From PsyArXiv’s OSF history">
@@ -278,7 +278,7 @@ export default function Messages() {
         messages are retired where the OSF history provides equivalents.
       </Notice>
       {isLoading ? (
-        <Loading label="Loading the message set" rows={5} />
+        <Loading label="Loading the message templates" rows={5} />
       ) : error || !data ? (
         <ErrorNote error={error ?? 'No data'} />
       ) : (

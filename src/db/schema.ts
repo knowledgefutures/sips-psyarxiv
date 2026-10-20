@@ -484,7 +484,7 @@ export const TEMPLATE_KINDS = [
 export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
 
 /**
- * The moderators' message set (M13), editable by admins. `body` is plain text with
+ * The moderators' message templates (M13), editable by admins. `body` is plain text with
  * `{{title}}`, `{{authorName}}`, `{{url}}` placeholders; moderators may edit before sending.
  */
 export const messageTemplates = sqliteTable('message_templates', {

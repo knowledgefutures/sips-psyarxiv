@@ -1,5 +1,5 @@
 /**
- * Admin: people and roles, the moderators' message set, the subject taxonomy (crum S7), the
+ * Admin: people and roles, the moderators' message templates, the subject taxonomy (crum S7), the
  * email log, the bulk dumps, and the moderation numbers (M15).
  */
 import { eq } from 'drizzle-orm'
@@ -303,7 +303,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  // --- Message set -----------------------------------------------------------
+  // --- Message templates -----------------------------------------------------
 
   .get('/templates', async (c) => {
     const rows = await db(c)

@@ -10,7 +10,7 @@ import { Page, PageHeader, TabNav } from '~/components/ui'
 const LINKS = [
   { to: '/admin', label: 'Overview', end: true },
   { to: '/admin/people', label: 'People' },
-  { to: '/admin/messages', label: 'Message set' },
+  { to: '/admin/messages', label: 'Message templates' },
   { to: '/admin/subjects', label: 'Subjects' },
   { to: '/admin/email', label: 'Email log' },
   { to: '/admin/feedback', label: 'Feedback' },
