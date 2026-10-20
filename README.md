@@ -86,7 +86,8 @@ skips what is already on disk; `version_actions` also refetches versions whose s
 records an error. `scrape.log` there records every request. After a scrape:
 `node tools/osf/build.mjs`, then `node tools/import/load.mjs --remote --dir data/import-osf`.
 Each import file is one transaction, and the first ones only delete OSF rows, so a load that
-fails partway is fixed by running it again from the start.
+fails partway is fixed by running it again from the start. A production load pauses the copy
+job below while it runs (D1's file import fails alongside its writes) and resumes it after.
 
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
 `osf_files` (one row per file revision, `pending` until R2 holds it at the length OSF sent),
