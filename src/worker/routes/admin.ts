@@ -33,6 +33,8 @@ const NewUser = z.object({
   name: z.string().trim().optional(),
   role: z.enum(schema.ROLES),
   betaTester: z.boolean().optional(),
+  /** Email them an invitation (moderator welcome, beta tester invitation). Off unless asked. */
+  sendInvitation: z.boolean().optional(),
 })
 
 const PatchUser = z.object({
@@ -41,6 +43,8 @@ const PatchUser = z.object({
   languages: Languages.optional(),
   name: z.string().trim().min(1).optional(),
   betaTester: z.boolean().optional(),
+  /** With `betaTester: true`: email the beta tester invitation. Off unless asked. */
+  sendInvitation: z.boolean().optional(),
 })
 
 const Template = z.object({
@@ -198,10 +202,19 @@ export const adminRoutes = new Hono<AppEnv>()
           updatedAt: now(),
         })
         .where(eq(schema.users.id, existing.id))
-      if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator'))
-        await welcomeModerator(c, existing.email, existing.name)
-      const invited = !!body.betaTester && !existing.betaTester
-      if (invited) await inviteTester(c, existing.email, existing.name)
+      // Invitations go only when the admin asked for them (an email per toggle would make a
+      // demo of this page send real mail).
+      let invited = false
+      if (body.sendInvitation) {
+        if (atLeast(body.role, 'moderator') && !atLeast(existing.role, 'moderator')) {
+          await welcomeModerator(c, existing.email, existing.name)
+          invited = true
+        }
+        if (body.betaTester && !existing.betaTester) {
+          await inviteTester(c, existing.email, existing.name)
+          invited = true
+        }
+      }
       return c.json({ id: existing.id, updated: true, invited })
     }
     const [row] = await d
@@ -213,9 +226,13 @@ export const adminRoutes = new Hono<AppEnv>()
         betaTester: body.betaTester ?? false,
       })
       .returning()
-    if (atLeast(body.role, 'moderator')) await welcomeModerator(c, row!.email, row!.name)
-    if (body.betaTester) await inviteTester(c, row!.email, row!.name)
-    return c.json({ id: row!.id, created: true, invited: !!body.betaTester }, 201)
+    let invited = false
+    if (body.sendInvitation) {
+      if (atLeast(body.role, 'moderator')) await welcomeModerator(c, row!.email, row!.name)
+      if (body.betaTester) await inviteTester(c, row!.email, row!.name)
+      invited = atLeast(body.role, 'moderator') || !!body.betaTester
+    }
+    return c.json({ id: row!.id, created: true, invited }, 201)
   })
 
   .patch('/users/:id', async (c) => {
@@ -235,8 +252,8 @@ export const adminRoutes = new Hono<AppEnv>()
     const [before] = await d.select().from(schema.users).where(eq(schema.users.id, id))
     if (!before) throw new HttpError(404, 'No such user')
     const res = await d.update(schema.users).set(set).where(eq(schema.users.id, id)).returning()
-    // Ticking the beta tester box sends the invitation once, when it goes from off to on.
-    const invited = body.betaTester === true && !before.betaTester
+    // The invitation goes only when the admin chose to send it as they ticked the box.
+    const invited = body.betaTester === true && !before.betaTester && !!body.sendInvitation
     if (invited) await inviteTester(c, before.email, before.name)
     return c.json({ ...res[0], invited })
   })
@@ -278,9 +295,13 @@ export const adminRoutes = new Hono<AppEnv>()
 
   /** Add testers by email, one or many. A new address gets an account row, adopted on sign-in. */
   .post('/testers', async (c) => {
-    const { emails } = await readBody(
+    const { emails, sendInvitations } = await readBody(
       c,
-      z.object({ emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(500) }),
+      z.object({
+        emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(500),
+        /** Email each new tester an invitation. Off unless asked. */
+        sendInvitations: z.boolean().optional(),
+      }),
     )
     const unique = [...new Set(emails)]
     // Only people who were not testers already get an invitation.
@@ -300,7 +321,7 @@ export const adminRoutes = new Hono<AppEnv>()
         ).bind(email),
       ]),
     )
-    const fresh = unique.filter((e) => !had.has(e))
+    const fresh = sendInvitations ? unique.filter((e) => !had.has(e)) : []
     if (fresh.length) {
       const { results: rows } = await c.env.DB.prepare(
         `SELECT email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,

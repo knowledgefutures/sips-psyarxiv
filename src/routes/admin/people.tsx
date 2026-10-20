@@ -124,6 +124,105 @@ function LanguagesEditor({ user, onSave }: { user: User; onSave: (langs: string[
   )
 }
 
+/**
+ * The beta tester checkbox. Turning it on asks first whether to email the invitation, since it
+ * goes out for real; a few clicks in a demo should not send a few emails. Turning it off sends
+ * nothing and asks nothing. The question is a small popover fixed to the window, like the
+ * languages checklist.
+ */
+function BetaToggle({
+  user,
+  onChange,
+}: {
+  user: User
+  onChange: (on: boolean, sendInvitation: boolean) => void
+}) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const box = useRef<HTMLInputElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const open = pos != null
+
+  useEffect(() => {
+    if (!open) return
+    const close = () => setPos(null)
+    const onDown = (e: MouseEvent) => {
+      if (!panel.current?.contains(e.target as Node)) close()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        close()
+        box.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [open])
+
+  const choose = (send: boolean) => {
+    setPos(null)
+    onChange(true, send)
+  }
+
+  return (
+    <>
+      <input
+        ref={box}
+        type="checkbox"
+        checked={user.betaTester || open}
+        aria-label={`Beta tester: ${user.name}`}
+        aria-haspopup="dialog"
+        onChange={(e) => {
+          if (!e.target.checked) return onChange(false, false)
+          const r = box.current!.getBoundingClientRect()
+          setPos({ top: r.bottom + 6, left: Math.min(r.left - 8, window.innerWidth - 296) })
+        }}
+      />
+      {open ? (
+        <div
+          ref={panel}
+          role="dialog"
+          aria-label={`Make ${user.name} a beta tester`}
+          className="border-line bg-surface fixed z-30 w-72 rounded-md border p-3 text-sm shadow-lg"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          <p className="text-ink">
+            Make <strong>{user.name}</strong> a beta tester?
+          </p>
+          <p className="text-muted mt-1 text-xs">The invitation is a real email to {user.email}.</p>
+          <div className="mt-3 flex flex-col gap-1.5">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              autoFocus
+              onClick={() => choose(true)}
+            >
+              Add and send invitation
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => choose(false)}
+            >
+              Add without email
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPos(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
 /** A row's save state, announced politely. The live region stays in place so changes are read. */
 function RowStatus({
   state,
@@ -165,6 +264,7 @@ export default function People() {
     params.get('role') === 'admin' ? 'admin' : 'moderator',
   )
   const [newBeta, setNewBeta] = useState(false)
+  const [newInvite, setNewInvite] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-users'] })
@@ -185,7 +285,9 @@ export default function People() {
 
   const patch = async (
     id: string,
-    body: Partial<Pick<User, 'role' | 'status' | 'languages' | 'betaTester'>>,
+    body: Partial<Pick<User, 'role' | 'status' | 'languages' | 'betaTester'>> & {
+      sendInvitation?: boolean
+    },
   ) => {
     clearTimeout(timers.current[id])
     setRow(id, { kind: 'saving' })
@@ -212,10 +314,11 @@ export default function People() {
           email,
           role: newRole,
           betaTester: newBeta,
+          sendInvitation: newInvite,
           ...(name.trim() ? { name: name.trim() } : {}),
         },
       )
-      const emailed = res.invited || (res.created && newRole !== 'author')
+      const emailed = !!res.invited
       setMsg({
         ok: true,
         text: `${
@@ -227,6 +330,7 @@ export default function People() {
       setEmail('')
       setName('')
       setNewBeta(false)
+      setNewInvite(false)
       refresh()
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
@@ -296,6 +400,18 @@ export default function People() {
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={newBeta} onChange={(e) => setNewBeta(e.target.checked)} />
           Beta tester <span className="text-muted">(sees the Beta testing feedback control)</span>
+        </label>
+        <label className="mt-2 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={newInvite}
+            disabled={newRole === 'author' && !newBeta}
+            onChange={(e) => setNewInvite(e.target.checked)}
+          />
+          Email them an invitation{' '}
+          <span className="text-muted">
+            (the moderator welcome or the beta tester invitation; sent for real)
+          </span>
         </label>
         <p className="hint mt-2">
           Use the address they use to sign in to Knowledge Futures. The role takes effect at their
@@ -412,11 +528,11 @@ export default function People() {
                     )}
                   </td>
                   <td className={TD}>
-                    <input
-                      type="checkbox"
-                      checked={u.betaTester}
-                      aria-label={`Beta tester: ${u.name}`}
-                      onChange={(e) => patch(u.id, { betaTester: e.target.checked })}
+                    <BetaToggle
+                      user={u}
+                      onChange={(on, sendInvitation) =>
+                        patch(u.id, { betaTester: on, ...(on ? { sendInvitation } : {}) })
+                      }
                     />
                   </td>
                   <td className={`${TD} text-ink-soft text-xs`}>

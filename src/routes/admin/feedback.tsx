@@ -52,13 +52,17 @@ function Testers() {
     queryFn: () => apiGet<{ testers: Tester[] }>('/api/admin/testers'),
   })
   const [text, setText] = useState('')
+  const [invite, setInvite] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const emails = parseEmails(text)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-testers'] })
 
   const add = async () => {
     try {
-      const r = await apiPost<{ added: number; invited: number }>('/api/admin/testers', { emails })
+      const r = await apiPost<{ added: number; invited: number }>('/api/admin/testers', {
+        emails,
+        sendInvitations: invite,
+      })
       setMsg({
         tone: 'success',
         text: `${r.added} tester${r.added === 1 ? '' : 's'} added${
@@ -99,6 +103,11 @@ function Testers() {
             setMsg(null)
           }}
         />
+        <label className="text-ink-soft mt-2 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
+          Email each new tester an invitation{' '}
+          <span className="text-muted">(sent for real; people already testing are skipped)</span>
+        </label>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -107,6 +116,7 @@ function Testers() {
             onClick={add}
           >
             Add {emails.length ? `${emails.length} ` : ''}tester{emails.length === 1 ? '' : 's'}
+            {invite ? ' and email them' : ''}
           </button>
           {msg ? (
             <span
