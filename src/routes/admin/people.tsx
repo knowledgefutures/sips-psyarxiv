@@ -4,7 +4,8 @@
  * to someone who reads them (crum M7).
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Check } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { AdminFrame, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
@@ -31,54 +32,116 @@ interface User {
   betaTester: boolean
 }
 
+/**
+ * The languages a moderator reads: a checklist in a popover under the button, so the row keeps
+ * its height. Each tick saves at once. The popover is fixed to the window (the table scrolls
+ * sideways, which would clip it) and closes on a click outside, Escape, scroll, or resize.
+ */
 function LanguagesEditor({ user, onSave }: { user: User; onSave: (langs: string[]) => void }) {
-  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const [sel, setSel] = useState<string[]>(user.languages)
-  if (!open) {
-    return (
-      <button type="button" className="btn-link text-left text-xs" onClick={() => setOpen(true)}>
-        {user.languages.length ? (
-          user.languages.map(languageName).join(', ')
+  const button = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const open = pos != null
+  const id = `langs-${user.id}`
+
+  useEffect(() => {
+    if (!open) return
+    const close = () => setPos(null)
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!panel.current?.contains(t) && !button.current?.contains(t)) close()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        close()
+        button.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [open])
+
+  const toggle = (code: string) => {
+    const next = sel.includes(code) ? sel.filter((x) => x !== code) : [...sel, code]
+    setSel(next)
+    onSave(next)
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="btn-link text-left text-xs"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          if (open) return setPos(null)
+          const r = button.current!.getBoundingClientRect()
+          // Below the button, kept inside the window on the right.
+          setPos({ top: r.bottom + 4, left: Math.min(r.left, window.innerWidth - 232) })
+          setSel(user.languages)
+        }}
+      >
+        {(open ? sel : user.languages).length ? (
+          (open ? sel : user.languages).map(languageName).join(', ')
         ) : (
           <span className="text-muted">Add languages</span>
         )}
       </button>
-    )
-  }
-  return (
-    <div className="space-y-2">
-      <div className="flex max-w-xs flex-wrap gap-1">
-        {LANGUAGES.map(([c, n]) => {
-          const on = sel.includes(c)
-          return (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setSel(on ? sel.filter((x) => x !== c) : [...sel, c])}
-              className={`badge ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-line text-ink-soft'}`}
-            >
-              {n}
-            </button>
-          )
-        })}
-      </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => {
-            onSave(sel)
-            setOpen(false)
-          }}
+      {open ? (
+        <div
+          ref={panel}
+          id={id}
+          role="group"
+          aria-label={`Languages ${user.name} reads`}
+          className="border-line bg-surface fixed z-30 w-56 rounded-md border p-1 shadow-lg"
+          style={{ top: pos.top, left: pos.left }}
         >
-          Save
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
-          Cancel
-        </button>
-      </div>
-    </div>
+          <div className="max-h-72 overflow-y-auto">
+            {LANGUAGES.map(([c, n]) => (
+              <label
+                key={c}
+                className="hover:bg-paper flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm"
+              >
+                <input type="checkbox" checked={sel.includes(c)} onChange={() => toggle(c)} />
+                {n}
+              </label>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+/** A row's save state, announced politely. The live region stays in place so changes are read. */
+function RowStatus({
+  state,
+}: {
+  state: { kind: 'saving' | 'saved' | 'error'; text?: string } | undefined
+}) {
+  return (
+    <span role="status" aria-live="polite" className="text-xs">
+      {state?.kind === 'saving' ? (
+        <span className="text-muted">Saving…</span>
+      ) : state?.kind === 'saved' ? (
+        <span className="inline-flex items-center gap-1 text-emerald-700">
+          <Check className="h-3 w-3" aria-hidden="true" /> Saved
+        </span>
+      ) : state?.kind === 'error' ? (
+        <span className="text-accent-700">Not saved: {state.text}</span>
+      ) : null}
+    </span>
   )
 }
 
@@ -105,16 +168,34 @@ export default function People() {
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-users'] })
 
+  // Each row says what happened to its last change: Saving…, then Saved (for a few seconds), or
+  // the error, so a toggle in the table always gets an answer where it was made.
+  const [rowState, setRowState] = useState<
+    Record<string, { kind: 'saving' | 'saved' | 'error'; text?: string }>
+  >({})
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const setRow = (id: string, s: { kind: 'saving' | 'saved' | 'error'; text?: string } | null) =>
+    setRowState((prev) => {
+      const next = { ...prev }
+      if (s) next[id] = s
+      else delete next[id]
+      return next
+    })
+
   const patch = async (
     id: string,
     body: Partial<Pick<User, 'role' | 'status' | 'languages' | 'betaTester'>>,
   ) => {
+    clearTimeout(timers.current[id])
+    setRow(id, { kind: 'saving' })
     try {
       await api(`/api/admin/users/${id}`, { method: 'PATCH', body })
       setMsg(null)
       refresh()
+      setRow(id, { kind: 'saved' })
+      timers.current[id] = setTimeout(() => setRow(id, null), 2500)
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) })
+      setRow(id, { kind: 'error', text: e instanceof Error ? e.message : String(e) })
     }
   }
 
@@ -280,7 +361,10 @@ export default function People() {
               return (
                 <tr key={u.id} className="align-top">
                   <td className={TD}>
-                    <div className="text-ink font-medium">{u.name}</div>
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-ink font-medium">{u.name}</span>
+                      <RowStatus state={rowState[u.id]} />
+                    </div>
                     <div className="text-ink-soft text-xs">{u.email}</div>
                     {u.invited ? (
                       <div className="mt-1">
