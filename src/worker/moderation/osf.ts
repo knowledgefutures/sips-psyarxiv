@@ -56,27 +56,25 @@ export async function osfPersonForOrcid(env: WorkerEnv, orcid: string): Promise<
   return row?.id ?? null
 }
 
+/**
+ * The OSF submissions a person submitted or is an author of, as `s`. Starts from the two indexed
+ * lookups and joins only those rows (CROSS JOIN pins the order): `submitter_id = ? OR EXISTS
+ * (author row)` read every OSF submission instead.
+ */
+const OSF_SUBMISSIONS_OF = `(SELECT id FROM submissions WHERE source = 'osf' AND submitter_id = ?1
+    UNION SELECT submission_id FROM submission_authors WHERE person_id = ?1) x
+  CROSS JOIN submissions s ON s.id = x.id`
+
 export async function osfHistory(
   env: WorkerEnv,
   personId: string,
   matchedBy: OsfHistory['matchedBy'],
 ): Promise<OsfHistory | null> {
-  const person = await env.DB.prepare(
-    'SELECT id, name, orcid, orcid_verified, osf_created_at, affiliation FROM people WHERE id = ?',
-  )
-    .bind(personId)
-    .first<{
-      id: string
-      name: string
-      orcid: string | null
-      orcid_verified: number
-      osf_created_at: string | null
-      affiliation: string | null
-    }>()
-  if (!person) return null
-
-  const [submitted, authored, subs, requests, recentRejected, recentPreprints] = await env.DB.batch(
-    [
+  const [personR, submitted, authored, subs, requests, recentRejected, recentPreprints] =
+    await env.DB.batch([
+      env.DB.prepare(
+        'SELECT id, name, orcid, orcid_verified, osf_created_at, affiliation FROM people WHERE id = ?',
+      ).bind(personId),
       env.DB.prepare(
         `SELECT state, count(*) AS n FROM preprints WHERE osf_submitter_id = ? GROUP BY state`,
       ).bind(personId),
@@ -85,10 +83,8 @@ export async function osfHistory(
          WHERE pa.person_id = ? AND p.state = 'published'`,
       ).bind(personId),
       env.DB.prepare(
-        `SELECT state, count(*) AS n FROM submissions s
-         WHERE s.source = 'osf' AND (s.submitter_id = ?1 OR EXISTS (
-           SELECT 1 FROM submission_authors a WHERE a.submission_id = s.id AND a.person_id = ?1))
-         GROUP BY state`,
+        `SELECT s.state, count(*) AS n FROM ${OSF_SUBMISSIONS_OF}
+         WHERE s.source = 'osf' GROUP BY s.state`,
       ).bind(personId),
       env.DB.prepare(
         `SELECT state, count(*) AS n FROM withdrawal_requests
@@ -98,8 +94,7 @@ export async function osfHistory(
         `SELECT s.id, s.title, s.state, coalesce(s.decided_at, s.submitted_at) AS date,
            (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
               AND e.entity_id = s.id AND e.kind = 'osf_reject' ORDER BY e.created_at DESC LIMIT 1) AS message
-         FROM submissions s WHERE s.source = 'osf' AND (s.submitter_id = ?1 OR EXISTS (
-           SELECT 1 FROM submission_authors a WHERE a.submission_id = s.id AND a.person_id = ?1))
+         FROM ${OSF_SUBMISSIONS_OF} WHERE s.source = 'osf'
          ORDER BY date DESC LIMIT 6`,
       ).bind(personId),
       env.DB.prepare(
@@ -107,8 +102,18 @@ export async function osfHistory(
            withdrawal_reason AS message
          FROM preprints WHERE osf_submitter_id = ? ORDER BY date DESC LIMIT 6`,
       ).bind(personId),
-    ],
-  )
+    ])
+  const person = personR!.results[0] as
+    | {
+        id: string
+        name: string
+        orcid: string | null
+        orcid_verified: number
+        osf_created_at: string | null
+        affiliation: string | null
+      }
+    | undefined
+  if (!person) return null
 
   const byState = (r: D1Result) =>
     Object.fromEntries((r.results as { state: string; n: number }[]).map((x) => [x.state, x.n]))

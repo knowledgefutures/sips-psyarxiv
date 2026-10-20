@@ -324,7 +324,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         authors_desc: 'author_count DESC, s.submitted_at',
       }[q('sort') ?? ''] ?? 's.submitted_at ASC'
 
-    const [rows, counts] = await c.env.DB.batch([
+    const [rows, counts, flagCounts] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT s.id, s.title, s.language, s.version, s.preprint_id AS preprintId,
            s.submitted_at AS submittedAt, s.submitter_id AS submitterId, s.claimed_at AS claimedAt,
@@ -351,12 +351,12 @@ export const moderationRoutes = new Hono<AppEnv>()
            (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
            (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory`,
       ),
+      c.env.DB.prepare(
+        `SELECT f.kind, count(DISTINCT f.submission_id) AS n FROM submission_flags f
+         JOIN submissions s ON s.id = f.submission_id
+         WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL GROUP BY f.kind`,
+      ),
     ])
-    const flagCounts = await c.env.DB.prepare(
-      `SELECT f.kind, count(DISTINCT f.submission_id) AS n FROM submission_flags f
-       JOIN submissions s ON s.id = f.submission_id
-       WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL GROUP BY f.kind`,
-    ).all<{ kind: string; n: number }>()
     const cnt = counts!.results[0] as Record<string, number>
     return c.json({
       results: (rows!.results as Record<string, unknown>[]).map((r) => ({
@@ -373,7 +373,9 @@ export const moderationRoutes = new Hono<AppEnv>()
         nonEnglish: cnt['nonEnglish'] ?? 0,
         withdrawals: cnt['withdrawals'] ?? 0,
         osfHistory: cnt['osfHistory'] ?? 0,
-        flags: Object.fromEntries(flagCounts.results.map((f) => [f.kind, f.n])),
+        flags: Object.fromEntries(
+          (flagCounts!.results as { kind: string; n: number }[]).map((f) => [f.kind, f.n]),
+        ),
       },
     })
   })
@@ -381,7 +383,11 @@ export const moderationRoutes = new Hono<AppEnv>()
   .get('/next', async (c) => c.json({ id: await nextPending(c, c.req.query('after') ?? null) }))
 
   .get('/submissions/:id', async (c) =>
-    c.json(await reviewPayload(c.env, c.req.param('id'), c.get('user').id)),
+    c.json(
+      await reviewPayload(c.env, c.req.param('id'), c.get('user').id, (p) =>
+        c.executionCtx.waitUntil(p),
+      ),
+    ),
   )
 
   .post('/submissions/:id/decision', async (c) => {
@@ -663,7 +669,15 @@ export const moderationRoutes = new Hono<AppEnv>()
       ? `events e ${joins} WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
       : `(SELECT * FROM events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
-    const [rows, total] = await db.batch([
+    // Filtered by outcome alone, the total is one of the outcome counts already in hand.
+    const byOutcomeOnly = !text && source !== 'osf' && source !== 'here' && !(year > 2000)
+    const knownTotal = byOutcomeOnly
+      ? (outcome in OUTCOMES ? [outcome] : Object.keys(OUTCOMES)).reduce(
+          (n, k) => n + (countsOut[k] ?? 0),
+          0,
+        )
+      : null
+    const [rows, counted] = await db.batch([
       db
         .prepare(
           `SELECT e.id, e.entity_type AS entityType, e.entity_id AS entityId, e.to_state AS toState,
@@ -679,10 +693,15 @@ export const moderationRoutes = new Hono<AppEnv>()
         )
         .bind(...binds, perPage, (page - 1) * perPage),
       // Without a text filter the count needs no joins.
-      db
-        .prepare(`SELECT count(*) AS n FROM events e ${text ? joins : ''} WHERE ${whereSql}`)
-        .bind(...binds),
+      ...(knownTotal == null
+        ? [
+            db
+              .prepare(`SELECT count(*) AS n FROM events e ${text ? joins : ''} WHERE ${whereSql}`)
+              .bind(...binds),
+          ]
+        : []),
     ])
+    const total = knownTotal ?? (counted?.results[0] as { n: number } | undefined)?.n ?? 0
     type Row = {
       id: string
       entityType: 'preprint' | 'submission'
@@ -729,7 +748,7 @@ export const moderationRoutes = new Hono<AppEnv>()
               ? `/moderation/history/${r.entityId}`
               : `/moderation/${r.entityId}`,
       })),
-      total: (total!.results[0] as { n: number } | undefined)?.n ?? 0,
+      total,
       page,
       perPage,
       counts: countsOut,
@@ -766,7 +785,7 @@ export const moderationRoutes = new Hono<AppEnv>()
        LEFT JOIN users du ON du.id = w.decided_by
        LEFT JOIN people dpe ON dpe.id = w.decided_by
        WHERE ${where.join(' AND ')}`
-    const [rows, total] = await c.env.DB.batch([
+    const [rows, total, counts] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT w.id, w.preprint_id AS preprintId, w.reason, w.state, w.source,
            w.created_at AS createdAt, w.decided_at AS decidedAt, p.title, p.state AS preprintState,
@@ -778,16 +797,16 @@ export const moderationRoutes = new Hono<AppEnv>()
          LIMIT ? OFFSET ?`,
       ).bind(...binds, perPage, (page - 1) * perPage),
       c.env.DB.prepare(`SELECT count(*) AS n ${from}`).bind(...binds),
+      c.env.DB.prepare(
+        `SELECT source, state, count(*) AS n FROM withdrawal_requests GROUP BY source, state`,
+      ),
     ])
-    const counts = await c.env.DB.prepare(
-      `SELECT source, state, count(*) AS n FROM withdrawal_requests GROUP BY source, state`,
-    ).all<{ source: string; state: string; n: number }>()
     return c.json({
       results: rows!.results,
       total: (total!.results[0] as { n: number } | undefined)?.n ?? 0,
       page,
       perPage,
-      counts: counts.results,
+      counts: counts!.results as { source: string; state: string; n: number }[],
     })
   })
 

@@ -2,8 +2,8 @@
  * Public ORCID records for the trust panel (findings §1.2: "does this author have works, and
  * are they in a related field?" — the check moderators make by hand today).
  *
- * Reads the public API (no key), caches each record in `orcid_cache` for a day, and never
- * throws: a moderator should see "ORCID didn't answer", not a broken review screen.
+ * Reads the public API (no key), caches each record in `orcid_cache` (refreshed after a day),
+ * and never throws: a moderator should see "ORCID didn't answer", not a broken review screen.
  */
 import { eq } from 'drizzle-orm'
 
@@ -14,6 +14,7 @@ import type { Db } from '../db'
 import { now } from '../http'
 
 const TTL_MS = 24 * 60 * 60 * 1000
+const ERROR_TTL_MS = 15 * 60 * 1000
 const API = 'https://pub.orcid.org/v3.0'
 
 export interface OrcidRecord {
@@ -85,18 +86,25 @@ async function fetchRecord(orcid: string): Promise<Omit<OrcidRecord, 'fetchedAt'
   }
 }
 
-export async function orcidRecord(d: Db, orcid: string): Promise<OrcidRecord | null> {
+/**
+ * The record, from the cache when there is one. A copy older than a day is still served at once
+ * and refreshed in the background (`waitUntil`), so the review screen never waits on ORCID for a
+ * record it has seen before. A failed lookup is cached too, briefly, so an ORCID that doesn't
+ * answer costs one timeout every few minutes rather than one per page load.
+ */
+export async function orcidRecord(
+  d: Db,
+  orcid: string,
+  waitUntil?: (p: Promise<unknown>) => void,
+): Promise<OrcidRecord | null> {
   if (!isValidOrcid(orcid)) return null
   const [cached] = await d
     .select()
     .from(schema.orcidCache)
     .where(eq(schema.orcidCache.orcid, orcid))
-  const fresh =
-    cached &&
-    Date.now() - new Date(cached.fetchedAt.replace(' ', 'T') + 'Z').getTime() < TTL_MS &&
-    !cached.error
-  if (cached && fresh) {
-    return {
+  if (cached) {
+    const age = Date.now() - new Date(cached.fetchedAt.replace(' ', 'T') + 'Z').getTime()
+    const fromCache: OrcidRecord = {
       orcid,
       name: cached.name,
       worksCount: cached.worksCount,
@@ -104,7 +112,16 @@ export async function orcidRecord(d: Db, orcid: string): Promise<OrcidRecord | n
       error: cached.error,
       fetchedAt: cached.fetchedAt,
     }
+    if (age < (cached.error ? ERROR_TTL_MS : TTL_MS)) return fromCache
+    if (!cached.error && waitUntil) {
+      waitUntil(refresh(d, orcid).catch(() => {}))
+      return fromCache
+    }
   }
+  return refresh(d, orcid)
+}
+
+async function refresh(d: Db, orcid: string): Promise<OrcidRecord> {
   const rec = await fetchRecord(orcid)
   const fetchedAt = now()
   const row = {

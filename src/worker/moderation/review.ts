@@ -89,9 +89,24 @@ export interface AuthorOut {
   catalogPreprints: number
 }
 
-export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string) {
+/**
+ * Four round trips to D1 at most: the submission; one batch of everything keyed by it; then the
+ * catalog counts by ORCID, the submitter's ORCID record and their OSF history side by side.
+ * `waitUntil` lets a stale ORCID record be refreshed after the response.
+ */
+export async function reviewPayload(
+  env: WorkerEnv,
+  id: string,
+  viewerId: string,
+  waitUntil?: (p: Promise<unknown>) => void,
+) {
   const sub = await loadSubmission(env, id)
   const d = db({ env })
+  // An OSF history submission's submitter is an OSF person, not an account here. OSF recorded
+  // the submitter for only some rejected versions; otherwise it is the first author.
+  const osfPersonSql = `SELECT id, name, orcid, affiliation, osf_created_at FROM people
+    WHERE id = coalesce(nullif(?1, 'osf:unknown'),
+      (SELECT person_id FROM submission_authors WHERE submission_id = ?2 ORDER BY position LIMIT 1))`
 
   const [
     authorsR,
@@ -106,6 +121,9 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     claimR,
     modsR,
     neighboursR,
+    osfPersonR,
+    preprintR,
+    preprintAuthorsR,
   ] = await env.DB.batch([
     env.DB.prepare(
       'SELECT * FROM submission_authors WHERE submission_id = ? ORDER BY position',
@@ -152,6 +170,14 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
       `SELECT id FROM submissions WHERE state = 'pending' AND source = 'native'
        ORDER BY submitted_at, id`,
     ),
+    env.DB.prepare(osfPersonSql).bind(sub.source === 'osf' ? sub.submitter_id : '', id),
+    env.DB.prepare(
+      'SELECT id, title, abstract, current_version, state FROM preprints WHERE id = ?',
+    ).bind(sub.preprint_id ?? ''),
+    env.DB.prepare(
+      `SELECT pe.name FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
+       WHERE pa.preprint_id = ? ORDER BY pa.position`,
+    ).bind(sub.preprint_id ?? ''),
   ])
 
   const authorRows = authorsR!.results as {
@@ -164,28 +190,23 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     user_id: string | null
   }[]
   const orcids = authorRows.map((a) => a.orcid).filter((o): o is string => !!o)
-  const counts = new Map<string, number>()
-  if (orcids.length) {
+  // From the ORCIDs to their author rows (CROSS JOIN pins the order): left to the planner, a
+  // database without statistics started from every published preprint.
+  const catalogCounts = async () => {
+    const counts = new Map<string, number>()
+    if (!orcids.length) return counts
     const { results } = await env.DB.prepare(
-      `SELECT pe.orcid, count(DISTINCT pa.preprint_id) AS n FROM people pe
-       JOIN preprint_authors pa ON pa.person_id = pe.id
+      `SELECT pe.orcid, count(DISTINCT pa.preprint_id) AS n FROM json_each(?) j
+       CROSS JOIN people pe ON pe.orcid = j.value
+       CROSS JOIN preprint_authors pa ON pa.person_id = pe.id
        JOIN preprints p ON p.id = pa.preprint_id AND p.state = 'published'
-       WHERE pe.orcid IN (SELECT value FROM json_each(?)) GROUP BY pe.orcid`,
+       GROUP BY pe.orcid`,
     )
       .bind(JSON.stringify(orcids))
       .all<{ orcid: string; n: number }>()
     for (const r of results) counts.set(r.orcid, r.n)
+    return counts
   }
-  const authors: AuthorOut[] = authorRows.map((a) => ({
-    id: a.id,
-    position: a.position,
-    name: a.name,
-    email: a.email,
-    orcid: a.orcid,
-    affiliation: a.affiliation,
-    userId: a.user_id,
-    catalogPreprints: a.orcid ? (counts.get(a.orcid) ?? 0) : 0,
-  }))
 
   let submitter = submitterR!.results[0] as
     | {
@@ -198,8 +219,6 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
         status: string
       }
     | undefined
-  // An OSF history submission's submitter is an OSF person, not an account here.
-  // OSF recorded the submitter for only some rejected versions; otherwise use the first author.
   const osfSubmitterId =
     sub.source === 'osf'
       ? sub.submitter_id !== 'osf:unknown'
@@ -207,17 +226,15 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
         : ((authorsR!.results[0] as { person_id?: string | null } | undefined)?.person_id ?? null)
       : null
   if (!submitter && osfSubmitterId) {
-    const p = await env.DB.prepare(
-      'SELECT id, name, orcid, affiliation, osf_created_at FROM people WHERE id = ?',
-    )
-      .bind(osfSubmitterId)
-      .first<{
-        id: string
-        name: string
-        orcid: string | null
-        affiliation: string | null
-        osf_created_at: string | null
-      }>()
+    const p = osfPersonR!.results[0] as
+      | {
+          id: string
+          name: string
+          orcid: string | null
+          affiliation: string | null
+          osf_created_at: string | null
+        }
+      | undefined
     if (p) {
       submitter = {
         id: p.id,
@@ -235,17 +252,31 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
   // their own author entry.
   const submitterOrcid =
     submitter?.orcid ?? authorRows.find((a) => a.user_id === sub.submitter_id)?.orcid ?? null
-  let orcid: OrcidRecord | null = null
-  if (submitterOrcid) orcid = await orcidRecord(d, submitterOrcid)
-
   // Their PsyArXiv history on OSF: the submitter themself for imported history, else whoever
   // OSF knows by the submitter's ORCID.
-  let osf: OsfHistory | null = null
-  if (osfSubmitterId) osf = await osfHistory(env, osfSubmitterId, 'osf-submitter')
-  else if (submitterOrcid) {
+  const osfFor = async (): Promise<OsfHistory | null> => {
+    if (osfSubmitterId) return osfHistory(env, osfSubmitterId, 'osf-submitter')
+    if (!submitterOrcid) return null
     const personId = await osfPersonForOrcid(env, submitterOrcid)
-    if (personId) osf = await osfHistory(env, personId, 'orcid')
+    return personId ? osfHistory(env, personId, 'orcid') : null
   }
+  const [counts, orcid, osf] = await Promise.all([
+    catalogCounts(),
+    submitterOrcid
+      ? orcidRecord(d, submitterOrcid, waitUntil)
+      : Promise.resolve<OrcidRecord | null>(null),
+    osfFor(),
+  ])
+  const authors: AuthorOut[] = authorRows.map((a) => ({
+    id: a.id,
+    position: a.position,
+    name: a.name,
+    email: a.email,
+    orcid: a.orcid,
+    affiliation: a.affiliation,
+    userId: a.user_id,
+    catalogPreprints: a.orcid ? (counts.get(a.orcid) ?? 0) : 0,
+  }))
 
   // Versions: the published preprint and what changed.
   let version: null | {
@@ -258,25 +289,17 @@ export async function reviewPayload(env: WorkerEnv, id: string, viewerId: string
     changes: { title: boolean; abstract: boolean; authors: boolean }
   } = null
   if (sub.preprint_id) {
-    const p = await env.DB.prepare(
-      'SELECT id, title, abstract, current_version, state FROM preprints WHERE id = ?',
-    )
-      .bind(sub.preprint_id)
-      .first<{
-        id: string
-        title: string
-        abstract: string | null
-        current_version: number
-        state: string
-      }>()
+    const p = preprintR!.results[0] as
+      | {
+          id: string
+          title: string
+          abstract: string | null
+          current_version: number
+          state: string
+        }
+      | undefined
     if (p) {
-      const { results } = await env.DB.prepare(
-        `SELECT pe.name FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
-         WHERE pa.preprint_id = ? ORDER BY pa.position`,
-      )
-        .bind(p.id)
-        .all<{ name: string }>()
-      const names = results.map((r) => r.name)
+      const names = (preprintAuthorsR!.results as { name: string }[]).map((r) => r.name)
       version = {
         preprintId: p.id,
         currentVersion: p.current_version,
