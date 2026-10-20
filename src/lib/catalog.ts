@@ -186,6 +186,9 @@ export interface BlogPost {
   tags: string[]
 }
 
+/** A post's tags without WordPress's "Uncategorized", which every post carries. */
+export const postTags = (p: BlogPost) => p.tags.filter((t) => t.toLowerCase() !== 'uncategorized')
+
 // --- Search state <-> URL ---------------------------------------------------
 
 /** The search parameters the site keeps in its URL, same names as the API's. */
