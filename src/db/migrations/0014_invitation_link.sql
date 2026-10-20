@@ -5,7 +5,7 @@
 -- placeholder.
 UPDATE message_templates SET body = 'Dear {{recipientName}},
 
-You have been added as a moderator of PsyArXiv. Use the link below to sign in with this email address. If you do not yet have a Knowledge Futures account, it creates one.
+You have been added as a moderator of PsyArXiv. Use the link below to sign in with this email address. If you do not yet have an account, it creates one.
 
 {{invitation_url}}
 
@@ -18,7 +18,7 @@ You have been invited to test the new PsyArXiv, the preprint server for the psyc
 
 {{invitation_url}}
 
-The link signs you in with this email address ({{email}}) and creates a Knowledge Futures account if you do not have one.
+The link signs you in with this email address ({{email}}) and creates an account if you do not have one.
 
 Once you are signed in, a Beta testing feedback control appears in the bottom-right corner of each page. Please use it to tell us about anything that is unclear, incorrect, or missing. You can point to the part of the page your note is about.
 
