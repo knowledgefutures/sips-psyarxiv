@@ -236,6 +236,10 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   } else if (copied) {
     delete state.backoffMs
   }
+  // A pause set while this run was copying must survive its write-back.
+  const current = await readMirrorState(db)
+  if (current.manualPause) state.manualPause = true
+  else delete state.manualPause
   state.leaseUntil = 0
   state.lastRunAt = new Date().toISOString()
   state.lastRunCopied = copied
