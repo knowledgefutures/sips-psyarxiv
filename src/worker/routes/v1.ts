@@ -21,6 +21,7 @@ import { openApiSpec } from '../catalog/openapi'
 import {
   getAuthor,
   getPreprint,
+  publicRecord,
   search,
   SORTS,
   subjectTree,
@@ -143,27 +144,23 @@ export const v1 = new Hono<AppEnv>()
 
   .get('/preprints/:id', (c) =>
     edgeCached(c, POLICIES.record, async () => {
-      const rec = await getPreprint(readReplica(c.env), c.req.param('id'))
-      if (!rec) throw new HttpError(404, 'No such preprint')
+      const found = await getPreprint(readReplica(c.env), c.req.param('id'))
+      if (!found) throw new HttpError(404, 'No such preprint')
+      // A withdrawn preprint is a tombstone: metadata and reason, no file; so is a withdrawn
+      // version of one still up.
+      const rec = publicRecord(found)
       const format = exportFormat(c)
       if (format)
         return exportResponse(format, render(format, [rec], c.env.APP_URL), `psyarxiv-${rec.id}`)
-      // A withdrawn preprint is a tombstone: metadata and reason, no file.
-      if (rec.state === 'withdrawn') {
-        return c.json({
-          ...rec,
-          fileUrl: null,
-          versions: rec.versions.map((v) => ({ ...v, fileUrl: null })),
-        })
-      }
       return c.json(rec)
     }),
   )
 
   .get('/preprints/:id/versions', (c) =>
     edgeCached(c, POLICIES.record, async () => {
-      const rec = await getPreprint(readReplica(c.env), c.req.param('id'))
-      if (!rec) throw new HttpError(404, 'No such preprint')
+      const found = await getPreprint(readReplica(c.env), c.req.param('id'))
+      if (!found) throw new HttpError(404, 'No such preprint')
+      const rec = publicRecord(found)
       return c.json({ id: rec.id, currentVersion: rec.version, versions: rec.versions })
     }),
   )

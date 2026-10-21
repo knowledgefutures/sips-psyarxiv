@@ -63,13 +63,21 @@ export interface PreprintVersion {
   postedAt: string | null
   state: 'published' | 'withdrawn'
   withdrawnAt: string | null
+  /** Our copy (`/files/…`); OSF's link only for the few imported files not copied. */
   fileUrl: string | null
   fileName: string | null
+  /** Absent in older cached records. */
+  contentType?: string | null
+  /** OSF's download link for an imported version, for provenance. */
+  osfFileUrl?: string | null
   /** The public reason on this version's tombstone. */
   withdrawalReason: string | null
   /** Revisions of this version's file on OSF; null while the file history is importing. */
   fileRevisions: number | null
-  /** An embeddable view of the file (OSF's viewer or our PDF). Absent in older cached records. */
+  /**
+   * A view the browser shows itself (our PDF or text file, or OSF's viewer for a file not
+   * copied); null for Word and Markdown, converted from `fileUrl`. Absent in older records.
+   */
   viewUrl?: string | null
   /** OSF file revisions as sub-versions (1.1, 1.2…), oldest first; empty if never replaced. */
   subVersions?: SubVersion[]
@@ -81,6 +89,9 @@ export interface SubVersion {
   postedAt: string | null
   size: number | null
   fileUrl: string | null
+  fileName?: string | null
+  contentType?: string | null
+  osfFileUrl?: string | null
   viewUrl: string | null
 }
 

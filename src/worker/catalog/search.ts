@@ -6,9 +6,11 @@
  * `json_each(?)` so a page of 100 results binds one parameter, not 100 (D1 caps a statement at
  * 100 bound parameters — see ../d1.ts).
  */
+import { documentKind } from '~/shared/documents'
 import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
 
 import type { WorkerEnv } from '../env'
+import { fileUrl as ownFileUrl, osfCopyUrl } from '../files'
 import { HttpError } from '../http'
 import { QuerySyntaxError, toFts } from './query'
 
@@ -399,9 +401,15 @@ export interface PreprintVersion {
   postedAt: string | null
   state: 'published' | 'withdrawn'
   withdrawnAt: string | null
-  /** `/files/<hash>/<name>` for native versions; the OSF link for imported ones. */
+  /**
+   * `/files/<hash>/<name>` for native versions; `/files/osf/<version>/<revision>/<name>` for
+   * imported ones, our copy of the version's current file; OSF's link for the few not copied.
+   */
   fileUrl: string | null
   fileName: string | null
+  contentType: string | null
+  /** OSF's download link for an imported version, kept for provenance. */
+  osfFileUrl: string | null
   /** The public reason on this version's tombstone. */
   withdrawalReason: string | null
   /**
@@ -409,7 +417,11 @@ export interface PreprintVersion {
    * Null while the file history is still being imported.
    */
   fileRevisions: number | null
-  /** An embeddable view of this version's file: OSF's viewer, or our own copy of a PDF. */
+  /**
+   * A view of this version's file the browser shows itself: our PDF or text file, or OSF's
+   * viewer for a file not copied. Null for Word and Markdown, which the site converts from
+   * `fileUrl`, and for files that can only be downloaded.
+   */
   viewUrl: string | null
   /**
    * OSF file revisions as sub-versions (1.1, 1.2…), oldest first. Empty when the file was never
@@ -424,7 +436,36 @@ export interface SubVersion {
   postedAt: string | null
   size: number | null
   fileUrl: string | null
+  fileName: string | null
+  contentType: string | null
+  osfFileUrl: string | null
   viewUrl: string | null
+}
+
+/** Our copy of a revision, or OSF's link and viewer when it wasn't copied. */
+function fileLinks(
+  copy: { file_name: string | null; content_type: string | null } | undefined,
+  url: string | null,
+  versionId: string | null,
+  revision: number,
+  mfr: string | undefined,
+): Pick<SubVersion, 'fileUrl' | 'fileName' | 'contentType' | 'viewUrl'> {
+  if (copy && versionId) {
+    const own = osfCopyUrl(versionId, revision, copy.file_name)
+    const kind = documentKind(copy.content_type, copy.file_name)
+    return {
+      fileUrl: own,
+      fileName: copy.file_name,
+      contentType: copy.content_type,
+      viewUrl: kind === 'pdf' || kind === 'text' ? own : null,
+    }
+  }
+  return {
+    fileUrl: url,
+    fileName: null,
+    contentType: null,
+    viewUrl: url ? osfViewUrl(url, mfr) : null,
+  }
 }
 
 export interface PreprintRecord extends PreprintSummary {
@@ -483,13 +524,31 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     >()
   if (!row) return null
   const [summary] = await hydrate(env, [row])
-  const versions = await env.DB.prepare(
-    `SELECT version, title, doi, posted_at, state, withdrawn_at, file_hash, file_name,
-       osf_download_url, file_revisions, file_history, withdrawal_reason
-     FROM preprint_versions WHERE preprint_id = ? ORDER BY version DESC`,
+  // The versions, and the copies of their OSF files by primary key (`<version id>/<n>`). The
+  // `+` keeps SQLite off the status index, which would read all ~100k done rows.
+  const [versions, copies] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT v.version, v.title, v.doi, v.posted_at, v.state, v.withdrawn_at, v.file_hash,
+         v.file_name, fl.mime_type, v.osf_id, v.osf_download_url, v.file_revisions,
+         v.file_history, v.withdrawal_reason
+       FROM preprint_versions v LEFT JOIN files fl ON fl.hash = v.file_hash
+       WHERE v.preprint_id = ? ORDER BY v.version DESC`,
+    ).bind(id),
+    env.DB.prepare(
+      `SELECT id, file_name, content_type FROM osf_files
+       WHERE +status = 'done' AND id IN (
+         SELECT v.osf_id || '/' || json_extract(r.value, '$.n')
+         FROM preprint_versions v, json_each(v.file_history) r
+         WHERE v.preprint_id = ? AND v.osf_id IS NOT NULL AND v.file_history IS NOT NULL)`,
+    ).bind(id),
+  ])
+  const copyById = new Map(
+    (
+      copies!.results as { id: string; file_name: string | null; content_type: string | null }[]
+    ).map((f) => [f.id, f]),
   )
-    .bind(id)
-    .all<{
+  const versionList: PreprintVersion[] = (
+    versions!.results as {
       version: number
       title: string
       doi: string | null
@@ -498,41 +557,57 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       withdrawn_at: string | null
       file_hash: string | null
       file_name: string | null
+      mime_type: string | null
+      osf_id: string | null
       osf_download_url: string | null
       file_revisions: number | null
       file_history: string | null
       withdrawal_reason: string | null
-    }>()
-  const versionList: PreprintVersion[] = versions.results.map((v) => {
+    }[]
+  ).map((v) => {
     const history = parseFileHistory(v.file_history)
-    const revisions = history.map((r) => ({
+    const revisions: SubVersion[] = history.map((r) => ({
       label: `${v.version}.${r.n}`,
       revision: r.n,
       postedAt: r.at,
       size: r.size,
-      fileUrl: r.url,
-      viewUrl: r.url ? osfViewUrl(r.url, r.mfr) : null,
+      osfFileUrl: r.url,
+      ...fileLinks(copyById.get(`${v.osf_id}/${r.n}`), r.url, v.osf_id, r.n, r.mfr),
     }))
-    const own = v.file_hash
-      ? `/files/${v.file_hash}/${encodeURIComponent(v.file_name ?? 'manuscript')}`
-      : null
-    return {
+    const base = {
       version: v.version,
       title: v.title,
       doi: v.doi,
       postedAt: v.posted_at,
       state: v.state,
       withdrawnAt: v.withdrawn_at,
-      fileUrl: own ?? (row.source === 'osf' ? (v.osf_download_url ?? row.osf_download_url) : null),
-      fileName: v.file_name,
       withdrawalReason: v.withdrawal_reason,
       fileRevisions: v.file_revisions,
-      viewUrl: own
-        ? /\.pdf$/i.test(v.file_name ?? '')
-          ? own
-          : null
-        : (revisions.at(-1)?.viewUrl ?? null),
       subVersions: revisions.length > 1 ? revisions : [],
+    }
+    if (v.file_hash) {
+      const own = ownFileUrl(v.file_hash, v.file_name ?? 'manuscript')
+      const kind = documentKind(v.mime_type, v.file_name)
+      return {
+        ...base,
+        fileUrl: own,
+        fileName: v.file_name,
+        contentType: v.mime_type,
+        osfFileUrl: null,
+        viewUrl: kind === 'pdf' || kind === 'text' ? own : null,
+      }
+    }
+    const osfFileUrl = row.source === 'osf' ? (v.osf_download_url ?? row.osf_download_url) : null
+    // The version's file is its last revision: our copy of it when there is one.
+    const last = revisions.at(-1)
+    const copied = last && last.fileUrl?.startsWith('/files/')
+    return {
+      ...base,
+      fileUrl: copied ? last.fileUrl : osfFileUrl,
+      fileName: copied ? last.fileName : v.file_name,
+      contentType: copied ? last.contentType : null,
+      osfFileUrl,
+      viewUrl: last?.viewUrl ?? null,
     }
   })
   const current = versionList.find((v) => v.version === row.current_version)
@@ -559,6 +634,24 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       ? { url: `https://osf.io/${row.osf_node_id}/`, status: row.osf_node_status }
       : null,
   }
+}
+
+const NO_FILE = { fileUrl: null, viewUrl: null, osfFileUrl: null }
+
+/**
+ * A record as the public sees it: a withdrawn version (every version, once the preprint is
+ * withdrawn) keeps its metadata and reason but no file links, ours or OSF's. Moderators read
+ * `getPreprint` directly and keep them.
+ */
+export function publicRecord(rec: PreprintRecord): PreprintRecord {
+  const gone = rec.state === 'withdrawn'
+  const versions = rec.versions.map((v) =>
+    gone || v.state === 'withdrawn'
+      ? { ...v, ...NO_FILE, subVersions: v.subVersions.map((s) => ({ ...s, ...NO_FILE })) }
+      : v,
+  )
+  const hidden = gone || rec.versions.find((v) => v.version === rec.version)?.state !== 'published'
+  return hidden ? { ...rec, fileUrl: null, viewUrl: null, versions } : { ...rec, versions }
 }
 
 export interface AuthorRecord {

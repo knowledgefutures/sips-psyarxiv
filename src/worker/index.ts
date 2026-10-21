@@ -12,7 +12,7 @@ import { Hono } from 'hono'
 
 import { clearSession, completeLogin, devLogin, startLogin } from './auth'
 import type { AppEnv } from './env'
-import { serveFile } from './files'
+import { serveFile, serveOsfCopy } from './files'
 import { HttpError } from './http'
 import { loadUser } from './middleware'
 import { mirrorBatch } from './mirror'
@@ -68,6 +68,7 @@ app.get('/assets/*', async (c) => {
 
 // --- Files ---
 
+app.get('/files/osf/:version/:rev/:name?', serveOsfCopy)
 app.get('/files/:hash/:name?', serveFile)
 
 // --- API ---

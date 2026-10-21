@@ -13,7 +13,15 @@
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/assets/*", "/api/*", "/auth/*", "/files/*", "/preprint/*", "/robots.txt"],
+    "run_worker_first": [
+      "/",
+      "/assets/*",
+      "/api/*",
+      "/auth/*",
+      "/files/*",
+      "/preprint/*",
+      "/robots.txt",
+    ],
     "binding": "ASSETS",
   },
 
@@ -26,8 +34,8 @@
     },
   ],
 
-  // Manuscripts uploaded through submission, and the bulk data dumps. Imported OSF preprints
-  // keep their files on OSF until the migration copies them.
+  // Manuscripts uploaded through submission (`files/`), the copies of imported OSF manuscripts
+  // (`osf/`, served at /files/osf/…), and the bulk data dumps.
   "r2_buckets": [
     {
       "binding": "FILES",

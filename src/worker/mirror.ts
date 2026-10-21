@@ -14,7 +14,8 @@
  * missing rows, and an interrupted run leaves its files `pending`. Each run that does anything
  * writes a `mirror_runs` row; `tools/osf/mirror-status.mjs` prints the queue and the log.
  *
- * Serving the copies, and later writing them to an Underlay collection, are separate steps.
+ * The copies are served at `/files/osf/…` (files.ts, `serveOsfCopy`); writing them to an
+ * Underlay collection is a later step.
  */
 import type { WorkerEnv } from './env'
 

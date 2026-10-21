@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+
+import { publicRecord, type PreprintRecord, type PreprintVersion } from './search'
+
+const file = (v: number, rev = 1) => ({
+  fileUrl: `/files/osf/abcde_v${v}/${rev}/m.pdf`,
+  viewUrl: `/files/osf/abcde_v${v}/${rev}/m.pdf`,
+  osfFileUrl: `https://osf.io/download/x${v}/?revision=${rev}`,
+})
+
+const version = (v: number, state: 'published' | 'withdrawn'): PreprintVersion => ({
+  version: v,
+  title: 't',
+  doi: null,
+  postedAt: null,
+  state,
+  withdrawnAt: null,
+  fileName: 'm.pdf',
+  contentType: 'application/pdf',
+  withdrawalReason: null,
+  fileRevisions: 2,
+  ...file(v, 2),
+  subVersions: [1, 2].map((n) => ({
+    label: `${v}.${n}`,
+    revision: n,
+    postedAt: null,
+    size: null,
+    fileName: 'm.pdf',
+    contentType: 'application/pdf',
+    ...file(v, n),
+  })),
+})
+
+const record = (state: 'published' | 'withdrawn', versions: PreprintVersion[]) =>
+  ({ id: 'abcde', state, version: 2, ...file(2, 2), versions }) as unknown as PreprintRecord
+
+const links = (r: PreprintRecord) =>
+  r.versions.flatMap((v) => [v, ...v.subVersions]).map((x) => [x.fileUrl, x.viewUrl, x.osfFileUrl])
+
+describe('publicRecord', () => {
+  it('leaves a published preprint alone', () => {
+    const rec = record('published', [version(2, 'published'), version(1, 'published')])
+    expect(publicRecord(rec)).toEqual(rec)
+  })
+
+  it('drops the file links of a withdrawn version, sub-versions included', () => {
+    const out = publicRecord(
+      record('published', [version(2, 'published'), version(1, 'withdrawn')]),
+    )
+    expect(out.fileUrl).toBe(file(2, 2).fileUrl)
+    expect(out.versions[0]!.fileUrl).toBe(file(2, 2).fileUrl)
+    const old = out.versions[1]!
+    expect([old.fileUrl, old.viewUrl, old.osfFileUrl]).toEqual([null, null, null])
+    expect(old.subVersions.every((s) => !s.fileUrl && !s.viewUrl && !s.osfFileUrl)).toBe(true)
+    expect(old.fileName).toBe('m.pdf')
+  })
+
+  it('drops every file link of a withdrawn preprint', () => {
+    const out = publicRecord(
+      record('withdrawn', [version(2, 'withdrawn'), version(1, 'withdrawn')]),
+    )
+    expect(out.fileUrl).toBeNull()
+    expect(out.viewUrl).toBeNull()
+    expect(
+      links(out)
+        .flat()
+        .every((x) => x === null),
+    ).toBe(true)
+  })
+})

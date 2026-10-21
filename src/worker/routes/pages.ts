@@ -13,6 +13,7 @@
  */
 import { Hono, type Context } from 'hono'
 
+import { documentKind } from '~/shared/documents'
 import {
   HOME_RECENT_QUERY,
   PRELOAD_ELEMENT_ID,
@@ -110,6 +111,14 @@ export const pages = new Hono<AppEnv>()
     if (!rec) return render(shell, { preload: [] })
 
     const base = c.env.APP_URL
+    // Scholar's full-text link: the current version's file, when it is a PDF.
+    const current = rec.versions.find((v) => v.version === rec.version)
+    const pdf =
+      rec.state === 'published' &&
+      rec.fileUrl &&
+      documentKind(current?.contentType, current?.fileName) === 'pdf'
+        ? rec.fileUrl
+        : null
     const meta: [string, string][] = [
       ['citation_title', rec.title],
       ...rec.authors.map((a): [string, string] => ['citation_author', a.name]),
@@ -119,13 +128,8 @@ export const pages = new Hono<AppEnv>()
       ['citation_technical_report_institution', 'PsyArXiv'],
       ['citation_abstract_html_url', `${base}/preprint/${rec.id}`],
       ...(rec.doi ? [['citation_doi', rec.doi] as [string, string]] : []),
-      ...(rec.state === 'published' && rec.fileUrl
-        ? [
-            [
-              'citation_pdf_url',
-              rec.fileUrl.startsWith('/') ? base + rec.fileUrl : rec.fileUrl,
-            ] as [string, string],
-          ]
+      ...(pdf
+        ? [['citation_pdf_url', pdf.startsWith('/') ? base + pdf : pdf] as [string, string]]
         : []),
       ['dc.title', rec.title],
       ['dc.type', 'Preprint'],

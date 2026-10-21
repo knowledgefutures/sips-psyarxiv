@@ -11,15 +11,15 @@ and withdrawal.
 
 ## How it fits together
 
-| Piece | Where |
-|---|---|
-| Worker (Hono): API, auth, files, citation meta | `src/worker/` |
-| Catalog + workflow store | D1 `sips-psyarxiv` (`src/db/schema.ts`) |
-| Full-text search | FTS5 table `preprints_fts` (`src/db/migrations/0001_fts.sql`) |
-| Manuscripts, bulk dumps | R2 `sips-psyarxiv-files` |
-| Sign-in | KF console OIDC, client `sips_psyarxiv` |
-| Email | Workers `send_email` from `notify.knowledgefutures.org` (logged only, for now) |
-| Site | React SPA in `src/`, served as static assets |
+| Piece                                            | Where                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Worker (Hono): API, auth, files, citation meta   | `src/worker/`                                                                  |
+| Catalog + workflow store                         | D1 `sips-psyarxiv` (`src/db/schema.ts`)                                        |
+| Full-text search                                 | FTS5 table `preprints_fts` (`src/db/migrations/0001_fts.sql`)                  |
+| Manuscripts (uploads and OSF copies), bulk dumps | R2 `sips-psyarxiv-files`                                                       |
+| Sign-in                                          | KF console OIDC, client `sips_psyarxiv`                                        |
+| Email                                            | Workers `send_email` from `notify.knowledgefutures.org` (logged only, for now) |
+| Site                                             | React SPA in `src/`, served as static assets                                   |
 
 The catalog is seeded from the OSF snapshot the demo used (`tools/import/`): 53,074 preprints
 (accepted and withdrawn; latest version of each), 83,679 contributors, the subject taxonomy.
@@ -92,6 +92,7 @@ job below while it runs (D1's file import fails alongside its writes) and resume
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
 `osf_files` (one row per file revision, `pending` until R2 holds it at the length OSF sent),
 re-seeded hourly from the import; each run that does anything writes a `mirror_runs` row.
-`node tools/osf/mirror-status.mjs` prints the queue, the job's state, recent runs, throughput
+Pages, the API and `citation_pdf_url` serve the copies from `/files/osf/<version>/<n>/<name>`;
+the few files OSF refused keep OSF's link. `node tools/osf/mirror-status.mjs` prints the queue, the job's state, recent runs, throughput
 and errors. Pause, resume and retry failures from Admin → OSF import; `MIRROR_FILES`,
 `MIRROR_BATCH` and `MIRROR_CONCURRENCY` in `wrangler.jsonc` switch it off or set its pace.
