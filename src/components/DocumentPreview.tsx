@@ -11,20 +11,7 @@
 import { Download, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-export type DocumentKind = 'pdf' | 'text' | 'docx' | 'markdown' | 'other'
-
-export function documentKind(mime: string | null | undefined, name: string | null | undefined) {
-  const ext = name?.split('.').pop()?.toLowerCase() ?? ''
-  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf'
-  if (
-    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-    ext === 'docx'
-  )
-    return 'docx'
-  if (mime === 'text/markdown' || ext === 'md' || ext === 'markdown') return 'markdown'
-  if (mime === 'text/plain' || ext === 'txt') return 'text'
-  return 'other'
-}
+import { documentKind } from '~/shared/documents'
 
 /** The frame's whole document: a strict policy, reading styles, and the sanitised body. */
 function frameDoc(body: string): string {

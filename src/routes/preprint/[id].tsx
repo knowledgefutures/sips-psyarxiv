@@ -11,11 +11,14 @@ import { Code2, Download, ExternalLink, FilePlus2, ShieldAlert, Undo2 } from 'lu
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { DocumentPreview } from '~/components/DocumentPreview'
 import { AuthorLinks, DataBadge, MetaRow, PreregBadge, SideSection } from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
 import {
   AuthorDetails,
+  canView,
   currentViewing,
+  isOwnFile,
   Supplements,
   VersionHistory,
   type Viewing,
@@ -24,6 +27,7 @@ import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
 import { doiUrl, usePreprint, type PreprintRecord } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
+import { documentKind } from '~/shared/documents'
 
 function LinkList({
   title,
@@ -140,11 +144,15 @@ function Abstract({ text }: { text: string }) {
 }
 
 /**
- * The manuscript, embedded: OSF's viewer for imported files, our own copy for native PDFs. The
- * main column is reserved for this, so HTML renderings can take its place later.
+ * The manuscript, embedded from our own copy: PDFs and text in the browser's viewer, Word and
+ * Markdown converted for reading (DocumentPreview), anything else as a download. The few
+ * imported files that could not be copied still open in OSF's viewer. The main column is
+ * reserved for this, so HTML renderings can take its place later.
  */
 function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
-  const native = p.source === 'native'
+  const title = `Manuscript, version ${viewing.label}: ${p.title}`
+  const frame = 'border-line h-[85vh] min-h-[32rem] w-full overflow-hidden rounded-md border'
+  const own = isOwnFile(viewing)
   return (
     <section className="mt-8" aria-labelledby="manuscript-h">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -154,7 +162,6 @@ function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
         <p className="text-muted text-xs">
           Version {viewing.label}
           {viewing.postedAt ? `, ${formatDate(viewing.postedAt)}` : ''}
-          {native ? '' : '. Served from OSF until the migration.'}
           {viewing.viewUrl ? (
             <>
               {' '}
@@ -167,15 +174,31 @@ function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
                 Open in a new tab <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>
             </>
+          ) : viewing.fileUrl && canView(viewing) ? (
+            <>
+              {' '}
+              <a href={viewing.fileUrl} className="link inline-flex items-center gap-1">
+                Download the original <Download className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </>
           ) : null}
         </p>
       </div>
-      {viewing.viewUrl ? (
+      {own && viewing.fileUrl ? (
+        <DocumentPreview
+          key={viewing.fileUrl}
+          url={viewing.fileUrl}
+          mime={viewing.contentType}
+          name={viewing.fileName}
+          title={title}
+          className={frame}
+        />
+      ) : viewing.viewUrl ? (
         <iframe
           key={viewing.viewUrl}
-          title={`Manuscript, version ${viewing.label}: ${p.title}`}
-          src={native ? `${viewing.viewUrl}#view=FitH` : viewing.viewUrl}
-          className="border-line bg-paper h-[85vh] min-h-[32rem] w-full rounded-md border"
+          title={title}
+          src={viewing.viewUrl}
+          className={`bg-paper ${frame}`}
           loading="lazy"
         />
       ) : (
@@ -190,6 +213,14 @@ function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
       )}
     </section>
   )
+}
+
+/** The download button's label, by the current file's type. */
+function downloadLabel(p: PreprintRecord): string {
+  const v = p.versions.find((x) => x.version === p.version)
+  const last = v?.subVersions?.at(-1)
+  const kind = documentKind(last?.contentType ?? v?.contentType, last?.fileName ?? v?.fileName)
+  return kind === 'pdf' ? 'Download PDF' : kind === 'docx' ? 'Download Word file' : 'Download'
 }
 
 function Disclosures({ p }: { p: PreprintRecord }) {
@@ -313,7 +344,7 @@ export default function PreprintPage() {
             <div className="mt-5 flex flex-wrap items-center gap-3">
               {p.fileUrl ? (
                 <a href={p.fileUrl} target="_blank" rel="noreferrer" className="btn btn-accent">
-                  <Download className="h-4 w-4" aria-hidden="true" /> Download PDF
+                  <Download className="h-4 w-4" aria-hidden="true" /> {downloadLabel(p)}
                 </a>
               ) : null}
               <a

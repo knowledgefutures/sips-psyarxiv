@@ -188,7 +188,7 @@ export default function OsfGuide() {
             [
               'relationships.primary_file',
               'fileUrl, versions[].fileUrl',
-              'One per version; imported files are served from OSF until migration',
+              'One per version, served from PsyArXiv; osfFileUrl keeps the OSF link',
             ],
             [
               'files/{id}/versions (count)',

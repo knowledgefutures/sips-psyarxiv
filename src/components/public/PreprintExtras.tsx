@@ -9,6 +9,7 @@ import { Link } from 'react-router'
 
 import { formatDate } from '~/components/ui'
 import { doiUrl, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
+import { documentKind } from '~/shared/documents'
 
 import { OrcidBadge, SideSection } from './bits'
 
@@ -18,6 +19,18 @@ export interface Viewing {
   postedAt: string | null
   viewUrl: string | null
   fileUrl: string | null
+  fileName: string | null
+  contentType: string | null
+}
+
+/** Our own copy of the file, which the page can show or convert, rather than OSF's link. */
+export function isOwnFile(v: Viewing): boolean {
+  return !!v.fileUrl?.startsWith('/files/')
+}
+
+/** The page can show it: in the browser's viewer, OSF's, or converted from Word or Markdown. */
+export function canView(v: Viewing): boolean {
+  return !!v.viewUrl || (isOwnFile(v) && documentKind(v.contentType, v.fileName) !== 'other')
 }
 
 /** The current version's latest file, which the page opens on. */
@@ -29,6 +42,8 @@ export function currentViewing(p: PreprintRecord): Viewing {
     postedAt: last?.postedAt ?? v?.postedAt ?? p.versionPostedAt,
     viewUrl: p.viewUrl ?? v?.viewUrl ?? null,
     fileUrl: last?.fileUrl ?? p.fileUrl,
+    fileName: last?.fileName ?? v?.fileName ?? null,
+    contentType: last?.contentType ?? v?.contentType ?? null,
   }
 }
 
@@ -41,7 +56,7 @@ function ViewButton({
   target: Viewing
   onView?: ((v: Viewing) => void) | undefined
 }) {
-  if (!onView || !target.viewUrl) return null
+  if (!onView || !canView(target)) return null
   const active = viewing === target.label
   return (
     <button
@@ -117,6 +132,8 @@ function VersionItem({
                     postedAt: s.postedAt,
                     viewUrl: s.viewUrl,
                     fileUrl: s.fileUrl,
+                    fileName: s.fileName ?? null,
+                    contentType: s.contentType ?? null,
                   }}
                   onView={onView}
                 />
@@ -139,6 +156,8 @@ function VersionItem({
               postedAt: v.postedAt,
               viewUrl: v.viewUrl ?? null,
               fileUrl: v.fileUrl,
+              fileName: v.fileName,
+              contentType: v.contentType ?? null,
             }}
             onView={onView}
           />

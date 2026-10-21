@@ -66,12 +66,13 @@ function Manuscript({ r }: { r: Review }) {
       </div>
     )
   }
-  // OSF history: the file is on OSF behind its moderator sign-in, so it can't be embedded.
+  // OSF history (rejected or pending on OSF): not public, so never copied; the file is on OSF
+  // behind its moderator sign-in and can't be embedded.
   if (/^https?:/.test(r.file.url)) {
     return (
       <div className="card text-ink-soft flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm">
         <FileText className="text-muted h-8 w-8" aria-hidden="true" />
-        <p>This manuscript is held on OSF. Files will be transferred during the migration.</p>
+        <p>This manuscript was not posted, so it remains on OSF and was not copied to PsyArXiv.</p>
         <a className="btn btn-secondary btn-sm" href={r.file.url} target="_blank" rel="noreferrer">
           Open on OSF <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>

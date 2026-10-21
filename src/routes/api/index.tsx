@@ -436,9 +436,12 @@ df <- jsonlite::stream_in(gzfile(tmp))`
       "doi": "10.31234/osf.io/pr4u6_v7",
       "postedAt": "2026-05-30 10:40:45",
       "state": "published",
-      "fileUrl": "https://osf.io/preprints/psyarxiv/pr4u6_v7/download",
+      "fileUrl": "/files/osf/pr4u6_v7/1/manuscript.pdf",
+      "fileName": "manuscript.pdf",
+      "contentType": "application/pdf",
+      "osfFileUrl": "https://osf.io/preprints/psyarxiv/pr4u6_v7/download",
       "fileRevisions": 1,
-      "viewUrl": "https://mfr.osf.io/render?url=…",
+      "viewUrl": "/files/osf/pr4u6_v7/1/manuscript.pdf",
       "subVersions": [],
       "withdrawalReason": null
     },
@@ -448,12 +451,16 @@ df <- jsonlite::stream_in(gzfile(tmp))`
 }`}
           />
           <p>
+            <code>fileUrl</code> is PsyArXiv&apos;s copy of the file, relative to this site;{' '}
+            <code>osfFileUrl</code> is the OSF link it was copied from. A few files OSF would not
+            release have only the OSF link. <code>viewUrl</code> is set for files a browser shows
+            directly (PDF and plain text). A withdrawn version has no file links.{' '}
             <code>fileRevisions</code> counts the revisions OSF kept of that version&apos;s file
             (pre-2025 preprints kept earlier manuscripts this way). When there is more than one,{' '}
             <code>subVersions</code> lists them oldest first as 1.1, 1.2, and so on, each with its
-            date, size, download link (<code>fileUrl</code>), and viewer link (<code>viewUrl</code>
-            ). <code>supplements.status</code> is <code>public</code>, <code>private</code> (the OSF
-            project is not open), or <code>deleted</code>.
+            date, size, and the same file fields. <code>supplements.status</code> is{' '}
+            <code>public</code>, <code>private</code> (the OSF project is not open), or{' '}
+            <code>deleted</code>.
           </p>
 
           <h2 id="exports">Exports</h2>
