@@ -8,8 +8,9 @@ import { Link } from 'react-router'
 
 import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
 import { Badge, Segmented } from '~/components/moderation/frame'
-import { Empty, ErrorNote, formatDate, Loading, Notice, timeAgo } from '~/components/ui'
+import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { api, apiGet, apiPost } from '~/lib/api-client'
+import { dayToTimestamp, formatDay, localDay } from '~/lib/beta'
 import type { BetaUpdate } from '~/shared/beta'
 
 interface Tester {
@@ -197,12 +198,11 @@ function Testers() {
   )
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
+/** `date` is the update's timestamp; the form edits it as a day in the admin's time zone. */
 type UpdateDraft = Pick<BetaUpdate, 'date' | 'kind' | 'title'> & {
   body: string
+  place: string
+  path: string
   feedbackIds: string[]
 }
 
@@ -217,14 +217,24 @@ function UpdateForm({
   onDone: () => void
 }) {
   const qc = useQueryClient()
-  const [d, setD] = useState(initial)
+  // A new update ('' date) starts on today.
+  const [startDay] = useState(() => localDay(initial.date || new Date()))
+  const [d, setD] = useState({ ...initial, date: startDay })
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const save = async () => {
     setSaving(true)
     setError(null)
     try {
-      const body = { ...d, body: d.body.trim() || null }
+      const body = {
+        ...d,
+        // Keep the original time unless the day was changed.
+        date:
+          initial.date && d.date === startDay
+            ? new Date(initial.date).toISOString()
+            : dayToTimestamp(d.date),
+        body: d.body.trim() || null,
+      }
       if (id) await api(`/api/admin/updates/${id}`, { method: 'PATCH', body })
       else await apiPost('/api/admin/updates', body)
       void qc.invalidateQueries({ queryKey: ['admin-updates'] })
@@ -279,6 +289,31 @@ function UpdateForm({
           value={d.title}
           onChange={(e) => setD({ ...d, title: e.target.value })}
         />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="upd-place" className="label">
+            Where <span className="text-muted font-normal">(e.g. Submission form, Subjects)</span>
+          </label>
+          <input
+            id="upd-place"
+            className="input"
+            value={d.place}
+            onChange={(e) => setD({ ...d, place: e.target.value })}
+          />
+        </div>
+        <div>
+          <label htmlFor="upd-path" className="label">
+            Link <span className="text-muted font-normal">(a path, e.g. /submit)</span>
+          </label>
+          <input
+            id="upd-path"
+            className="input"
+            value={d.path}
+            placeholder="/"
+            onChange={(e) => setD({ ...d, path: e.target.value })}
+          />
+        </div>
       </div>
       <div>
         <label htmlFor="upd-body" className="label">
@@ -365,7 +400,13 @@ function Updates() {
               <li key={u.id}>
                 <UpdateForm
                   id={u.id}
-                  initial={{ ...u, body: u.body ?? '', feedbackIds: u.feedbackIds ?? [] }}
+                  initial={{
+                    ...u,
+                    body: u.body ?? '',
+                    place: u.place ?? '',
+                    path: u.path ?? '',
+                    feedbackIds: u.feedbackIds ?? [],
+                  }}
                   onDone={() => setEditing(null)}
                 />
               </li>
@@ -373,7 +414,7 @@ function Updates() {
               <li key={u.id} className="card flex flex-wrap items-start justify-between gap-3 p-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-2 text-sm">
-                    <span className="text-muted tabular-nums">{u.date}</span>
+                    <span className="text-muted tabular-nums">{formatDay(u.date)}</span>
                     <Badge tone={u.kind === 'fix' ? 'success' : 'info'}>
                       {u.kind === 'fix' ? 'Changed' : 'Answered'}
                     </Badge>
@@ -458,10 +499,12 @@ function FeedbackList() {
           {writing ? (
             <UpdateForm
               initial={{
-                date: today(),
+                date: '',
                 kind: 'fix',
                 title: '',
                 body: '',
+                place: '',
+                path: '',
                 feedbackIds: [...selected],
               }}
               onDone={() => {
@@ -621,11 +664,6 @@ export default function FeedbackAdmin() {
       title="Beta feedback"
       subtitle="Testers and the notes they send from the Beta testing feedback control."
     >
-      <Notice tone="info" className="mb-6">
-        Each note records the page, the element the tester pointed to (if any) with a snapshot of
-        it, their window size, and the layout look in use. View on page outlines the element; if the
-        page has changed and it can no longer be found, the snapshot shows what they saw.
-      </Notice>
       <div className="space-y-10">
         <FeedbackList />
         <Updates />

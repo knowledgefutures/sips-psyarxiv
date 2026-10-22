@@ -656,11 +656,18 @@ export const betaUpdates = sqliteTable(
   'beta_updates',
   {
     id: uuid(),
-    /** The day it shipped or was answered, `YYYY-MM-DD`; the page groups by it. */
+    /**
+     * When it shipped or was answered, an ISO UTC timestamp; the page groups by the reader's
+     * local day.
+     */
     date: text('date').notNull(),
     kind: text('kind').notNull().$type<BetaUpdateKind>().default('fix'),
     title: text('title').notNull(),
     body: text('body'),
+    /** Where on the site it applies, in words ("Submission form, Statements step"). */
+    place: text('place'),
+    /** A link to that place, a path on this site. */
+    path: text('path'),
     /** The feedback notes it answers; their authors are credited. */
     feedbackIds: text('feedback_ids', { mode: 'json' }).$type<string[]>().notNull().default([]),
     createdBy: text('created_by'),

@@ -62,14 +62,32 @@ export function markBetaUpdatesSeen(updates: BetaUpdate[]) {
   for (const fn of listeners) fn()
 }
 
-/** `2026-10-21` as "21 Oct 2026", in UTC so the day doesn't shift. */
-export function formatDay(day: string): string {
-  const date = new Date(`${day}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) return day
-  return date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
+// An update's `date` is a UTC timestamp; the page groups and labels it by the viewer's own day.
+
+function toDate(when: string): Date {
+  // A bare `YYYY-MM-DD` is a day in the viewer's time zone (midday, so no zone moves it).
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(when) ? `${when}T12:00:00` : when)
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/** The viewer's local day of a timestamp, `YYYY-MM-DD`. */
+export function localDay(when: string | Date = new Date()): string {
+  const d = typeof when === 'string' ? toDate(when) : when
+  if (Number.isNaN(d.getTime())) return String(when)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** A local day as a timestamp: now if it is today, else midday that day. */
+export function dayToTimestamp(day: string): string {
+  return day === localDay() ? new Date().toISOString() : toDate(day).toISOString()
+}
+
+/** A timestamp as "21 Oct 2026", in the viewer's time zone. */
+export function formatDay(when: string): string {
+  const d = toDate(when)
+  if (Number.isNaN(d.getTime())) return when
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }

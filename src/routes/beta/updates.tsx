@@ -1,13 +1,16 @@
 /**
- * Beta testing updates: what changed in answer to testers' notes, by day, crediting whoever
- * flagged it. Testers and admins only. The notes themselves are never shown here.
+ * Beta testing updates: what changed in answer to testers' notes, by day in the reader's time
+ * zone, saying where on the site each change is (with a link) and crediting whoever flagged it.
+ * Testers and admins only. The notes themselves are never shown here.
  */
+import { ArrowRight } from 'lucide-react'
 import { useEffect } from 'react'
+import { Link } from 'react-router'
 
 import { Badge } from '~/components/moderation/frame'
 import { PageLoading, SignInRequired, StatusPage } from '~/components/public/states'
 import { Empty, Page, PageHeader } from '~/components/ui'
-import { formatDay, markBetaUpdatesSeen, useBetaUpdates } from '~/lib/beta'
+import { formatDay, localDay, markBetaUpdatesSeen, useBetaUpdates } from '~/lib/beta'
 import { useAppContext } from '~/lib/context'
 import type { BetaUpdate } from '~/shared/beta'
 
@@ -30,8 +33,12 @@ export default function BetaUpdates() {
   if (isLoading) return <PageLoading label="Loading updates" variant="block" />
   if (error || !data) return <StatusPage title="Updates could not be loaded" error={error} />
 
+  // The server sends them newest first; grouping keeps that order.
   const days = new Map<string, BetaUpdate[]>()
-  for (const u of data.updates) days.set(u.date, [...(days.get(u.date) ?? []), u])
+  for (const u of data.updates) {
+    const day = localDay(u.date)
+    days.set(day, [...(days.get(day) ?? []), u])
+  }
 
   return (
     <Page width="reading">
@@ -58,12 +65,13 @@ export default function BetaUpdates() {
                       <Badge tone={u.kind === 'fix' ? 'success' : 'info'}>
                         {u.kind === 'fix' ? 'Changed' : 'Answered'}
                       </Badge>
-                      <h3 className="text-ink font-sans text-base font-semibold">{u.title}</h3>
+                      {u.place ? <span className="text-muted text-xs">{u.place}</span> : null}
                     </div>
+                    <h3 className="text-ink mt-1.5 font-sans text-base font-semibold">{u.title}</h3>
                     {/* An answer's title is the question; its body is the answer. */}
                     {u.body ? (
                       <p
-                        className={`mt-1.5 text-sm whitespace-pre-line ${u.kind === 'answer' ? 'text-ink' : 'text-ink-soft'}`}
+                        className={`mt-1 text-sm whitespace-pre-line ${u.kind === 'answer' ? 'text-ink' : 'text-ink-soft'}`}
                       >
                         {u.kind === 'answer' ? (
                           <span className="font-semibold">Answer: </span>
@@ -71,14 +79,21 @@ export default function BetaUpdates() {
                         {u.body}
                       </p>
                     ) : null}
-                    {u.credits.length ? (
-                      <p className="text-muted mt-1.5 text-xs">
-                        Flagged by {list(u.credits)}
-                        {u.mine ? (
-                          <span className="text-brand-700 font-medium"> · from your note</span>
-                        ) : null}
-                      </p>
-                    ) : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                      {u.path ? (
+                        <Link to={u.path} className="link inline-flex items-center gap-1">
+                          Go to this page <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                      ) : null}
+                      {u.credits.length ? (
+                        <span className="text-muted">
+                          Flagged by {list(u.credits)}
+                          {u.mine ? (
+                            <span className="text-brand-700 font-medium"> · from your note</span>
+                          ) : null}
+                        </span>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>

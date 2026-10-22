@@ -12,6 +12,8 @@ interface Row {
   kind: BetaUpdateKind
   title: string
   body: string | null
+  place: string | null
+  path: string | null
   feedbackIds: string
 }
 
@@ -22,7 +24,7 @@ export async function listBetaUpdates(
 ): Promise<BetaUpdate[]> {
   const [updates, credits] = await db.batch([
     db.prepare(
-      `SELECT id, date, kind, title, body, feedback_ids AS feedbackIds
+      `SELECT id, date, kind, title, body, place, path, feedback_ids AS feedbackIds
        FROM beta_updates ORDER BY date DESC, created_at DESC`,
     ),
     // One row per update and person, earliest note first.
@@ -46,6 +48,8 @@ export async function listBetaUpdates(
       kind: r.kind,
       title: r.title,
       body: r.body,
+      place: r.place,
+      path: r.path,
       credits: people.map((p) => p.name),
       mine: people.some((p) => p.userId === viewerId),
       ...(admin ? { feedbackIds: JSON.parse(r.feedbackIds) as string[] } : {}),

@@ -26,10 +26,21 @@ import { readMirrorState, writeMirrorState } from '../mirror'
 
 const BetaUpdateBody = z
   .object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** UTC timestamp; readers see it as a day in their own time zone. */
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
     kind: z.enum(schema.BETA_UPDATE_KINDS),
     title: z.string().trim().min(1).max(300),
     body: z.string().max(5000).nullable().optional(),
+    place: z.string().max(200).nullable().optional(),
+    /** A path on this site, so the link can't point elsewhere. */
+    path: z
+      .string()
+      .trim()
+      .max(500)
+      .regex(/^\/(?![/\\])/, 'A link here is a path on this site, starting with /')
+      .nullable()
+      .optional()
+      .or(z.literal('')),
     feedbackIds: z.array(z.string().uuid()).max(100),
   })
   // An answer's title is the question, so it needs the answer itself.
@@ -431,14 +442,17 @@ export const adminRoutes = new Hono<AppEnv>()
     const id = crypto.randomUUID()
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `INSERT INTO beta_updates (id, date, kind, title, body, feedback_ids, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO beta_updates
+           (id, date, kind, title, body, place, path, feedback_ids, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         id,
         body.date,
         body.kind,
         body.title,
         body.body?.trim() || null,
+        body.place?.trim() || null,
+        body.path?.trim() || null,
         JSON.stringify(body.feedbackIds),
         c.get('user').id,
       ),
@@ -451,13 +465,15 @@ export const adminRoutes = new Hono<AppEnv>()
     const body = await readBody(c, BetaUpdateBody)
     const [updated] = await c.env.DB.batch([
       c.env.DB.prepare(
-        `UPDATE beta_updates SET date = ?, kind = ?, title = ?, body = ?, feedback_ids = ?,
-           updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE beta_updates SET date = ?, kind = ?, title = ?, body = ?, place = ?, path = ?,
+           feedback_ids = ?, updated_at = datetime('now') WHERE id = ?`,
       ).bind(
         body.date,
         body.kind,
         body.title,
         body.body?.trim() || null,
+        body.place?.trim() || null,
+        body.path?.trim() || null,
         JSON.stringify(body.feedbackIds),
         c.req.param('id'),
       ),
