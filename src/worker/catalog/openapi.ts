@@ -15,9 +15,9 @@ const searchParameters = [
     name: 'q',
     in: 'query',
     description:
-      'Search query. Words are ANDed. Supports "exact phrases", truncation (memor*), AND / OR / NOT, -exclusion, (grouping), and fields: title:, abstract:, author:, tag:, subject: (or ti: ab: au: kw: su:). See /help/search.',
+      'Search query. Words are ANDed. Supports "exact phrases", truncation (memor*), AND / OR / NOT, -exclusion, (grouping), and fields: title:, abstract:, author:, tag:, subject: (the abbreviations ti: ab: au: kw: su: also work). See /help/search.',
     schema: str,
-    example: 'ti:"working memory" AND (child* OR adolescen*)',
+    example: 'title:"working memory" AND (child* OR adolescen*)',
   },
   {
     name: 'subject',

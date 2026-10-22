@@ -17,26 +17,26 @@ const SYNTAX: [string, string][] = [
     'title:priming',
     'Limit a term to one field: title, abstract, author, tag (keywords), or subject.',
   ],
-  ['ti:priming  ab:  au:  kw:  su:', 'The same fields, abbreviated as in PsycINFO.'],
-  ['ti:"growth mindset"', 'A field with a phrase.'],
-  ['au:vazire', 'Matches any part of an author name.'],
+  ['title:"growth mindset"', 'A field with a phrase.'],
+  ['author:vazire', 'Matches any part of an author name.'],
+  ['ti:  ab:  au:  kw:  su:', 'The PsycINFO abbreviations of the same fields also work.'],
 ]
 
 const EXAMPLES: [string, string][] = [
   [
     'Replications of priming or ego-depletion effects',
-    'ti:replicat* AND (priming OR "ego depletion")',
+    'title:replicat* AND (priming OR "ego depletion")',
   ],
   [
     'Registered reports on mindfulness, excluding protocols',
-    'mindful* AND "registered report" NOT ti:protocol',
+    'mindful* AND "registered report" NOT title:protocol',
   ],
   [
     'Children and working memory, in the title only',
-    'ti:"working memory" AND (ti:child* OR ti:adolescen*)',
+    'title:"working memory" AND title:(child* OR adolescen*)',
   ],
-  ['Works by one author, searched by surname', 'au:Lakens'],
-  ['Papers with open-science keywords', 'kw:"open science" OR kw:reproducibility'],
+  ['Works by one author, searched by surname', 'author:Lakens'],
+  ['Papers with open-science keywords', 'tag:"open science" OR tag:reproducibility'],
 ]
 
 export default function SearchHelp() {

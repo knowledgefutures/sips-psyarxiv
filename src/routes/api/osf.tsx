@@ -219,7 +219,7 @@ export default function OsfGuide() {
             ['filter[tags]=priming', 'q=tag:priming', ''],
             [
               '(search via SHARE)',
-              'q=ti:"working memory" AND child*',
+              'q=title:"working memory" AND child*',
               'Boolean, phrases, truncation, fields',
             ],
             ['filter[reviews_state]=withdrawn', 'state=withdrawn', 'state=all for both'],

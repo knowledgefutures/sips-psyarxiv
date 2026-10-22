@@ -17,6 +17,11 @@ describe('toFts', () => {
     expect(toFts('anxiety -depression')).toBe('"anxiety" NOT "depression"')
   })
 
+  it('reads spelled-out field names like the abbreviations', () => {
+    expect(toFts('title:priming author:"Smith J"')).toBe(toFts('ti:priming au:"Smith J"'))
+    expect(toFts('title:(child* OR adolescen*)')).toBe('title : ( "child"* OR "adolescen"* )')
+  })
+
   it('handles groups', () => {
     expect(toFts('(anxiety OR worry) sleep')).toBe('( "anxiety" OR "worry" ) AND "sleep"')
   })

@@ -54,7 +54,7 @@ const PARAMS: [string, string][] = [
 ]
 
 function TryIt({ origin }: { origin: string }) {
-  const [path, setPath] = useState('/api/v1/preprints?q=ti:replication AND priming&per_page=2')
+  const [path, setPath] = useState('/api/v1/preprints?q=title:replication AND priming&per_page=2')
   const [out, setOut] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -189,7 +189,7 @@ export default function ApiDocs() {
   }, [hash])
 
   const curl = `# Preprints with "working memory" in the title and open data, newest first
-curl "${origin}/api/v1/preprints?q=ti:%22working%20memory%22&has_data=true&sort=newest&per_page=5"
+curl "${origin}/api/v1/preprints?q=title:%22working%20memory%22&has_data=true&sort=newest&per_page=5"
 
 # One preprint, and its citation as RIS
 curl "${origin}/api/v1/preprints/28j7s"
@@ -340,8 +340,8 @@ df <- jsonlite::stream_in(gzfile(tmp))`
             </li>
             <li>
               Fields: <code>title:</code> <code>abstract:</code> <code>author:</code>{' '}
-              <code>tag:</code> <code>subject:</code>, or <code>ti:</code> <code>ab:</code>{' '}
-              <code>au:</code> <code>kw:</code> <code>su:</code>
+              <code>tag:</code> <code>subject:</code> (the abbreviations <code>ti:</code>{' '}
+              <code>ab:</code> <code>au:</code> <code>kw:</code> <code>su:</code> also work)
             </li>
           </ul>
           <p>

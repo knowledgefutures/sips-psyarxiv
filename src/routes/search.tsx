@@ -34,8 +34,8 @@ const SORT_LABELS: Record<string, string> = {
 
 const EXAMPLES = [
   '"working memory" AND child*',
-  'ti:replication AND (priming OR "ego depletion")',
-  'au:"Simine Vazire"',
+  'title:replication AND (priming OR "ego depletion")',
+  'author:"Simine Vazire"',
   'anxiety -depression',
 ]
 
@@ -250,7 +250,9 @@ export default function SearchPage() {
           >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" /> Search syntax
           </Link>
-          <span>AND · OR · NOT · "exact phrase" · truncat* · ti: ab: au: kw: su:</span>
+          <span>
+            AND · OR · NOT · "exact phrase" · truncat* · title: abstract: author: tag: subject:
+          </span>
         </div>
         {!params.get('q') ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
