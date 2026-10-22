@@ -271,7 +271,7 @@ function UpdateForm({
       </div>
       <div>
         <label htmlFor="upd-title" className="label">
-          What changed, in one line
+          {d.kind === 'answer' ? 'The question, in one line' : 'What changed, in one line'}
         </label>
         <input
           id="upd-title"
@@ -282,7 +282,13 @@ function UpdateForm({
       </div>
       <div>
         <label htmlFor="upd-body" className="label">
-          More detail <span className="text-muted font-normal">(optional)</span>
+          {d.kind === 'answer' ? (
+            'The answer'
+          ) : (
+            <>
+              More detail <span className="text-muted font-normal">(optional)</span>
+            </>
+          )}
         </label>
         <textarea
           id="upd-body"
@@ -304,7 +310,7 @@ function UpdateForm({
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={!d.title.trim() || !d.date || saving}
+          disabled={!d.title.trim() || !d.date || (d.kind === 'answer' && !d.body.trim()) || saving}
           onClick={save}
         >
           {saving ? 'Saving…' : id ? 'Save update' : 'Publish update'}

@@ -24,13 +24,19 @@ import {
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 
-const BetaUpdateBody = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  kind: z.enum(schema.BETA_UPDATE_KINDS),
-  title: z.string().trim().min(1).max(300),
-  body: z.string().max(5000).nullable().optional(),
-  feedbackIds: z.array(z.string().uuid()).max(100),
-})
+const BetaUpdateBody = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    kind: z.enum(schema.BETA_UPDATE_KINDS),
+    title: z.string().trim().min(1).max(300),
+    body: z.string().max(5000).nullable().optional(),
+    feedbackIds: z.array(z.string().uuid()).max(100),
+  })
+  // An answer's title is the question, so it needs the answer itself.
+  .refine((b) => b.kind !== 'answer' || !!b.body?.trim(), {
+    message: 'An answer needs the answer as well as the question.',
+    path: ['body'],
+  })
 
 /** Notes an update answers count as resolved. */
 function resolveNotes(db: D1Database, ids: string[]) {

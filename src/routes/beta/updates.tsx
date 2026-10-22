@@ -60,8 +60,16 @@ export default function BetaUpdates() {
                       </Badge>
                       <h3 className="text-ink font-sans text-base font-semibold">{u.title}</h3>
                     </div>
+                    {/* An answer's title is the question; its body is the answer. */}
                     {u.body ? (
-                      <p className="text-ink-soft mt-1.5 text-sm whitespace-pre-line">{u.body}</p>
+                      <p
+                        className={`mt-1.5 text-sm whitespace-pre-line ${u.kind === 'answer' ? 'text-ink' : 'text-ink-soft'}`}
+                      >
+                        {u.kind === 'answer' ? (
+                          <span className="font-semibold">Answer: </span>
+                        ) : null}
+                        {u.body}
+                      </p>
                     ) : null}
                     {u.credits.length ? (
                       <p className="text-muted mt-1.5 text-xs">
