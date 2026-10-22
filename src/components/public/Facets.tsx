@@ -18,14 +18,18 @@ interface Props {
   set: Setter
 }
 
+// The divider and spacing sit on a wrapper: a fieldset draws its legend on its own top edge,
+// outside its padding, which put the space below the heading instead of above it.
 function FacetGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <fieldset className="border-line border-b py-4 first:pt-0 last:border-0">
-      <legend className="text-muted mb-2 text-xs font-semibold tracking-wide uppercase">
-        {title}
-      </legend>
-      {children}
-    </fieldset>
+    <div className="border-line border-b py-4 first:pt-0 last:border-0">
+      <fieldset>
+        <legend className="text-muted mb-2 text-xs font-semibold tracking-wide uppercase">
+          {title}
+        </legend>
+        {children}
+      </fieldset>
+    </div>
   )
 }
 
