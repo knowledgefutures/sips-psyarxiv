@@ -40,6 +40,7 @@ export function DecisionPanel({
   sending,
   error,
   disabled,
+  acceptWarning,
 }: {
   draft: DecisionDraft
   setDraft: (d: DecisionDraft) => void
@@ -48,6 +49,8 @@ export function DecisionPanel({
   sending: boolean
   error: string | null
   disabled?: string | null
+  /** Set when the checks aren't all OK: Accept then asks once more before sending. */
+  acceptWarning?: string | null
 }) {
   const kind = draft.action ? ACTIONS[draft.action].template : undefined
   const { data } = useQuery({
@@ -58,6 +61,9 @@ export function DecisionPanel({
   })
   const templates = data?.templates ?? []
   const [showNote, setShowNote] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const mustConfirm = draft.action === 'accept' && !!acceptWarning
+  if (confirming && !mustConfirm) setConfirming(false)
 
   // Picking an outcome with an untouched message fills in its most-used template.
   useEffect(() => {
@@ -174,19 +180,45 @@ export function DecisionPanel({
         </Notice>
       ) : null}
 
-      <button
-        type="button"
-        className="btn btn-primary mt-4 w-full"
-        disabled={!ready || sending}
-        onClick={onSend}
-      >
-        <Send className="h-4 w-4" aria-hidden="true" />
-        {sending
-          ? 'Sending…'
-          : draft.action
-            ? `${ACTIONS[draft.action].label} and open next`
-            : 'Choose an outcome'}
-      </button>
+      {confirming ? (
+        <Notice tone="warning" className="mt-4" title="Accept with checks not all OK?">
+          <p>{acceptWarning}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={sending}
+              onClick={onSend}
+            >
+              {sending ? 'Sending…' : 'Accept anyway and open next'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setConfirming(false)
+                document.getElementById('check-h')?.scrollIntoView({ block: 'start' })
+              }}
+            >
+              Back to the checks
+            </button>
+          </div>
+        </Notice>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-primary mt-4 w-full"
+          disabled={!ready || sending}
+          onClick={mustConfirm ? () => setConfirming(true) : onSend}
+        >
+          <Send className="h-4 w-4" aria-hidden="true" />
+          {sending
+            ? 'Sending…'
+            : draft.action
+              ? `${ACTIONS[draft.action].label} and open next`
+              : 'Choose an outcome'}
+        </button>
+      )}
     </Panel>
   )
 }

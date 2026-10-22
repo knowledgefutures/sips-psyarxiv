@@ -5,7 +5,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { BackLink, PageLoading, SignInRequired, StatusPage } from '~/components/public/states'
@@ -30,6 +30,7 @@ export default function SubmissionEditor() {
   const q = useSubmission(id)
   const write = useSubmissionWrite(id)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const visited = useVisitedSteps(id, (params.get('step') as EditorStep | null) ?? 'file')
   const { data: lic } = useQuery<{
     licenses: { id: string; shortName: string | null; name: string }[]
   }>({
@@ -69,6 +70,9 @@ export default function SubmissionEditor() {
   const sub = q.data
   const editable = canTake('edit', sub.state)
   const missingSteps = new Set(sub.missing.map((m) => m.step))
+  // A fresh draft already satisfies Authors (the submitter is listed), so a step only shows as
+  // complete once the author has opened it. Revisions start from a finished submission.
+  const seen = (s: EditorStep) => sub.state !== 'draft' || visited.has(s)
   const saving =
     write.patch.isPending ||
     write.authors.isPending ||
@@ -139,7 +143,7 @@ export default function SubmissionEditor() {
           <ol className="flex gap-1 overflow-x-auto lg:flex-col">
             {EDITOR_STEPS.map((s, i) => {
               const current = s.key === step
-              const done = s.key !== 'review' && !missingSteps.has(s.key)
+              const done = s.key !== 'review' && !missingSteps.has(s.key) && seen(s.key)
               return (
                 <li key={s.key} className="shrink-0">
                   <button
@@ -166,7 +170,7 @@ export default function SubmissionEditor() {
                     </span>
                     <span className="font-medium">{s.label}</span>
                     <span className="sr-only">
-                      {done ? '(complete)' : s.key === 'review' ? '' : '(needs attention)'}
+                      {done ? '(complete)' : missingSteps.has(s.key) ? '(needs attention)' : ''}
                     </span>
                   </button>
                 </li>
@@ -205,7 +209,7 @@ export default function SubmissionEditor() {
               <SubjectsStep
                 sub={sub}
                 editable={editable}
-                save={(ids) => write.subjects.mutate(ids)}
+                save={(list) => write.subjects.mutate(list)}
                 error={write.subjects.error ? errorMessage(write.subjects.error) : null}
               />
             ) : step === 'statements' ? (
@@ -309,4 +313,26 @@ function CancelSubmission({
       </div>
     </div>
   )
+}
+
+/** The steps this browser has opened for a submission, remembered across visits. */
+function useVisitedSteps(id: string, step: EditorStep): Set<EditorStep> {
+  const key = `psyarxiv:submit-steps:${id}`
+  const [visited, setVisited] = useState<Set<EditorStep>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as EditorStep[])
+    } catch {
+      return new Set()
+    }
+  })
+  // Adjusted during render, like TextField's draft; only the storage write is an effect.
+  if (!visited.has(step)) setVisited(new Set(visited).add(step))
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify([...visited]))
+    } catch {
+      // Not remembered; the steps still count for this visit.
+    }
+  }, [key, visited])
+  return visited
 }

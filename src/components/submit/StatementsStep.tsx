@@ -19,8 +19,9 @@ const ASSERTION_OPTIONS: { value: Assertion; label: string }[] = [
 
 const LICENSE_TEXT: Record<string, string> = {
   'CC BY 4.0':
-    'Anyone may share and adapt the work for any purpose, provided they give credit. The most widely used option.',
-  'CC0 1.0': 'Public domain: anyone may use it without conditions, including without credit.',
+    'You keep the copyright. Anyone may share and adapt the work for any purpose, provided they give credit. The most widely used option.',
+  'CC0 1.0':
+    'You waive copyright and dedicate the work to the public domain: anyone may use it without conditions, including without credit.',
 }
 
 interface License {
@@ -50,7 +51,8 @@ export function StatementsStep({
   return (
     <div className="space-y-8">
       <StepIntro title="Statements and license">
-        All questions require an answer. No answers are preselected.
+        Questions marked * need an answer; the materials question is optional. No answers are
+        preselected.
       </StepIntro>
 
       <section className="space-y-3">
@@ -92,21 +94,24 @@ export function StatementsStep({
             'Are the data available?',
             'Link to where the data are deposited (OSF, Dataverse, Zenodo, …).',
             'Data links',
+            true,
           ],
           [
             'prereg',
             'Was the study preregistered?',
             'Link to the preregistration or registered report.',
             'Preregistration links',
+            true,
           ],
           [
             'materials',
             'Are the materials or code available? (optional)',
             'For example, stimuli, questionnaires, or analysis code.',
             'Materials links',
+            false,
           ],
         ] as const
-      ).map(([key, legend, hint, linksLabel]) => {
+      ).map(([key, legend, hint, linksLabel, required]) => {
         const status = sub[`${key}Status`] as Assertion | null
         const links = sub[`${key}Links`]
         return (
@@ -118,6 +123,7 @@ export function StatementsStep({
               options={ASSERTION_OPTIONS}
               onChange={(v) => save({ [`${key}Status`]: v })}
               disabled={!editable}
+              required={required}
             />
             {status === 'available' ? (
               <LinksField
@@ -125,6 +131,7 @@ export function StatementsStep({
                 links={links}
                 onSave={(l) => save({ [`${key}Links`]: l })}
                 disabled={!editable}
+                required
               />
             ) : null}
           </section>
@@ -134,12 +141,30 @@ export function StatementsStep({
       <section>
         <Choice
           legend="License"
-          hint="The license under which readers may reuse the preprint. Authors retain copyright under either license."
+          hint="The license under which readers may reuse the preprint."
           value={sub.licenseId}
           options={licenses.map((l) => ({
             value: l.id,
             label: l.shortName ?? l.name,
-            description: LICENSE_TEXT[l.shortName ?? ''] ?? l.name,
+            description: (
+              <>
+                {LICENSE_TEXT[l.shortName ?? ''] ?? l.name}
+                {l.url ? (
+                  <>
+                    {' '}
+                    <a
+                      className="link"
+                      // The summary page, not the legal code
+                      href={l.url.replace(/legalcode$/, '')}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Read the license
+                    </a>
+                  </>
+                ) : null}
+              </>
+            ),
           }))}
           onChange={(v) => save({ licenseId: v })}
           disabled={!editable}

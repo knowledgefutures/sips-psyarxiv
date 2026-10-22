@@ -1,12 +1,16 @@
 /** Before you submit: what PsyArXiv accepts, what you'll need, and what happens next. */
 import { CheckCircle2, Clock, FileText, Fingerprint, Scale, Users } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { useMine } from '~/components/submit/api'
 import { Page, PageHeader, StateBadge } from '~/components/ui'
 import { loginUrl, useAppContext } from '~/lib/context'
 
-const NEEDS = [
+const CC_BY = 'https://creativecommons.org/licenses/by/4.0/'
+const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/'
+
+const NEEDS: { icon: typeof FileText; title: string; body: ReactNode }[] = [
   {
     icon: FileText,
     title: 'The manuscript',
@@ -15,7 +19,16 @@ const NEEDS = [
   {
     icon: Fingerprint,
     title: 'Your ORCID iD',
-    body: 'Required for submitters. Moderators use ORCID records to confirm authorship. Registration is free at orcid.org.',
+    body: (
+      <>
+        Required for submitters. Moderators use ORCID records to confirm authorship. Registration is
+        free at{' '}
+        <a className="link" href="https://orcid.org" target="_blank" rel="noreferrer">
+          orcid.org
+        </a>
+        .
+      </>
+    ),
   },
   {
     icon: Users,
@@ -25,7 +38,18 @@ const NEEDS = [
   {
     icon: Scale,
     title: 'A license',
-    body: 'CC BY 4.0 (reuse with credit) or CC0 (public domain). You keep the copyright either way.',
+    body: (
+      <>
+        <a className="link" href={CC_BY} target="_blank" rel="noreferrer">
+          CC BY 4.0
+        </a>{' '}
+        (reuse with credit; you keep the copyright) or{' '}
+        <a className="link" href={CC0} target="_blank" rel="noreferrer">
+          CC0
+        </a>{' '}
+        (you waive copyright and dedicate the work to the public domain).
+      </>
+    ),
   },
 ]
 
@@ -53,7 +77,7 @@ export default function SubmitLanding() {
     <Page>
       <PageHeader
         title="Submit to PsyArXiv"
-        subtitle="Submission and access are free. All submissions are reviewed by a volunteer moderator before they are posted."
+        subtitle="All submissions are reviewed by a volunteer moderator before they are posted."
         actions={start}
       />
 

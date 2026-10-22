@@ -87,13 +87,26 @@ export function useSubmissionWrite(id: string) {
       }),
     onSuccess: set,
   })
+  // Optimistic like `patch`: a ticked subject shows at once instead of after the round trip.
   const subjects = useMutation({
-    mutationFn: (subjectIds: string[]) =>
+    mutationFn: (list: SubmissionDetail['subjects']) =>
       api<SubmissionDetail>(`/api/submissions/${id}/subjects`, {
         method: 'PUT',
-        body: { subjectIds },
+        body: { subjectIds: list.map((s) => s.id) },
       }),
-    onSuccess: set,
+    onMutate: async (list) => {
+      const seq = ++latest.current
+      await qc.cancelQueries({ queryKey: submissionKey(id) })
+      const prev = qc.getQueryData<SubmissionDetail>(submissionKey(id))
+      if (prev) qc.setQueryData(submissionKey(id), { ...prev, subjects: list })
+      return { prev, seq }
+    },
+    onError: (_err, _list, ctx) => {
+      if (ctx?.prev && ctx.seq === latest.current) qc.setQueryData(submissionKey(id), ctx.prev)
+    },
+    onSuccess: (s, _list, ctx) => {
+      if (ctx?.seq === latest.current) set(s)
+    },
   })
   const transition = useMutation({
     mutationFn: (action: 'submit' | 'resubmit' | 'cancel') =>

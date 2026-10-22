@@ -1,6 +1,6 @@
 /**
- * Profile: name and email come from the KF account; ORCID, affiliation and languages are
- * PsyArXiv's. ORCID is required to submit (crum S16): moderators use the record to confirm an
+ * Profile: name and email come from the KF account; ORCID, affiliation and (for moderators)
+ * languages are PsyArXiv's. ORCID is required to submit (crum S16): moderators use the record to confirm an
  * author is who they say, so it is checked here as you type.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ import { Avatar } from '~/components/UserMenu'
 import { api } from '~/lib/api-client'
 import { useAppContext, type AppContext } from '~/lib/context'
 import { normalizeOrcid } from '~/shared/orcid'
-import { ROLE_LABELS } from '~/shared/roles'
+import { atLeast, ROLE_LABELS } from '~/shared/roles'
 import { LANGUAGES } from '~/shared/submission'
 
 export default function Account() {
@@ -23,7 +23,7 @@ export default function Account() {
   if (!ctx?.user) {
     return (
       <SignInRequired title="Profile" returnTo="/account">
-        <p>Sign in to add your ORCID iD, affiliation, and the languages you read.</p>
+        <p>Sign in to add your ORCID iD and affiliation.</p>
       </SignInRequired>
     )
   }
@@ -159,30 +159,30 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
           <p className="hint">Prefilled as your affiliation on new submissions.</p>
         </div>
 
-        <fieldset>
-          <legend className="label">Languages you read</legend>
-          <p className="hint mb-2">
-            For moderators: submissions in these languages are routed to you. Authors may leave this
-            blank.
-          </p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
-            {LANGUAGES.map((l) => (
-              <label key={l.code} className="text-ink-soft flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="accent-[var(--brand)]"
-                  checked={languages.includes(l.code)}
-                  onChange={(e) =>
-                    setLanguages((prev) =>
-                      e.target.checked ? [...prev, l.code] : prev.filter((x) => x !== l.code),
-                    )
-                  }
-                />
-                {l.name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        {/* Only moderators read submissions; authors were confused by it (beta feedback). */}
+        {atLeast(user.role, 'moderator') ? (
+          <fieldset>
+            <legend className="label">Languages you read</legend>
+            <p className="hint mb-2">Submissions in these languages are routed to you.</p>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              {LANGUAGES.map((l) => (
+                <label key={l.code} className="text-ink-soft flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-[var(--brand)]"
+                    checked={languages.includes(l.code)}
+                    onChange={(e) =>
+                      setLanguages((prev) =>
+                        e.target.checked ? [...prev, l.code] : prev.filter((x) => x !== l.code),
+                      )
+                    }
+                  />
+                  {l.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
           <button

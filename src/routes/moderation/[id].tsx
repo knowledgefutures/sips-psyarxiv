@@ -39,6 +39,7 @@ import type { Review } from '~/components/moderation/types'
 import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
 import {
+  CHECKLIST,
   MODERATOR_DECISIONS,
   STATES,
   type ChecklistValue,
@@ -618,7 +619,8 @@ function ReviewScreen() {
         </div>
         <div className="space-y-4">
           <Metadata r={r} />
-          <TrustPanel r={r} />
+          {/* Checks and decision sit under the metadata, so both stay in view beside the
+              manuscript; the submitter's background follows (beta feedback). */}
           {pending ? (
             <>
               <ChecklistPanel
@@ -633,6 +635,7 @@ function ReviewScreen() {
                 onSend={send}
                 sending={sending}
                 error={sendError}
+                acceptWarning={checksWarning(checklist)}
               />
             </>
           ) : (
@@ -660,6 +663,7 @@ function ReviewScreen() {
               ) : null}
             </Panel>
           )}
+          <TrustPanel r={r} />
           <Panel id="record-h" title="Record and discussion">
             <div className="space-y-4">
               <Timeline events={r.events} />
@@ -671,6 +675,19 @@ function ReviewScreen() {
       </div>
     </div>
   )
+}
+
+/** Why an accept needs a second click: checks left unmarked or marked as a problem. */
+function checksWarning(checklist: Record<string, ChecklistValue>): string | null {
+  const failed = CHECKLIST.filter((c) => checklist[c.key] === 'fail')
+  const open = CHECKLIST.filter((c) => !checklist[c.key])
+  const parts = [
+    failed.length
+      ? `marked as a problem: ${failed.map((c) => c.label.toLowerCase()).join('; ')}`
+      : '',
+    open.length ? `${open.length} of ${CHECKLIST.length} not marked` : '',
+  ].filter(Boolean)
+  return parts.length ? `Checks ${parts.join(', and ')}.` : null
 }
 
 export default function ModerationReview() {

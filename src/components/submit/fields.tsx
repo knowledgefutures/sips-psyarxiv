@@ -54,11 +54,7 @@ export function TextField({
     <div>
       <label htmlFor={id} className="label">
         {label}
-        {required ? (
-          <span className="text-accent-600 ml-1" aria-hidden="true">
-            *
-          </span>
-        ) : null}
+        {required ? <RequiredMark /> : null}
       </label>
       {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
       {hint || maxLength ? (
@@ -86,22 +82,22 @@ export function Choice<T extends string>({
   onChange,
   disabled = false,
   hint,
+  required = true,
 }: {
   legend: string
   value: T | null
-  options: { value: T; label: string; description?: string }[]
+  options: { value: T; label: string; description?: ReactNode }[]
   onChange: (v: T) => void
   disabled?: boolean
   hint?: ReactNode
+  required?: boolean
 }) {
   const name = useId()
   return (
     <fieldset>
       <legend className="label">
         {legend}
-        <span className="text-accent-600 ml-1" aria-hidden="true">
-          *
-        </span>
+        {required ? <RequiredMark /> : null}
       </legend>
       {hint ? <p className="hint mb-2">{hint}</p> : null}
       <div className="grid gap-2 sm:grid-cols-3">
@@ -139,26 +135,42 @@ export function Choice<T extends string>({
   )
 }
 
-/** A list of URLs, saved as a whole when one is added or removed. */
+function RequiredMark() {
+  return (
+    <span className="text-accent-600 ml-1" aria-hidden="true">
+      *
+    </span>
+  )
+}
+
+/**
+ * A list of URLs, saved as a whole when one is added or removed. A link typed and left in the
+ * box is added on blur too, so Add is only needed for a second one (testers missed it).
+ */
 export function LinksField({
   label,
   links,
   onSave,
   disabled = false,
   placeholder = 'https://',
+  required = false,
 }: {
   label: string
   links: string[]
   onSave: (links: string[]) => void
   disabled?: boolean
   placeholder?: string
+  required?: boolean
 }) {
   const id = useId()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const add = () => {
     const v = draft.trim()
-    if (!v) return
+    if (!v) {
+      setError(null)
+      return
+    }
     try {
       const u = new URL(v)
       if (!/^https?:$/.test(u.protocol)) throw new Error()
@@ -174,6 +186,7 @@ export function LinksField({
     <div className="mt-3">
       <label htmlFor={id} className="label">
         {label}
+        {required ? <RequiredMark /> : null}
       </label>
       {links.length ? (
         <ul className="mb-2 space-y-1">
@@ -204,6 +217,7 @@ export function LinksField({
             value={draft}
             placeholder={placeholder}
             onChange={(e) => setDraft(e.target.value)}
+            onBlur={add}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -213,8 +227,14 @@ export function LinksField({
             aria-invalid={!!error}
             aria-describedby={error ? `${id}-err` : undefined}
           />
-          <button type="button" onClick={add} className="btn btn-secondary">
-            <Plus className="h-4 w-4" /> Add
+          {/* mousedown keeps focus in the box, so blur doesn't add the link before the click */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={add}
+            className="btn btn-secondary"
+          >
+            <Plus className="h-4 w-4" /> {links.length ? 'Add another' : 'Add'}
           </button>
         </div>
       ) : null}

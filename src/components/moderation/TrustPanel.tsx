@@ -10,7 +10,7 @@ import { formatDate, timeAgo } from '~/components/ui'
 
 import { Panel } from './frame'
 import { OsfHistoryCard } from './OsfHistoryCard'
-import type { Review } from './types'
+import type { OsfHistory, Review } from './types'
 
 function Signal({
   tone,
@@ -136,26 +136,30 @@ export function TrustPanel({ r }: { r: Review }) {
             : 'no author has a preprint here yet under their ORCID.'}
         </Signal>
 
-        <Signal
-          tone={
-            (t.history['declined'] ?? 0) + (t.history['rejected'] ?? 0) + t.priorWithdrawals > 0
-              ? 'warn'
-              : 'neutral'
-          }
-          label="History:"
-        >
-          {history.length || t.priorWithdrawals ? (
-            <>
-              {history.map(([state, n]) => `${n} ${state.replace('_', ' ')}`).join(', ')}
-              {t.priorWithdrawals
-                ? `${history.length ? '; ' : ''}${t.priorWithdrawals} preprint(s) withdrawn`
-                : ''}
-              .
-            </>
-          ) : (
-            'first submission from this account.'
-          )}
-        </Signal>
+        {/* With nothing here yet, OSF history means it isn't their first submission: the OSF
+            card below says what came before. */}
+        {history.length || t.priorWithdrawals || !osfHistory(t.osf) ? (
+          <Signal
+            tone={
+              (t.history['declined'] ?? 0) + (t.history['rejected'] ?? 0) + t.priorWithdrawals > 0
+                ? 'warn'
+                : 'neutral'
+            }
+            label="History:"
+          >
+            {history.length || t.priorWithdrawals ? (
+              <>
+                {history.map(([state, n]) => `${n} ${state.replace('_', ' ')}`).join(', ')}
+                {t.priorWithdrawals
+                  ? `${history.length ? '; ' : ''}${t.priorWithdrawals} preprint(s) withdrawn`
+                  : ''}
+                .
+              </>
+            ) : (
+              'first submission to PsyArXiv.'
+            )}
+          </Signal>
+        ) : null}
 
         {t.osf ? (
           <div className="py-2">
@@ -194,5 +198,13 @@ export function TrustPanel({ r }: { r: Review }) {
         ) : null}
       </div>
     </Panel>
+  )
+}
+
+/** Whether the person did anything on PsyArXiv's OSF instance (submitted, authored, rejected). */
+function osfHistory(h: OsfHistory | null): boolean {
+  if (!h) return false
+  return (
+    h.submitted.published + h.submitted.withdrawn + h.authored + h.rejected + h.pendingOnOsf > 0
   )
 }

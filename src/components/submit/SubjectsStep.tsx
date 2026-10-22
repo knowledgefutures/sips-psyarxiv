@@ -1,6 +1,7 @@
 /**
- * Step 4: subjects from PsyArXiv's own taxonomy (crum S7), shown as the tree it is (Q5).
- * Search narrows the tree to matches and their ancestors. Choosing saves immediately.
+ * Step 4: subjects from PsyArXiv's own taxonomy (crum S7), shown as the tree it is (Q5), most
+ * used first at each level. Search narrows the tree to matches and their ancestors. Choosing
+ * saves immediately.
  */
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -19,7 +20,7 @@ export function SubjectsStep({
 }: {
   sub: SubmissionDetail
   editable: boolean
-  save: (ids: string[]) => void
+  save: (subjects: SubmissionDetail['subjects']) => void
   error: string | null
 }) {
   // Shared with the catalog pages: one ['subjects'] cache entry, one shape.
@@ -36,7 +37,9 @@ export function SubjectsStep({
       const k = n.parentId && byId.has(n.parentId) ? n.parentId : null
       children.set(k, [...(children.get(k) ?? []), n])
     }
-    for (const list of children.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    for (const list of children.values()) {
+      list.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    }
     return { children, roots: children.get(null) ?? [], byId }
   }, [data])
 
@@ -58,10 +61,10 @@ export function SubjectsStep({
 
   const toggle = (id: string) => {
     if (!editable) return
-    const next = new Set(chosen)
-    if (next.has(id)) next.delete(id)
-    else if (next.size < MAX_SUBJECTS) next.add(id)
-    save([...next])
+    if (chosen.has(id)) save(sub.subjects.filter((s) => s.id !== id))
+    else if (chosen.size < MAX_SUBJECTS) {
+      save([...sub.subjects, { id, name: byId.get(id)?.name ?? '' }])
+    }
   }
 
   const renderNode = (n: Node) => {
@@ -121,8 +124,8 @@ export function SubjectsStep({
   return (
     <div>
       <StepIntro title="Subjects">
-        Choose up to {MAX_SUBJECTS}. Select the most specific terms that apply; the preprint also
-        appears under the broader subjects that contain them.
+        Choose at least one and up to {MAX_SUBJECTS}. Select the most specific terms that apply; the
+        preprint also appears under the broader subjects that contain them.
       </StepIntro>
 
       <div className="mb-3 flex min-h-8 flex-wrap gap-2" aria-live="polite">

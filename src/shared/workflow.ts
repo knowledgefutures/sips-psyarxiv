@@ -180,7 +180,7 @@ export const CHECKLIST = [
   { key: 'contact', label: 'Manuscript has a contact email' },
   { key: 'scope', label: 'In scope for psychological science' },
   { key: 'file', label: 'File is the complete manuscript' },
-  { key: 'language', label: 'Language and metadata are consistent' },
+  { key: 'language', label: 'The stated language matches the manuscript' },
 ] as const
 export type ChecklistKey = (typeof CHECKLIST)[number]['key']
 export type ChecklistValue = 'pass' | 'fail' | 'na'
