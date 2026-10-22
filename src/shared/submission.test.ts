@@ -15,7 +15,7 @@ const complete: SubmissionDraft = {
   dataLinks: [],
   preregStatus: 'not_applicable',
   preregLinks: [],
-  materialsStatus: null,
+  materialsStatus: 'not_applicable',
   materialsLinks: [],
   authorCount: 1,
   subjectCount: 2,
@@ -43,7 +43,11 @@ describe('missingRequirements', () => {
   it('needs links when data or materials are said to be available', () => {
     expect(keys({ dataStatus: 'available' })).toEqual(['data_links'])
     expect(keys({ materialsStatus: 'available' })).toEqual(['materials_links'])
-    expect(keys({ dataStatus: null, preregStatus: null })).toEqual(['data', 'prereg'])
+    expect(keys({ dataStatus: null, preregStatus: null, materialsStatus: null })).toEqual([
+      'data',
+      'prereg',
+      'materials',
+    ])
   })
 
   it('bounds subjects', () => {

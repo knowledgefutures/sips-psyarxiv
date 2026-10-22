@@ -92,7 +92,13 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
   } else if (s.preregStatus === 'available' && !s.preregLinks.length) {
     out.push({ key: 'prereg_links', label: 'Link to the preregistration', step: 'statements' })
   }
-  if (s.materialsStatus === 'available' && !s.materialsLinks.length) {
+  if (!s.materialsStatus) {
+    out.push({
+      key: 'materials',
+      label: 'State whether materials or code are available',
+      step: 'statements',
+    })
+  } else if (s.materialsStatus === 'available' && !s.materialsLinks.length) {
     out.push({ key: 'materials_links', label: 'Link to the materials', step: 'statements' })
   }
   if (!s.licenseId) out.push({ key: 'license', label: 'Choose a license', step: 'statements' })

@@ -51,8 +51,7 @@ export function StatementsStep({
   return (
     <div className="space-y-8">
       <StepIntro title="Statements and license">
-        Questions marked * need an answer; the materials question is optional. No answers are
-        preselected.
+        All questions require an answer. No answers are preselected.
       </StepIntro>
 
       <section className="space-y-3">
@@ -94,24 +93,21 @@ export function StatementsStep({
             'Are the data available?',
             'Link to where the data are deposited (OSF, Dataverse, Zenodo, …).',
             'Data links',
-            true,
           ],
           [
             'prereg',
             'Was the study preregistered?',
             'Link to the preregistration or registered report.',
             'Preregistration links',
-            true,
           ],
           [
             'materials',
-            'Are the materials or code available? (optional)',
+            'Are the materials or code available?',
             'For example, stimuli, questionnaires, or analysis code.',
             'Materials links',
-            false,
           ],
         ] as const
-      ).map(([key, legend, hint, linksLabel, required]) => {
+      ).map(([key, legend, hint, linksLabel]) => {
         const status = sub[`${key}Status`] as Assertion | null
         const links = sub[`${key}Links`]
         return (
@@ -123,7 +119,6 @@ export function StatementsStep({
               options={ASSERTION_OPTIONS}
               onChange={(v) => save({ [`${key}Status`]: v })}
               disabled={!editable}
-              required={required}
             />
             {status === 'available' ? (
               <LinksField
