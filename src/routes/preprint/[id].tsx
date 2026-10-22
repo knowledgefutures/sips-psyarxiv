@@ -1,13 +1,22 @@
 /**
  * A preprint: the header, the abstract and the manuscript itself in the main column (kept for
  * article content: the PDF now, HTML later), and the metadata in a dense sidebar whose longer
- * sections fold. Versions each have their own DOI (crum V1); pre-2025 versions list their
+ * sections fold. The manuscript loads only when the reader asks for it, so the page itself
+ * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have their own DOI (crum V1); pre-2025 versions list their
  * replaced files as sub-versions (1.1, 1.2…), and any of them can be opened in the viewer.
  * A withdrawn preprint is a tombstone: title, authors, date and the public reason, no file.
  * Moderators get a link to its history; its submitter gets "new version" and "request
  * withdrawal".
  */
-import { Code2, Download, ExternalLink, FilePlus2, ShieldAlert, Undo2 } from 'lucide-react'
+import {
+  BookOpen,
+  Code2,
+  Download,
+  ExternalLink,
+  FilePlus2,
+  ShieldAlert,
+  Undo2,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
@@ -149,10 +158,21 @@ function Abstract({ text }: { text: string }) {
  * imported files that could not be copied still open in OSF's viewer. The main column is
  * reserved for this, so HTML renderings can take its place later.
  */
-function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
+function Manuscript({
+  p,
+  viewing,
+  shown,
+  onShow,
+}: {
+  p: PreprintRecord
+  viewing: Viewing
+  shown: boolean
+  onShow: () => void
+}) {
   const title = `Manuscript, version ${viewing.label}: ${p.title}`
   const frame = 'border-line h-[85vh] min-h-[32rem] w-full overflow-hidden rounded-md border'
   const own = isOwnFile(viewing)
+  const displayable = own ? !!viewing.fileUrl : !!viewing.viewUrl
   return (
     <section className="mt-8" aria-labelledby="manuscript-h">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -184,7 +204,14 @@ function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
           ) : null}
         </p>
       </div>
-      {own && viewing.fileUrl ? (
+      {displayable && !shown ? (
+        <div className="card flex flex-col items-center gap-3 p-8 text-center text-sm">
+          <button type="button" className="btn btn-secondary" onClick={onShow}>
+            <BookOpen className="h-4 w-4" aria-hidden="true" /> Read the manuscript here
+          </button>
+          <p className="text-muted text-xs">Loads the {fileKindLabel(viewing)} in this page.</p>
+        </div>
+      ) : own && viewing.fileUrl ? (
         <DocumentPreview
           key={viewing.fileUrl}
           url={viewing.fileUrl}
@@ -215,12 +242,62 @@ function Manuscript({ p, viewing }: { p: PreprintRecord; viewing: Viewing }) {
   )
 }
 
+function fileKindLabel(v: Viewing): string {
+  const kind = documentKind(v.contentType, v.fileName)
+  return kind === 'pdf' ? 'PDF' : kind === 'docx' ? 'Word file' : 'file'
+}
+
 /** The download button's label, by the current file's type. */
 function downloadLabel(p: PreprintRecord): string {
   const v = p.versions.find((x) => x.version === p.version)
   const last = v?.subVersions?.at(-1)
   const kind = documentKind(last?.contentType ?? v?.contentType, last?.fileName ?? v?.fileName)
   return kind === 'pdf' ? 'Download PDF' : kind === 'docx' ? 'Download Word file' : 'Download'
+}
+
+/** Subjects and keywords together (they were above the title and in the sidebar). */
+function SubjectsAndKeywords({ p }: { p: PreprintRecord }) {
+  if (!p.subjects.length && !p.tags.length) return null
+  return (
+    <SideSection title="Subjects and keywords" defaultOpen>
+      <div className="space-y-3">
+        {p.subjects.length ? (
+          <div>
+            <h3 className="text-ink font-sans text-sm font-semibold">Subjects</h3>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {p.subjects.map((s) => (
+                <li key={s.id}>
+                  <Link
+                    to={`/subjects/${s.id}`}
+                    className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300"
+                  >
+                    {s.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {p.tags.length ? (
+          <div>
+            <h3 className="text-ink font-sans text-sm font-semibold">Keywords</h3>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {p.tags.map((t) => (
+                <li key={t}>
+                  <Link
+                    to={`/search?q=${encodeURIComponent(`tag:"${t}"`)}`}
+                    className="badge border-line bg-surface text-ink-soft hover:border-brand-300"
+                  >
+                    {t}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </SideSection>
+  )
 }
 
 function Disclosures({ p }: { p: PreprintRecord }) {
@@ -254,6 +331,8 @@ export default function PreprintPage() {
   const { data: p, error, isLoading } = usePreprint(id)
   const { data: ctx } = useAppContext()
   const [picked, setPicked] = useState<{ id: string; viewing: Viewing } | null>(null)
+  // The preprint whose manuscript the reader asked to see; another preprint starts closed.
+  const [shownFor, setShownFor] = useState<string | null>(null)
 
   useEffect(() => {
     if (p) document.title = `${p.title} | PsyArXiv`
@@ -283,6 +362,7 @@ export default function PreprintPage() {
   const viewing = picked?.id === p.id ? picked.viewing : currentViewing(p)
   const view = (v: Viewing) => {
     setPicked({ id: p.id, viewing: v })
+    setShownFor(p.id)
     document.getElementById('manuscript-h')?.scrollIntoView({ block: 'start' })
   }
 
@@ -311,18 +391,6 @@ export default function PreprintPage() {
       <Page>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <article className="min-w-0">
-            <div className="mb-3 flex flex-wrap gap-2">
-              {p.subjects.map((s) => (
-                <Link
-                  key={s.id}
-                  to={`/subjects/${s.id}`}
-                  className="badge border-brand-100 bg-brand-50 text-brand-700 hover:border-brand-300"
-                >
-                  {s.name}
-                </Link>
-              ))}
-            </div>
-
             <h1 className="text-3xl leading-tight">{p.title}</h1>
             <p className="text-ink-soft mt-3">
               <AuthorLinks authors={p.authors} total={p.authorCount} max={50} orcid />
@@ -371,7 +439,12 @@ export default function PreprintPage() {
 
             {p.abstract ? <Abstract text={p.abstract} /> : null}
 
-            <Manuscript p={p} viewing={viewing} />
+            <Manuscript
+              p={p}
+              viewing={viewing}
+              shown={shownFor === p.id}
+              onShow={() => setShownFor(p.id)}
+            />
           </article>
 
           <aside className="space-y-3">
@@ -404,25 +477,10 @@ export default function PreprintPage() {
                 <MetaRow label="Language">{p.language.toUpperCase()}</MetaRow>
               </dl>
             </div>
+            <SubjectsAndKeywords p={p} />
             <VersionHistory p={p} viewing={viewing.label} onView={view} />
             <Disclosures p={p} />
             <AuthorDetails p={p} />
-            {p.tags.length ? (
-              <SideSection title="Keywords" summary={`${p.tags.length} keywords`}>
-                <ul className="flex flex-wrap gap-1.5">
-                  {p.tags.map((t) => (
-                    <li key={t}>
-                      <Link
-                        to={`/search?q=${encodeURIComponent(`tag:"${t}"`)}`}
-                        className="badge border-line bg-surface text-ink-soft hover:border-brand-300"
-                      >
-                        {t}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </SideSection>
-            ) : null}
             <CiteBox p={p} />
             <ShareLinks p={p} />
           </aside>
