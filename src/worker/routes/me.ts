@@ -8,6 +8,7 @@ import { normalizeOrcid } from '~/shared/orcid'
 import { isAdmin } from '~/shared/roles'
 import { LANGUAGE_CODES } from '~/shared/submission'
 
+import { listBetaUpdates } from '../beta-updates'
 import { db } from '../db'
 import type { AppEnv, UserRow } from '../env'
 import { HttpError, now, readBody } from '../http'
@@ -84,6 +85,15 @@ export const meRoutes = new Hono<AppEnv>()
     await d.update(schema.users).set(patch).where(eq(schema.users.id, user.id))
     const [fresh] = await d.select().from(schema.users).where(eq(schema.users.id, user.id))
     return c.json(profile(fresh!))
+  })
+
+  /** The Beta testing updates page: what changed, and who flagged it. Testers and admins. */
+  .get('/beta-updates', async (c) => {
+    const user = c.get('user')
+    if (!user.betaTester && !isAdmin(user.role)) {
+      throw new HttpError(403, 'Beta testing updates are open to beta testers.')
+    }
+    return c.json({ updates: await listBetaUpdates(c.env.DB, user.id) })
   })
 
   /** A beta tester's note on a page; admins review them under Admin, Feedback. */

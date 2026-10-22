@@ -643,3 +643,28 @@ export const feedback = sqliteTable(
   },
   (t) => [index('feedback_status_idx').on(t.status, t.createdAt)],
 )
+
+export const BETA_UPDATE_KINDS = ['fix', 'answer'] as const
+export type BetaUpdateKind = (typeof BETA_UPDATE_KINDS)[number]
+
+/**
+ * What changed in answer to beta feedback, for the Beta testing updates page: a fix, or an
+ * answer to a question when nothing needed changing. Testers see the entry and who flagged it
+ * (the authors of the linked notes), never the notes themselves.
+ */
+export const betaUpdates = sqliteTable(
+  'beta_updates',
+  {
+    id: uuid(),
+    /** The day it shipped or was answered, `YYYY-MM-DD`; the page groups by it. */
+    date: text('date').notNull(),
+    kind: text('kind').notNull().$type<BetaUpdateKind>().default('fix'),
+    title: text('title').notNull(),
+    body: text('body'),
+    /** The feedback notes it answers; their authors are credited. */
+    feedbackIds: text('feedback_ids', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    createdBy: text('created_by'),
+    ...timestamps,
+  },
+  (t) => [index('beta_updates_date_idx').on(t.date)],
+)

@@ -125,6 +125,11 @@ export function UserMenu() {
               Admin
             </Link>
           )}
+          {(capabilities.isBetaTester || capabilities.isAdmin) && (
+            <Link role="menuitem" to="/beta/updates" className={item}>
+              Beta testing updates
+            </Link>
+          )}
           <div className="border-line my-1 border-t" />
           <a role="menuitem" href="/auth/logout" onClick={forgetContext} className={item}>
             Sign out

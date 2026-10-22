@@ -9,6 +9,7 @@ import { z } from 'zod'
 import * as schema from '~/db/schema'
 import { atLeast } from '~/shared/roles'
 
+import { listBetaUpdates } from '../beta-updates'
 import { purge } from '../cache'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
 import { db } from '../db'
@@ -22,6 +23,24 @@ import {
 } from '../invitations'
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
+
+const BetaUpdateBody = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  kind: z.enum(schema.BETA_UPDATE_KINDS),
+  title: z.string().trim().min(1).max(300),
+  body: z.string().max(5000).nullable().optional(),
+  feedbackIds: z.array(z.string().uuid()).max(100),
+})
+
+/** Notes an update answers count as resolved. */
+function resolveNotes(db: D1Database, ids: string[]) {
+  return db
+    .prepare(
+      `UPDATE feedback SET status = 'resolved', updated_at = datetime('now')
+       WHERE id IN (SELECT value FROM json_each(?)) AND status != 'resolved'`,
+    )
+    .bind(JSON.stringify(ids))
+}
 
 const Languages = z
   .array(
@@ -392,6 +411,59 @@ export const adminRoutes = new Hono<AppEnv>()
     )
       .bind(status, c.req.param('id'))
       .run()
+    return c.json({ ok: true })
+  })
+
+  // --- Beta testing updates: what changed, crediting the notes behind it --------
+
+  .get('/updates', async (c) =>
+    c.json({ updates: await listBetaUpdates(c.env.DB, c.get('user').id, { admin: true }) }),
+  )
+
+  .post('/updates', async (c) => {
+    const body = await readBody(c, BetaUpdateBody)
+    const id = crypto.randomUUID()
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO beta_updates (id, date, kind, title, body, feedback_ids, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        id,
+        body.date,
+        body.kind,
+        body.title,
+        body.body?.trim() || null,
+        JSON.stringify(body.feedbackIds),
+        c.get('user').id,
+      ),
+      resolveNotes(c.env.DB, body.feedbackIds),
+    ])
+    return c.json({ id }, 201)
+  })
+
+  .patch('/updates/:id', async (c) => {
+    const body = await readBody(c, BetaUpdateBody)
+    const [updated] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE beta_updates SET date = ?, kind = ?, title = ?, body = ?, feedback_ids = ?,
+           updated_at = datetime('now') WHERE id = ?`,
+      ).bind(
+        body.date,
+        body.kind,
+        body.title,
+        body.body?.trim() || null,
+        JSON.stringify(body.feedbackIds),
+        c.req.param('id'),
+      ),
+      resolveNotes(c.env.DB, body.feedbackIds),
+    ])
+    if (!updated!.meta.changes) throw new HttpError(404, 'No such update')
+    return c.json({ ok: true })
+  })
+
+  /** Deleting an update leaves its notes resolved; reopen them on the list if needed. */
+  .delete('/updates/:id', async (c) => {
+    await c.env.DB.prepare('DELETE FROM beta_updates WHERE id = ?').bind(c.req.param('id')).run()
     return c.json({ ok: true })
   })
 

@@ -10,6 +10,7 @@ import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/componen
 import { Badge, Segmented } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, Notice, timeAgo } from '~/components/ui'
 import { api, apiGet, apiPost } from '~/lib/api-client'
+import type { BetaUpdate } from '~/shared/beta'
 
 interface Tester {
   id: string
@@ -196,9 +197,229 @@ function Testers() {
   )
 }
 
+function today(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+type UpdateDraft = Pick<BetaUpdate, 'date' | 'kind' | 'title'> & {
+  body: string
+  feedbackIds: string[]
+}
+
+/** Write or edit an update. The notes it answers are chosen on the feedback list. */
+function UpdateForm({
+  initial,
+  id,
+  onDone,
+}: {
+  initial: UpdateDraft
+  id?: string
+  onDone: () => void
+}) {
+  const qc = useQueryClient()
+  const [d, setD] = useState(initial)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      const body = { ...d, body: d.body.trim() || null }
+      if (id) await api(`/api/admin/updates/${id}`, { method: 'PATCH', body })
+      else await apiPost('/api/admin/updates', body)
+      void qc.invalidateQueries({ queryKey: ['admin-updates'] })
+      void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
+      void qc.invalidateQueries({ queryKey: ['beta-updates'] })
+      onDone()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="card space-y-3 p-4">
+      <div className="flex flex-wrap gap-3">
+        <div>
+          <label htmlFor="upd-date" className="label">
+            Date
+          </label>
+          <input
+            id="upd-date"
+            type="date"
+            className="input"
+            value={d.date}
+            onChange={(e) => setD({ ...d, date: e.target.value })}
+          />
+        </div>
+        <fieldset>
+          <legend className="label">Kind</legend>
+          <div className="flex gap-3 pt-2 text-sm">
+            {(['fix', 'answer'] as const).map((k) => (
+              <label key={k} className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  name="upd-kind"
+                  checked={d.kind === k}
+                  onChange={() => setD({ ...d, kind: k })}
+                />
+                {k === 'fix' ? 'Changed' : 'Answered'}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+      <div>
+        <label htmlFor="upd-title" className="label">
+          What changed, in one line
+        </label>
+        <input
+          id="upd-title"
+          className="input"
+          value={d.title}
+          onChange={(e) => setD({ ...d, title: e.target.value })}
+        />
+      </div>
+      <div>
+        <label htmlFor="upd-body" className="label">
+          More detail <span className="text-muted font-normal">(optional)</span>
+        </label>
+        <textarea
+          id="upd-body"
+          className="input min-h-20 text-sm"
+          value={d.body}
+          onChange={(e) => setD({ ...d, body: e.target.value })}
+        />
+        <p className="hint">
+          Testers see this and the names of whoever flagged it, never their notes. Write it so it
+          doesn&apos;t quote them.
+        </p>
+      </div>
+      <p className="text-muted text-xs">
+        Answers {d.feedbackIds.length} note{d.feedbackIds.length === 1 ? '' : 's'}; saving marks
+        them resolved.
+      </p>
+      {error ? <ErrorNote error={error} /> : null}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={!d.title.trim() || !d.date || saving}
+          onClick={save}
+        >
+          {saving ? 'Saving…' : id ? 'Save update' : 'Publish update'}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function useUpdates() {
+  return useQuery({
+    queryKey: ['admin-updates'],
+    queryFn: () => apiGet<{ updates: BetaUpdate[] }>('/api/admin/updates'),
+  })
+}
+
+function Updates() {
+  const qc = useQueryClient()
+  const { data, isLoading, error } = useUpdates()
+  const [editing, setEditing] = useState<string | null>(null)
+  const remove = async (id: string) => {
+    await api(`/api/admin/updates/${id}`, { method: 'DELETE' })
+    void qc.invalidateQueries({ queryKey: ['admin-updates'] })
+    void qc.invalidateQueries({ queryKey: ['beta-updates'] })
+  }
+  return (
+    <Section
+      title="Updates"
+      hint={
+        <>
+          What testers see on{' '}
+          <Link to="/beta/updates" className="link">
+            Beta testing updates
+          </Link>
+          , newest first. Select notes on the list above to write one.
+        </>
+      }
+    >
+      {isLoading ? (
+        <Loading label="Loading updates" rows={3} />
+      ) : error || !data ? (
+        <ErrorNote error={error ?? 'No data'} />
+      ) : !data.updates.length ? (
+        <p className="text-muted text-sm">No updates yet.</p>
+      ) : (
+        <ul className="space-y-2">
+          {data.updates.map((u) =>
+            editing === u.id ? (
+              <li key={u.id}>
+                <UpdateForm
+                  id={u.id}
+                  initial={{ ...u, body: u.body ?? '', feedbackIds: u.feedbackIds ?? [] }}
+                  onDone={() => setEditing(null)}
+                />
+              </li>
+            ) : (
+              <li key={u.id} className="card flex flex-wrap items-start justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-2 text-sm">
+                    <span className="text-muted tabular-nums">{u.date}</span>
+                    <Badge tone={u.kind === 'fix' ? 'success' : 'info'}>
+                      {u.kind === 'fix' ? 'Changed' : 'Answered'}
+                    </Badge>
+                    <span className="text-ink font-medium">{u.title}</span>
+                  </div>
+                  <p className="text-muted mt-1 text-xs">
+                    {u.credits.length ? `Flagged by ${u.credits.join(', ')}` : 'No notes linked'} ·{' '}
+                    {u.feedbackIds?.length ?? 0} note{u.feedbackIds?.length === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setEditing(u.id)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => void remove(u.id)}
+                  >
+                    Delete<span className="sr-only"> {u.title}</span>
+                  </button>
+                </div>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </Section>
+  )
+}
+
 function FeedbackList() {
   const qc = useQueryClient()
   const [filter, setFilter] = useState<Filter>('new')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [writing, setWriting] = useState(false)
+  const { data: upd } = useUpdates()
+  // Which update, if any, answers each note.
+  const answeredBy = new Map<string, string>()
+  for (const u of upd?.updates ?? [])
+    for (const f of u.feedbackIds ?? []) answeredBy.set(f, u.title)
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-feedback', filter],
     queryFn: () =>
@@ -226,6 +447,45 @@ function FeedbackList() {
           { key: 'all', label: 'All', count: total },
         ]}
       />
+      {selected.size ? (
+        <div className="sticky top-16 z-10 mb-3">
+          {writing ? (
+            <UpdateForm
+              initial={{
+                date: today(),
+                kind: 'fix',
+                title: '',
+                body: '',
+                feedbackIds: [...selected],
+              }}
+              onDone={() => {
+                setWriting(false)
+                setSelected(new Set())
+              }}
+            />
+          ) : (
+            <div className="card flex flex-wrap items-center gap-3 p-3 text-sm">
+              <span>
+                {selected.size} note{selected.size === 1 ? '' : 's'} selected
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setWriting(true)}
+              >
+                Write an update
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSelected(new Set())}
+              >
+                Clear
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
       {isLoading ? (
         <Loading label="Loading feedback" rows={4} />
       ) : error || !data ? (
@@ -238,6 +498,14 @@ function FeedbackList() {
             <li key={f.id} className="card p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="flex flex-wrap items-baseline gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(f.id)}
+                    onChange={() => toggle(f.id)}
+                    disabled={writing}
+                    aria-label={`Select the note from ${f.userName ?? f.userEmail ?? 'unknown'} on ${f.path}`}
+                    className="self-center accent-[var(--brand)]"
+                  />
                   <Badge tone={STATUS_TONE[f.status]}>
                     {f.status[0]!.toUpperCase() + f.status.slice(1)}
                   </Badge>
@@ -271,6 +539,11 @@ function FeedbackList() {
                 ) : null}
                 <div className="min-w-0 flex-1">
                   <p className="text-ink text-sm whitespace-pre-line">{f.note}</p>
+                  {answeredBy.has(f.id) ? (
+                    <p className="mt-1 text-xs text-emerald-800">
+                      In the update “{answeredBy.get(f.id)}”
+                    </p>
+                  ) : null}
                   {f.selector || f.elementText ? (
                     <p className="text-ink-soft mt-2 text-xs">
                       <span className="text-muted">Element: </span>
@@ -349,6 +622,7 @@ export default function FeedbackAdmin() {
       </Notice>
       <div className="space-y-10">
         <FeedbackList />
+        <Updates />
         <Testers />
       </div>
     </AdminFrame>

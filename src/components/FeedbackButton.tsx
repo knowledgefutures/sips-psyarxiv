@@ -7,9 +7,10 @@
  */
 import { Crosshair, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { apiPost } from '~/lib/api-client'
+import { useUnseenBetaUpdates } from '~/lib/beta'
 import { useAppContext } from '~/lib/context'
 
 import { Notice } from './ui'
@@ -194,6 +195,7 @@ function usePicker(
 export function FeedbackButton() {
   const { data: ctx } = useAppContext()
   const location = useLocation()
+  const unseen = useUnseenBetaUpdates()
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   const [snapping, setSnapping] = useState(false)
@@ -267,6 +269,15 @@ export function FeedbackButton() {
           Beta
         </span>
         Testing feedback
+        {unseen ? (
+          <>
+            <span
+              className="bg-accent-500 absolute top-0 right-1 h-3 w-3 rounded-full ring-2 ring-white"
+              aria-hidden="true"
+            />
+            <span className="sr-only"> (new updates)</span>
+          </>
+        ) : null}
       </button>
     )
 
@@ -301,6 +312,12 @@ export function FeedbackButton() {
         </button>
       </div>
       <p className="text-muted mb-3 text-xs break-all">Page: {path}</p>
+      <p className="mb-3 text-xs">
+        <Link to="/beta/updates" className="link" onClick={() => setOpen(false)}>
+          What has changed so far
+        </Link>
+        {unseen ? <span className="text-accent-700 font-medium"> · new</span> : null}
+      </p>
 
       {state === 'sent' ? (
         <Notice tone="success" className="mb-3">
