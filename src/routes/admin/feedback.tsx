@@ -765,7 +765,6 @@ function CommentItem({ cm, mine }: { cm: FeedbackComment; mine: boolean }) {
 /** Admins' planning comments on one note. Testers never see them. */
 function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
   const qc = useQueryClient()
-  const [writing, setWriting] = useState(false)
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -775,7 +774,6 @@ function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
     try {
       await apiPost(`/api/admin/feedback/${f.id}/comments`, { body })
       setBody('')
-      setWriting(false)
       await qc.invalidateQueries({ queryKey: ['admin-feedback'] })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -786,56 +784,44 @@ function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
   return (
     <div>
       {f.comments.length ? (
-        <ul className="mb-2 space-y-2">
+        <ul className="mb-3 space-y-2">
           {f.comments.map((cm) => (
             <CommentItem key={cm.id} cm={cm} mine={cm.userId === meId} />
           ))}
         </ul>
       ) : null}
-      {writing ? (
-        <div className="space-y-2">
-          <label htmlFor={`comment-${f.id}`} className="sr-only">
-            Comment on note #{f.number}
-          </label>
-          <textarea
-            id={`comment-${f.id}`}
-            className="input min-h-16 text-sm"
-            value={body}
-            autoFocus
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) void post()
-              if (e.key === 'Escape') setWriting(false)
-            }}
-            placeholder="For admins only. Testers never see comments."
-          />
-          {error ? <ErrorNote error={error} /> : null}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!body.trim() || busy}
-              onClick={() => void post()}
-            >
-              {busy ? 'Saving…' : 'Comment'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                setWriting(false)
-                setBody('')
-              }}
-            >
-              Cancel
-            </button>
-          </div>
+      <label htmlFor={`comment-${f.id}`} className="sr-only">
+        Comment on note #{f.number}
+      </label>
+      <textarea
+        id={`comment-${f.id}`}
+        className={`input text-sm ${body ? 'min-h-16' : 'min-h-9'}`}
+        rows={1}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) void post()
+          if (e.key === 'Escape') setBody('')
+        }}
+        placeholder="Add a comment (admins only; testers never see these)"
+      />
+      {error ? <ErrorNote error={error} /> : null}
+      {body.trim() ? (
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busy}
+            onClick={() => void post()}
+          >
+            {busy ? 'Saving…' : 'Comment'}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBody('')}>
+            Cancel
+          </button>
+          <span className="text-muted text-xs">⌘ Enter to post</span>
         </div>
-      ) : (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWriting(true)}>
-          Add comment
-        </button>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -928,7 +914,7 @@ function FeedbackList() {
   return (
     <Section
       title="Feedback"
-      hint="Notes from testers, newest first. Open a note's comments for its details and the admins' discussion."
+      hint="Notes from testers, newest first. Click a note for its details and comments."
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmented<Filter>
@@ -1052,7 +1038,14 @@ function FeedbackList() {
                   id={f.number ? `feedback-${f.number}` : undefined}
                   className={`scroll-mt-20 px-3 py-2 text-sm ${isOpen ? 'bg-paper' : ''}`}
                 >
-                  <div className={ROW_GRID}>
+                  <div
+                    className={`${ROW_GRID} cursor-pointer`}
+                    onClick={(e) => {
+                      if ((e.target as Element).closest('a, button, input, label, textarea')) return
+                      if (window.getSelection()?.toString()) return
+                      setOpen((o) => flip(o, f.id))
+                    }}
+                  >
                     <input
                       type="checkbox"
                       checked={selected.has(f.id)}
@@ -1093,19 +1086,31 @@ function FeedbackList() {
                       </div>
                       {/* Fixed slots, so each action sits in the same place on every row. */}
                       <div className="grid shrink-0 grid-cols-[3.25rem_5.5rem_4.75rem] items-start justify-items-end">
-                        <button
-                          type="button"
-                          aria-expanded={isOpen}
-                          onClick={() => setOpen((o) => flip(o, f.id))}
-                          className="btn btn-ghost btn-sm"
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                          {f.comments.length ? f.comments.length : null}
-                          <span className="sr-only">
-                            {' '}
-                            {isOpen ? 'Hide' : 'Show'} comments and details for note #{f.number}
-                          </span>
-                        </button>
+                        <span className="flex items-center gap-1 pt-1.5">
+                          {f.comments.length ? (
+                            <span
+                              className="text-muted inline-flex items-center gap-0.5 text-xs"
+                              title={`${f.comments.length} comment${f.comments.length === 1 ? '' : 's'}`}
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                              {f.comments.length}
+                              <span className="sr-only">
+                                {' '}
+                                comment{f.comments.length === 1 ? '' : 's'}
+                              </span>
+                            </span>
+                          ) : null}
+                          {/* The row opens on click; this is the same for the keyboard. */}
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() => setOpen((o) => flip(o, f.id))}
+                            className="btn btn-ghost btn-sm sr-only focus:not-sr-only"
+                          >
+                            {isOpen ? 'Close' : 'Open'}
+                            <span className="sr-only"> note #{f.number}</span>
+                          </button>
+                        </span>
                         {f.status === 'new' ? (
                           <button
                             type="button"
