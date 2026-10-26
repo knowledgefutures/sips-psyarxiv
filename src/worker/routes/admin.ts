@@ -393,7 +393,7 @@ export const adminRoutes = new Hono<AppEnv>()
       c.env.DB.prepare('SELECT status, count(*) AS n FROM feedback GROUP BY status'),
       c.env.DB.prepare(
         `SELECT fc.id, fc.feedback_id AS feedbackId, fc.body, fc.created_at AS createdAt,
-           fc.user_id AS userId, fc.author_image AS userImage, u.name AS userName
+           fc.updated_at AS updatedAt, fc.user_id AS userId, fc.author_image AS userImage, u.name AS userName
          FROM feedback_comments fc LEFT JOIN users u ON u.id = fc.user_id
          WHERE fc.feedback_id IN (SELECT value FROM json_each(?))
          ORDER BY fc.created_at`,
@@ -443,6 +443,19 @@ export const adminRoutes = new Hono<AppEnv>()
       .bind(id, c.req.param('id'), c.get('user').id, c.get('session')?.image ?? null, body)
       .run()
     return c.json({ id }, 201)
+  })
+
+  /** Only its author edits a comment. */
+  .patch('/feedback/comments/:id', async (c) => {
+    const { body } = await readBody(c, z.object({ body: z.string().trim().min(1).max(5000) }))
+    const { meta } = await c.env.DB.prepare(
+      `UPDATE feedback_comments SET body = ?, updated_at = datetime('now')
+       WHERE id = ? AND user_id = ?`,
+    )
+      .bind(body, c.req.param('id'), c.get('user').id)
+      .run()
+    if (!meta.changes) throw new HttpError(404, 'No such comment of yours')
+    return c.json({ ok: true })
   })
 
   /** Only its author removes a comment. */

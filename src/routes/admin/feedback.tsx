@@ -4,7 +4,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageSquare } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router'
 
@@ -46,6 +46,7 @@ interface FeedbackComment {
   id: string
   body: string
   createdAt: string
+  updatedAt: string | null
   userId: string
   userName: string | null
   userImage: string | null
@@ -596,18 +597,33 @@ function Updates() {
   )
 }
 
-/** A note's screenshot as a thumbnail; hovering or focusing it shows it large beside the row. */
+/**
+ * A note's screenshot as a thumbnail. Hovering or focusing it shows it large, its top level
+ * with the thumbnail and its left edge just past it; moved up only as far as it must be to
+ * stay on screen.
+ */
 function Thumb({ f }: { f: FeedbackRow }) {
   const [at, setAt] = useState<DOMRect | null>(null)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [broken, setBroken] = useState(false)
-  if (!f.hasScreenshot || broken) return <span className="w-10 shrink-0" aria-hidden="true" />
+  if (!f.hasScreenshot || broken) return <span className="h-6 w-10" aria-hidden="true" />
   const src = `/api/admin/feedback/${f.id}/screenshot`
   const show = (e: { currentTarget: Element }) => setAt(e.currentTarget.getBoundingClientRect())
   const hide = () => setAt(null)
-  // Beside the thumbnail, kept on screen: up to 640 px wide and 70% of the window high.
-  const width = Math.min(640, window.innerWidth * 0.6)
-  const maxHeight = window.innerHeight * 0.7
-  const top = at ? Math.max(8, Math.min(at.top - 80, window.innerHeight - maxHeight - 8)) : 0
+  let style: CSSProperties = {}
+  if (at) {
+    // Fit within 640 px wide and 70% of the window high, keeping the picture's proportions.
+    const maxW = Math.min(640, window.innerWidth - at.right - 24)
+    const maxH = window.innerHeight * 0.7
+    const scale = size ? Math.min(1, maxW / size.w, maxH / size.h) : 1
+    const h = size ? size.h * scale : 0
+    style = {
+      left: at.right + 8,
+      top: Math.max(8, Math.min(at.top, window.innerHeight - h - 8)),
+      width: size ? size.w * scale : maxW,
+      visibility: size ? 'visible' : 'hidden',
+    }
+  }
   return (
     <>
       <a
@@ -618,7 +634,7 @@ function Thumb({ f }: { f: FeedbackRow }) {
         onMouseLeave={hide}
         onFocus={show}
         onBlur={hide}
-        className="border-line block h-6 w-10 shrink-0 overflow-hidden rounded border"
+        className="border-line block h-6 w-10 overflow-hidden rounded border"
       >
         <img
           src={src}
@@ -633,8 +649,11 @@ function Thumb({ f }: { f: FeedbackRow }) {
             <img
               src={src}
               alt=""
+              onLoad={(e) =>
+                setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
+              }
               className="border-line bg-surface pointer-events-none fixed z-50 rounded-md border shadow-lg"
-              style={{ left: at.right + 12, top, width, maxHeight, objectFit: 'contain' }}
+              style={style}
             />,
             document.body,
           )
@@ -643,34 +662,107 @@ function Thumb({ f }: { f: FeedbackRow }) {
   )
 }
 
-/** The screenshot in an open row, full width of its column; hidden if it fails to load. */
-function Shot({ f }: { f: FeedbackRow }) {
-  const [broken, setBroken] = useState(false)
-  if (!f.hasScreenshot || broken) return null
-  const src = `/api/admin/feedback/${f.id}/screenshot`
+/** One comment: who and when on top, the text below; its author can edit or delete it. */
+function CommentItem({ cm, mine }: { cm: FeedbackComment; mine: boolean }) {
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [body, setBody] = useState(cm.body)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/api/admin/feedback/comments/${cm.id}`, { method: 'PATCH', body: { body } })
+      await qc.invalidateQueries({ queryKey: ['admin-feedback'] })
+      setEditing(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async () => {
+    await api(`/api/admin/feedback/comments/${cm.id}`, { method: 'DELETE' })
+    void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
+  }
+  const edited = cm.updatedAt && cm.updatedAt !== cm.createdAt
   return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer"
-      className="border-line block shrink-0 self-start overflow-hidden rounded-md border sm:w-80"
-    >
-      <img
-        src={src}
-        alt={
-          f.selector
-            ? `Snapshot of the element the tester pointed to on ${f.path}`
-            : `Snapshot of ${f.path} as the tester saw it`
-        }
-        loading="lazy"
-        onError={() => setBroken(true)}
-        className="max-h-72 w-full object-contain object-left-top"
-      />
-    </a>
+    <li className="flex gap-2">
+      <Avatar name={cm.userName ?? '?'} image={cm.userImage} size={20} />
+      <div className="min-w-0 flex-1">
+        <div className="text-muted flex flex-wrap items-baseline gap-x-2 text-xs">
+          <span className="text-ink font-medium">{cm.userName ?? 'Unknown'}</span>
+          <span>
+            {formatDate(cm.createdAt, true)}
+            {edited ? ' (edited)' : ''}
+          </span>
+          {mine && !editing ? (
+            <>
+              <button
+                type="button"
+                className="hover:text-ink cursor-pointer underline"
+                onClick={() => {
+                  setBody(cm.body)
+                  setEditing(true)
+                }}
+              >
+                Edit<span className="sr-only"> your comment</span>
+              </button>
+              <button
+                type="button"
+                className="hover:text-ink cursor-pointer underline"
+                onClick={() => void remove()}
+              >
+                Delete<span className="sr-only"> your comment</span>
+              </button>
+            </>
+          ) : null}
+        </div>
+        {editing ? (
+          <div className="mt-1 space-y-2">
+            <label htmlFor={`edit-${cm.id}`} className="sr-only">
+              Edit your comment
+            </label>
+            <textarea
+              id={`edit-${cm.id}`}
+              className="input min-h-16 text-sm"
+              value={body}
+              autoFocus
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) void save()
+                if (e.key === 'Escape') setEditing(false)
+              }}
+            />
+            {error ? <ErrorNote error={error} /> : null}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!body.trim() || busy}
+                onClick={() => void save()}
+              >
+                {busy ? 'Saving…' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setEditing(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-ink text-sm whitespace-pre-line">{cm.body}</p>
+        )}
+      </div>
+    </li>
   )
 }
 
-/** Admins' planning comments on one note: who, when, what. Hidden behind Add comment. */
+/** Admins' planning comments on one note. Testers never see them. */
 function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
   const qc = useQueryClient()
   const [writing, setWriting] = useState(false)
@@ -691,33 +783,15 @@ function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
       setBusy(false)
     }
   }
-  const remove = async (id: string) => {
-    await api(`/api/admin/feedback/comments/${id}`, { method: 'DELETE' })
-    void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
-  }
   return (
-    <div className="mt-3 space-y-2">
-      {f.comments.map((cm) => (
-        <div key={cm.id} className="flex gap-2 text-sm">
-          <Avatar name={cm.userName ?? '?'} image={cm.userImage} size={22} />
-          <div className="min-w-0 flex-1">
-            <div className="text-muted flex flex-wrap items-baseline gap-x-2 text-xs">
-              <span className="text-ink font-medium">{cm.userName ?? 'Unknown'}</span>
-              <span>{formatDate(cm.createdAt, true)}</span>
-              {cm.userId === meId ? (
-                <button
-                  type="button"
-                  className="hover:text-ink cursor-pointer underline"
-                  onClick={() => void remove(cm.id)}
-                >
-                  Delete<span className="sr-only"> this comment</span>
-                </button>
-              ) : null}
-            </div>
-            <p className="text-ink-soft whitespace-pre-line">{cm.body}</p>
-          </div>
-        </div>
-      ))}
+    <div>
+      {f.comments.length ? (
+        <ul className="mb-2 space-y-2">
+          {f.comments.map((cm) => (
+            <CommentItem key={cm.id} cm={cm} mine={cm.userId === meId} />
+          ))}
+        </ul>
+      ) : null}
       {writing ? (
         <div className="space-y-2">
           <label htmlFor={`comment-${f.id}`} className="sr-only">
@@ -731,6 +805,7 @@ function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) void post()
+              if (e.key === 'Escape') setWriting(false)
             }}
             placeholder="For admins only. Testers never see comments."
           />
@@ -757,7 +832,7 @@ function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
           </div>
         </div>
       ) : (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWriting(true)}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWriting(true)}>
           Add comment
         </button>
       )}
@@ -775,6 +850,22 @@ function matches(f: FeedbackRow, q: string): boolean {
   return [f.note, f.path, f.userName, f.userEmail, f.elementText, ...f.comments.map((c) => c.body)]
     .filter(Boolean)
     .some((s) => s!.toLowerCase().includes(t))
+}
+
+/**
+ * Columns shared by every row and its open panel, so the note, its details and its comments
+ * all start on one left edge: select, number, status, snapshot, then the note.
+ */
+const ROW_GRID = 'grid grid-cols-[1rem_2.25rem_4.75rem_2.5rem_minmax(0,1fr)] gap-x-2'
+
+/** Label and value in an open row's details. */
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
+  )
 }
 
 function FeedbackList() {
@@ -837,7 +928,7 @@ function FeedbackList() {
   return (
     <Section
       title="Feedback"
-      hint="Notes from testers, newest first. Open a row for the full note."
+      hint="Notes from testers, newest first. Open a note's comments for its details and the admins' discussion."
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmented<Filter>
@@ -959,132 +1050,144 @@ function FeedbackList() {
                 <li
                   key={f.id}
                   id={f.number ? `feedback-${f.number}` : undefined}
-                  className={`scroll-mt-20 ${isOpen ? 'bg-paper' : ''}`}
+                  className={`scroll-mt-20 px-3 py-2 text-sm ${isOpen ? 'bg-paper' : ''}`}
                 >
-                  <div className="flex items-center gap-2 px-3 py-1 text-sm">
+                  <div className={ROW_GRID}>
                     <input
                       type="checkbox"
                       checked={selected.has(f.id)}
                       onChange={() => setSelected((s) => flip(s, f.id))}
                       disabled={writing}
                       aria-label={`Select note #${f.number}`}
-                      className="shrink-0 accent-[var(--brand)]"
+                      className="mt-1 self-start accent-[var(--brand)]"
                     />
-                    <span className="text-muted w-9 shrink-0 text-xs tabular-nums">
-                      #{f.number}
-                    </span>
-                    <span className="w-[4.5rem] shrink-0">
+                    <span className="text-muted pt-px text-xs tabular-nums">#{f.number}</span>
+                    <span>
                       <Badge tone={STATUS_TONE[f.status]}>{STATUS_LABEL[f.status]}</Badge>
                     </span>
                     <Thumb f={f} />
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      onClick={() => setOpen((o) => flip(o, f.id))}
-                      className="text-ink min-w-0 flex-1 cursor-pointer truncate text-left hover:underline"
-                    >
-                      {f.note.split('\n')[0]}
-                    </button>
-                    {f.comments.length ? (
-                      <span
-                        className="text-muted inline-flex shrink-0 items-center gap-0.5 text-xs"
-                        title={`${f.comments.length} comment${f.comments.length === 1 ? '' : 's'}`}
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                        {f.comments.length}
-                        <span className="sr-only"> comments</span>
-                      </span>
-                    ) : null}
-                    {update ? (
-                      <span className="shrink-0 text-xs text-emerald-800" title={update.title}>
-                        In update
-                      </span>
-                    ) : null}
-                    <span className="text-muted hidden max-w-44 shrink-0 truncate text-xs lg:inline">
-                      {f.path}
-                    </span>
-                    <span
-                      className="text-muted hidden w-36 shrink-0 truncate text-right text-xs sm:inline"
-                      title={formatDate(f.createdAt, true)}
-                    >
-                      {who.split(' ')[0]} · {timeAgo(f.createdAt)}
-                    </span>
-                    {f.status === 'resolved' ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm shrink-0"
-                        onClick={() => void setStatus(f.id, 'new')}
-                      >
-                        Reopen<span className="sr-only"> note #{f.number}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm shrink-0"
-                        onClick={() => void setStatus(f.id, 'resolved')}
-                      >
-                        Resolve<span className="sr-only"> note #{f.number}</span>
-                      </button>
-                    )}
-                  </div>
-                  {isOpen ? (
-                    <div className="flex flex-col gap-4 px-3 pt-1 pb-4 sm:flex-row sm:pl-[12.25rem]">
+                    <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:gap-4">
                       <div className="min-w-0 flex-1">
-                        <p className="text-ink text-sm whitespace-pre-line">{f.note}</p>
-                        <p className="text-muted mt-2 text-xs">
-                          {who}
-                          {f.userEmail && f.userName ? ` (${f.userEmail})` : ''} ·{' '}
-                          {formatDate(f.createdAt, true)} ·{' '}
-                          <Link to={f.path} className="link break-all">
+                        <p className="text-ink whitespace-pre-line">{f.note}</p>
+                        <p className="text-muted mt-0.5 text-xs">
+                          <span title={f.userEmail ?? undefined}>{who}</span> ·{' '}
+                          <span title={formatDate(f.createdAt, true)}>{timeAgo(f.createdAt)}</span>{' '}
+                          ·{' '}
+                          <Link to={f.path} className="hover:text-ink break-all underline">
                             {f.path}
                           </Link>
+                          {update ? (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <a
+                                href={`#update-${update.id}`}
+                                className="text-emerald-800 underline"
+                                title={update.title}
+                              >
+                                In an update
+                              </a>
+                            </>
+                          ) : null}
                         </p>
-                        {update ? (
-                          <p className="mt-1 text-xs text-emerald-800">
-                            In the update{' '}
-                            <a href={`#update-${update.id}`} className="underline">
-                              {update.title}
-                            </a>
-                          </p>
-                        ) : null}
-                        {f.selector || f.elementText ? (
-                          <p className="text-ink-soft mt-2 text-xs">
-                            <span className="text-muted">Element: </span>
-                            {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'no visible text'}
-                          </p>
-                        ) : null}
-                        <div className="text-muted mt-2 flex flex-wrap items-center gap-3 text-xs">
-                          <Link
-                            to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
-                            className="link"
-                          >
-                            View on page
-                          </Link>
-                          {f.status !== 'reviewed' ? (
-                            <button
-                              type="button"
-                              className="hover:text-ink cursor-pointer underline"
-                              onClick={() => void setStatus(f.id, 'reviewed')}
-                            >
-                              Mark reviewed
-                            </button>
-                          ) : null}
-                          {[
-                            f.viewport ? `Window ${f.viewport}` : null,
-                            f.look ? `Look: ${f.look}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                          {f.selector ? (
-                            <details>
-                              <summary className="cursor-pointer">Technical details</summary>
-                              <code className="mt-1 block break-all">{f.selector}</code>
-                            </details>
-                          ) : null}
-                        </div>
-                        <Comments f={f} meId={me} />
                       </div>
-                      <Shot f={f} />
+                      {/* Fixed slots, so each action sits in the same place on every row. */}
+                      <div className="grid shrink-0 grid-cols-[3.25rem_5.5rem_4.75rem] items-start justify-items-end">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpen((o) => flip(o, f.id))}
+                          className="btn btn-ghost btn-sm"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                          {f.comments.length ? f.comments.length : null}
+                          <span className="sr-only">
+                            {' '}
+                            {isOpen ? 'Hide' : 'Show'} comments and details for note #{f.number}
+                          </span>
+                        </button>
+                        {f.status === 'new' ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => void setStatus(f.id, 'reviewed')}
+                          >
+                            Reviewed<span className="sr-only"> note #{f.number}</span>
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                        {f.status === 'resolved' ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => void setStatus(f.id, 'new')}
+                          >
+                            Reopen<span className="sr-only"> note #{f.number}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => void setStatus(f.id, 'resolved')}
+                          >
+                            Resolve<span className="sr-only"> note #{f.number}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {isOpen ? (
+                    <div className={`${ROW_GRID} mt-3`}>
+                      <div className="col-start-5 space-y-4">
+                        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+                          {f.elementText || f.selector ? (
+                            <Detail label="Element">
+                              {f.elementText
+                                ? `“${f.elementText.slice(0, 160)}”`
+                                : 'No visible text'}
+                            </Detail>
+                          ) : null}
+                          {f.selector ? (
+                            <Detail label="Selector">
+                              <code className="break-all">{f.selector}</code>
+                            </Detail>
+                          ) : null}
+                          {f.viewport || f.look ? (
+                            <Detail label="Window">
+                              {[f.viewport, f.look ? `${f.look} look` : null]
+                                .filter(Boolean)
+                                .join(', ')}
+                            </Detail>
+                          ) : null}
+                          <Detail label="Sent">
+                            {who}
+                            {f.userEmail && f.userName ? ` (${f.userEmail})` : ''},{' '}
+                            {formatDate(f.createdAt, true)}
+                          </Detail>
+                          <Detail label="Page">
+                            <Link
+                              to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
+                              className="link"
+                            >
+                              View on page, with the element outlined
+                            </Link>
+                          </Detail>
+                          {update ? (
+                            <Detail label="Update">
+                              <a href={`#update-${update.id}`} className="link">
+                                {update.title}
+                              </a>
+                            </Detail>
+                          ) : null}
+                        </dl>
+                        <section aria-label={`Comments on note #${f.number}`}>
+                          <h3 className="text-muted mb-2 text-xs font-semibold tracking-wide uppercase">
+                            Comments
+                          </h3>
+                          <Comments f={f} meId={me} />
+                        </section>
+                      </div>
                     </div>
                   ) : null}
                 </li>
