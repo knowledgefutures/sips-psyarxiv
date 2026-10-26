@@ -3,7 +3,7 @@
  * send from the Beta testing feedback control, with the page, the element, and a snapshot.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquare } from 'lucide-react'
+import { ChevronDown, MessageSquare } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router'
@@ -1036,10 +1036,10 @@ function FeedbackList() {
                 <li
                   key={f.id}
                   id={f.number ? `feedback-${f.number}` : undefined}
-                  className="scroll-mt-20 px-3 py-2 text-sm"
+                  className="scroll-mt-20 text-sm"
                 >
                   <div
-                    className={`${ROW_GRID} cursor-pointer`}
+                    className={`${ROW_GRID} group cursor-pointer px-3 py-2`}
                     onClick={(e) => {
                       if ((e.target as Element).closest('a, button, input, label, textarea')) return
                       if (window.getSelection()?.toString()) return
@@ -1085,7 +1085,7 @@ function FeedbackList() {
                         </p>
                       </div>
                       {/* Fixed slots, so each action sits in the same place on every row. */}
-                      <div className="grid shrink-0 grid-cols-[3.25rem_5.5rem_4.75rem] items-start justify-items-end">
+                      <div className="grid shrink-0 grid-cols-[2.5rem_6.25rem_5.5rem_4.75rem] items-start justify-items-end">
                         <span className="flex items-center gap-1 pt-1.5">
                           {f.comments.length ? (
                             <span
@@ -1100,17 +1100,25 @@ function FeedbackList() {
                               </span>
                             </span>
                           ) : null}
-                          {/* The row opens on click; this is the same for the keyboard. */}
-                          <button
-                            type="button"
-                            aria-expanded={isOpen}
-                            onClick={() => setOpen((o) => flip(o, f.id))}
-                            className="btn btn-ghost btn-sm sr-only focus:not-sr-only"
-                          >
-                            {isOpen ? 'Close' : 'Open'}
-                            <span className="sr-only"> note #{f.number}</span>
-                          </button>
                         </span>
+                        {/* The whole row opens the note; this button says so, lighting up on hover. */}
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpen((o) => flip(o, f.id))}
+                          className={`btn btn-sm gap-1 ${
+                            isOpen
+                              ? 'btn-secondary'
+                              : 'btn-ghost text-muted group-hover:bg-brand-50 group-hover:text-brand-700'
+                          }`}
+                        >
+                          Details
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only"> and comments for note #{f.number}</span>
+                        </button>
                         {f.status === 'new' ? (
                           <button
                             type="button"
@@ -1143,7 +1151,7 @@ function FeedbackList() {
                     </div>
                   </div>
                   {isOpen ? (
-                    <div className={`${ROW_GRID} mt-2`}>
+                    <div className={`${ROW_GRID} px-3 pb-3`}>
                       <div className="bg-paper border-line col-start-5 space-y-4 rounded-md border p-3">
                         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
                           {f.elementText || f.selector ? (
