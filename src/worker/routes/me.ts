@@ -13,6 +13,7 @@ import { db } from '../db'
 import type { AppEnv, UserRow } from '../env'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
+import { fillOwnOrcid } from '../submissions/orcid'
 
 const FeedbackBody = z.object({
   path: z.string().trim().min(1).max(500),
@@ -83,6 +84,7 @@ export const meRoutes = new Hono<AppEnv>()
 
     const d = db(c)
     await d.update(schema.users).set(patch).where(eq(schema.users.id, user.id))
+    if (patch.orcid) await fillOwnOrcid(c.env.DB, user.id, patch.orcid)
     const [fresh] = await d.select().from(schema.users).where(eq(schema.users.id, user.id))
     return c.json(profile(fresh!))
   })

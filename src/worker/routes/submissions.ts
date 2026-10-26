@@ -36,6 +36,7 @@ import {
   timeline,
   type SubmissionRow,
 } from '../submissions/load'
+import { fillOwnOrcid } from '../submissions/orcid'
 
 const assertion = z.enum(schema.ASSERTION_STATES).nullable()
 const links = z
@@ -162,6 +163,7 @@ async function transition(
     patch.submittedAt = now()
     patch.claimedBy = null
     patch.claimedAt = null
+    if (user.orcid) await fillOwnOrcid(c.env.DB, user.id, user.orcid, row.id)
   }
   const to = action === 'cancel' ? 'canceled' : 'pending'
   patch.state = to
