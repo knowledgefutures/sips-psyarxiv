@@ -649,6 +649,23 @@ export const feedback = sqliteTable(
   ],
 )
 
+/**
+ * Admins' planning comments on a note. Never shown to testers. The author's profile picture
+ * is kept from their session when they write, since users rows don't hold one.
+ */
+export const feedbackComments = sqliteTable(
+  'feedback_comments',
+  {
+    id: uuid(),
+    feedbackId: text('feedback_id').notNull(),
+    userId: text('user_id').notNull(),
+    authorImage: text('author_image'),
+    body: text('body').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('feedback_comments_feedback_idx').on(t.feedbackId, t.createdAt)],
+)
+
 export const BETA_UPDATE_KINDS = ['fix', 'answer'] as const
 export type BetaUpdateKind = (typeof BETA_UPDATE_KINDS)[number]
 

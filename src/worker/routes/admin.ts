@@ -389,12 +389,29 @@ export const adminRoutes = new Hono<AppEnv>()
     )
       .bind(...(ok ? [status] : []))
       .all<Record<string, unknown>>()
-    const counts = await c.env.DB.prepare(
-      'SELECT status, count(*) AS n FROM feedback GROUP BY status',
-    ).all<{ status: string; n: number }>()
+    const [counts, comments] = await c.env.DB.batch<Record<string, unknown>>([
+      c.env.DB.prepare('SELECT status, count(*) AS n FROM feedback GROUP BY status'),
+      c.env.DB.prepare(
+        `SELECT fc.id, fc.feedback_id AS feedbackId, fc.body, fc.created_at AS createdAt,
+           fc.user_id AS userId, fc.author_image AS userImage, u.name AS userName
+         FROM feedback_comments fc LEFT JOIN users u ON u.id = fc.user_id
+         WHERE fc.feedback_id IN (SELECT value FROM json_each(?))
+         ORDER BY fc.created_at`,
+      ).bind(JSON.stringify(results.map((r) => r['id']))),
+    ])
+    const byNote = new Map<unknown, Record<string, unknown>[]>()
+    for (const cm of comments!.results) {
+      byNote.set(cm['feedbackId'], [...(byNote.get(cm['feedbackId']) ?? []), cm])
+    }
     return c.json({
-      feedback: results.map((r) => ({ ...r, hasScreenshot: !!r['hasScreenshot'] })),
-      counts: Object.fromEntries(counts.results.map((r) => [r.status, r.n])),
+      feedback: results.map((r) => ({
+        ...r,
+        hasScreenshot: !!r['hasScreenshot'],
+        comments: byNote.get(r['id']) ?? [],
+      })),
+      counts: Object.fromEntries(
+        (counts!.results as { status: string; n: number }[]).map((r) => [r.status, r.n]),
+      ),
     })
   })
 
@@ -409,6 +426,34 @@ export const adminRoutes = new Hono<AppEnv>()
        WHERE f.number IS NOT NULL ORDER BY f.number`,
     ).all()
     return c.json({ notes: results })
+  })
+
+  /** An admin's planning comment on a note. Testers never see these. */
+  .post('/feedback/:id/comments', async (c) => {
+    const { body } = await readBody(c, z.object({ body: z.string().trim().min(1).max(5000) }))
+    const note = await c.env.DB.prepare('SELECT id FROM feedback WHERE id = ?')
+      .bind(c.req.param('id'))
+      .first()
+    if (!note) throw new HttpError(404, 'No such feedback')
+    const id = crypto.randomUUID()
+    await c.env.DB.prepare(
+      `INSERT INTO feedback_comments (id, feedback_id, user_id, author_image, body)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(id, c.req.param('id'), c.get('user').id, c.get('session')?.image ?? null, body)
+      .run()
+    return c.json({ id }, 201)
+  })
+
+  /** Only its author removes a comment. */
+  .delete('/feedback/comments/:id', async (c) => {
+    const { meta } = await c.env.DB.prepare(
+      'DELETE FROM feedback_comments WHERE id = ? AND user_id = ?',
+    )
+      .bind(c.req.param('id'), c.get('user').id)
+      .run()
+    if (!meta.changes) throw new HttpError(404, 'No such comment of yours')
+    return c.json({ ok: true })
   })
 
   /** One note, for highlighting its element on the page it was left on. */

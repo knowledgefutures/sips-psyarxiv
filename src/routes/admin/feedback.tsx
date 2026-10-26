@@ -3,14 +3,18 @@
  * send from the Beta testing feedback control, with the page, the element, and a snapshot.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { MessageSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router'
 
 import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
 import { Badge, Segmented } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
+import { Avatar } from '~/components/UserMenu'
 import { api, apiGet, apiPost } from '~/lib/api-client'
 import { dayToTimestamp, formatDay, localDay } from '~/lib/beta'
+import { useAppContext } from '~/lib/context'
 import type { BetaUpdate } from '~/shared/beta'
 
 interface Tester {
@@ -35,6 +39,16 @@ interface FeedbackRow {
   createdAt: string
   userName: string | null
   userEmail: string | null
+  comments: FeedbackComment[]
+}
+
+interface FeedbackComment {
+  id: string
+  body: string
+  createdAt: string
+  userId: string
+  userName: string | null
+  userImage: string | null
 }
 
 type Filter = 'new' | 'reviewed' | 'resolved' | 'all'
@@ -582,23 +596,206 @@ function Updates() {
   )
 }
 
+/** A note's screenshot as a thumbnail; hovering or focusing it shows it large beside the row. */
+function Thumb({ f }: { f: FeedbackRow }) {
+  const [at, setAt] = useState<DOMRect | null>(null)
+  const [broken, setBroken] = useState(false)
+  if (!f.hasScreenshot || broken) return <span className="w-10 shrink-0" aria-hidden="true" />
+  const src = `/api/admin/feedback/${f.id}/screenshot`
+  const show = (e: { currentTarget: Element }) => setAt(e.currentTarget.getBoundingClientRect())
+  const hide = () => setAt(null)
+  // Beside the thumbnail, kept on screen: up to 640 px wide and 70% of the window high.
+  const width = Math.min(640, window.innerWidth * 0.6)
+  const maxHeight = window.innerHeight * 0.7
+  const top = at ? Math.max(8, Math.min(at.top - 80, window.innerHeight - maxHeight - 8)) : 0
+  return (
+    <>
+      <a
+        href={src}
+        target="_blank"
+        rel="noreferrer"
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        className="border-line block h-6 w-10 shrink-0 overflow-hidden rounded border"
+      >
+        <img
+          src={src}
+          alt={`Snapshot for note #${f.number}; opens full size`}
+          loading="lazy"
+          onError={() => setBroken(true)}
+          className="h-full w-full object-cover object-left-top"
+        />
+      </a>
+      {at
+        ? createPortal(
+            <img
+              src={src}
+              alt=""
+              className="border-line bg-surface pointer-events-none fixed z-50 rounded-md border shadow-lg"
+              style={{ left: at.right + 12, top, width, maxHeight, objectFit: 'contain' }}
+            />,
+            document.body,
+          )
+        : null}
+    </>
+  )
+}
+
+/** The screenshot in an open row, full width of its column; hidden if it fails to load. */
+function Shot({ f }: { f: FeedbackRow }) {
+  const [broken, setBroken] = useState(false)
+  if (!f.hasScreenshot || broken) return null
+  const src = `/api/admin/feedback/${f.id}/screenshot`
+  return (
+    <a
+      href={src}
+      target="_blank"
+      rel="noreferrer"
+      className="border-line block shrink-0 self-start overflow-hidden rounded-md border sm:w-80"
+    >
+      <img
+        src={src}
+        alt={
+          f.selector
+            ? `Snapshot of the element the tester pointed to on ${f.path}`
+            : `Snapshot of ${f.path} as the tester saw it`
+        }
+        loading="lazy"
+        onError={() => setBroken(true)}
+        className="max-h-72 w-full object-contain object-left-top"
+      />
+    </a>
+  )
+}
+
+/** Admins' planning comments on one note: who, when, what. Hidden behind Add comment. */
+function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
+  const qc = useQueryClient()
+  const [writing, setWriting] = useState(false)
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const post = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await apiPost(`/api/admin/feedback/${f.id}/comments`, { body })
+      setBody('')
+      setWriting(false)
+      await qc.invalidateQueries({ queryKey: ['admin-feedback'] })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async (id: string) => {
+    await api(`/api/admin/feedback/comments/${id}`, { method: 'DELETE' })
+    void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
+  }
+  return (
+    <div className="mt-3 space-y-2">
+      {f.comments.map((cm) => (
+        <div key={cm.id} className="flex gap-2 text-sm">
+          <Avatar name={cm.userName ?? '?'} image={cm.userImage} size={22} />
+          <div className="min-w-0 flex-1">
+            <div className="text-muted flex flex-wrap items-baseline gap-x-2 text-xs">
+              <span className="text-ink font-medium">{cm.userName ?? 'Unknown'}</span>
+              <span>{formatDate(cm.createdAt, true)}</span>
+              {cm.userId === meId ? (
+                <button
+                  type="button"
+                  className="hover:text-ink cursor-pointer underline"
+                  onClick={() => void remove(cm.id)}
+                >
+                  Delete<span className="sr-only"> this comment</span>
+                </button>
+              ) : null}
+            </div>
+            <p className="text-ink-soft whitespace-pre-line">{cm.body}</p>
+          </div>
+        </div>
+      ))}
+      {writing ? (
+        <div className="space-y-2">
+          <label htmlFor={`comment-${f.id}`} className="sr-only">
+            Comment on note #{f.number}
+          </label>
+          <textarea
+            id={`comment-${f.id}`}
+            className="input min-h-16 text-sm"
+            value={body}
+            autoFocus
+            onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) void post()
+            }}
+            placeholder="For admins only. Testers never see comments."
+          />
+          {error ? <ErrorNote error={error} /> : null}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!body.trim() || busy}
+              onClick={() => void post()}
+            >
+              {busy ? 'Saving…' : 'Comment'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setWriting(false)
+                setBody('')
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWriting(true)}>
+          Add comment
+        </button>
+      )}
+    </div>
+  )
+}
+
+const STATUS_LABEL = { new: 'New', reviewed: 'Reviewed', resolved: 'Resolved' } as const
+
+/** Does a note match the filter text? "#46" or "46" matches the number; words match anywhere. */
+function matches(f: FeedbackRow, q: string): boolean {
+  const t = q.trim().toLowerCase()
+  if (!t) return true
+  if (/^#?\d+$/.test(t)) return f.number === Number(t.replace('#', ''))
+  return [f.note, f.path, f.userName, f.userEmail, f.elementText, ...f.comments.map((c) => c.body)]
+    .filter(Boolean)
+    .some((s) => s!.toLowerCase().includes(t))
+}
+
 function FeedbackList() {
   const qc = useQueryClient()
+  const me = useAppContext().data?.user?.id
   const [filter, setFilter] = useState<Filter>('new')
+  const [q, setQ] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [open, setOpen] = useState<Set<string>>(new Set())
   const [writing, setWriting] = useState(false)
   const { data: upd } = useUpdates()
   // Which update, if any, answers each note.
   const answeredBy = new Map<string, { id: string; title: string }>()
   for (const u of upd?.updates ?? [])
     for (const f of u.feedbackIds ?? []) answeredBy.set(f, { id: u.id, title: u.title })
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const next = new Set(s)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const flip = (set: Set<string>, id: string) => {
+    const next = new Set(set)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  }
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-feedback', filter],
     queryFn: () =>
@@ -608,39 +805,66 @@ function FeedbackList() {
   })
   const counts = data?.counts ?? {}
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
+  const rows = (data?.feedback ?? []).filter((f) => matches(f, q))
 
-  // A #46 link: show All if the note is filtered out, then scroll to it once it is drawn.
+  // A #46 link: show All if the note is filtered out, open it, and scroll to it once drawn.
   const { hash } = useLocation()
   const target = /^#feedback-\d+$/.test(hash) ? Number(hash.slice('#feedback-'.length)) : null
   const [followed, setFollowed] = useState<number | null>(null)
   if (target !== followed && data) {
-    setFollowed(target)
-    if (target && filter !== 'all' && !data.feedback.some((f) => f.number === target)) {
-      setFilter('all')
+    const note = data.feedback.find((f) => f.number === target)
+    // Not in this view: switch to All and try again when it has loaded.
+    if (target && !note && filter !== 'all') setFilter('all')
+    else {
+      setFollowed(target)
+      if (note) {
+        setOpen((o) => new Set(o).add(note.id))
+        setQ('')
+      }
     }
   }
   const shown = !!target && !!data?.feedback.some((f) => f.number === target)
   useEffect(() => {
     if (shown) document.getElementById(`feedback-${target}`)?.scrollIntoView({ block: 'start' })
   }, [shown, target])
+
   const setStatus = async (id: string, status: FeedbackRow['status']) => {
     await api(`/api/admin/feedback/${id}`, { method: 'PATCH', body: { status } })
     void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
   }
+  const allShown = rows.length > 0 && rows.every((f) => selected.has(f.id))
 
   return (
-    <Section title="Feedback" hint="Notes from testers, newest first.">
-      <Segmented<Filter>
-        label="Status"
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { key: 'new', label: 'New', count: counts['new'] ?? 0 },
-          { key: 'reviewed', label: 'Reviewed', count: counts['reviewed'] ?? 0 },
-          { key: 'resolved', label: 'Resolved', count: counts['resolved'] ?? 0 },
-          { key: 'all', label: 'All', count: total },
-        ]}
-      />
+    <Section
+      title="Feedback"
+      hint="Notes from testers, newest first. Open a row for the full note."
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <Segmented<Filter>
+          label="Status"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { key: 'new', label: 'New', count: counts['new'] ?? 0 },
+            { key: 'reviewed', label: 'Reviewed', count: counts['reviewed'] ?? 0 },
+            { key: 'resolved', label: 'Resolved', count: counts['resolved'] ?? 0 },
+            { key: 'all', label: 'All', count: total },
+          ]}
+        />
+        <div className="mb-4 min-w-48 flex-1">
+          <label htmlFor="fb-filter" className="sr-only">
+            Filter notes
+          </label>
+          <input
+            id="fb-filter"
+            type="search"
+            className="input py-1.5 text-sm"
+            placeholder="Filter: #46, words, a page, a tester"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+      </div>
       {selected.size ? (
         <div className="sticky top-16 z-10 mb-3">
           {writing ? (
@@ -673,6 +897,16 @@ function FeedbackList() {
               </button>
               <button
                 type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  for (const id of selected) void setStatus(id, 'reviewed')
+                  setSelected(new Set())
+                }}
+              >
+                Mark reviewed
+              </button>
+              <button
+                type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setSelected(new Set())}
               >
@@ -689,132 +923,175 @@ function FeedbackList() {
       ) : !data.feedback.length ? (
         <Empty title="No feedback here">Notes from testers will appear here.</Empty>
       ) : (
-        <ul className="space-y-3">
-          {data.feedback.map((f) => (
-            <li
-              key={f.id}
-              id={f.number ? `feedback-${f.number}` : undefined}
-              className="card scroll-mt-20 p-4"
-            >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(f.id)}
-                    onChange={() => toggle(f.id)}
-                    disabled={writing}
-                    aria-label={`Select note ${f.number ? `#${f.number} ` : ''}from ${f.userName ?? f.userEmail ?? 'unknown'} on ${f.path}`}
-                    className="self-center accent-[var(--brand)]"
-                  />
-                  {f.number ? (
-                    <a
-                      href={`#feedback-${f.number}`}
-                      className="text-ink font-semibold tabular-nums hover:underline"
-                    >
-                      #{f.number}
-                    </a>
-                  ) : null}
-                  <Badge tone={STATUS_TONE[f.status]}>
-                    {f.status[0]!.toUpperCase() + f.status.slice(1)}
-                  </Badge>
-                  <Link to={f.path} className="link text-sm break-all">
-                    {f.path}
-                  </Link>
-                </div>
-                <span className="text-muted text-xs">
-                  {f.userName ?? f.userEmail ?? 'Unknown'} · {formatDate(f.createdAt, true)}
-                </span>
-              </div>
-              <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start">
-                {f.hasScreenshot ? (
-                  <a
-                    href={`/api/admin/feedback/${f.id}/screenshot`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="border-line block shrink-0 overflow-hidden rounded-md border sm:w-56"
-                  >
-                    <img
-                      src={`/api/admin/feedback/${f.id}/screenshot`}
-                      alt={
-                        f.selector
-                          ? `Snapshot of the element the tester pointed to on ${f.path}`
-                          : `Snapshot of ${f.path} as the tester saw it`
-                      }
-                      loading="lazy"
-                      className="max-h-40 w-full object-contain object-left-top"
+        <div className="card overflow-hidden">
+          <div className="border-line text-muted flex items-center gap-2 border-b px-3 py-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={allShown}
+              onChange={() =>
+                setSelected((s) => {
+                  const next = new Set(s)
+                  for (const f of rows) {
+                    if (allShown) next.delete(f.id)
+                    else next.add(f.id)
+                  }
+                  return next
+                })
+              }
+              aria-label="Select all notes shown"
+              className="accent-[var(--brand)]"
+            />
+            <span>
+              {rows.length === data.feedback.length
+                ? `${rows.length} notes`
+                : `${rows.length} of ${data.feedback.length} notes`}
+            </span>
+          </div>
+          {!rows.length ? (
+            <p className="text-muted px-3 py-6 text-center text-sm">No notes match “{q}”.</p>
+          ) : null}
+          <ul className="divide-line divide-y">
+            {rows.map((f) => {
+              const isOpen = open.has(f.id)
+              const update = answeredBy.get(f.id)
+              const who = f.userName ?? f.userEmail ?? 'Unknown'
+              return (
+                <li
+                  key={f.id}
+                  id={f.number ? `feedback-${f.number}` : undefined}
+                  className={`scroll-mt-20 ${isOpen ? 'bg-paper' : ''}`}
+                >
+                  <div className="flex items-center gap-2 px-3 py-1 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(f.id)}
+                      onChange={() => setSelected((s) => flip(s, f.id))}
+                      disabled={writing}
+                      aria-label={`Select note #${f.number}`}
+                      className="shrink-0 accent-[var(--brand)]"
                     />
-                  </a>
-                ) : null}
-                <div className="min-w-0 flex-1">
-                  <p className="text-ink text-sm whitespace-pre-line">{f.note}</p>
-                  {answeredBy.has(f.id) ? (
-                    <p className="mt-1 text-xs text-emerald-800">
-                      In the update{' '}
-                      <a href={`#update-${answeredBy.get(f.id)!.id}`} className="underline">
-                        {answeredBy.get(f.id)!.title}
-                      </a>
-                    </p>
-                  ) : null}
-                  {f.selector || f.elementText ? (
-                    <p className="text-ink-soft mt-2 text-xs">
-                      <span className="text-muted">Element: </span>
-                      {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'no visible text'}
-                    </p>
-                  ) : null}
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                    <Link
-                      to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
-                      className="link"
+                    <span className="text-muted w-9 shrink-0 text-xs tabular-nums">
+                      #{f.number}
+                    </span>
+                    <span className="w-[4.5rem] shrink-0">
+                      <Badge tone={STATUS_TONE[f.status]}>{STATUS_LABEL[f.status]}</Badge>
+                    </span>
+                    <Thumb f={f} />
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpen((o) => flip(o, f.id))}
+                      className="text-ink min-w-0 flex-1 cursor-pointer truncate text-left hover:underline"
                     >
-                      View on page
-                    </Link>
-                    {f.selector ? (
-                      <details className="text-muted">
-                        <summary className="cursor-pointer">Technical details</summary>
-                        <code className="mt-1 block break-all">{f.selector}</code>
-                      </details>
+                      {f.note.split('\n')[0]}
+                    </button>
+                    {f.comments.length ? (
+                      <span
+                        className="text-muted inline-flex shrink-0 items-center gap-0.5 text-xs"
+                        title={`${f.comments.length} comment${f.comments.length === 1 ? '' : 's'}`}
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                        {f.comments.length}
+                        <span className="sr-only"> comments</span>
+                      </span>
                     ) : null}
+                    {update ? (
+                      <span className="shrink-0 text-xs text-emerald-800" title={update.title}>
+                        In update
+                      </span>
+                    ) : null}
+                    <span className="text-muted hidden max-w-44 shrink-0 truncate text-xs lg:inline">
+                      {f.path}
+                    </span>
+                    <span
+                      className="text-muted hidden w-36 shrink-0 truncate text-right text-xs sm:inline"
+                      title={formatDate(f.createdAt, true)}
+                    >
+                      {who.split(' ')[0]} · {timeAgo(f.createdAt)}
+                    </span>
+                    {f.status === 'resolved' ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm shrink-0"
+                        onClick={() => void setStatus(f.id, 'new')}
+                      >
+                        Reopen<span className="sr-only"> note #{f.number}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm shrink-0"
+                        onClick={() => void setStatus(f.id, 'resolved')}
+                      >
+                        Resolve<span className="sr-only"> note #{f.number}</span>
+                      </button>
+                    )}
                   </div>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted text-xs">
-                  {[f.viewport ? `Window ${f.viewport}` : null, f.look ? `Look: ${f.look}` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-                <div className="flex gap-1">
-                  {f.status !== 'reviewed' ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setStatus(f.id, 'reviewed')}
-                    >
-                      Mark reviewed
-                    </button>
+                  {isOpen ? (
+                    <div className="flex flex-col gap-4 px-3 pt-1 pb-4 sm:flex-row sm:pl-[12.25rem]">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-ink text-sm whitespace-pre-line">{f.note}</p>
+                        <p className="text-muted mt-2 text-xs">
+                          {who}
+                          {f.userEmail && f.userName ? ` (${f.userEmail})` : ''} ·{' '}
+                          {formatDate(f.createdAt, true)} ·{' '}
+                          <Link to={f.path} className="link break-all">
+                            {f.path}
+                          </Link>
+                        </p>
+                        {update ? (
+                          <p className="mt-1 text-xs text-emerald-800">
+                            In the update{' '}
+                            <a href={`#update-${update.id}`} className="underline">
+                              {update.title}
+                            </a>
+                          </p>
+                        ) : null}
+                        {f.selector || f.elementText ? (
+                          <p className="text-ink-soft mt-2 text-xs">
+                            <span className="text-muted">Element: </span>
+                            {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'no visible text'}
+                          </p>
+                        ) : null}
+                        <div className="text-muted mt-2 flex flex-wrap items-center gap-3 text-xs">
+                          <Link
+                            to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
+                            className="link"
+                          >
+                            View on page
+                          </Link>
+                          {f.status !== 'reviewed' ? (
+                            <button
+                              type="button"
+                              className="hover:text-ink cursor-pointer underline"
+                              onClick={() => void setStatus(f.id, 'reviewed')}
+                            >
+                              Mark reviewed
+                            </button>
+                          ) : null}
+                          {[
+                            f.viewport ? `Window ${f.viewport}` : null,
+                            f.look ? `Look: ${f.look}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          {f.selector ? (
+                            <details>
+                              <summary className="cursor-pointer">Technical details</summary>
+                              <code className="mt-1 block break-all">{f.selector}</code>
+                            </details>
+                          ) : null}
+                        </div>
+                        <Comments f={f} meId={me} />
+                      </div>
+                      <Shot f={f} />
+                    </div>
                   ) : null}
-                  {f.status !== 'resolved' ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setStatus(f.id, 'resolved')}
-                    >
-                      Resolve
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setStatus(f.id, 'new')}
-                    >
-                      Reopen
-                    </button>
-                  )}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </Section>
   )
