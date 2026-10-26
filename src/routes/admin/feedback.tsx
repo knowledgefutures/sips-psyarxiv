@@ -803,7 +803,7 @@ function Comments({ f, meId }: { f: FeedbackRow; meId: string | undefined }) {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) void post()
           if (e.key === 'Escape') setBody('')
         }}
-        placeholder="Add a comment (admins only; testers never see these)"
+        placeholder="Add a comment (only visible to admins)"
       />
       {error ? <ErrorNote error={error} /> : null}
       {body.trim() ? (
