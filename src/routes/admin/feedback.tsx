@@ -1036,7 +1036,7 @@ function FeedbackList() {
                 <li
                   key={f.id}
                   id={f.number ? `feedback-${f.number}` : undefined}
-                  className={`scroll-mt-20 px-3 py-2 text-sm ${isOpen ? 'bg-paper' : ''}`}
+                  className="scroll-mt-20 px-3 py-2 text-sm"
                 >
                   <div
                     className={`${ROW_GRID} cursor-pointer`}
@@ -1143,8 +1143,8 @@ function FeedbackList() {
                     </div>
                   </div>
                   {isOpen ? (
-                    <div className={`${ROW_GRID} mt-3`}>
-                      <div className="col-start-5 space-y-4">
+                    <div className={`${ROW_GRID} mt-2`}>
+                      <div className="bg-paper border-line col-start-5 space-y-4 rounded-md border p-3">
                         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
                           {f.elementText || f.selector ? (
                             <Detail label="Element">
