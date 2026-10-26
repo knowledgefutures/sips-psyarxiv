@@ -79,7 +79,14 @@ export default function SubmitLanding() {
         title="Submit to PsyArXiv"
         subtitle="All submissions are reviewed by a volunteer moderator before they are posted."
       />
-      <div className="mb-8">{start}</div>
+      <div className="mb-8 flex flex-wrap gap-2">
+        {start}
+        {signedIn ? (
+          <Link to="/my" className="btn btn-secondary">
+            My preprints
+          </Link>
+        ) : null}
+      </div>
 
       {drafts.length ? (
         <section className="card mb-8 p-5">
