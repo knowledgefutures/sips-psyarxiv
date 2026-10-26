@@ -3,8 +3,8 @@
  * send from the Beta testing feedback control, with the page, the element, and a snapshot.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
 
 import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
 import { Badge, Segmented } from '~/components/moderation/frame'
@@ -199,6 +199,95 @@ function Testers() {
   )
 }
 
+/** Every note by number, for linking notes to updates by typing their numbers. */
+interface NoteRef {
+  id: string
+  number: number
+  status: FeedbackRow['status']
+  excerpt: string
+  userName: string | null
+}
+
+function useNoteIndex() {
+  return useQuery({
+    queryKey: ['admin-feedback', 'index'],
+    queryFn: () => apiGet<{ notes: NoteRef[] }>('/api/admin/feedback-index'),
+  })
+}
+
+/** "#46" linking to the note on the list above; the list switches to All if it is filtered out. */
+function NoteLink({ number }: { number: number }) {
+  return (
+    <Link to={{ hash: `feedback-${number}` }} className="link tabular-nums">
+      #{number}
+    </Link>
+  )
+}
+
+/**
+ * The notes an update answers, typed as numbers ("46, 47" or "#46 #47"). Each number shows its
+ * note's first line, so a typo is visible before saving.
+ */
+function NotesField({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => void }) {
+  const { data } = useNoteIndex()
+  const notes = data?.notes
+  const [text, setText] = useState<string | null>(null)
+  // Fill the field from the linked notes once the index has loaded.
+  if (text === null && notes) {
+    const byId = new Map(notes.map((n) => [n.id, n.number]))
+    setText(
+      ids
+        .map((id) => byId.get(id))
+        .filter((n): n is number => n != null)
+        .sort((a, b) => a - b)
+        .join(', '),
+    )
+  }
+  const numbers = [...new Set((text ?? '').match(/\d+/g)?.map(Number) ?? [])]
+  const byNumber = new Map((notes ?? []).map((n) => [n.number, n]))
+  const found = numbers.map((n) => byNumber.get(n)).filter((n): n is NoteRef => !!n)
+  const missing = numbers.filter((n) => !byNumber.has(n))
+  return (
+    <div>
+      <label htmlFor="upd-notes" className="label">
+        Notes it answers <span className="text-muted font-normal">(numbers, e.g. 46, 47)</span>
+      </label>
+      <input
+        id="upd-notes"
+        className="input"
+        value={text ?? ''}
+        disabled={!notes}
+        placeholder={notes ? '46, 47' : 'Loading notes…'}
+        onChange={(e) => {
+          setText(e.target.value)
+          const nums = new Set(e.target.value.match(/\d+/g)?.map(Number) ?? [])
+          onChange((notes ?? []).filter((n) => nums.has(n.number)).map((n) => n.id))
+        }}
+        aria-describedby="upd-notes-hint"
+      />
+      {found.length || missing.length ? (
+        <ul className="mt-2 space-y-1 text-xs">
+          {found.map((n) => (
+            <li key={n.id} className="text-ink-soft">
+              <NoteLink number={n.number} /> {n.userName ?? 'Unknown'}: {n.excerpt}
+              {n.excerpt.length >= 140 ? '…' : ''}
+            </li>
+          ))}
+          {missing.map((n) => (
+            <li key={n} className="text-accent-700">
+              No note #{n}.
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p id="upd-notes-hint" className="hint">
+        Saving marks these notes resolved and credits whoever sent them. Ticking notes in the list
+        above fills this in too.
+      </p>
+    </div>
+  )
+}
+
 /** `date` is the update's timestamp; the form edits it as a day in the admin's time zone. */
 type UpdateDraft = Pick<BetaUpdate, 'date' | 'kind' | 'title'> & {
   body: string
@@ -337,10 +426,7 @@ function UpdateForm({
           doesn&apos;t quote them.
         </p>
       </div>
-      <p className="text-muted text-xs">
-        Answers {d.feedbackIds.length} note{d.feedbackIds.length === 1 ? '' : 's'}; saving marks
-        them resolved.
-      </p>
+      <NotesField ids={d.feedbackIds} onChange={(ids) => setD({ ...d, feedbackIds: ids })} />
       {error ? <ErrorNote error={error} /> : null}
       <div className="flex gap-2">
         <button
@@ -369,7 +455,10 @@ function useUpdates() {
 function Updates() {
   const qc = useQueryClient()
   const { data, isLoading, error } = useUpdates()
+  const { data: index } = useNoteIndex()
+  const numberOf = new Map((index?.notes ?? []).map((n) => [n.id, n.number]))
   const [editing, setEditing] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const remove = async (id: string) => {
     await api(`/api/admin/updates/${id}`, { method: 'DELETE' })
     void qc.invalidateQueries({ queryKey: ['admin-updates'] })
@@ -384,10 +473,35 @@ function Updates() {
           <Link to="/beta/updates" className="link">
             Beta testing updates
           </Link>
-          , newest first. Select notes on the list above to write one.
+          , newest first. Link notes by typing their numbers, or tick them in the list above and
+          choose Write an update there.
         </>
       }
     >
+      {creating ? (
+        <div className="mb-3">
+          <UpdateForm
+            initial={{
+              date: '',
+              kind: 'fix',
+              title: '',
+              body: '',
+              place: '',
+              path: '',
+              feedbackIds: [],
+            }}
+            onDone={() => setCreating(false)}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-primary btn-sm mb-3"
+          onClick={() => setCreating(true)}
+        >
+          Write an update
+        </button>
+      )}
       {isLoading ? (
         <Loading label="Loading updates" rows={3} />
       ) : error || !data ? (
@@ -398,7 +512,7 @@ function Updates() {
         <ul className="space-y-2">
           {data.updates.map((u) =>
             editing === u.id ? (
-              <li key={u.id}>
+              <li key={u.id} id={`update-${u.id}`} className="scroll-mt-20">
                 <UpdateForm
                   id={u.id}
                   initial={{
@@ -412,7 +526,11 @@ function Updates() {
                 />
               </li>
             ) : (
-              <li key={u.id} className="card flex flex-wrap items-start justify-between gap-3 p-3">
+              <li
+                key={u.id}
+                id={`update-${u.id}`}
+                className="card flex scroll-mt-20 flex-wrap items-start justify-between gap-3 p-3"
+              >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-2 text-sm">
                     <span className="text-muted tabular-nums">{formatDay(u.date)}</span>
@@ -421,9 +539,22 @@ function Updates() {
                     </Badge>
                     <span className="text-ink font-medium">{u.title}</span>
                   </div>
-                  <p className="text-muted mt-1 text-xs">
-                    {u.credits.length ? `Flagged by ${u.credits.join(', ')}` : 'No notes linked'} ·{' '}
-                    {u.feedbackIds?.length ?? 0} note{u.feedbackIds?.length === 1 ? '' : 's'}
+                  <p className="text-muted mt-1 flex flex-wrap gap-x-1.5 text-xs">
+                    {u.feedbackIds?.length ? (
+                      <>
+                        <span>Answers</span>
+                        {u.feedbackIds
+                          .map((id) => numberOf.get(id))
+                          .filter((n): n is number => n != null)
+                          .sort((a, b) => a - b)
+                          .map((n) => (
+                            <NoteLink key={n} number={n} />
+                          ))}
+                        <span>· flagged by {u.credits.join(', ')}</span>
+                      </>
+                    ) : (
+                      <span>No notes linked</span>
+                    )}
                   </p>
                 </div>
                 <div className="flex gap-1">
@@ -458,9 +589,9 @@ function FeedbackList() {
   const [writing, setWriting] = useState(false)
   const { data: upd } = useUpdates()
   // Which update, if any, answers each note.
-  const answeredBy = new Map<string, string>()
+  const answeredBy = new Map<string, { id: string; title: string }>()
   for (const u of upd?.updates ?? [])
-    for (const f of u.feedbackIds ?? []) answeredBy.set(f, u.title)
+    for (const f of u.feedbackIds ?? []) answeredBy.set(f, { id: u.id, title: u.title })
   const toggle = (id: string) =>
     setSelected((s) => {
       const next = new Set(s)
@@ -477,6 +608,21 @@ function FeedbackList() {
   })
   const counts = data?.counts ?? {}
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
+
+  // A #46 link: show All if the note is filtered out, then scroll to it once it is drawn.
+  const { hash } = useLocation()
+  const target = /^#feedback-\d+$/.test(hash) ? Number(hash.slice('#feedback-'.length)) : null
+  const [followed, setFollowed] = useState<number | null>(null)
+  if (target !== followed && data) {
+    setFollowed(target)
+    if (target && filter !== 'all' && !data.feedback.some((f) => f.number === target)) {
+      setFilter('all')
+    }
+  }
+  const shown = !!target && !!data?.feedback.some((f) => f.number === target)
+  useEffect(() => {
+    if (shown) document.getElementById(`feedback-${target}`)?.scrollIntoView({ block: 'start' })
+  }, [shown, target])
   const setStatus = async (id: string, status: FeedbackRow['status']) => {
     await api(`/api/admin/feedback/${id}`, { method: 'PATCH', body: { status } })
     void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
@@ -603,7 +749,10 @@ function FeedbackList() {
                   <p className="text-ink text-sm whitespace-pre-line">{f.note}</p>
                   {answeredBy.has(f.id) ? (
                     <p className="mt-1 text-xs text-emerald-800">
-                      In the update “{answeredBy.get(f.id)}”
+                      In the update{' '}
+                      <a href={`#update-${answeredBy.get(f.id)!.id}`} className="underline">
+                        {answeredBy.get(f.id)!.title}
+                      </a>
                     </p>
                   ) : null}
                   {f.selector || f.elementText ? (

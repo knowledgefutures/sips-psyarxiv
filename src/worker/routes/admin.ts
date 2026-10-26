@@ -398,6 +398,19 @@ export const adminRoutes = new Hono<AppEnv>()
     })
   })
 
+  /**
+   * Every note by number, whatever its status, so an update can link notes typed as numbers and
+   * show them as #46 links. Small: one line of each note.
+   */
+  .get('/feedback-index', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT f.id, f.number, f.status, substr(f.note, 1, 140) AS excerpt, u.name AS userName
+       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+       WHERE f.number IS NOT NULL ORDER BY f.number`,
+    ).all()
+    return c.json({ notes: results })
+  })
+
   /** One note, for highlighting its element on the page it was left on. */
   .get('/feedback/:id', async (c) => {
     const row = await c.env.DB.prepare(
