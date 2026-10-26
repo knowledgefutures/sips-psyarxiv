@@ -200,7 +200,7 @@ export default function MyPreprints() {
           {preprints.length ? (
             <Section
               title="Posted preprints"
-              hint="New versions and withdrawals are moderated like submissions."
+              hint="Add a new version or request a withdrawal here. Both are moderated like submissions."
             >
               {preprints.map((p) => (
                 <PreprintItem key={p.id} p={p} />

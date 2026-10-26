@@ -247,23 +247,54 @@ async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<s
 }
 
 /**
- * The decision history's outcome counts (one grouped scan of the event log, ~170 ms). They change
- * only when someone decides something, so each isolate keeps them for a minute.
+ * The decision history's outcome counts (one grouped scan of the event log, ~170 ms), for the
+ * year and source filters in force, so the tabs agree with the list beneath them. They change
+ * only when someone decides something, so each isolate keeps each combination for a minute.
  */
-let countsCache: { at: number; value: Record<string, number> } | null = null
+const countsCache = new Map<string, { at: number; value: Record<string, number> }>()
 
-async function decisionCounts(db: D1Database, all: string[]): Promise<Record<string, number>> {
-  if (countsCache && Date.now() - countsCache.at < 60_000) return countsCache.value
+async function decisionCounts(
+  db: D1Database,
+  all: string[],
+  year: number | null,
+  source: 'osf' | 'here' | undefined,
+): Promise<Record<string, number>> {
+  const key = `${year ?? ''}|${source ?? ''}`
+  const hit = countsCache.get(key)
+  if (hit && Date.now() - hit.at < 60_000) return hit.value
+  const where = [
+    'to_state IN (SELECT value FROM json_each(?))',
+    "entity_type IN ('preprint', 'submission')",
+    "kind != 'osf_edit_comment'",
+  ]
+  const binds: unknown[] = [JSON.stringify(all)]
+  // Pending on OSF is a count of submissions, so a year means the year they were submitted.
+  const pendingWhere = ["source = 'osf'", "state = 'pending'"]
+  const pendingBinds: unknown[] = []
+  if (source === 'osf') where.push("json_extract(data, '$.source') = 'osf'")
+  if (source === 'here') {
+    where.push("json_extract(data, '$.source') IS NULL")
+    pendingWhere.push('0')
+  }
+  if (year) {
+    where.push('created_at >= ? AND created_at < ?')
+    binds.push(`${year}-01-01`, `${year + 1}-01-01`)
+    pendingWhere.push('submitted_at >= ? AND submitted_at < ?')
+    pendingBinds.push(`${year}-01-01`, `${year + 1}-01-01`)
+  }
   const [counts, pending] = await db.batch<{ state?: string; n: number }>([
     db
       .prepare(
-        `SELECT to_state AS state, count(*) AS n FROM events
-         WHERE to_state IN (SELECT value FROM json_each(?))
-           AND entity_type IN ('preprint', 'submission') AND kind != 'osf_edit_comment'
-         GROUP BY to_state`,
+        // A year reads its range of the created_at index (~250 ms for 2025) instead of the
+        // whole log (~680 ms).
+        `SELECT to_state AS state, count(*) AS n
+         FROM events ${year ? 'INDEXED BY events_created_idx' : ''}
+         WHERE ${where.join(' AND ')} GROUP BY to_state`,
       )
-      .bind(JSON.stringify(all)),
-    db.prepare(`SELECT count(*) AS n FROM submissions WHERE source = 'osf' AND state = 'pending'`),
+      .bind(...binds),
+    db
+      .prepare(`SELECT count(*) AS n FROM submissions WHERE ${pendingWhere.join(' AND ')}`)
+      .bind(...pendingBinds),
   ])
   const byState = Object.fromEntries(counts!.results.map((r) => [r.state, r.n]))
   const value = {
@@ -273,7 +304,7 @@ async function decisionCounts(db: D1Database, all: string[]): Promise<Record<str
     withdrawn: byState['withdrawn'] ?? 0,
     pending: pending!.results[0]?.n ?? 0,
   }
-  countsCache = { at: Date.now(), value }
+  countsCache.set(key, { at: Date.now(), value })
   return value
 }
 
@@ -611,7 +642,12 @@ export const moderationRoutes = new Hono<AppEnv>()
     const perPage = 50
     const db = c.env.DB
 
-    const countsOut = await decisionCounts(db, ALL)
+    const countsOut = await decisionCounts(
+      db,
+      ALL,
+      Number.isInteger(year) && year > 2000 ? year : null,
+      source === 'osf' || source === 'here' ? source : undefined,
+    )
 
     // Pending on OSF: submissions, not events.
     if (outcome === 'pending') {
@@ -685,8 +721,9 @@ export const moderationRoutes = new Hono<AppEnv>()
       ? `events e ${joins} WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
       : `(SELECT * FROM events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
-    // Filtered by outcome alone, the total is one of the outcome counts already in hand.
-    const byOutcomeOnly = !text && source !== 'osf' && source !== 'here' && !(year > 2000)
+    // Without a text filter, the total is one of the outcome counts already in hand (they follow
+    // the year and source).
+    const byOutcomeOnly = !text
     const knownTotal = byOutcomeOnly
       ? (outcome in OUTCOMES ? [outcome] : Object.keys(OUTCOMES)).reduce(
           (n, k) => n + (countsOut[k] ?? 0),

@@ -97,7 +97,7 @@ export function StatementsStep({
           [
             'prereg',
             'Was the study preregistered?',
-            'Link to the preregistration or registered report.',
+            'Link to the preregistration. For a Registered Report, link to the accepted Stage 1 protocol.',
             'Preregistration links',
           ],
           [

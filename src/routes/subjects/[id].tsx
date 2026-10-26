@@ -53,7 +53,6 @@ export default function SubjectPage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl">{subject.name}</h1>
-          <p className="text-ink-soft mt-1">{formatNumber(subject.count)} published preprints</p>
         </div>
         <MoreLink to={`/search?subject=${id}`}>Search within this subject</MoreLink>
       </div>

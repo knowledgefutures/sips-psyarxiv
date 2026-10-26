@@ -194,8 +194,14 @@ export function SiteLayout({ children }: { children: ReactNode }) {
               <Logo className="text-ink h-8 w-auto" />
               <p className="mt-3 leading-relaxed">
                 A free preprint service for the psychological sciences, operated by the{' '}
-                <a className="link" href="https://improvingpsych.org/">
+                <a
+                  className="link"
+                  href="https://improvingpsych.org/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   Society for the Improvement of Psychological Science
+                  <span className="sr-only"> (opens in a new tab)</span>
                 </a>
                 .
               </p>

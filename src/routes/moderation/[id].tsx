@@ -599,7 +599,14 @@ function ReviewScreen() {
               </div>
             ) : null}
           </span>
-          <FlagsBar r={r} onChange={() => void refetch()} />
+          <FlagsBar
+            r={r}
+            onChange={() => {
+              void refetch()
+              // The queue's flag tabs count flags too; without this they lagged until it refetched.
+              void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+            }}
+          />
         </div>
         {r.claim && !r.claim.mine ? (
           <Notice tone="warning" className="py-1.5">

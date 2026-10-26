@@ -90,6 +90,7 @@ export function UserMenu() {
         className="flex cursor-pointer items-center gap-1 rounded-full p-0.5 opacity-90 hover:opacity-100"
       >
         <Avatar name={user.name} image={user.image} />
+        <span className="hidden pl-1 text-sm font-medium sm:inline">My PsyArXiv</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </button>
 

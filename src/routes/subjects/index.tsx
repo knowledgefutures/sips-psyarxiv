@@ -34,20 +34,21 @@ function buildGroups(list: SubjectNode[]): Group[] {
   }
   const kidsOf = (s: SubjectNode) => (children.get(s.id) ?? []).toSorted(byName)
   const roots = (children.get(null) ?? []).toSorted((a, b) => b.count - a.count)
-  const groups: Group[] = roots
-    .filter((r) => kidsOf(r).length)
-    .map((r) => ({
-      key: r.id,
-      heading: r.name,
-      root: r,
-      fields: kidsOf(r).map((k) => ({ subject: k, subfields: kidsOf(k) })),
-    }))
-  const loose = roots.filter((r) => !kidsOf(r).length).toSorted(byName)
+  // A root gets its own section only when its fields have subfields. One whose children are all
+  // leaves (Neuroscience) reads like any other field, its children listed inline beneath it.
+  const sectioned = (r: SubjectNode) => kidsOf(r).some((k) => kidsOf(k).length)
+  const groups: Group[] = roots.filter(sectioned).map((r) => ({
+    key: r.id,
+    heading: r.name,
+    root: r,
+    fields: kidsOf(r).map((k) => ({ subject: k, subfields: kidsOf(k) })),
+  }))
+  const loose = roots.filter((r) => !sectioned(r)).toSorted(byName)
   if (loose.length)
     groups.push({
       key: 'other',
       heading: 'Other areas',
-      fields: loose.map((r) => ({ subject: r, subfields: [] })),
+      fields: loose.map((r) => ({ subject: r, subfields: kidsOf(r) })),
     })
   return groups
 }

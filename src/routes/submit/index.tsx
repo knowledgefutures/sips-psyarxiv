@@ -14,7 +14,7 @@ const NEEDS: { icon: typeof FileText; title: string; body: ReactNode }[] = [
   {
     icon: FileText,
     title: 'The manuscript',
-    body: 'PDF preferred; Word, OpenDocument, and Markdown are also accepted, up to 50 MB. Include a title page with a contact email.',
+    body: 'PDF preferred; Word, OpenDocument, and Markdown are also accepted, up to 50 MB. Include a title page with a contact email, the title, and the authors and their affiliations.',
   },
   {
     icon: Fingerprint,
@@ -78,8 +78,8 @@ export default function SubmitLanding() {
       <PageHeader
         title="Submit to PsyArXiv"
         subtitle="All submissions are reviewed by a volunteer moderator before they are posted."
-        actions={start}
       />
+      <div className="mb-8">{start}</div>
 
       {drafts.length ? (
         <section className="card mb-8 p-5">
@@ -103,10 +103,10 @@ export default function SubmitLanding() {
             <h2 className="text-2xl">What PsyArXiv accepts</h2>
             <ul className="text-ink-soft mt-3 space-y-2">
               {[
-                'Research in the psychological sciences, broadly defined, including neuroscience, social psychology, methods, and metascience.',
-                'Preprints before peer review, postprints of accepted articles (where the journal allows), and registered reports.',
-                'Manuscripts in any language. Please state the language so that the submission can be reviewed by a moderator who reads it.',
-                'Not accepted: work outside the field, papers without a scholarly structure, or material you do not have the right to share.',
+                'Research in the psychological sciences, broadly defined, including psychology, cognitive neuroscience, methods, and metascience.',
+                'Preprints before peer review, author-accepted versions or postprints of accepted articles (where the journal allows), and registered reports at all stages.',
+                'Manuscripts in any language. Please state the language. We will try to find a moderator who reads it; otherwise, moderators use translation tools.',
+                'Not accepted: work outside the field, papers without a scholarly structure, analysis of primary or secondary data without a responsible institutional review board, or material you do not have the right to share (such as publisher typeset versions of manuscripts).',
               ].map((t) => (
                 <li key={t} className="flex gap-2">
                   <CheckCircle2
@@ -162,7 +162,6 @@ export default function SubmitLanding() {
             </a>
             .
           </div>
-          <div>{start}</div>
         </aside>
       </div>
     </Page>
