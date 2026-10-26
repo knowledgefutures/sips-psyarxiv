@@ -381,8 +381,8 @@ export const adminRoutes = new Hono<AppEnv>()
     const status = c.req.query('status')
     const ok = status && (schema.FEEDBACK_STATUSES as readonly string[]).includes(status)
     const { results } = await c.env.DB.prepare(
-      `SELECT f.id, f.path, f.selector, f.element_text AS elementText, f.note, f.viewport, f.look,
-         f.screenshot_key IS NOT NULL AS hasScreenshot,
+      `SELECT f.id, f.number, f.path, f.selector, f.element_text AS elementText, f.note, f.viewport,
+         f.look, f.screenshot_key IS NOT NULL AS hasScreenshot,
          f.status, f.created_at AS createdAt, u.name AS userName, u.email AS userEmail
        FROM feedback f LEFT JOIN users u ON u.id = f.user_id
        ${ok ? 'WHERE f.status = ?' : ''} ORDER BY f.created_at DESC LIMIT 500`,
@@ -401,7 +401,7 @@ export const adminRoutes = new Hono<AppEnv>()
   /** One note, for highlighting its element on the page it was left on. */
   .get('/feedback/:id', async (c) => {
     const row = await c.env.DB.prepare(
-      `SELECT f.id, f.path, f.selector, f.element_text AS elementText, f.note,
+      `SELECT f.id, f.number, f.path, f.selector, f.element_text AS elementText, f.note,
          f.screenshot_key IS NOT NULL AS hasScreenshot, f.created_at AS createdAt,
          u.name AS userName
        FROM feedback f LEFT JOIN users u ON u.id = f.user_id WHERE f.id = ?`,

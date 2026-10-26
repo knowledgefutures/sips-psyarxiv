@@ -18,7 +18,7 @@
  * with a union, JSON arrays in text columns (`mode: 'json'`).
  */
 import { sql } from 'drizzle-orm'
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 const uuid = () =>
   text('id')
@@ -624,6 +624,8 @@ export const feedback = sqliteTable(
   'feedback',
   {
     id: uuid(),
+    /** #1, #2, … in the order notes arrive, like issue numbers, for referring to one in conversation. */
+    number: integer('number'),
     userId: text('user_id').notNull(),
     path: text('path').notNull(),
     /** A CSS selector for the element they picked, and its visible text. */
@@ -641,7 +643,10 @@ export const feedback = sqliteTable(
     status: text('status').notNull().$type<FeedbackStatus>().default('new'),
     ...timestamps,
   },
-  (t) => [index('feedback_status_idx').on(t.status, t.createdAt)],
+  (t) => [
+    index('feedback_status_idx').on(t.status, t.createdAt),
+    uniqueIndex('feedback_number_idx').on(t.number),
+  ],
 )
 
 export const BETA_UPDATE_KINDS = ['fix', 'answer'] as const

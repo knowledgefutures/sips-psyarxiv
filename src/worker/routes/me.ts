@@ -1,5 +1,5 @@
 /** Signed-in account: profile (ORCID, affiliation, languages). Name and email come from KF. */
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
@@ -114,6 +114,8 @@ export const meRoutes = new Hono<AppEnv>()
       .insert(schema.feedback)
       .values({
         id,
+        // The next number, taken inside the insert so two notes at once can't share one.
+        number: sql`(SELECT coalesce(max(number), 0) + 1 FROM feedback)`,
         screenshotKey,
         userId: user.id,
         path: body.path,
@@ -123,6 +125,6 @@ export const meRoutes = new Hono<AppEnv>()
         viewport: body.viewport ?? null,
         look: body.look ?? null,
       })
-      .returning({ id: schema.feedback.id })
-    return c.json({ id: row!.id }, 201)
+      .returning({ id: schema.feedback.id, number: schema.feedback.number })
+    return c.json({ id: row!.id, number: row!.number }, 201)
   })

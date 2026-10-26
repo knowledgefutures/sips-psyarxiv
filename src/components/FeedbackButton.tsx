@@ -203,6 +203,7 @@ export function FeedbackButton() {
   const [note, setNote] = useState('')
   const [withSnapshot, setWithSnapshot] = useState(true)
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
+  const [sentNumber, setSentNumber] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
@@ -236,7 +237,7 @@ export function FeedbackButton() {
             ? null
             : await capture({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, null)))
         : null
-      await apiPost('/api/me/feedback', {
+      const res = await apiPost<{ number: number | null }>('/api/me/feedback', {
         path,
         selector: picked?.selector ?? null,
         elementText: picked?.text ?? null,
@@ -245,6 +246,7 @@ export function FeedbackButton() {
         look: document.documentElement.dataset.look ?? null,
         screenshot,
       })
+      setSentNumber(res.number)
       setState('sent')
       setNote('')
       setPicked(null)
@@ -321,7 +323,7 @@ export function FeedbackButton() {
 
       {state === 'sent' ? (
         <Notice tone="success" className="mb-3">
-          Thank you. Your feedback has been sent.
+          Thank you. Your feedback has been sent{sentNumber ? ` as #${sentNumber}` : ''}.
         </Notice>
       ) : null}
 

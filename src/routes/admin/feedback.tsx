@@ -23,6 +23,7 @@ interface Tester {
 
 interface FeedbackRow {
   id: string
+  number: number | null
   path: string
   selector: string | null
   elementText: string | null
@@ -544,7 +545,11 @@ function FeedbackList() {
       ) : (
         <ul className="space-y-3">
           {data.feedback.map((f) => (
-            <li key={f.id} className="card p-4">
+            <li
+              key={f.id}
+              id={f.number ? `feedback-${f.number}` : undefined}
+              className="card scroll-mt-20 p-4"
+            >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <input
@@ -552,9 +557,17 @@ function FeedbackList() {
                     checked={selected.has(f.id)}
                     onChange={() => toggle(f.id)}
                     disabled={writing}
-                    aria-label={`Select the note from ${f.userName ?? f.userEmail ?? 'unknown'} on ${f.path}`}
+                    aria-label={`Select note ${f.number ? `#${f.number} ` : ''}from ${f.userName ?? f.userEmail ?? 'unknown'} on ${f.path}`}
                     className="self-center accent-[var(--brand)]"
                   />
+                  {f.number ? (
+                    <a
+                      href={`#feedback-${f.number}`}
+                      className="text-ink font-semibold tabular-nums hover:underline"
+                    >
+                      #{f.number}
+                    </a>
+                  ) : null}
                   <Badge tone={STATUS_TONE[f.status]}>
                     {f.status[0]!.toUpperCase() + f.status.slice(1)}
                   </Badge>
