@@ -78,7 +78,10 @@ export default function SubmissionEditor() {
     write.authors.isPending ||
     write.subjects.isPending ||
     write.transition.isPending
-  const saveError = write.patch.error ?? write.subjects.error
+  // The error of the latest save only: a later save that worked clears an earlier failure.
+  const lastSave =
+    write.patch.submittedAt >= write.subjects.submittedAt ? write.patch : write.subjects
+  const saveError = lastSave.error
   const save = (body: Record<string, unknown>) => write.patch.mutate(body)
   const license = lic?.licenses.find((l) => l.id === sub.licenseId)
 
@@ -134,7 +137,7 @@ export default function SubmissionEditor() {
 
       {saveError ? (
         <div className="mb-4">
-          <ErrorNote error={errorMessage(saveError)} />
+          <ErrorNote error={saveError} />
         </div>
       ) : null}
 

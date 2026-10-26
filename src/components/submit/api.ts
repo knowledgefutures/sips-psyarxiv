@@ -89,6 +89,8 @@ export function useSubmissionWrite(id: string) {
   })
   // Optimistic like `patch`: a ticked subject shows at once instead of after the round trip.
   const subjects = useMutation({
+    // One at a time: each save replaces the whole list, so overlapping ones raced on the server.
+    scope: { id: `subjects-${id}` },
     mutationFn: (list: SubmissionDetail['subjects']) =>
       api<SubmissionDetail>(`/api/submissions/${id}/subjects`, {
         method: 'PUT',

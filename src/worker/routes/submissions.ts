@@ -653,16 +653,21 @@ export const submissionRoutes = new Hono<AppEnv>()
       const bad = ids.filter((i) => !ok.has(i))
       if (bad.length) throw new HttpError(422, 'One of those subjects is not offered any more.')
     }
-    await d
-      .delete(schema.submissionSubjects)
-      .where(eq(schema.submissionSubjects.submissionId, row.id))
-    for (const subjectId of ids) {
-      await d.insert(schema.submissionSubjects).values({ submissionId: row.id, subjectId })
-    }
-    await d
-      .update(schema.submissions)
-      .set({ updatedAt: now() })
-      .where(eq(schema.submissions.id, row.id))
+    // One batch, so the list is replaced in a single transaction: two quick saves used to
+    // interleave their deletes and inserts and fail on a duplicate row.
+    await d.batch([
+      d.delete(schema.submissionSubjects).where(eq(schema.submissionSubjects.submissionId, row.id)),
+      ...ids.map((subjectId) =>
+        d
+          .insert(schema.submissionSubjects)
+          .values({ submissionId: row.id, subjectId })
+          .onConflictDoNothing(),
+      ),
+      d
+        .update(schema.submissions)
+        .set({ updatedAt: now() })
+        .where(eq(schema.submissions.id, row.id)),
+    ])
     return respond(c, d, row.id)
   })
 

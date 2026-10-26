@@ -101,9 +101,31 @@ app.onError((err, c) => {
   if (err instanceof HttpError) {
     return c.json({ error: err.message, statusCode: err.status, ...err.extra }, err.status)
   }
-  console.error('[psyarxiv] unhandled', err)
-  return c.json({ error: err.message, statusCode: 500 }, 500)
+  // The message of an unexpected error is for us, not the reader: a failed query names tables
+  // and carries the submitted values. The reader gets a plain sentence, and the page can show
+  // a reference and a short cause under "Technical details" for a support email.
+  const ref = crypto.randomUUID().slice(0, 8)
+  console.error(`[psyarxiv] unhandled ${ref}`, err)
+  return c.json(
+    {
+      error: 'Something went wrong on our side. Please try again.',
+      statusCode: 500,
+      ref,
+      detail: technicalDetail(err),
+    },
+    500,
+  )
 })
+
+/** A failed query's cause without its SQL and values: "UNIQUE constraint failed: …". */
+function technicalDetail(err: Error): string {
+  const cause = err.cause instanceof Error ? err.cause.message : ''
+  const text = (cause || err.message).replace(/^Failed query:[\s\S]*$/, 'Database query failed')
+  return text
+    .replace(/\bparams:[\s\S]*$/, '')
+    .trim()
+    .slice(0, 200)
+}
 
 export default {
   fetch: app.fetch,

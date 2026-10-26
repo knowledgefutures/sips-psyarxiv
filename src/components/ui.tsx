@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 
+import { ApiError } from '~/lib/api-client'
 import { STATES, type SubmissionState } from '~/shared/workflow'
 
 export function PageHeader({
@@ -106,12 +107,24 @@ export function Loading({
 
 export function ErrorNote({ error }: { error: unknown }) {
   const msg = error instanceof Error ? error.message : String(error)
+  // An unexpected server error says so plainly; the reference and cause are folded away for
+  // anyone writing to support.
+  const tech =
+    error instanceof ApiError && (error.ref || error.detail)
+      ? [error.ref ? `Reference ${error.ref}` : '', error.detail ?? ''].filter(Boolean).join(' · ')
+      : null
   return (
     <div
       role="alert"
       className="card border-accent-400 bg-accent-50 text-accent-700 px-4 py-3 text-sm"
     >
       {msg}
+      {tech ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">Technical details</summary>
+          <p className="mt-1 font-mono text-xs break-words">{tech}</p>
+        </details>
+      ) : null}
     </div>
   )
 }

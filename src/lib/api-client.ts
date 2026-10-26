@@ -9,6 +9,9 @@ export class ApiError extends Error {
   constructor(
     public statusCode: number,
     message: string,
+    /** For an unexpected server error: a reference in the Worker's log and a short cause. */
+    public ref?: string,
+    public detail?: string,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -45,13 +48,20 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
     }
   }
 
-  const response = await fetch(path, fetchOptions)
+  const response = await fetch(path, fetchOptions).catch(() => {
+    throw new ApiError(0, 'Could not reach PsyArXiv. Check your connection and try again.')
+  })
 
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({ error: response.statusText }))
+    const errorBody = (await response.json().catch(() => ({}))) as Record<string, string>
     throw new ApiError(
       response.status,
-      (errorBody as Record<string, string>).error ?? `Request failed: ${response.status}`,
+      errorBody.error ??
+        (response.status >= 500
+          ? 'Something went wrong on our side. Please try again.'
+          : `The request failed (${response.status}).`),
+      errorBody.ref,
+      errorBody.detail ?? (errorBody.error ? undefined : `HTTP ${response.status}`),
     )
   }
 
