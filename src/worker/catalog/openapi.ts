@@ -184,6 +184,14 @@ export function openApiSpec(baseUrl: string) {
       '/licenses': {
         get: { summary: 'Licenses with counts', responses: { 200: { description: 'Licenses.' } } },
       },
+      '/keywords': {
+        get: {
+          summary:
+            'Keywords on published preprints, most used first, where a word starts with q (at least two characters)',
+          parameters: [{ name: 'q', in: 'query', required: true, schema: str }],
+          responses: { 200: { description: 'Up to 8 keywords with counts.' } },
+        },
+      },
       '/stats': {
         get: {
           summary: 'Catalog totals and time series',

@@ -17,6 +17,7 @@ import { cors } from 'hono/cors'
 import { edgeCached, POLICIES } from '../cache'
 import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
 import { EXPORT_FORMATS, EXPORT_TYPES, render, type ExportFormat } from '../catalog/export'
+import { suggestKeywords } from '../catalog/keywords'
 import { openApiSpec } from '../catalog/openapi'
 import {
   getAuthor,
@@ -193,6 +194,14 @@ export const v1 = new Hono<AppEnv>()
   )
 
   .get('/stats', (c) => edgeCached(c, POLICIES.list, async () => c.json(await stats(c))))
+
+  .get('/keywords', (c) =>
+    edgeCached(c, POLICIES.reference, async () =>
+      c.json({
+        keywords: await suggestKeywords(readReplica(c.env).DB, c.req.query('q') ?? ''),
+      }),
+    ),
+  )
 
   .get('/dumps', (c) =>
     edgeCached(c, POLICIES.reference, async () => c.json({ dumps: await listDumps(c.env) })),

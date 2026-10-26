@@ -1,6 +1,8 @@
 /** Step 2: title, abstract, language, keywords, publication DOI, and for versions what changed. */
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
+import { apiGet } from '~/lib/api-client'
 import { LANGUAGES, MAX_ABSTRACT, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro, TextField } from './fields'
@@ -22,6 +24,45 @@ export function DetailsStep({
   if (joined !== seen) {
     setSeen(joined)
     setTags(joined)
+  }
+  const [typing, setTyping] = useState(false)
+
+  const split = (s: string) => [
+    ...new Set(
+      s
+        .split(/[,;]/)
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  ]
+  const commit = (s: string) => {
+    const list = split(s)
+    if (list.join('|') !== sub.tags.join('|')) save({ tags: list })
+  }
+  // Suggestions for the keyword being typed: the text after the last comma.
+  const term = tags.split(/[,;]/).at(-1)?.trim() ?? ''
+  const have = new Set(split(tags).map((t) => t.toLowerCase()))
+  const suggest = useQuery({
+    queryKey: ['keyword-suggestions', term.toLowerCase()],
+    queryFn: () =>
+      apiGet<{ keywords: { keyword: string; count: number }[] }>(
+        `/api/v1/keywords?q=${encodeURIComponent(term.toLowerCase())}`,
+      ),
+    enabled: editable && typing && term.length >= 2,
+    staleTime: 3_600_000,
+    placeholderData: keepPreviousData,
+  })
+  const suggestions =
+    typing && term.length >= 2
+      ? (suggest.data?.keywords ?? []).filter(
+          (k) => !have.has(k.keyword) || k.keyword === term.toLowerCase(),
+        )
+      : []
+  const choose = (keyword: string) => {
+    const before = tags.slice(0, Math.max(tags.lastIndexOf(','), tags.lastIndexOf(';')) + 1)
+    const next = `${before}${before ? ' ' : ''}${keyword}, `
+    setTags(next)
+    commit(next)
   }
 
   return (
@@ -94,20 +135,38 @@ export function DetailsStep({
             value={tags}
             disabled={!editable}
             placeholder="working memory, children, replication"
-            onChange={(e) => setTags(e.target.value)}
-            onBlur={() => {
-              const list = [
-                ...new Set(
-                  tags
-                    .split(/[,;]/)
-                    .map((t) => t.trim())
-                    .filter(Boolean),
-                ),
-              ]
-              if (list.join('|') !== sub.tags.join('|')) save({ tags: list })
+            onChange={(e) => {
+              setTags(e.target.value)
+              setTyping(true)
             }}
+            onBlur={() => {
+              setTyping(false)
+              commit(tags)
+            }}
+            aria-describedby={`${tagsId}-hint`}
           />
-          <p className="hint">Separate with commas. Up to 20.</p>
+          {suggestions.length ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
+              <span className="text-muted text-xs">Used on PsyArXiv:</span>
+              {suggestions.map((k) => (
+                <button
+                  key={k.keyword}
+                  type="button"
+                  className="badge border-line bg-surface hover:border-brand-300 cursor-pointer"
+                  // Keep focus in the field, so choosing doesn't first save the half-typed word.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => choose(k.keyword)}
+                  aria-label={`Use keyword ${k.keyword}, on ${k.count} preprints`}
+                >
+                  {k.keyword} <span className="text-muted tabular-nums">{k.count}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <p id={`${tagsId}-hint`} className="hint">
+            Separate with commas. Up to 20. Keywords already used on PsyArXiv are suggested as you
+            type.
+          </p>
         </div>
       </div>
 
