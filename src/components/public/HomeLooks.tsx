@@ -218,8 +218,8 @@ function SubmitCard() {
       <FileUp className="text-accent-500 h-6 w-6" aria-hidden="true" />
       <h2 className="mt-2 text-xl">For authors</h2>
       <p className="text-ink-soft mt-1 text-sm">
-        Submit a preprint, a postprint, or a registered report. Submission and access are free.
-        Moderators usually reach a decision within 24 to 72 hours.
+        Submit a preprint, a postprint, or a registered report. Moderators usually reach a decision
+        within 24 to 72 hours.
       </p>
       <Link to="/submit" className="btn btn-accent mt-4 w-full">
         Submit a preprint
@@ -357,8 +357,8 @@ function EditorialHome() {
           <div className="border-ink border-t-2 pt-4">
             <h2 className="text-xl">Contribute</h2>
             <p className="text-ink-soft mt-2 font-serif">
-              Submit a preprint, postprint, or registered report. Submission and access are free,
-              and moderation usually takes 24 to 72 hours.
+              Submit a preprint, postprint, or registered report. Moderation usually takes 24 to 72
+              hours.
             </p>
             <Link
               to="/submit"

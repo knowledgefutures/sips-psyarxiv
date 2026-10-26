@@ -24,9 +24,9 @@ export default function About() {
         <h2>What PsyArXiv is</h2>
         <p>
           PsyArXiv hosts preprints, postprints, and other scholarly work in psychology and related
-          fields. Submission and access are free. All submissions are reviewed by a volunteer
-          moderator before they are posted, usually within 24 to 72 hours. Since 2016, researchers
-          have posted more than 55,000 works on PsyArXiv.
+          fields. All submissions are reviewed by a volunteer moderator before they are posted,
+          usually within 24 to 72 hours. Since 2016, researchers have posted more than 55,000 works
+          on PsyArXiv.
         </p>
         <p>
           Moderation is a check of fit and completeness, not peer review: moderators confirm that a
