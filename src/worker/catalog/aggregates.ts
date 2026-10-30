@@ -1,0 +1,92 @@
+/**
+ * Counts over the whole catalog, computed once and stored in `catalog_aggregates`.
+ *
+ * `/stats`, the unfiltered facets, the subject counts and the keyword list each read every
+ * published preprint: 0.6–1.7 s of D1 apiece, measured 2026-10-29. The edge cache is per data
+ * centre, so behind it each busy colo recomputed them about once a minute, and D1 runs one
+ * query at a time: thirty or forty colos would have spent all of its time on the home page.
+ * Now the cron recomputes them (`refresh.ts`) and a reader's miss costs one primary-key read.
+ *
+ * A stored value is recomputed when the catalog has changed since it was computed (moderation
+ * calls `markCatalogChanged`), and every 15 minutes regardless, for writes that don't mark it
+ * (the OSF importer writes D1 directly).
+ */
+import { now } from '../http'
+
+export const AGGREGATE_KEYS = ['stats', 'facets', 'subject_counts', 'keywords'] as const
+export type AggregateKey = (typeof AGGREGATE_KEYS)[number]
+
+/** The row whose `computed_at` is the last catalog change. */
+const CHANGED = 'changed'
+const MAX_AGE_MS = 15 * 60_000
+
+async function store(db: D1Database, key: string, value: unknown, at: string): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, computed_at = excluded.computed_at`,
+    )
+    .bind(key, JSON.stringify(value), at)
+    .run()
+}
+
+/**
+ * The stored value under `key`. Before the cron has stored one (a new database), it is
+ * computed here and stored.
+ */
+export async function aggregate<T>(
+  db: D1Database,
+  key: AggregateKey,
+  compute: () => Promise<T>,
+): Promise<T> {
+  const row = await db
+    .prepare('SELECT value FROM catalog_aggregates WHERE key = ?')
+    .bind(key)
+    .first<{ value: string }>()
+  if (row) return JSON.parse(row.value) as T
+  const at = now()
+  const value = await compute()
+  await store(db, key, value, at)
+  return value
+}
+
+/** Something public changed (a preprint published, versioned or withdrawn). */
+export async function markCatalogChanged(db: D1Database): Promise<void> {
+  await store(db, CHANGED, null, now())
+}
+
+/** `YYYY-MM-DD HH:MM:SS` UTC to milliseconds. */
+const ms = (at: string) => new Date(at.replace(' ', 'T') + 'Z').getTime()
+
+/** Which keys are due: never computed, computed before the last change, or too old. */
+export function dueKeys(
+  computedAt: Map<string, string>,
+  nowMs: number,
+  keys: readonly AggregateKey[] = AGGREGATE_KEYS,
+): AggregateKey[] {
+  const changed = computedAt.get(CHANGED)
+  return keys.filter((k) => {
+    const at = computedAt.get(k)
+    // `>=`: a change in the same second as the computation may not be in it.
+    return !at || (changed != null && changed >= at) || nowMs - ms(at) > MAX_AGE_MS
+  })
+}
+
+/**
+ * Recompute what is due, one at a time so the cron never holds D1 for long in one go. The
+ * time stored is when the computation started, so a change made during it is caught next run.
+ */
+export async function refreshAggregates(
+  db: D1Database,
+  compute: Record<AggregateKey, () => Promise<unknown>>,
+): Promise<AggregateKey[]> {
+  const { results } = await db
+    .prepare('SELECT key, computed_at AS at FROM catalog_aggregates')
+    .all<{ key: string; at: string }>()
+  const due = dueKeys(new Map(results.map((r) => [r.key, r.at])), Date.now())
+  for (const key of due) {
+    const at = now()
+    await store(db, key, await compute[key](), at)
+  }
+  return due
+}

@@ -134,6 +134,13 @@
       "when": 1793038061825,
       "tag": "0018_feedback_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1793329548247,
+      "tag": "0019_scale_indexes",
+      "breakpoints": true
     }
   ]
 }

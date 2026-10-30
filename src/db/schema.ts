@@ -197,6 +197,8 @@ export const preprints = sqliteTable(
     index('preprints_state_idx').on(t.state),
     index('preprints_license_idx').on(t.licenseId),
     index('preprints_submitter_idx').on(t.submitterId),
+    // The default sort (newest): walked in order instead of sorting every published row.
+    index('preprints_state_posted_idx').on(t.state, t.versionPostedAt, t.seq),
   ],
 )
 
@@ -234,7 +236,11 @@ export const preprintVersions = sqliteTable(
     withdrawalReason: text('withdrawal_reason'),
     ...timestamps,
   },
-  (t) => [index('preprint_versions_preprint_idx').on(t.preprintId, t.version)],
+  (t) => [
+    index('preprint_versions_preprint_idx').on(t.preprintId, t.version),
+    // `/files/<hash>`: is this file part of a published version?
+    index('preprint_versions_file_idx').on(t.fileHash),
+  ],
 )
 
 export const preprintAuthors = sqliteTable(
@@ -348,6 +354,7 @@ export const submissions = sqliteTable(
     index('submissions_state_idx').on(t.state, t.submittedAt),
     index('submissions_submitter_idx').on(t.submitterId),
     index('submissions_preprint_idx').on(t.preprintId),
+    index('submissions_file_idx').on(t.fileHash),
   ],
 )
 
@@ -697,3 +704,21 @@ export const betaUpdates = sqliteTable(
   },
   (t) => [index('beta_updates_date_idx').on(t.date)],
 )
+
+// =====================================================================
+// Precomputed catalog aggregates
+// =====================================================================
+
+/**
+ * Counts over the whole catalog (`/stats`, unfiltered facets, subject counts, keywords), each
+ * a JSON value under a key. Computing them reads every published preprint, about a second of
+ * D1 each, so the cron computes them once and readers take the stored row
+ * (`src/worker/catalog/aggregates.ts`). The `changed` row records the last catalog change.
+ */
+export const catalogAggregates = sqliteTable('catalog_aggregates', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  computedAt: text('computed_at')
+    .notNull()
+    .default(sql`(datetime('now'))`),
+})

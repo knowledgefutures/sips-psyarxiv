@@ -65,8 +65,10 @@ export async function putFile(
 /** `public` when anyone may read it (a published version), `private` for the few who may. */
 async function access(c: Context<AppEnv>, hash: string): Promise<'public' | 'private' | null> {
   const user = c.get('user')
+  // CROSS JOIN pins the order: find the version by its file (indexed), then its preprint. Led
+  // by `preprints.state` instead, this walked every published preprint (430 ms a download).
   const published = await c.env.DB.prepare(
-    `SELECT 1 FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
+    `SELECT 1 FROM preprint_versions v CROSS JOIN preprints p ON p.id = v.preprint_id
      WHERE v.file_hash = ? AND v.state = 'published' AND p.state = 'published' LIMIT 1`,
   )
     .bind(hash)

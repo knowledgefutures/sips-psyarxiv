@@ -12,6 +12,7 @@ import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
 import type { WorkerEnv } from '../env'
 import { fileUrl as ownFileUrl, osfCopyUrl } from '../files'
 import { HttpError } from '../http'
+import { aggregate } from './aggregates'
 import { QuerySyntaxError, toFts } from './query'
 
 export const SORTS = ['relevance', 'newest', 'oldest', 'title'] as const
@@ -355,8 +356,19 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
     results: await hydrate(env, list.results),
     interpreted: b.match,
   }
-  if (p.facets) result.facets = await facets(env, b)
+  if (p.facets) {
+    // The whole published catalog is every page's starting point: its facets are stored.
+    const whole = b.where.length === 1 && b.binds.length === 1 && b.binds[0] === 'published'
+    result.facets = whole
+      ? await aggregate(env.DB, 'facets', () => facets(env, b))
+      : await facets(env, b)
+  }
   return result
+}
+
+/** Facets over every published preprint, for the stored aggregate. */
+export function catalogFacets(env: WorkerEnv): Promise<Facets> {
+  return facets(env, build({}))
 }
 
 async function facets(env: WorkerEnv, b: Built): Promise<Facets> {
@@ -737,21 +749,15 @@ export interface SubjectNode {
 
 /** The whole taxonomy with rolled-up counts. Small (≈230 rows), cached by the caller. */
 export async function subjectTree(env: WorkerEnv): Promise<SubjectNode[]> {
-  const [subjects, counts] = await env.DB.batch([
+  const [subjects, counts] = await Promise.all([
     env.DB.prepare(
       `SELECT id, name, parent_id AS parentId, depth, position, active FROM subjects
        ORDER BY depth, position`,
-    ),
-    env.DB.prepare(
-      `SELECT ps.subject_id AS id, count(*) AS n FROM preprint_subjects ps
-       JOIN preprints p ON p.id = ps.preprint_id WHERE p.state = 'published'
-       GROUP BY ps.subject_id`,
-    ),
+    ).all<Omit<SubjectNode, 'count' | 'active'> & { active: number }>(),
+    aggregate(env.DB, 'subject_counts', () => subjectCounts(env.DB)),
   ])
-  const direct = new Map((counts!.results as { id: string; n: number }[]).map((r) => [r.id, r.n]))
-  const results = (
-    subjects!.results as (Omit<SubjectNode, 'count' | 'active'> & { active: number })[]
-  ).map((r) => ({ ...r, direct: direct.get(r.id) ?? 0 }))
+  const direct = new Map(counts.map((r) => [r.id, r.n]))
+  const results = subjects.results.map((r) => ({ ...r, direct: direct.get(r.id) ?? 0 }))
   // OSF tags a preprint with every level of its subject path, so the direct count on a parent
   // already includes its children's papers; rolling up would double count.
   return results.map((r) => ({
@@ -763,4 +769,16 @@ export async function subjectTree(env: WorkerEnv): Promise<SubjectNode[]> {
     active: !!r.active,
     count: r.direct,
   }))
+}
+
+/** Published preprints per subject, for the stored aggregate. */
+export async function subjectCounts(db: D1Database): Promise<{ id: string; n: number }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ps.subject_id AS id, count(*) AS n FROM preprint_subjects ps
+       JOIN preprints p ON p.id = ps.preprint_id WHERE p.state = 'published'
+       GROUP BY ps.subject_id`,
+    )
+    .all<{ id: string; n: number }>()
+  return results
 }

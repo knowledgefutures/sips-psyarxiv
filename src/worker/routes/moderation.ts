@@ -13,6 +13,7 @@ import * as schema from '~/db/schema'
 import { ACTIONS, CHECKLIST, canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, purge } from '../cache'
+import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
@@ -204,6 +205,7 @@ async function decide(
       data: { version: published.version, doi: published.doi, submissionId: id },
     })
     await purge(c.env, catalogPathsFor(published.preprintId))
+    await markCatalogChanged(c.env.DB)
   }
   await bumpTemplate(c, templateId)
   await notifyAuthors(d, c.env, id, {
@@ -233,6 +235,7 @@ async function withdrawPreprint(
   ])
   if (!res[0]!.meta.changes) throw new HttpError(409, 'This preprint is not published')
   await purge(c.env, catalogPathsFor(preprintId))
+  await markCatalogChanged(c.env.DB)
 }
 
 /** The submission an accepted preprint came from, for telling all of its authors. */

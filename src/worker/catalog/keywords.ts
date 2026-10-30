@@ -2,16 +2,19 @@
  * Keyword suggestions for the submission form (beta feedback #41): keywords on published
  * preprints, most used first, matching what the author has typed.
  *
- * Counting every keyword reads each preprint's tag list (~525,000 rows, ~650 ms), so each
- * isolate keeps the counted list for an hour and answers from memory; the route adds the edge
- * cache on top. Only keywords used at least three times are offered, about 12,000.
+ * Counting every keyword reads each preprint's tag list (~525,000 rows, ~650 ms), so the count
+ * is a stored aggregate (aggregates.ts), and each isolate keeps it for an hour and answers from
+ * memory; the route adds the edge cache on top. Only keywords used at least three times are
+ * offered, about 12,000.
  */
+import { aggregate } from './aggregates'
+
 type Keyword = { keyword: string; count: number }
 
 let loaded: { at: number; list: Keyword[] } | null = null
 
-async function keywords(db: D1Database): Promise<Keyword[]> {
-  if (loaded && Date.now() - loaded.at < 3_600_000) return loaded.list
+/** Every keyword used at least three times, most used first, for the stored aggregate. */
+export async function keywordCounts(db: D1Database): Promise<Keyword[]> {
   const { results } = await db
     .prepare(
       `SELECT lower(trim(j.value)) AS keyword, count(*) AS count
@@ -20,8 +23,14 @@ async function keywords(db: D1Database): Promise<Keyword[]> {
        GROUP BY keyword HAVING count >= 3 ORDER BY count DESC`,
     )
     .all<Keyword>()
-  loaded = { at: Date.now(), list: results }
   return results
+}
+
+async function keywords(db: D1Database): Promise<Keyword[]> {
+  if (loaded && Date.now() - loaded.at < 3_600_000) return loaded.list
+  const list = await aggregate(db, 'keywords', () => keywordCounts(db))
+  loaded = { at: Date.now(), list }
+  return list
 }
 
 /**

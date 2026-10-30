@@ -11,6 +11,7 @@
 import { Hono } from 'hono'
 
 import { clearSession, completeLogin, devLogin, startLogin } from './auth'
+import { refreshCatalogAggregates } from './catalog/refresh'
 import type { AppEnv } from './env'
 import { serveFile, serveOsfCopy } from './files'
 import { HttpError } from './http'
@@ -129,8 +130,10 @@ function technicalDetail(err: Error): string {
 
 export default {
   fetch: app.fetch,
-  // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts).
+  // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts), and recompute the stored
+  // catalog counts that are due (catalog/aggregates.ts).
   scheduled: (_event, env, ctx) => {
     ctx.waitUntil(mirrorBatch(env))
+    ctx.waitUntil(refreshCatalogAggregates(env))
   },
 } satisfies ExportedHandler<Env>
