@@ -47,6 +47,13 @@ describe('toFts', () => {
     expect(() => toFts('anxiety)')).toThrow(QuerySyntaxError)
   })
 
+  it('rejects a group with nothing in it', () => {
+    expect(() => toFts('title:(')).toThrow('Nothing to search for after "title:("')
+    expect(() => toFts('(')).toThrow(QuerySyntaxError)
+    expect(() => toFts('()')).toThrow(QuerySyntaxError)
+    expect(() => toFts('anxiety su:(')).toThrow('Nothing to search for after "subject:("')
+  })
+
   it('closes unbalanced groups', () => {
     expect(toFts('(anxiety OR worry')).toBe('( "anxiety" OR "worry" )')
   })

@@ -144,7 +144,12 @@ function termExpr(tok: Extract<Token, { t: 'term' }>): string {
  */
 export function toFts(input: string): string | null {
   const tokens = tokenize(input)
-  if (!tokens.some((t) => t.t === 'term')) return null
+  if (!tokens.some((t) => t.t === 'term')) {
+    // A lone operator reads as nothing typed yet; an opened group is a query left unfinished.
+    const open = tokens.find((t) => t.t === 'lparen')
+    if (open) throw new QuerySyntaxError(emptyGroup(open.field))
+    return null
+  }
 
   const parts: string[] = []
   let depth = 0
@@ -182,6 +187,11 @@ export function toFts(input: string): string | null {
     prev = tok
   }
   if (prev?.t === 'op') throw new QuerySyntaxError(`"${prev.v}" needs a term after it`)
+  if (prev?.t === 'lparen') throw new QuerySyntaxError(emptyGroup(prev.field))
   while (depth-- > 0) parts.push(')')
   return parts.join(' ')
+}
+
+function emptyGroup(field: Field | null): string {
+  return `Nothing to search for after "${field ? `${field}:(` : '('}"`
 }
