@@ -18,6 +18,7 @@ import {
   Download,
   ExternalLink,
   FilePlus2,
+  History,
   ShieldAlert,
   Undo2,
 } from 'lucide-react'
@@ -107,31 +108,38 @@ function VersionNotice({ p, v }: { p: PreprintRecord; v: PreprintVersion }) {
   return (
     <div
       role="note"
-      className={`mb-5 rounded-md border px-4 py-3 text-sm ${
+      className={`mb-5 flex gap-3 rounded-md border px-4 py-3 text-sm ${
         v.state === 'withdrawn'
           ? 'border-accent-400 bg-accent-50 text-ink'
-          : 'border-line bg-paper text-ink-soft'
+          : 'border-brand-300 bg-brand-100 text-ink'
       }`}
     >
-      {v.state === 'withdrawn' ? (
-        <p>
-          <span className="text-accent-700 font-semibold">
-            Version {v.version} was withdrawn {formatDate(v.withdrawnAt)}.
-          </span>{' '}
-          {v.withdrawalReason ?? ''}
-        </p>
-      ) : (
-        <p>
-          You are viewing version {v.version}, posted {formatDate(v.postedAt)}.
-        </p>
-      )}
-      {!latest ? (
-        <p className="mt-1">
-          <Link to={preprintPath(p.id, p.version)} className="link font-medium">
-            Go to the latest version (version {p.version}, posted {formatDate(p.versionPostedAt)})
-          </Link>
-        </p>
-      ) : null}
+      <History
+        className={`mt-0.5 h-4 w-4 shrink-0 ${v.state === 'withdrawn' ? 'text-accent-700' : 'text-brand-600'}`}
+        aria-hidden="true"
+      />
+      <div>
+        {v.state === 'withdrawn' ? (
+          <p>
+            <span className="text-accent-700 font-semibold">
+              Version {v.version} was withdrawn {formatDate(v.withdrawnAt)}.
+            </span>{' '}
+            {v.withdrawalReason ?? ''}
+          </p>
+        ) : (
+          <p>
+            <span className="font-semibold">You are viewing version {v.version}</span>, posted{' '}
+            {formatDate(v.postedAt)}. A newer version is available.
+          </p>
+        )}
+        {!latest ? (
+          <p className="mt-1">
+            <Link to={preprintPath(p.id, p.version)} className="link font-medium">
+              Go to the latest version (version {p.version}, posted {formatDate(p.versionPostedAt)})
+            </Link>
+          </p>
+        ) : null}
+      </div>
     </div>
   )
 }

@@ -48,6 +48,10 @@ export function currentViewing(p: PreprintRecord): Viewing {
   }
 }
 
+/**
+ * Opens a sub-version of the version on screen in this page's viewer (sub-versions have no
+ * page of their own). The one already open has no button; its row is marked instead.
+ */
 function ViewButton({
   viewing,
   target,
@@ -57,18 +61,22 @@ function ViewButton({
   target: Viewing
   onView?: ((v: Viewing) => void) | undefined
 }) {
-  if (!onView || !canView(target)) return null
-  const active = viewing === target.label
+  if (!onView || !canView(target) || viewing === target.label) return null
   return (
-    <button
-      type="button"
-      className="btn-link text-xs"
-      aria-pressed={active}
-      onClick={() => onView(target)}
-    >
-      <Eye className="h-3 w-3" aria-hidden="true" /> {active ? 'Showing' : 'View'}
+    <button type="button" className="btn-link text-xs" onClick={() => onView(target)}>
+      <Eye className="h-3 w-3" aria-hidden="true" /> View
       <span className="sr-only"> version {target.label}</span>
     </button>
+  )
+}
+
+/** Another version: a link to its page. */
+function ViewLink({ href, version }: { href: string; version: number }) {
+  return (
+    <Link to={href} className="btn-link text-xs">
+      <Eye className="h-3 w-3" aria-hidden="true" /> View
+      <span className="sr-only"> version {version}</span>
+    </Link>
   )
 }
 
@@ -90,6 +98,8 @@ function VersionItem({
 }) {
   const withdrawn = v.state === 'withdrawn'
   const subs = v.subVersions ?? []
+  // The version whose page this is: its sub-versions open in the viewer here.
+  const onThisPage = !href && !!onView
   return (
     <li className="border-line border-b pb-3 text-sm last:border-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-2">
@@ -102,9 +112,10 @@ function VersionItem({
             <>Version {v.version}</>
           )}
           {current ? (
-            <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-1.5">
-              Current
-            </span>
+            <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-1.5">Latest</span>
+          ) : null}
+          {onThisPage ? (
+            <span className="badge border-line bg-surface text-ink-soft ml-1.5">Viewing</span>
           ) : null}
         </span>
         <span className="text-muted text-xs">{formatDate(v.postedAt)}</span>
@@ -127,50 +138,60 @@ function VersionItem({
           {v.withdrawalReason ?? ''}
         </div>
       ) : files && subs.length ? (
-        <ol className="border-line mt-2 space-y-1.5 border-l-2 pl-3">
-          {[...subs].reverse().map((s) => (
-            <li key={s.label} className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="min-w-0">
-                <span className="text-ink font-medium">{s.label}</span>
-                <span className="text-muted"> · {formatDate(s.postedAt)}</span>
-              </span>
-              <span className="flex shrink-0 gap-2.5">
-                <ViewButton
-                  viewing={viewing}
-                  target={{
-                    label: s.label,
-                    postedAt: s.postedAt,
-                    viewUrl: s.viewUrl,
-                    fileUrl: s.fileUrl,
-                    fileName: s.fileName ?? null,
-                    contentType: s.contentType ?? null,
-                  }}
-                  onView={onView}
-                />
-                {s.fileUrl ? (
-                  <a href={s.fileUrl} className="btn-link text-xs">
-                    <Download className="h-3 w-3" aria-hidden="true" />
-                    <span className="sr-only">Download version {s.label}</span>
-                  </a>
-                ) : null}
-              </span>
-            </li>
-          ))}
-        </ol>
+        <>
+          {href ? (
+            <div className="mt-1">
+              <ViewLink href={href} version={v.version} />
+            </div>
+          ) : null}
+          <ol className="border-line mt-2 space-y-1.5 border-l-2 pl-3">
+            {[...subs].reverse().map((s) => {
+              const open = onThisPage && viewing === s.label
+              return (
+                <li
+                  key={s.label}
+                  className="flex items-baseline justify-between gap-2 text-xs"
+                  aria-current={open ? 'true' : undefined}
+                >
+                  <span className="min-w-0">
+                    <span
+                      className={open ? 'text-brand-700 font-semibold' : 'text-ink font-medium'}
+                    >
+                      {s.label}
+                    </span>
+                    <span className="text-muted"> · {formatDate(s.postedAt)}</span>
+                    {open ? <span className="sr-only"> (open in the viewer)</span> : null}
+                  </span>
+                  <span className="flex shrink-0 gap-2.5">
+                    {onThisPage ? (
+                      <ViewButton
+                        viewing={viewing}
+                        target={{
+                          label: s.label,
+                          postedAt: s.postedAt,
+                          viewUrl: s.viewUrl,
+                          fileUrl: s.fileUrl,
+                          fileName: s.fileName ?? null,
+                          contentType: s.contentType ?? null,
+                        }}
+                        onView={onView}
+                      />
+                    ) : null}
+                    {s.fileUrl ? (
+                      <a href={s.fileUrl} className="btn-link text-xs">
+                        <Download className="h-3 w-3" aria-hidden="true" />
+                        <span className="sr-only">Download version {s.label}</span>
+                      </a>
+                    ) : null}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+        </>
       ) : files && v.fileUrl ? (
         <div className="mt-1 flex gap-3">
-          <ViewButton
-            viewing={viewing}
-            target={{
-              label: String(v.version),
-              postedAt: v.postedAt,
-              viewUrl: v.viewUrl ?? null,
-              fileUrl: v.fileUrl,
-              fileName: v.fileName,
-              contentType: v.contentType ?? null,
-            }}
-            onView={onView}
-          />
+          {href ? <ViewLink href={href} version={v.version} /> : null}
           <a href={v.fileUrl} target="_blank" rel="noreferrer" className="btn-link text-xs">
             <Download className="h-3 w-3" aria-hidden="true" /> Download
             <span className="sr-only"> version {v.version} (opens in a new tab)</span>
