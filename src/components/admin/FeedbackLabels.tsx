@@ -20,19 +20,38 @@ export interface FeedbackLabel {
 }
 
 /**
- * A label's shape: small, square-cornered and filled, where statuses are pale rounded pills, so
- * the two never read alike. White text on each fill meets AA at this size.
+ * A label's shape: small and square-cornered, a faint tint with a colour square, where statuses
+ * are rounded pills; quieter than a status, since labels are the least of a row.
  */
 export const TAG =
-  'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-[0.6875rem] leading-4 font-semibold'
+  'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-[0.6875rem] leading-4 font-medium'
 
 const LABEL_CLASS: Record<FeedbackLabelColor, string> = {
-  gray: 'border-slate-600 bg-slate-600 text-white',
-  indigo: 'border-indigo-600 bg-indigo-600 text-white',
-  teal: 'border-teal-700 bg-teal-700 text-white',
-  violet: 'border-violet-600 bg-violet-600 text-white',
-  rose: 'border-rose-700 bg-rose-700 text-white',
-  orange: 'border-orange-700 bg-orange-700 text-white',
+  gray: 'border-slate-200 bg-slate-50 text-slate-700',
+  indigo: 'border-indigo-100 bg-indigo-50/60 text-indigo-800',
+  teal: 'border-teal-100 bg-teal-50/60 text-teal-800',
+  violet: 'border-violet-100 bg-violet-50/60 text-violet-800',
+  rose: 'border-rose-100 bg-rose-50/60 text-rose-800',
+  orange: 'border-orange-100 bg-orange-50/60 text-orange-800',
+}
+
+/** The colour square at the start of a label. */
+const LABEL_DOT: Record<FeedbackLabelColor, string> = {
+  gray: 'bg-slate-400',
+  indigo: 'bg-indigo-400',
+  teal: 'bg-teal-500',
+  violet: 'bg-violet-400',
+  rose: 'bg-rose-400',
+  orange: 'bg-orange-400',
+}
+
+function Dot({ color }: { color: FeedbackLabelColor }) {
+  return (
+    <span
+      className={`h-1.5 w-1.5 shrink-0 rounded-[1px] ${LABEL_DOT[color] ?? LABEL_DOT.gray}`}
+      aria-hidden="true"
+    />
+  )
 }
 
 const COLOR_NAME: Record<FeedbackLabelColor, string> = {
@@ -142,7 +161,13 @@ export function LabelChip({
   title?: string
 }) {
   const cls = `${TAG} ${LABEL_CLASS[label.color] ?? LABEL_CLASS.gray}`
-  if (!onClick) return <span className={cls}>{label.name}</span>
+  if (!onClick)
+    return (
+      <span className={cls}>
+        <Dot color={label.color} />
+        {label.name}
+      </span>
+    )
   return (
     <button
       type="button"
@@ -150,6 +175,7 @@ export function LabelChip({
       title={title}
       className={`${cls} hover:underline focus-visible:underline`}
     >
+      <Dot color={label.color} />
       {label.name}
     </button>
   )
@@ -269,10 +295,10 @@ export function NoteLabels({
             className={`${TAG} ${
               on
                 ? LABEL_CLASS[l.color]
-                : 'text-ink-soft hover:border-ink-soft border-dashed border-slate-400 bg-transparent'
+                : 'text-muted hover:text-ink-soft border-dashed border-slate-300 bg-transparent hover:border-slate-400'
             }`}
           >
-            {on ? <X className="h-2.5 w-2.5" aria-hidden="true" /> : null}
+            {on ? <X className="h-2.5 w-2.5" aria-hidden="true" /> : <Dot color={l.color} />}
             {l.name}
             <span className="sr-only">
               {on ? `, on note #${number}; remove` : `; add to note #${number}`}
