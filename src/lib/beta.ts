@@ -85,9 +85,9 @@ export function dayToTimestamp(day: string): string {
   return day === localDay() ? new Date().toISOString() : toDate(day).toISOString()
 }
 
-/** A timestamp as "21 Oct 2026", in the viewer's time zone. */
+/** A timestamp as "Oct 21, 2026", in the viewer's time zone. */
 export function formatDay(when: string): string {
   const d = toDate(when)
   if (Number.isNaN(d.getTime())) return when
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 }

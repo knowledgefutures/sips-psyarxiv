@@ -129,12 +129,12 @@ export function ErrorNote({ error }: { error: unknown }) {
   )
 }
 
-/** `2024-08-23 17:00:34` (UTC) → "23 Aug 2024". */
+/** `2024-08-23 17:00:34` (UTC) → "Aug 23, 2024". */
 export function formatDate(d: string | null | undefined, withTime = false): string {
   if (!d) return '–'
   const date = new Date(d.includes('T') ? d : d.replace(' ', 'T') + 'Z')
   if (Number.isNaN(date.getTime())) return d
-  return date.toLocaleDateString('en-GB', {
+  return date.toLocaleDateString('en-US', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
