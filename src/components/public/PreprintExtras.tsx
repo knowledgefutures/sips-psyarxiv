@@ -94,7 +94,7 @@ function PageLink({
 
 function DownloadIcon({ url, label }: { url: string; label: string }) {
   return (
-    <a href={url} className="btn-link text-xs">
+    <a href={url} className="btn-link relative z-10 text-xs">
       <Download className="h-3 w-3" aria-hidden="true" />
       <span className="sr-only">Download version {label}</span>
     </a>
@@ -160,21 +160,32 @@ function VersionItem({
           {[...subs].reverse().map((s) => {
             const isLast = s === last
             const here = thisVersion && (shown?.sub ?? last?.revision) === s.revision
+            const to = here ? null : link(isLast ? null : s.revision)
+            // The whole row is the link (its ::after covers the row); the download icon sits
+            // above it.
             return (
               <li
                 key={s.label}
-                className={`flex items-baseline justify-between gap-2 rounded text-xs ${
-                  here ? 'bg-brand-100 -mx-1.5 px-1.5 py-0.5' : ''
+                aria-current={here ? 'page' : undefined}
+                className={`group relative -mx-1.5 flex items-baseline justify-between gap-2 rounded px-1.5 py-0.5 text-xs ${
+                  here ? 'bg-brand-100' : to ? 'hover:bg-brand-50' : ''
                 }`}
               >
                 <span className="min-w-0">
-                  <PageLink
-                    to={link(isLast ? null : s.revision)}
-                    here={here}
-                    className={here ? '' : 'font-medium'}
-                  >
-                    {s.label}
-                  </PageLink>
+                  {to ? (
+                    <Link
+                      to={to}
+                      className="text-brand-700 focus-visible:after:ring-brand-500 font-medium group-hover:underline after:absolute after:inset-0 after:rounded focus-visible:outline-none focus-visible:after:ring-2"
+                    >
+                      {s.label}
+                    </Link>
+                  ) : (
+                    <span
+                      className={here ? 'text-brand-700 font-semibold' : 'text-ink font-medium'}
+                    >
+                      {s.label}
+                    </span>
+                  )}
                   <span className="text-muted"> · {formatDate(s.postedAt)}</span>
                 </span>
                 {s.fileUrl ? <DownloadIcon url={s.fileUrl} label={s.label} /> : null}
