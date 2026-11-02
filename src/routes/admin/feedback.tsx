@@ -3,7 +3,7 @@
  * send from the Beta testing feedback control, with the page, the element, and a snapshot.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, MessageSquare, Tags, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare, X } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router'
@@ -1223,43 +1223,6 @@ function FeedbackList() {
           />
         </div>
       </div>
-      <div className="-mt-1 mb-3 flex flex-wrap items-center gap-3 text-sm">
-        <span className="text-muted text-xs">Group by</span>
-        <div className="-mb-4">
-          <Segmented<GroupBy>
-            label="Group by"
-            value={groupBy}
-            onChange={setGroupBy}
-            options={[
-              { key: 'none', label: 'None' },
-              { key: 'label', label: 'Label' },
-            ]}
-          />
-        </div>
-        <button
-          type="button"
-          aria-expanded={managing}
-          className={`btn btn-sm gap-1 ${managing ? 'btn-secondary' : 'btn-ghost'}`}
-          onClick={() => setManaging((m) => !m)}
-        >
-          <Tags className="h-3.5 w-3.5" aria-hidden="true" />
-          {managing ? 'Done with labels' : 'Edit labels'}
-        </button>
-        {labelFilter ? (
-          <span className="flex items-center gap-1.5 text-xs">
-            <span className="text-muted">Showing</span>
-            {filterLabel ? <LabelChip label={filterLabel} /> : <span>notes with no label</span>}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm px-1.5"
-              onClick={() => setLabelFilter(null)}
-              aria-label="Show notes with any label"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </span>
-        ) : null}
-      </div>
       {managing ? <LabelManager labels={labels} /> : null}
       {selected.size ? (
         <div className="sticky top-16 z-10 mb-3">
@@ -1355,6 +1318,40 @@ function FeedbackList() {
               {rows.length === data.feedback.length
                 ? `${rows.length} notes`
                 : `${rows.length} of ${data.feedback.length} notes`}
+            </span>
+            {labelFilter ? (
+              <span className="flex items-center gap-1">
+                <span>with</span>
+                {filterLabel ? <LabelChip label={filterLabel} /> : <span>no label</span>}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setLabelFilter(null)}
+                  aria-label="Show notes with any label"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </span>
+            ) : null}
+            {/* How the list is shown; the filters above choose which notes. */}
+            <span className="ml-auto flex items-center gap-4">
+              <label className="text-ink-soft flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={groupBy === 'label'}
+                  onChange={(e) => setGroupBy(e.target.checked ? 'label' : 'none')}
+                  className="accent-[var(--brand)]"
+                />
+                Group by label
+              </label>
+              <button
+                type="button"
+                aria-expanded={managing}
+                onClick={() => setManaging((m) => !m)}
+                className="link"
+              >
+                {managing ? 'Done editing labels' : 'Edit labels'}
+              </button>
             </span>
           </div>
           {!rows.length ? (
