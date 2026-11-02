@@ -3,15 +3,25 @@
  * what it shows. `/preprint/<id>` is the link to the work: it redirects to the latest version
  * (302, since the target moves when a version is added).
  *
+ * Pre-2025 OSF versions could hold several files (sub-versions 2.1, 2.2, 2.3); each earlier one
+ * has its own page, `/preprint/<id>/v2.1`. The last is the version itself, so `/v2.3` redirects
+ * to `/v2`: one address per file.
+ *
  * OSF wrote versions as `<id>_v<n>` (`7hcjw_v2`), the form the version DOIs keep
  * (`10.31234/osf.io/7hcjw_v2`). Those paths, and OSF's `/preprints/psyarxiv/<id>`, redirect
  * permanently to the clean form.
  */
 
-/** `/preprint/<id>`, or `/preprint/<id>/v<n>` for one version. */
-export function preprintPath(id: string, version?: number | null): string {
+/** `/preprint/<id>`, `/preprint/<id>/v<n>` for one version, `/v<n>.<r>` for a sub-version. */
+export function preprintPath(id: string, version?: number | null, sub?: number | null): string {
   const base = `/preprint/${encodeURIComponent(id)}`
-  return version ? `${base}/v${version}` : base
+  if (!version) return base
+  return sub ? `${base}/v${version}.${sub}` : `${base}/v${version}`
+}
+
+/** A version segment as written in addresses: `v2`, `v2.1`. */
+export function versionSegment(version: number, sub?: number | null): string {
+  return sub ? `v${version}.${sub}` : `v${version}`
 }
 
 /** An OSF-style id with its version (`7hcjw_v2`) split apart; null when it has none. */
@@ -22,12 +32,19 @@ export function splitVersionedId(raw: string): { id: string; version: number } |
   return version > 0 ? { id: m[1]!, version } : null
 }
 
-/** The version number in a path segment: `v2` (or a bare `2`); null for anything else. */
-export function parseVersionSegment(segment: string): number | null {
-  const m = /^v?(\d+)$/i.exec(segment)
+/**
+ * The version, and sub-version if any, in a path segment: `v2`, `v2.1` (or bare `2`, `2.1`);
+ * null for anything else.
+ */
+export function parseVersionSegment(
+  segment: string,
+): { version: number; sub: number | null } | null {
+  const m = /^v?(\d+)(?:\.(\d+))?$/i.exec(segment)
   if (!m) return null
-  const n = Number(m[1])
-  return n > 0 && Number.isSafeInteger(n) ? n : null
+  const version = Number(m[1])
+  const sub = m[2] == null ? null : Number(m[2])
+  const ok = (n: number) => n > 0 && Number.isSafeInteger(n)
+  return ok(version) && (sub == null || ok(sub)) ? { version, sub } : null
 }
 
 /**

@@ -23,7 +23,12 @@ import {
   serialisePreload,
   type PreloadEntry,
 } from '~/shared/preload'
-import { parseVersionSegment, preprintPath, splitVersionedId } from '~/shared/preprint-urls'
+import {
+  parseVersionSegment,
+  preprintPath,
+  splitVersionedId,
+  versionSegment,
+} from '~/shared/preprint-urls'
 
 import type { PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
@@ -177,14 +182,16 @@ export const pages = new Hono<AppEnv>()
     return redirect(c, preprintPath(rec.id, rec.version), 302)
   })
 
-  // One version: its own page, canonical to itself, with its own DOI and file for Scholar.
+  // One version (or an earlier file of one, `v2.1`): its own page, canonical to itself, with
+  // its own DOI and file for Scholar.
   .get('/preprint/:id/:version', async (c) => {
     const id = c.req.param('id')
     if (splitVersionedId(id)) return legacyRedirect(c, id)
     const segment = c.req.param('version')
-    const n = parseVersionSegment(segment)
-    if (n == null) return shellOnly(c, 404)
-    if (segment !== `v${n}`) return redirect(c, preprintPath(id, n), 301)
+    const parsed = parseVersionSegment(segment)
+    if (!parsed) return shellOnly(c, 404)
+    const { version: n, sub: r } = parsed
+    if (segment !== versionSegment(n, r)) return redirect(c, preprintPath(id, n, r), 301)
 
     const [shell, { status, data: rec }] = await Promise.all([
       c.env.ASSETS.fetch(new URL('/index.html', c.req.url)),
@@ -194,25 +201,32 @@ export const pages = new Hono<AppEnv>()
     if (!rec) return render(shell, { preload: [] })
     const v = rec.versions.find((x) => x.version === n)
     // No such version: the app's "version not found", with the record so it can link the latest.
-    if (!v)
+    const subs = v?.subVersions ?? []
+    const sub = r == null ? null : subs.find((s) => s.revision === r)
+    // No such version or sub-version: the app's "not found", with the record so it can link the
+    // latest.
+    if (!v || (r != null && !sub))
       return render(shell, { preload: [{ key: preloadKey.preprint(id), data: rec }], status: 404 })
+    // A version's last file is the version itself.
+    if (sub && sub === subs.at(-1)) return redirect(c, preprintPath(id, n), 301)
 
     const base = c.env.APP_URL
-    const url = `${base}${preprintPath(rec.id, n)}`
+    const url = `${base}${preprintPath(rec.id, n, r)}`
     const title = v.title || rec.title
-    // Scholar's full-text link: this version's file, when it is a PDF and still up.
+    const file = sub ?? v
+    // Scholar's full-text link: this file, when it is a PDF and still up.
     const pdf =
       rec.state === 'published' &&
       v.state === 'published' &&
-      v.fileUrl &&
-      documentKind(v.contentType, v.fileName) === 'pdf'
-        ? v.fileUrl
+      file.fileUrl &&
+      documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
+        ? file.fileUrl
         : null
     const meta: [string, string][] = [
       ['citation_title', title],
       ...rec.authors.map((a): [string, string] => ['citation_author', a.name]),
       ['citation_publication_date', (rec.firstPostedAt ?? '').slice(0, 10).replace(/-/g, '/')],
-      ['citation_online_date', (v.postedAt ?? '').slice(0, 10).replace(/-/g, '/')],
+      ['citation_online_date', (file.postedAt ?? '').slice(0, 10).replace(/-/g, '/')],
       ['citation_publisher', 'PsyArXiv'],
       ['citation_technical_report_institution', 'PsyArXiv'],
       ['citation_abstract_html_url', url],
@@ -237,8 +251,8 @@ export const pages = new Hono<AppEnv>()
           : `<meta name="${k}" content="${attr(value)}">`,
       )
     tags.push(`<link rel="canonical" href="${attr(url)}">`)
-    // RFC 5829 version links, so an older version points at the latest.
-    if (n !== rec.version)
+    // RFC 5829 version links, so an older version or file points at the latest.
+    if (n !== rec.version || sub)
       tags.push(
         `<link rel="latest-version" href="${attr(`${base}${preprintPath(rec.id, rec.version)}`)}">`,
       )

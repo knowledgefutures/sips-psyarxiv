@@ -6,6 +6,7 @@ describe('preprint URLs', () => {
   it('builds the work and version paths', () => {
     expect(preprintPath('7hcjw')).toBe('/preprint/7hcjw')
     expect(preprintPath('7hcjw', 2)).toBe('/preprint/7hcjw/v2')
+    expect(preprintPath('7hcjw', 2, 1)).toBe('/preprint/7hcjw/v2.1')
   })
 
   it("splits OSF's <id>_v<n>", () => {
@@ -15,9 +16,11 @@ describe('preprint URLs', () => {
   })
 
   it('reads a version segment', () => {
-    expect(parseVersionSegment('v3')).toBe(3)
-    expect(parseVersionSegment('3')).toBe(3)
+    expect(parseVersionSegment('v3')).toEqual({ version: 3, sub: null })
+    expect(parseVersionSegment('3')).toEqual({ version: 3, sub: null })
+    expect(parseVersionSegment('v2.1')).toEqual({ version: 2, sub: 1 })
     expect(parseVersionSegment('v0')).toBeNull()
+    expect(parseVersionSegment('v2.0')).toBeNull()
     expect(parseVersionSegment('latest')).toBeNull()
   })
 

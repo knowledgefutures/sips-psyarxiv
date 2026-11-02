@@ -117,3 +117,42 @@ describe('not found', () => {
     expect((await get('/preprint/7hcjw/v1')).status).toBe(200)
   })
 })
+
+describe('sub-versions', () => {
+  const sub = (n: number) => ({ label: `1.${n}`, revision: n, postedAt: null, fileUrl: null })
+  const rec = {
+    id: 'tekq2',
+    version: 2,
+    state: 'published',
+    title: 'T',
+    authors: [],
+    versions: [
+      { version: 2, title: 'T', state: 'published', subVersions: [] },
+      { version: 1, title: 'T', state: 'published', subVersions: [sub(1), sub(2), sub(3)] },
+    ],
+  } as unknown as PreprintRecord
+
+  beforeEach(() => getPreprint.mockResolvedValue(rec))
+
+  it('serves an earlier file at its own address', async () => {
+    expect((await get('/preprint/tekq2/v1.1')).status).toBe(200)
+    expect((await get('/preprint/tekq2/v1.2')).status).toBe(200)
+  })
+
+  it('sends the last file to the version itself', async () => {
+    const res = await get('/preprint/tekq2/v1.3')
+    expect(res.status).toBe(301)
+    expect(res.headers.get('Location')).toBe('/preprint/tekq2/v1')
+  })
+
+  it('is a 404 for a sub-version that does not exist', async () => {
+    expect((await get('/preprint/tekq2/v1.9')).status).toBe(404)
+    expect((await get('/preprint/tekq2/v2.1')).status).toBe(404)
+  })
+
+  it('normalises the segment', async () => {
+    const res = await get('/preprint/tekq2/1.2')
+    expect(res.status).toBe(301)
+    expect(res.headers.get('Location')).toBe('/preprint/tekq2/v1.2')
+  })
+})

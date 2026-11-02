@@ -1,13 +1,16 @@
 /**
  * One version of a preprint, at `/preprint/<id>/v<n>`: that version's title, DOI, date and file,
  * with the work's authors, abstract and metadata. An older version says a newer one exists;
- * `/preprint/<id>` goes to the latest (`index.tsx`).
+ * `/preprint/<id>` goes to the latest (`index.tsx`). An earlier file of a pre-2025 version
+ * (sub-version 2.1) is `/v2.1`. The address alone decides what the page shows: every version
+ * and file is reached by its link, never swapped in place.
  *
  * The page: the header, the abstract and the manuscript itself in the main column (kept for
  * article content: the PDF now, HTML later), and the metadata in a dense sidebar whose longer
  * sections fold. The manuscript loads only when the reader asks for it, so the page itself
- * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have their own DOI (crum V1); pre-2025 versions list their
- * replaced files as sub-versions (1.1, 1.2…), and any of them can be opened in the viewer.
+ * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have
+ * their own DOI (crum V1); pre-2025 versions list their replaced files as sub-versions (1.1,
+ * 1.2…), which share it.
  * A withdrawn preprint is a tombstone: title, authors, date and the public reason, no file.
  * Moderators get a link to its history; its submitter gets "new version" and "request
  * withdrawal".
@@ -33,16 +36,28 @@ import {
   canView,
   currentViewing,
   isOwnFile,
+  subViewing,
   Supplements,
   VersionHistory,
   type Viewing,
 } from '~/components/public/PreprintExtras'
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
-import { doiUrl, usePreprint, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
+import {
+  doiUrl,
+  usePreprint,
+  type PreprintRecord,
+  type PreprintVersion,
+  type SubVersion,
+} from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { documentKind } from '~/shared/documents'
-import { parseVersionSegment, preprintPath, splitVersionedId } from '~/shared/preprint-urls'
+import {
+  parseVersionSegment,
+  preprintPath,
+  splitVersionedId,
+  versionSegment,
+} from '~/shared/preprint-urls'
 
 import { PreprintNotFound, VersionNotFound } from '../_states'
 
@@ -101,9 +116,17 @@ function atVersion(p: PreprintRecord, v: PreprintVersion): PreprintRecord {
   }
 }
 
-/** Above an older or withdrawn version: what this is, and where the latest is. */
-function VersionNotice({ p, v }: { p: PreprintRecord; v: PreprintVersion }) {
-  const latest = v.version === p.version
+/** Above an older version, an earlier file, or a withdrawn version: what it is, and where the latest is. */
+function VersionNotice({
+  p,
+  v,
+  sub,
+}: {
+  p: PreprintRecord
+  v: PreprintVersion
+  sub: SubVersion | null
+}) {
+  const latest = v.version === p.version && !sub
   if (latest && v.state !== 'withdrawn') return null
   return (
     <div
@@ -125,6 +148,12 @@ function VersionNotice({ p, v }: { p: PreprintRecord; v: PreprintVersion }) {
               Version {v.version} was withdrawn {formatDate(v.withdrawnAt)}.
             </span>{' '}
             {v.withdrawalReason ?? ''}
+          </p>
+        ) : sub ? (
+          <p>
+            <span className="font-semibold">You are viewing version {sub.label}</span>, posted{' '}
+            {formatDate(sub.postedAt)}: an earlier file of version {v.version}, which was later
+            replaced.
           </p>
         ) : (
           <p>
@@ -315,11 +344,9 @@ function fileKindLabel(v: Viewing): string {
   return kind === 'pdf' ? 'PDF' : kind === 'docx' ? 'Word file' : 'file'
 }
 
-/** The download button's label, by the current file's type. */
-function downloadLabel(p: PreprintRecord): string {
-  const v = p.versions.find((x) => x.version === p.version)
-  const last = v?.subVersions?.at(-1)
-  const kind = documentKind(last?.contentType ?? v?.contentType, last?.fileName ?? v?.fileName)
+/** The download button's label, by the shown file's type. */
+function downloadLabel(v: Viewing): string {
+  const kind = documentKind(v.contentType, v.fileName)
   return kind === 'pdf' ? 'Download PDF' : kind === 'docx' ? 'Download Word file' : 'Download'
 }
 
@@ -396,26 +423,39 @@ function Disclosures({ p }: { p: PreprintRecord }) {
 
 export default function PreprintVersionPage() {
   const { id = '', version = '' } = useParams()
-  const n = parseVersionSegment(version)
+  const parsed = parseVersionSegment(version)
   const split = splitVersionedId(id)
-  // Non-canonical forms (`7hcjw_v2/…`, `/2`, `/V2`) go to the clean path; the Worker 301s them
-  // on a direct visit.
+  // Non-canonical forms (`7hcjw_v2/…`, `/2`, `/V2.1`) go to the clean path; the Worker 301s
+  // them on a direct visit.
   if (split) return <Navigate replace to={preprintPath(split.id, split.version)} />
-  if (n != null && version !== `v${n}`) return <Navigate replace to={preprintPath(id, n)} />
-  return <VersionPage id={id} n={n} segment={version} />
+  if (parsed && version !== versionSegment(parsed.version, parsed.sub))
+    return <Navigate replace to={preprintPath(id, parsed.version, parsed.sub)} />
+  return (
+    <VersionPage id={id} n={parsed?.version ?? null} r={parsed?.sub ?? null} segment={version} />
+  )
 }
 
-function VersionPage({ id, n, segment }: { id: string; n: number | null; segment: string }) {
+function VersionPage({
+  id,
+  n,
+  r,
+  segment,
+}: {
+  id: string
+  n: number | null
+  r: number | null
+  segment: string
+}) {
   const { data: work, error, isLoading } = usePreprint(id)
   const { data: ctx } = useAppContext()
-  const [picked, setPicked] = useState<{ id: string; viewing: Viewing } | null>(null)
-  // The version whose manuscript the reader asked to see; another version starts closed.
+  // The page whose manuscript the reader asked to load; another page starts closed.
   const [shownFor, setShownFor] = useState<string | null>(null)
 
   const v = work?.versions.find((x) => x.version === n)
+  const subs = v?.subVersions ?? []
+  const sub = r == null ? null : (subs.find((s) => s.revision === r) ?? null)
   const p = work && v ? atVersion(work, v) : null
-  // The viewer's state belongs to one version; another version starts afresh.
-  const key = `${id}/v${n}`
+  const key = `${id}/${segment}`
 
   const title = p?.title
   useEffect(() => {
@@ -428,17 +468,14 @@ function VersionPage({ id, n, segment }: { id: string; n: number | null; segment
   if (isLoading) return <PageLoading label="Loading preprint" variant="block" />
   if (error?.statusCode === 404) return <PreprintNotFound id={id} />
   if (error || !work) return <StatusPage title="This preprint could not be loaded" error={error} />
-  if (!v || !p) return <VersionNotFound id={work.id} version={segment} />
+  if (!v || !p || (r != null && !sub)) return <VersionNotFound id={work.id} version={segment} />
+  // A version's last file is the version itself.
+  if (sub && sub === subs.at(-1)) return <Navigate replace to={preprintPath(work.id, v.version)} />
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
   const versionGone = v.state === 'withdrawn'
-  const viewing = picked?.id === key ? picked.viewing : currentViewing(p)
-  const view = (target: Viewing) => {
-    setPicked({ id: key, viewing: target })
-    setShownFor(key)
-    document.getElementById('manuscript-h')?.scrollIntoView({ block: 'start' })
-  }
+  const viewing = sub ? subViewing(sub) : currentViewing(p)
 
   const moderatorBar = isModerator ? (
     <div className="border-line bg-brand-50 border-b">
@@ -465,7 +502,7 @@ function VersionPage({ id, n, segment }: { id: string; n: number | null; segment
       <Page>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <article className="min-w-0">
-            <VersionNotice p={work} v={v} />
+            <VersionNotice p={work} v={v} sub={sub} />
             <h1 className="text-3xl leading-tight">{p.title}</h1>
             <p className="text-ink-soft mt-3">
               <AuthorLinks authors={p.authors} total={p.authorCount} max={50} orcid />
@@ -485,9 +522,14 @@ function VersionPage({ id, n, segment }: { id: string; n: number | null; segment
             ) : null}
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              {p.fileUrl && !versionGone ? (
-                <a href={p.fileUrl} target="_blank" rel="noreferrer" className="btn btn-accent">
-                  <Download className="h-4 w-4" aria-hidden="true" /> {downloadLabel(p)}
+              {viewing.fileUrl && !versionGone ? (
+                <a
+                  href={viewing.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-accent"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" /> {downloadLabel(viewing)}
                 </a>
               ) : null}
               <a
@@ -529,7 +571,8 @@ function VersionPage({ id, n, segment }: { id: string; n: number | null; segment
               <dl>
                 <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
                 <MetaRow label="This version">
-                  v{p.version}, {formatDate(p.versionPostedAt)}
+                  v{sub ? sub.label : p.version},{' '}
+                  {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
                 {p.doi ? (
                   <MetaRow label="DOI">
@@ -555,7 +598,7 @@ function VersionPage({ id, n, segment }: { id: string; n: number | null; segment
               </dl>
             </div>
             <SubjectsAndKeywords p={p} />
-            <VersionHistory p={work} shown={v.version} viewing={viewing.label} onView={view} />
+            <VersionHistory p={work} shown={{ version: v.version, sub: sub?.revision ?? null }} />
             <Disclosures p={p} />
             <AuthorDetails p={p} />
             <CiteBox p={p} />

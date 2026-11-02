@@ -3,12 +3,12 @@
  * own DOI and file; pre-2025 versions' replaced files as sub-versions 1.1, 1.2…), the linked
  * supplements, and the author list with affiliations and ORCID verification.
  */
-import { Download, ExternalLink, Eye, FolderOpen, Lock } from 'lucide-react'
+import { Download, ExternalLink, FolderOpen, Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { formatDate } from '~/components/ui'
-import { doiUrl, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
+import { doiUrl, type PreprintRecord, type PreprintVersion, type SubVersion } from '~/lib/catalog'
 import { documentKind } from '~/shared/documents'
 import { preprintPath } from '~/shared/preprint-urls'
 
@@ -48,73 +48,91 @@ export function currentViewing(p: PreprintRecord): Viewing {
   }
 }
 
-/**
- * Opens a sub-version of the version on screen in this page's viewer (sub-versions have no
- * page of their own). The one already open has no button; its row is marked instead.
- */
-function ViewButton({
-  viewing,
-  target,
-  onView,
-}: {
-  viewing: string | undefined
-  target: Viewing
-  onView?: ((v: Viewing) => void) | undefined
-}) {
-  if (!onView || !canView(target) || viewing === target.label) return null
-  return (
-    <button type="button" className="btn-link text-xs" onClick={() => onView(target)}>
-      <Eye className="h-3 w-3" aria-hidden="true" /> View
-      <span className="sr-only"> version {target.label}</span>
-    </button>
-  )
+/** One earlier file of a version (a sub-version, 2.1), as the viewer shows it. */
+export function subViewing(sub: SubVersion): Viewing {
+  return {
+    label: sub.label,
+    postedAt: sub.postedAt,
+    viewUrl: sub.viewUrl,
+    fileUrl: sub.fileUrl,
+    fileName: sub.fileName ?? null,
+    contentType: sub.contentType ?? null,
+  }
 }
 
-/** Another version: a link to its page. */
-function ViewLink({ href, version }: { href: string; version: number }) {
+/** The address on screen: a version, and the sub-version when it is an earlier file. */
+export interface Shown {
+  version: number
+  sub: number | null
+}
+
+/** A label that links to its page, or, for the page on screen, is marked instead. */
+function PageLink({
+  to,
+  here,
+  className,
+  children,
+}: {
+  to: string | null
+  here: boolean
+  className?: string
+  children: ReactNode
+}) {
+  if (here)
+    return (
+      <span className={`text-brand-700 font-semibold ${className ?? ''}`} aria-current="page">
+        {children}
+      </span>
+    )
+  if (!to) return <span className={className}>{children}</span>
   return (
-    <Link to={href} className="btn-link text-xs">
-      <Eye className="h-3 w-3" aria-hidden="true" /> View
-      <span className="sr-only"> version {version}</span>
+    <Link to={to} className={`link ${className ?? ''}`}>
+      {children}
     </Link>
   )
 }
 
+function DownloadIcon({ url, label }: { url: string; label: string }) {
+  return (
+    <a href={url} className="btn-link text-xs">
+      <Download className="h-3 w-3" aria-hidden="true" />
+      <span className="sr-only">Download version {label}</span>
+    </a>
+  )
+}
+
+/**
+ * One version in the list. Every version and sub-version is a link to its own page (the last
+ * sub-version is the version's page); the one on screen is marked rather than linked.
+ */
 function VersionItem({
+  p,
   v,
-  current,
-  href,
+  shown,
   files,
-  viewing,
-  onView,
 }: {
+  p: PreprintRecord
   v: PreprintVersion
-  current: boolean
-  /** The version's page; null for the one being shown, or when versions aren't linked. */
-  href: string | null
+  shown: Shown | undefined
   files: boolean
-  viewing?: string | undefined
-  onView?: ((v: Viewing) => void) | undefined
 }) {
   const withdrawn = v.state === 'withdrawn'
   const subs = v.subVersions ?? []
-  // The version whose page this is: its sub-versions open in the viewer here.
-  const onThisPage = !href && !!onView
+  const last = subs.at(-1)
+  const thisVersion = shown?.version === v.version
+  // Links only on a version's page; the tombstone lists versions without them.
+  const link = (sub: number | null) => (shown ? preprintPath(p.id, v.version, sub) : null)
   return (
     <li className="border-line border-b pb-3 text-sm last:border-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium">
-          {href ? (
-            <Link to={href} className="link">
-              Version {v.version}
-            </Link>
-          ) : (
-            <>Version {v.version}</>
-          )}
-          {current ? (
+          <PageLink to={link(null)} here={thisVersion && shown?.sub == null}>
+            Version {v.version}
+          </PageLink>
+          {v.version === p.version ? (
             <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-1.5">Latest</span>
           ) : null}
-          {onThisPage ? (
+          {thisVersion ? (
             <span className="badge border-line bg-surface text-ink-soft ml-1.5">Viewing</span>
           ) : null}
         </span>
@@ -138,60 +156,34 @@ function VersionItem({
           {v.withdrawalReason ?? ''}
         </div>
       ) : files && subs.length ? (
-        <>
-          {href ? (
-            <div className="mt-1">
-              <ViewLink href={href} version={v.version} />
-            </div>
-          ) : null}
-          <ol className="border-line mt-2 space-y-1.5 border-l-2 pl-3">
-            {[...subs].reverse().map((s) => {
-              const open = onThisPage && viewing === s.label
-              return (
-                <li
-                  key={s.label}
-                  className="flex items-baseline justify-between gap-2 text-xs"
-                  aria-current={open ? 'true' : undefined}
-                >
-                  <span className="min-w-0">
-                    <span
-                      className={open ? 'text-brand-700 font-semibold' : 'text-ink font-medium'}
-                    >
-                      {s.label}
-                    </span>
-                    <span className="text-muted"> · {formatDate(s.postedAt)}</span>
-                    {open ? <span className="sr-only"> (open in the viewer)</span> : null}
-                  </span>
-                  <span className="flex shrink-0 gap-2.5">
-                    {onThisPage ? (
-                      <ViewButton
-                        viewing={viewing}
-                        target={{
-                          label: s.label,
-                          postedAt: s.postedAt,
-                          viewUrl: s.viewUrl,
-                          fileUrl: s.fileUrl,
-                          fileName: s.fileName ?? null,
-                          contentType: s.contentType ?? null,
-                        }}
-                        onView={onView}
-                      />
-                    ) : null}
-                    {s.fileUrl ? (
-                      <a href={s.fileUrl} className="btn-link text-xs">
-                        <Download className="h-3 w-3" aria-hidden="true" />
-                        <span className="sr-only">Download version {s.label}</span>
-                      </a>
-                    ) : null}
-                  </span>
-                </li>
-              )
-            })}
-          </ol>
-        </>
+        <ol className="border-line mt-2 space-y-1.5 border-l-2 pl-3">
+          {[...subs].reverse().map((s) => {
+            const isLast = s === last
+            const here = thisVersion && (shown?.sub ?? last?.revision) === s.revision
+            return (
+              <li
+                key={s.label}
+                className={`flex items-baseline justify-between gap-2 rounded text-xs ${
+                  here ? 'bg-brand-100 -mx-1.5 px-1.5 py-0.5' : ''
+                }`}
+              >
+                <span className="min-w-0">
+                  <PageLink
+                    to={link(isLast ? null : s.revision)}
+                    here={here}
+                    className={here ? '' : 'font-medium'}
+                  >
+                    {s.label}
+                  </PageLink>
+                  <span className="text-muted"> · {formatDate(s.postedAt)}</span>
+                </span>
+                {s.fileUrl ? <DownloadIcon url={s.fileUrl} label={s.label} /> : null}
+              </li>
+            )
+          })}
+        </ol>
       ) : files && v.fileUrl ? (
-        <div className="mt-1 flex gap-3">
-          {href ? <ViewLink href={href} version={v.version} /> : null}
+        <div className="mt-1">
           <a href={v.fileUrl} target="_blank" rel="noreferrer" className="btn-link text-xs">
             <Download className="h-3 w-3" aria-hidden="true" /> Download
             <span className="sr-only"> version {v.version} (opens in a new tab)</span>
@@ -214,37 +206,24 @@ function gapNote(from: number, to: number): string {
 
 /**
  * Every version, newest first, each with its own DOI (crum V1), and the sub-versions of
- * pre-2025 versions. `files` is false on a tombstone: the history stays, the manuscripts don't.
- * Folded by default unless there is a single version with a single file.
+ * pre-2025 versions, each a link to its page. `files` is false on a tombstone: the history
+ * stays, the manuscripts don't. Folded by default unless there is a single version with a
+ * single file.
  */
 export function VersionHistory({
   p,
   shown,
   files = true,
-  viewing,
-  onView,
 }: {
   p: PreprintRecord
-  /** The version whose page this is; the others link to theirs. Omitted, nothing links. */
-  shown?: number | undefined
+  /** The address on screen; the others link to theirs. Omitted, nothing links. */
+  shown?: Shown | undefined
   files?: boolean
-  viewing?: string | undefined
-  onView?: ((v: Viewing) => void) | undefined
 }) {
   const subCount = p.versions.reduce((n, v) => n + (v.subVersions?.length ?? 0), 0)
   const items: ReactNode[] = []
   p.versions.forEach((v, i) => {
-    items.push(
-      <VersionItem
-        key={v.version}
-        v={v}
-        current={v.version === p.version}
-        href={shown != null && v.version !== shown ? preprintPath(p.id, v.version) : null}
-        files={files}
-        viewing={viewing}
-        onView={onView}
-      />,
-    )
+    items.push(<VersionItem key={v.version} p={p} v={v} shown={shown} files={files} />)
     const below = p.versions[i + 1]?.version ?? 0
     if (v.version - below > 1) {
       items.push(
@@ -271,7 +250,8 @@ export function VersionHistory({
         <p className="text-muted mt-3 text-xs">
           On OSF, a replacement manuscript could be stored as a new file within the same version,
           which was the usual practice before 2025. These files are listed as sub-versions (for
-          example, 1.1 and 1.2) and share that version&apos;s DOI.
+          example, 1.1 and 1.2) and share that version&apos;s DOI. The last one is the version
+          itself.
         </p>
       ) : null}
     </SideSection>
