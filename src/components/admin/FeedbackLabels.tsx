@@ -4,8 +4,8 @@
  * Labels sit beside the status; testers never see them.
  */
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { api, apiGet, apiPost } from '~/lib/api-client'
 import { FEEDBACK_LABEL_COLORS, type FeedbackLabelColor } from '~/shared/feedback'
@@ -19,24 +19,66 @@ export interface FeedbackLabel {
   count: number
 }
 
-/** Badge classes for each colour, from the same palette as the status badges. */
+/**
+ * A label's shape: small, square-cornered and filled, where statuses are pale rounded pills, so
+ * the two never read alike. White text on each fill meets AA at this size.
+ */
+export const TAG =
+  'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-[0.6875rem] leading-4 font-semibold'
+
 const LABEL_CLASS: Record<FeedbackLabelColor, string> = {
-  gray: 'border-line bg-paper text-ink-soft',
-  blue: 'border-sky-300 bg-sky-50 text-sky-900',
-  green: 'border-emerald-300 bg-emerald-50 text-emerald-900',
-  amber: 'border-amber-300 bg-amber-50 text-amber-900',
-  red: 'border-rose-300 bg-rose-50 text-rose-900',
-  violet: 'border-violet-300 bg-violet-50 text-violet-900',
+  gray: 'border-slate-600 bg-slate-600 text-white',
+  indigo: 'border-indigo-600 bg-indigo-600 text-white',
+  teal: 'border-teal-700 bg-teal-700 text-white',
+  violet: 'border-violet-600 bg-violet-600 text-white',
+  rose: 'border-rose-700 bg-rose-700 text-white',
+  orange: 'border-orange-700 bg-orange-700 text-white',
 }
 
 const COLOR_NAME: Record<FeedbackLabelColor, string> = {
-  gray: 'Grey',
-  blue: 'Blue',
-  green: 'Green',
-  amber: 'Amber',
-  red: 'Red',
+  gray: 'Slate',
+  indigo: 'Indigo',
+  teal: 'Teal',
   violet: 'Violet',
+  rose: 'Rose',
+  orange: 'Orange',
 }
+
+/**
+ * A select drawn as a small secondary button, so it sits level with the buttons beside it (a
+ * plain `.input` select is a full form-field height).
+ */
+export function ButtonSelect({
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  children: ReactNode
+}) {
+  return (
+    <span className="relative inline-flex">
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="btn btn-secondary btn-sm cursor-pointer appearance-none pr-7"
+      >
+        {children}
+      </select>
+      <ChevronDown
+        className="text-muted pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2"
+        aria-hidden="true"
+      />
+    </span>
+  )
+}
+
+/** A text field the height of a small button, for the label editor's rows. */
+const SMALL_INPUT = 'input min-h-0 py-1 text-sm'
 
 const LABELS_KEY = ['admin-feedback-labels']
 
@@ -89,7 +131,7 @@ export async function applyLabel(
   }
 }
 
-/** A label as a small badge; a button that filters the list when `onClick` is given. */
+/** A label as a small tag; a button that filters the list when `onClick` is given. */
 export function LabelChip({
   label,
   onClick,
@@ -99,7 +141,7 @@ export function LabelChip({
   onClick?: () => void
   title?: string
 }) {
-  const cls = `badge ${LABEL_CLASS[label.color] ?? LABEL_CLASS.gray}`
+  const cls = `${TAG} ${LABEL_CLASS[label.color] ?? LABEL_CLASS.gray}`
   if (!onClick) return <span className={cls}>{label.name}</span>
   return (
     <button
@@ -152,7 +194,7 @@ function NewLabelForm({
       <input
         aria-label="New label name"
         autoFocus={compact}
-        className={`input text-sm ${compact ? 'w-36 py-0.5' : 'w-48 py-1'}`}
+        className={`${SMALL_INPUT} ${compact ? 'w-36' : 'w-48'}`}
         placeholder="New label"
         maxLength={40}
         value={name}
@@ -186,18 +228,13 @@ function ColorSelect({
   label: string
 }) {
   return (
-    <select
-      aria-label={label}
-      className="input w-auto py-1 text-sm"
-      value={value}
-      onChange={(e) => onChange(e.target.value as FeedbackLabelColor)}
-    >
+    <ButtonSelect label={label} value={value} onChange={(c) => onChange(c as FeedbackLabelColor)}>
       {FEEDBACK_LABEL_COLORS.map((c) => (
         <option key={c} value={c}>
           {COLOR_NAME[c]}
         </option>
       ))}
-    </select>
+    </ButtonSelect>
   )
 }
 
@@ -229,11 +266,13 @@ export function NoteLabels({
             type="button"
             aria-pressed={on}
             onClick={() => void applyLabel(qc, [noteId], l.id, !on)}
-            className={`badge gap-1 ${
-              on ? LABEL_CLASS[l.color] : 'border-line text-muted hover:text-ink border-dashed'
+            className={`${TAG} ${
+              on
+                ? LABEL_CLASS[l.color]
+                : 'text-ink-soft hover:border-ink-soft border-dashed border-slate-400 bg-transparent'
             }`}
           >
-            {on ? <X className="h-3 w-3" aria-hidden="true" /> : null}
+            {on ? <X className="h-2.5 w-2.5" aria-hidden="true" /> : null}
             {l.name}
             <span className="sr-only">
               {on ? `, on note #${number}; remove` : `; add to note #${number}`}
@@ -308,7 +347,7 @@ function LabelRow({
       </label>
       <input
         id={`label-name-${label.id}`}
-        className="input w-44 py-1 text-sm"
+        className={`${SMALL_INPUT} w-44`}
         maxLength={40}
         value={name}
         onChange={(e) => setName(e.target.value)}

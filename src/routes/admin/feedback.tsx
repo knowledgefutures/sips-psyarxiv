@@ -11,6 +11,7 @@ import { Link, useLocation } from 'react-router'
 import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
 import {
   applyLabel,
+  ButtonSelect,
   LabelChip,
   LabelManager,
   NoteLabels,
@@ -1414,12 +1415,11 @@ function BulkLabelSelect({
   onPick: (id: string) => void
 }) {
   return (
-    <select
-      aria-label={`${label} to the selected notes`}
-      className="input w-auto py-1 text-sm"
+    <ButtonSelect
+      label={`${label} to the selected notes`}
       value=""
-      onChange={(e) => {
-        if (e.target.value) onPick(e.target.value)
+      onChange={(id) => {
+        if (id) onPick(id)
       }}
     >
       <option value="">{label}…</option>
@@ -1428,7 +1428,7 @@ function BulkLabelSelect({
           {l.name}
         </option>
       ))}
-    </select>
+    </ButtonSelect>
   )
 }
 
