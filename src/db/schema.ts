@@ -20,6 +20,8 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
+import type { FeedbackLabelColor } from '../shared/feedback'
+
 const uuid = () =>
   text('id')
     .primaryKey()
@@ -671,6 +673,38 @@ export const feedbackComments = sqliteTable(
     ...timestamps,
   },
   (t) => [index('feedback_comments_feedback_idx').on(t.feedbackId, t.createdAt)],
+)
+
+/**
+ * Admins' labels for sorting notes ("Tabled", "Aspirational"), beside the status. Any number per
+ * note; notes link by id, so a rename reaches every note. Never shown to testers.
+ */
+export const feedbackLabels = sqliteTable(
+  'feedback_labels',
+  {
+    id: uuid(),
+    name: text('name').notNull(),
+    color: text('color').notNull().$type<FeedbackLabelColor>().default('gray'),
+    /** Order in the label list and of groups on the Feedback page. */
+    position: integer('position').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('feedback_labels_name_idx').on(t.name)],
+)
+
+export const feedbackLabelLinks = sqliteTable(
+  'feedback_label_links',
+  {
+    feedbackId: text('feedback_id').notNull(),
+    labelId: text('label_id').notNull(),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [
+    primaryKey({ columns: [t.feedbackId, t.labelId] }),
+    index('feedback_label_links_label_idx').on(t.labelId),
+  ],
 )
 
 export const BETA_UPDATE_KINDS = ['fix', 'answer'] as const

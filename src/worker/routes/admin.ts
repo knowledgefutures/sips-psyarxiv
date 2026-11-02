@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { FEEDBACK_LABEL_COLORS } from '~/shared/feedback'
 import { atLeast } from '~/shared/roles'
 
 import { listBetaUpdates } from '../beta-updates'
@@ -23,6 +24,20 @@ import {
 } from '../invitations'
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
+
+const LabelBody = z.object({
+  name: z.string().trim().min(1).max(40),
+  color: z.enum(FEEDBACK_LABEL_COLORS).optional(),
+})
+
+/** Label names are unique ignoring case, so "tabled" can't sit beside "Tabled". */
+async function assertLabelNameFree(db: D1Database, name: string, exceptId = '') {
+  const clash = await db
+    .prepare('SELECT id FROM feedback_labels WHERE lower(name) = lower(?) AND id != ?')
+    .bind(name, exceptId)
+    .first()
+  if (clash) throw new HttpError(409, `There is already a label called “${name}”.`)
+}
 
 const BetaUpdateBody = z
   .object({
@@ -389,7 +404,8 @@ export const adminRoutes = new Hono<AppEnv>()
     )
       .bind(...(ok ? [status] : []))
       .all<Record<string, unknown>>()
-    const [counts, comments] = await c.env.DB.batch<Record<string, unknown>>([
+    const ids = JSON.stringify(results.map((r) => r['id']))
+    const [counts, comments, links] = await c.env.DB.batch<Record<string, unknown>>([
       c.env.DB.prepare('SELECT status, count(*) AS n FROM feedback GROUP BY status'),
       c.env.DB.prepare(
         `SELECT fc.id, fc.feedback_id AS feedbackId, fc.body, fc.created_at AS createdAt,
@@ -397,17 +413,29 @@ export const adminRoutes = new Hono<AppEnv>()
          FROM feedback_comments fc LEFT JOIN users u ON u.id = fc.user_id
          WHERE fc.feedback_id IN (SELECT value FROM json_each(?))
          ORDER BY fc.created_at`,
-      ).bind(JSON.stringify(results.map((r) => r['id']))),
+      ).bind(ids),
+      c.env.DB.prepare(
+        `SELECT feedback_id AS feedbackId, label_id AS labelId FROM feedback_label_links
+         WHERE feedback_id IN (SELECT value FROM json_each(?))`,
+      ).bind(ids),
     ])
     const byNote = new Map<unknown, Record<string, unknown>[]>()
     for (const cm of comments!.results) {
       byNote.set(cm['feedbackId'], [...(byNote.get(cm['feedbackId']) ?? []), cm])
+    }
+    const labelsOf = new Map<unknown, string[]>()
+    for (const l of links!.results) {
+      labelsOf.set(l['feedbackId'], [
+        ...(labelsOf.get(l['feedbackId']) ?? []),
+        String(l['labelId']),
+      ])
     }
     return c.json({
       feedback: results.map((r) => ({
         ...r,
         hasScreenshot: !!r['hasScreenshot'],
         comments: byNote.get(r['id']) ?? [],
+        labelIds: labelsOf.get(r['id']) ?? [],
       })),
       counts: Object.fromEntries(
         (counts!.results as { status: string; n: number }[]).map((r) => [r.status, r.n]),
@@ -426,6 +454,96 @@ export const adminRoutes = new Hono<AppEnv>()
        WHERE f.number IS NOT NULL ORDER BY f.number`,
     ).all()
     return c.json({ notes: results })
+  })
+
+  // --- Feedback labels: admins' bins beside the status ("Tabled", "Aspirational") ---
+
+  /** Every label in order, with how many notes carry it. */
+  .get('/feedback-labels', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT l.id, l.name, l.color, l.position,
+         (SELECT count(*) FROM feedback_label_links k WHERE k.label_id = l.id) AS count
+       FROM feedback_labels l ORDER BY l.position, l.name`,
+    ).all()
+    return c.json({ labels: results })
+  })
+
+  .post('/feedback-labels', async (c) => {
+    const body = await readBody(c, LabelBody)
+    await assertLabelNameFree(c.env.DB, body.name)
+    const id = crypto.randomUUID()
+    await c.env.DB.prepare(
+      `INSERT INTO feedback_labels (id, name, color, position)
+       VALUES (?, ?, ?, (SELECT coalesce(max(position), -1) + 1 FROM feedback_labels))`,
+    )
+      .bind(id, body.name, body.color ?? 'gray')
+      .run()
+    return c.json({ id }, 201)
+  })
+
+  /** The labels in a new order: every label id, first to last. */
+  .put('/feedback-labels/order', async (c) => {
+    const { ids } = await readBody(c, z.object({ ids: z.array(z.string().uuid()).max(200) }))
+    const list = JSON.stringify(ids)
+    await c.env.DB.prepare(
+      `UPDATE feedback_labels
+       SET position = (SELECT j.key FROM json_each(?) j WHERE j.value = feedback_labels.id),
+         updated_at = datetime('now')
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(list, list)
+      .run()
+    return c.json({ ok: true })
+  })
+
+  /** Rename or recolour. Notes link by id, so a rename reaches every note. */
+  .patch('/feedback-labels/:id', async (c) => {
+    const body = await readBody(c, LabelBody.partial())
+    if (body.name) await assertLabelNameFree(c.env.DB, body.name, c.req.param('id'))
+    const { meta } = await c.env.DB.prepare(
+      `UPDATE feedback_labels SET name = coalesce(?, name), color = coalesce(?, color),
+         updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(body.name ?? null, body.color ?? null, c.req.param('id'))
+      .run()
+    if (!meta.changes) throw new HttpError(404, 'No such label')
+    return c.json({ ok: true })
+  })
+
+  /** Remove a label, and take it off every note that has it. */
+  .delete('/feedback-labels/:id', async (c) => {
+    const id = c.req.param('id')
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM feedback_label_links WHERE label_id = ?').bind(id),
+      c.env.DB.prepare('DELETE FROM feedback_labels WHERE id = ?').bind(id),
+    ])
+    return c.json({ ok: true })
+  })
+
+  /** Add a label to, or take it off, one or several notes. */
+  .post('/feedback/labels', async (c) => {
+    const body = await readBody(
+      c,
+      z.object({
+        feedbackIds: z.array(z.string().uuid()).min(1).max(500),
+        labelId: z.string().uuid(),
+        add: z.boolean(),
+      }),
+    )
+    const ids = JSON.stringify(body.feedbackIds)
+    await (
+      body.add
+        ? c.env.DB.prepare(
+            `INSERT OR IGNORE INTO feedback_label_links (feedback_id, label_id)
+           SELECT f.id, l.id FROM feedback f, feedback_labels l
+           WHERE f.id IN (SELECT value FROM json_each(?)) AND l.id = ?`,
+          ).bind(ids, body.labelId)
+        : c.env.DB.prepare(
+            `DELETE FROM feedback_label_links
+           WHERE feedback_id IN (SELECT value FROM json_each(?)) AND label_id = ?`,
+          ).bind(ids, body.labelId)
+    ).run()
+    return c.json({ ok: true })
   })
 
   /** An admin's planning comment on a note. Testers never see these. */

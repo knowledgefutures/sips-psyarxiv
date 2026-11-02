@@ -3,12 +3,20 @@
  * send from the Beta testing feedback control, with the page, the element, and a snapshot.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, MessageSquare } from 'lucide-react'
+import { ChevronDown, ChevronRight, MessageSquare, Tags, X } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router'
 
 import { AdminFrame, Section, Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
+import {
+  applyLabel,
+  LabelChip,
+  LabelManager,
+  NoteLabels,
+  useLabels,
+  type FeedbackLabel,
+} from '~/components/admin/FeedbackLabels'
 import { Badge, Segmented } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { Avatar } from '~/components/UserMenu'
@@ -40,6 +48,7 @@ interface FeedbackRow {
   userName: string | null
   userEmail: string | null
   comments: FeedbackComment[]
+  labelIds: string[]
 }
 
 interface FeedbackComment {
@@ -53,6 +62,35 @@ interface FeedbackComment {
 }
 
 type Filter = 'new' | 'reviewed' | 'resolved' | 'all'
+type GroupBy = 'none' | 'label'
+
+/** This viewer's grouping and closed groups, kept in this browser only. */
+const GROUP_KEY = 'px-feedback-group'
+const CLOSED_KEY = 'px-feedback-closed-groups'
+function readStored<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key)
+    return v ? (JSON.parse(v) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+function writeStored(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Private windows and blocked storage: the choice just isn't remembered.
+  }
+}
+
+/** A section of the list: one label's notes, notes with none, or every note when ungrouped. */
+interface Group {
+  key: string
+  label: FeedbackLabel | null
+  rows: FeedbackRow[]
+}
+
+const NO_LABEL = 'none'
 
 const STATUS_TONE = { new: 'warning', reviewed: 'info', resolved: 'success' } as const
 
@@ -862,6 +900,25 @@ function FeedbackList() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [writing, setWriting] = useState(false)
+  const [managing, setManaging] = useState(false)
+  /** A label id, or NO_LABEL for notes without one. */
+  const [labelFilter, setLabelFilter] = useState<string | null>(null)
+  const [groupBy, setGroupByState] = useState<GroupBy>(() =>
+    readStored<GroupBy>(GROUP_KEY, 'none') === 'label' ? 'label' : 'none',
+  )
+  const [closed, setClosedState] = useState<Set<string>>(
+    () => new Set(readStored<string[]>(CLOSED_KEY, [])),
+  )
+  const setGroupBy = (g: GroupBy) => {
+    setGroupByState(g)
+    writeStored(GROUP_KEY, g)
+  }
+  const setClosed = (next: Set<string>) => {
+    setClosedState(next)
+    writeStored(CLOSED_KEY, [...next])
+  }
+  const { data: labels = [] } = useLabels()
+  const labelById = new Map(labels.map((l) => [l.id, l]))
   const { data: upd } = useUpdates()
   // Which update, if any, answers each note.
   const answeredBy = new Map<string, { id: string; title: string }>()
@@ -882,7 +939,28 @@ function FeedbackList() {
   })
   const counts = data?.counts ?? {}
   const total = Object.values(counts).reduce((a, b) => a + b, 0)
-  const rows = (data?.feedback ?? []).filter((f) => matches(f, q))
+  // Labels that no longer exist (deleted a moment ago) are left out everywhere.
+  const known = (f: FeedbackRow) => f.labelIds.filter((id) => labelById.has(id))
+  const rows = (data?.feedback ?? []).filter(
+    (f) =>
+      matches(f, q) &&
+      (!labelFilter ||
+        (labelFilter === NO_LABEL ? !known(f).length : f.labelIds.includes(labelFilter))),
+  )
+
+  // Grouped by label: a section per label among the notes shown, in the labels' order, then
+  // the notes with none. A note with two labels is in both sections.
+  const groups: Group[] =
+    groupBy === 'label'
+      ? [
+          ...labels.map((l) => ({
+            key: l.id,
+            label: l,
+            rows: rows.filter((f) => f.labelIds.includes(l.id)),
+          })),
+          { key: NO_LABEL, label: null, rows: rows.filter((f) => !known(f).length) },
+        ].filter((g) => g.rows.length)
+      : [{ key: 'all', label: null, rows }]
 
   // A #46 link: show All if the note is filtered out, open it, and scroll to it once drawn.
   const { hash } = useLocation()
@@ -897,6 +975,14 @@ function FeedbackList() {
       if (note) {
         setOpen((o) => new Set(o).add(note.id))
         setQ('')
+        setLabelFilter(null)
+        // Open the section it is first drawn in.
+        const first = known(note)[0] ?? NO_LABEL
+        if (groupBy === 'label' && closed.has(first)) {
+          const next = new Set(closed)
+          next.delete(first)
+          setClosed(next)
+        }
       }
     }
   }
@@ -910,11 +996,205 @@ function FeedbackList() {
     void qc.invalidateQueries({ queryKey: ['admin-feedback'] })
   }
   const allShown = rows.length > 0 && rows.every((f) => selected.has(f.id))
+  const filterLabel = labelFilter && labelFilter !== NO_LABEL ? labelById.get(labelFilter) : null
+  // Each note's row carries its #46 anchor once, in the first section it appears in.
+  const anchored = new Set<string>()
+
+  const renderRow = (f: FeedbackRow) => {
+    const isOpen = open.has(f.id)
+    const update = answeredBy.get(f.id)
+    const who = f.userName ?? f.userEmail ?? 'Unknown'
+    const noteLabels = known(f).map((id) => labelById.get(id)!)
+    const anchor = f.number && !anchored.has(f.id) ? `feedback-${f.number}` : undefined
+    anchored.add(f.id)
+    return (
+      <li key={f.id} id={anchor} className="scroll-mt-20 text-sm">
+        <div
+          className={`${ROW_GRID} group cursor-pointer px-3 py-2`}
+          onClick={(e) => {
+            if ((e.target as Element).closest('a, button, input, label, textarea, select')) return
+            if (window.getSelection()?.toString()) return
+            setOpen((o) => flip(o, f.id))
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={selected.has(f.id)}
+            onChange={() => setSelected((s) => flip(s, f.id))}
+            disabled={writing}
+            aria-label={`Select note #${f.number}`}
+            className="mt-1 self-start accent-[var(--brand)]"
+          />
+          <span className="text-muted pt-px text-xs tabular-nums">#{f.number}</span>
+          <span>
+            <Badge tone={STATUS_TONE[f.status]}>{STATUS_LABEL[f.status]}</Badge>
+          </span>
+          <Thumb f={f} />
+          <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:gap-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-ink whitespace-pre-line">{f.note}</p>
+              {noteLabels.length ? (
+                <p className="mt-1 flex flex-wrap gap-1">
+                  <span className="sr-only">Labels: </span>
+                  {noteLabels.map((l) => (
+                    <LabelChip
+                      key={l.id}
+                      label={l}
+                      onClick={() => setLabelFilter(l.id)}
+                      title={`Show only notes labelled ${l.name}`}
+                    />
+                  ))}
+                </p>
+              ) : null}
+              <p className="text-muted mt-0.5 text-xs">
+                <span title={f.userEmail ?? undefined}>{who}</span> ·{' '}
+                <span title={formatDate(f.createdAt, true)}>{timeAgo(f.createdAt)}</span> ·{' '}
+                <Link to={f.path} className="hover:text-ink break-all underline">
+                  {f.path}
+                </Link>
+                {update ? (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <a
+                      href={`#update-${update.id}`}
+                      className="text-emerald-800 underline"
+                      title={update.title}
+                    >
+                      In an update
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            </div>
+            {/* Fixed slots, so each action sits in the same place on every row. */}
+            <div className="grid shrink-0 grid-cols-[2.5rem_6.25rem_5.5rem_4.75rem] items-start justify-items-end">
+              <span className="flex items-center gap-1 pt-1.5">
+                {f.comments.length ? (
+                  <span
+                    className="text-muted inline-flex items-center gap-0.5 text-xs"
+                    title={`${f.comments.length} comment${f.comments.length === 1 ? '' : 's'}`}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                    {f.comments.length}
+                    <span className="sr-only"> comment{f.comments.length === 1 ? '' : 's'}</span>
+                  </span>
+                ) : null}
+              </span>
+              {/* The whole row opens the note; this button says so, lighting up on hover. */}
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpen((o) => flip(o, f.id))}
+                className={`btn btn-sm gap-1 ${
+                  isOpen
+                    ? 'btn-secondary'
+                    : 'btn-ghost text-muted group-hover:bg-brand-50 group-hover:text-brand-700'
+                }`}
+              >
+                Details
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="sr-only"> and comments for note #{f.number}</span>
+              </button>
+              {f.status === 'new' ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void setStatus(f.id, 'reviewed')}
+                >
+                  Reviewed<span className="sr-only"> note #{f.number}</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              {f.status === 'resolved' ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void setStatus(f.id, 'new')}
+                >
+                  Reopen<span className="sr-only"> note #{f.number}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void setStatus(f.id, 'resolved')}
+                >
+                  Resolve<span className="sr-only"> note #{f.number}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {isOpen ? (
+          <div className={`${ROW_GRID} px-3 pb-3`}>
+            <div className="bg-paper border-line col-start-5 space-y-4 rounded-md border p-3">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 text-xs">
+                <Detail label="Labels">
+                  <NoteLabels
+                    noteId={f.id}
+                    number={f.number}
+                    labelIds={f.labelIds}
+                    labels={labels}
+                  />
+                </Detail>
+                {f.elementText || f.selector ? (
+                  <Detail label="Element">
+                    {f.elementText ? `“${f.elementText.slice(0, 160)}”` : 'No visible text'}
+                  </Detail>
+                ) : null}
+                {f.selector ? (
+                  <Detail label="Selector">
+                    <code className="break-all">{f.selector}</code>
+                  </Detail>
+                ) : null}
+                {f.viewport || f.look ? (
+                  <Detail label="Window">
+                    {[f.viewport, f.look ? `${f.look} look` : null].filter(Boolean).join(', ')}
+                  </Detail>
+                ) : null}
+                <Detail label="Sent">
+                  {who}
+                  {f.userEmail && f.userName ? ` (${f.userEmail})` : ''},{' '}
+                  {formatDate(f.createdAt, true)}
+                </Detail>
+                <Detail label="Page">
+                  <Link
+                    to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
+                    className="link"
+                  >
+                    View on page, with the element outlined
+                  </Link>
+                </Detail>
+                {update ? (
+                  <Detail label="Update">
+                    <a href={`#update-${update.id}`} className="link">
+                      {update.title}
+                    </a>
+                  </Detail>
+                ) : null}
+              </dl>
+              <section aria-label={`Comments on note #${f.number}`}>
+                <h3 className="text-muted mb-2 text-xs font-semibold tracking-wide uppercase">
+                  Comments
+                </h3>
+                <Comments f={f} meId={me} />
+              </section>
+            </div>
+          </div>
+        ) : null}
+      </li>
+    )
+  }
 
   return (
     <Section
       title="Feedback"
-      hint="Notes from testers, newest first. Click a note for its details and comments."
+      hint="Notes from testers, newest first. Click a note for its details, labels and comments."
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmented<Filter>
@@ -942,6 +1222,44 @@ function FeedbackList() {
           />
         </div>
       </div>
+      <div className="-mt-1 mb-3 flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-muted text-xs">Group by</span>
+        <div className="-mb-4">
+          <Segmented<GroupBy>
+            label="Group by"
+            value={groupBy}
+            onChange={setGroupBy}
+            options={[
+              { key: 'none', label: 'None' },
+              { key: 'label', label: 'Label' },
+            ]}
+          />
+        </div>
+        <button
+          type="button"
+          aria-expanded={managing}
+          className={`btn btn-sm gap-1 ${managing ? 'btn-secondary' : 'btn-ghost'}`}
+          onClick={() => setManaging((m) => !m)}
+        >
+          <Tags className="h-3.5 w-3.5" aria-hidden="true" />
+          {managing ? 'Done with labels' : 'Edit labels'}
+        </button>
+        {labelFilter ? (
+          <span className="flex items-center gap-1.5 text-xs">
+            <span className="text-muted">Showing</span>
+            {filterLabel ? <LabelChip label={filterLabel} /> : <span>notes with no label</span>}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm px-1.5"
+              onClick={() => setLabelFilter(null)}
+              aria-label="Show notes with any label"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </span>
+        ) : null}
+      </div>
+      {managing ? <LabelManager labels={labels} /> : null}
       {selected.size ? (
         <div className="sticky top-16 z-10 mb-3">
           {writing ? (
@@ -982,6 +1300,20 @@ function FeedbackList() {
               >
                 Mark reviewed
               </button>
+              {labels.length ? (
+                <>
+                  <BulkLabelSelect
+                    label="Add label"
+                    labels={labels}
+                    onPick={(id) => void applyLabel(qc, [...selected], id, true)}
+                  />
+                  <BulkLabelSelect
+                    label="Remove label"
+                    labels={labels}
+                    onPick={(id) => void applyLabel(qc, [...selected], id, false)}
+                  />
+                </>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -1025,191 +1357,78 @@ function FeedbackList() {
             </span>
           </div>
           {!rows.length ? (
-            <p className="text-muted px-3 py-6 text-center text-sm">No notes match “{q}”.</p>
+            <p className="text-muted px-3 py-6 text-center text-sm">
+              {q ? `No notes match “${q}”.` : 'No notes here.'}
+            </p>
           ) : null}
-          <ul className="divide-line divide-y">
-            {rows.map((f) => {
-              const isOpen = open.has(f.id)
-              const update = answeredBy.get(f.id)
-              const who = f.userName ?? f.userEmail ?? 'Unknown'
+          {groupBy === 'none' ? (
+            <ul className="divide-line divide-y">{rows.map(renderRow)}</ul>
+          ) : (
+            groups.map((g) => {
+              const isClosed = closed.has(g.key)
+              const name = g.label?.name ?? 'No label'
               return (
-                <li
-                  key={f.id}
-                  id={f.number ? `feedback-${f.number}` : undefined}
-                  className="scroll-mt-20 text-sm"
-                >
-                  <div
-                    className={`${ROW_GRID} group cursor-pointer px-3 py-2`}
-                    onClick={(e) => {
-                      if ((e.target as Element).closest('a, button, input, label, textarea')) return
-                      if (window.getSelection()?.toString()) return
-                      setOpen((o) => flip(o, f.id))
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected.has(f.id)}
-                      onChange={() => setSelected((s) => flip(s, f.id))}
-                      disabled={writing}
-                      aria-label={`Select note #${f.number}`}
-                      className="mt-1 self-start accent-[var(--brand)]"
-                    />
-                    <span className="text-muted pt-px text-xs tabular-nums">#{f.number}</span>
-                    <span>
-                      <Badge tone={STATUS_TONE[f.status]}>{STATUS_LABEL[f.status]}</Badge>
-                    </span>
-                    <Thumb f={f} />
-                    <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:gap-4">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-ink whitespace-pre-line">{f.note}</p>
-                        <p className="text-muted mt-0.5 text-xs">
-                          <span title={f.userEmail ?? undefined}>{who}</span> ·{' '}
-                          <span title={formatDate(f.createdAt, true)}>{timeAgo(f.createdAt)}</span>{' '}
-                          ·{' '}
-                          <Link to={f.path} className="hover:text-ink break-all underline">
-                            {f.path}
-                          </Link>
-                          {update ? (
-                            <>
-                              {' '}
-                              ·{' '}
-                              <a
-                                href={`#update-${update.id}`}
-                                className="text-emerald-800 underline"
-                                title={update.title}
-                              >
-                                In an update
-                              </a>
-                            </>
-                          ) : null}
-                        </p>
-                      </div>
-                      {/* Fixed slots, so each action sits in the same place on every row. */}
-                      <div className="grid shrink-0 grid-cols-[2.5rem_6.25rem_5.5rem_4.75rem] items-start justify-items-end">
-                        <span className="flex items-center gap-1 pt-1.5">
-                          {f.comments.length ? (
-                            <span
-                              className="text-muted inline-flex items-center gap-0.5 text-xs"
-                              title={`${f.comments.length} comment${f.comments.length === 1 ? '' : 's'}`}
-                            >
-                              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                              {f.comments.length}
-                              <span className="sr-only">
-                                {' '}
-                                comment{f.comments.length === 1 ? '' : 's'}
-                              </span>
-                            </span>
-                          ) : null}
-                        </span>
-                        {/* The whole row opens the note; this button says so, lighting up on hover. */}
-                        <button
-                          type="button"
-                          aria-expanded={isOpen}
-                          onClick={() => setOpen((o) => flip(o, f.id))}
-                          className={`btn btn-sm gap-1 ${
-                            isOpen
-                              ? 'btn-secondary'
-                              : 'btn-ghost text-muted group-hover:bg-brand-50 group-hover:text-brand-700'
-                          }`}
-                        >
-                          Details
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                            aria-hidden="true"
-                          />
-                          <span className="sr-only"> and comments for note #{f.number}</span>
-                        </button>
-                        {f.status === 'new' ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => void setStatus(f.id, 'reviewed')}
-                          >
-                            Reviewed<span className="sr-only"> note #{f.number}</span>
-                          </button>
-                        ) : (
-                          <span />
-                        )}
-                        {f.status === 'resolved' ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => void setStatus(f.id, 'new')}
-                          >
-                            Reopen<span className="sr-only"> note #{f.number}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => void setStatus(f.id, 'resolved')}
-                          >
-                            Resolve<span className="sr-only"> note #{f.number}</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  {isOpen ? (
-                    <div className={`${ROW_GRID} px-3 pb-3`}>
-                      <div className="bg-paper border-line col-start-5 space-y-4 rounded-md border p-3">
-                        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
-                          {f.elementText || f.selector ? (
-                            <Detail label="Element">
-                              {f.elementText
-                                ? `“${f.elementText.slice(0, 160)}”`
-                                : 'No visible text'}
-                            </Detail>
-                          ) : null}
-                          {f.selector ? (
-                            <Detail label="Selector">
-                              <code className="break-all">{f.selector}</code>
-                            </Detail>
-                          ) : null}
-                          {f.viewport || f.look ? (
-                            <Detail label="Window">
-                              {[f.viewport, f.look ? `${f.look} look` : null]
-                                .filter(Boolean)
-                                .join(', ')}
-                            </Detail>
-                          ) : null}
-                          <Detail label="Sent">
-                            {who}
-                            {f.userEmail && f.userName ? ` (${f.userEmail})` : ''},{' '}
-                            {formatDate(f.createdAt, true)}
-                          </Detail>
-                          <Detail label="Page">
-                            <Link
-                              to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
-                              className="link"
-                            >
-                              View on page, with the element outlined
-                            </Link>
-                          </Detail>
-                          {update ? (
-                            <Detail label="Update">
-                              <a href={`#update-${update.id}`} className="link">
-                                {update.title}
-                              </a>
-                            </Detail>
-                          ) : null}
-                        </dl>
-                        <section aria-label={`Comments on note #${f.number}`}>
-                          <h3 className="text-muted mb-2 text-xs font-semibold tracking-wide uppercase">
-                            Comments
-                          </h3>
-                          <Comments f={f} meId={me} />
-                        </section>
-                      </div>
-                    </div>
-                  ) : null}
-                </li>
+                <section key={g.key} aria-label={`${name}, ${g.rows.length} notes`}>
+                  <h3 className="border-line bg-paper border-b">
+                    <button
+                      type="button"
+                      aria-expanded={!isClosed}
+                      onClick={() => setClosed(flip(closed, g.key))}
+                      className="hover:bg-brand-50 flex w-full items-center gap-2 px-3 py-1.5 text-left font-sans text-sm"
+                    >
+                      <ChevronRight
+                        className={`text-muted h-3.5 w-3.5 transition-transform ${isClosed ? '' : 'rotate-90'}`}
+                        aria-hidden="true"
+                      />
+                      {g.label ? (
+                        <LabelChip label={g.label} />
+                      ) : (
+                        <span className="text-muted">No label</span>
+                      )}
+                      <span className="text-muted text-xs tabular-nums">{g.rows.length}</span>
+                    </button>
+                  </h3>
+                  {isClosed ? null : (
+                    <ul className="divide-line border-line divide-y border-b">
+                      {g.rows.map(renderRow)}
+                    </ul>
+                  )}
+                </section>
               )
-            })}
-          </ul>
+            })
+          )}
         </div>
       )}
     </Section>
+  )
+}
+
+/** A select in the bulk bar that applies its choice at once and resets. */
+function BulkLabelSelect({
+  label,
+  labels,
+  onPick,
+}: {
+  label: string
+  labels: FeedbackLabel[]
+  onPick: (id: string) => void
+}) {
+  return (
+    <select
+      aria-label={`${label} to the selected notes`}
+      className="input w-auto py-1 text-sm"
+      value=""
+      onChange={(e) => {
+        if (e.target.value) onPick(e.target.value)
+      }}
+    >
+      <option value="">{label}…</option>
+      {labels.map((l) => (
+        <option key={l.id} value={l.id}>
+          {l.name}
+        </option>
+      ))}
+    </select>
   )
 }
 
