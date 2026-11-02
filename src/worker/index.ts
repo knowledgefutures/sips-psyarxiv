@@ -9,6 +9,7 @@
  * under routes/, access rules in middleware.ts.
  */
 import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 
 import { clearSession, completeLogin, devLogin, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
@@ -45,6 +46,27 @@ app.use('/api/*', (c, next) =>
   // The public API answers the same for everyone and is edge-cached; resolving the session
   // there would cost a D1 round trip per call for nothing.
   c.req.path.startsWith('/api/v1') ? next() : loadUser(c, next),
+)
+/**
+ * Manuscripts are readable from any origin, like the API, so a tool hosted elsewhere can fetch
+ * a PDF in the browser. A wildcard origin never carries cookies, so cross-origin reads see only
+ * what a signed-out reader sees. Before loadUser, so a preflight costs no D1 read.
+ */
+app.use(
+  '/files/*',
+  cors({
+    origin: '*',
+    allowMethods: ['GET', 'HEAD', 'OPTIONS'],
+    allowHeaders: ['Range'],
+    exposeHeaders: [
+      'Content-Disposition',
+      'Content-Length',
+      'Content-Range',
+      'Accept-Ranges',
+      'ETag',
+    ],
+    maxAge: 86400,
+  }),
 )
 app.use('/files/*', loadUser)
 
