@@ -1,5 +1,9 @@
 /**
- * A preprint: the header, the abstract and the manuscript itself in the main column (kept for
+ * One version of a preprint, at `/preprint/<id>/v<n>`: that version's title, DOI, date and file,
+ * with the work's authors, abstract and metadata. An older version says a newer one exists;
+ * `/preprint/<id>` goes to the latest (`index.tsx`).
+ *
+ * The page: the header, the abstract and the manuscript itself in the main column (kept for
  * article content: the PDF now, HTML later), and the metadata in a dense sidebar whose longer
  * sections fold. The manuscript loads only when the reader asks for it, so the page itself
  * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have their own DOI (crum V1); pre-2025 versions list their
@@ -18,7 +22,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
 import { AuthorLinks, DataBadge, MetaRow, PreregBadge, SideSection } from '~/components/public/bits'
@@ -34,9 +38,12 @@ import {
 } from '~/components/public/PreprintExtras'
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
-import { doiUrl, usePreprint, type PreprintRecord } from '~/lib/catalog'
+import { doiUrl, usePreprint, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { documentKind } from '~/shared/documents'
+import { parseVersionSegment, preprintPath, splitVersionedId } from '~/shared/preprint-urls'
+
+import { PreprintNotFound, VersionNotFound } from '../_states'
 
 function LinkList({
   title,
@@ -72,6 +79,59 @@ function LinkList({
           {status === 'no' ? 'The authors report none.' : 'Not applicable, per the authors.'}
         </p>
       )}
+    </div>
+  )
+}
+
+/**
+ * The record as of one version: its title, DOI, date and file. Authors, abstract and the rest
+ * are the work's, which the catalog keeps once.
+ */
+function atVersion(p: PreprintRecord, v: PreprintVersion): PreprintRecord {
+  if (v.version === p.version) return p
+  return {
+    ...p,
+    title: v.title || p.title,
+    doi: v.doi,
+    version: v.version,
+    versionPostedAt: v.postedAt,
+    fileUrl: v.fileUrl,
+    viewUrl: v.viewUrl ?? null,
+  }
+}
+
+/** Above an older or withdrawn version: what this is, and where the latest is. */
+function VersionNotice({ p, v }: { p: PreprintRecord; v: PreprintVersion }) {
+  const latest = v.version === p.version
+  if (latest && v.state !== 'withdrawn') return null
+  return (
+    <div
+      role="note"
+      className={`mb-5 rounded-md border px-4 py-3 text-sm ${
+        v.state === 'withdrawn'
+          ? 'border-accent-400 bg-accent-50 text-ink'
+          : 'border-line bg-paper text-ink-soft'
+      }`}
+    >
+      {v.state === 'withdrawn' ? (
+        <p>
+          <span className="text-accent-700 font-semibold">
+            Version {v.version} was withdrawn {formatDate(v.withdrawnAt)}.
+          </span>{' '}
+          {v.withdrawalReason ?? ''}
+        </p>
+      ) : (
+        <p>
+          You are viewing version {v.version}, posted {formatDate(v.postedAt)}.
+        </p>
+      )}
+      {!latest ? (
+        <p className="mt-1">
+          <Link to={preprintPath(p.id, p.version)} className="link font-medium">
+            Go to the latest version (version {p.version}, posted {formatDate(p.versionPostedAt)})
+          </Link>
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -326,43 +386,49 @@ function Disclosures({ p }: { p: PreprintRecord }) {
   )
 }
 
-export default function PreprintPage() {
-  const { id = '' } = useParams()
-  const { data: p, error, isLoading } = usePreprint(id)
+export default function PreprintVersionPage() {
+  const { id = '', version = '' } = useParams()
+  const n = parseVersionSegment(version)
+  const split = splitVersionedId(id)
+  // Non-canonical forms (`7hcjw_v2/…`, `/2`, `/V2`) go to the clean path; the Worker 301s them
+  // on a direct visit.
+  if (split) return <Navigate replace to={preprintPath(split.id, split.version)} />
+  if (n != null && version !== `v${n}`) return <Navigate replace to={preprintPath(id, n)} />
+  return <VersionPage id={id} n={n} segment={version} />
+}
+
+function VersionPage({ id, n, segment }: { id: string; n: number | null; segment: string }) {
+  const { data: work, error, isLoading } = usePreprint(id)
   const { data: ctx } = useAppContext()
   const [picked, setPicked] = useState<{ id: string; viewing: Viewing } | null>(null)
-  // The preprint whose manuscript the reader asked to see; another preprint starts closed.
+  // The version whose manuscript the reader asked to see; another version starts closed.
   const [shownFor, setShownFor] = useState<string | null>(null)
 
+  const v = work?.versions.find((x) => x.version === n)
+  const p = work && v ? atVersion(work, v) : null
+  // The viewer's state belongs to one version; another version starts afresh.
+  const key = `${id}/v${n}`
+
+  const title = p?.title
   useEffect(() => {
-    if (p) document.title = `${p.title} | PsyArXiv`
+    if (title) document.title = `${title} | PsyArXiv`
     return () => {
       document.title = 'PsyArXiv'
     }
-  }, [p])
+  }, [title])
 
   if (isLoading) return <PageLoading label="Loading preprint" variant="block" />
-  if (error?.statusCode === 404)
-    return (
-      <StatusPage
-        title="Preprint not found"
-        actions={
-          <Link to="/search" className="btn btn-primary">
-            Search preprints
-          </Link>
-        }
-      >
-        <p>No preprint has the identifier “{id}”.</p>
-      </StatusPage>
-    )
-  if (error || !p) return <StatusPage title="This preprint could not be loaded" error={error} />
+  if (error?.statusCode === 404) return <PreprintNotFound id={id} />
+  if (error || !work) return <StatusPage title="This preprint could not be loaded" error={error} />
+  if (!v || !p) return <VersionNotFound id={work.id} version={segment} />
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
-  const viewing = picked?.id === p.id ? picked.viewing : currentViewing(p)
-  const view = (v: Viewing) => {
-    setPicked({ id: p.id, viewing: v })
-    setShownFor(p.id)
+  const versionGone = v.state === 'withdrawn'
+  const viewing = picked?.id === key ? picked.viewing : currentViewing(p)
+  const view = (target: Viewing) => {
+    setPicked({ id: key, viewing: target })
+    setShownFor(key)
     document.getElementById('manuscript-h')?.scrollIntoView({ block: 'start' })
   }
 
@@ -377,11 +443,11 @@ export default function PreprintPage() {
     </div>
   ) : null
 
-  if (p.state === 'withdrawn')
+  if (work.state === 'withdrawn')
     return (
       <>
         {moderatorBar}
-        <Tombstone p={p} />
+        <Tombstone p={work} />
       </>
     )
 
@@ -391,6 +457,7 @@ export default function PreprintPage() {
       <Page>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <article className="min-w-0">
+            <VersionNotice p={work} v={v} />
             <h1 className="text-3xl leading-tight">{p.title}</h1>
             <p className="text-ink-soft mt-3">
               <AuthorLinks authors={p.authors} total={p.authorCount} max={50} orcid />
@@ -410,7 +477,7 @@ export default function PreprintPage() {
             ) : null}
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              {p.fileUrl ? (
+              {p.fileUrl && !versionGone ? (
                 <a href={p.fileUrl} target="_blank" rel="noreferrer" className="btn btn-accent">
                   <Download className="h-4 w-4" aria-hidden="true" /> {downloadLabel(p)}
                 </a>
@@ -439,12 +506,14 @@ export default function PreprintPage() {
 
             {p.abstract ? <Abstract text={p.abstract} /> : null}
 
-            <Manuscript
-              p={p}
-              viewing={viewing}
-              shown={shownFor === p.id}
-              onShow={() => setShownFor(p.id)}
-            />
+            {versionGone ? null : (
+              <Manuscript
+                p={p}
+                viewing={viewing}
+                shown={shownFor === key}
+                onShow={() => setShownFor(key)}
+              />
+            )}
           </article>
 
           <aside className="space-y-3">
@@ -478,7 +547,7 @@ export default function PreprintPage() {
               </dl>
             </div>
             <SubjectsAndKeywords p={p} />
-            <VersionHistory p={p} viewing={viewing.label} onView={view} />
+            <VersionHistory p={work} shown={v.version} viewing={viewing.label} onView={view} />
             <Disclosures p={p} />
             <AuthorDetails p={p} />
             <CiteBox p={p} />

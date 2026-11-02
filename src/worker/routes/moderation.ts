@@ -10,6 +10,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { preprintPath } from '~/shared/preprint-urls'
 import { ACTIONS, CHECKLIST, canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, purge } from '../cache'
@@ -592,7 +593,8 @@ export const moderationRoutes = new Hono<AppEnv>()
         : null
     const xml = crossrefXml({
       doi: versionDoi(preprintId, version),
-      url: `${c.env.APP_URL}/preprint/${preprintId}`,
+      // The DOI names one version, so it resolves to that version's page.
+      url: `${c.env.APP_URL}${preprintPath(preprintId, version)}`,
       title: sub.title,
       abstract: sub.abstract || null,
       postedAt:

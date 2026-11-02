@@ -1,12 +1,14 @@
 /**
  * Public pages that need the server:
  *
- *  - `/` and `/preprint/:id` carry their API data inline (src/shared/preload.ts), so the
+ *  - `/` and `/preprint/:id/v<n>` carry their API data inline (src/shared/preload.ts), so the
  *    entry pages render without a second round trip. The data comes from the public API's
  *    own handlers, through its edge cache, so it is byte-for-byte what `/api/v1` serves and
  *    warms the same cache entries.
  *  - Preprint pages also carry citation metadata (Google Scholar reads the server's HTML, not
- *    the SPA's — crum I1).
+ *    the SPA's — crum I1), for the version shown: each version is its own page.
+ *  - `/preprint/:id` redirects to the latest version; OSF's address forms (`<id>_v<n>`,
+ *    `/preprints/psyarxiv/<id>`) redirect permanently. See src/shared/preprint-urls.ts.
  *  - robots.txt.
  *
  * Everything else is the static SPA; only paths in wrangler.jsonc `run_worker_first` get here.
@@ -21,6 +23,7 @@ import {
   serialisePreload,
   type PreloadEntry,
 } from '~/shared/preload'
+import { parseVersionSegment, preprintPath, splitVersionedId } from '~/shared/preprint-urls'
 
 import type { PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
@@ -80,6 +83,32 @@ function render(
   return out
 }
 
+/** The shell alone: the SPA decides what to show (its own not-found page, say). */
+async function shellOnly(c: Context<AppEnv>): Promise<Response> {
+  return render(await c.env.ASSETS.fetch(new URL('/index.html', c.req.url)), { preload: [] })
+}
+
+/**
+ * A redirect that keeps the query string. Short browser caching: the 302 to the latest
+ * version changes when a version is added.
+ */
+function redirect(c: Context<AppEnv>, path: string, status: 301 | 302): Response {
+  const search = new URL(c.req.url).search
+  return new Response(null, {
+    status,
+    headers: {
+      Location: path + search,
+      'Cache-Control': status === 301 ? 'public, max-age=86400' : 'public, max-age=60',
+    },
+  })
+}
+
+/** OSF's forms of a preprint's address, `<id>` or `<id>_v<n>`, to ours, permanently. */
+function legacyRedirect(c: Context<AppEnv>, raw: string): Response {
+  const split = splitVersionedId(raw)
+  return redirect(c, split ? preprintPath(split.id, split.version) : preprintPath(raw), 301)
+}
+
 export const pages = new Hono<AppEnv>()
   .get('/robots.txt', (c) =>
     c.text(
@@ -102,56 +131,86 @@ export const pages = new Hono<AppEnv>()
     return render(shell, { preload })
   })
 
+  // OSF's addresses for a preprint, kept working: `/preprints/psyarxiv/<id>[_v<n>][/…]`.
+  .get('/preprints/psyarxiv/:id/*', (c) => legacyRedirect(c, c.req.param('id')))
+  .get('/preprints/psyarxiv/:id', (c) => legacyRedirect(c, c.req.param('id')))
+
+  // The work: redirect to its latest version. 302, because the target moves when a version is
+  // added; the record comes through the API's edge cache, so this costs no database read.
   .get('/preprint/:id', async (c) => {
     const id = c.req.param('id')
+    if (splitVersionedId(id)) return legacyRedirect(c, id)
+    const rec = await apiJson<PreprintRecord>(c, `/api/v1/preprints/${encodeURIComponent(id)}`)
+    if (!rec) return shellOnly(c)
+    return redirect(c, preprintPath(rec.id, rec.version), 302)
+  })
+
+  // One version: its own page, canonical to itself, with its own DOI and file for Scholar.
+  .get('/preprint/:id/:version', async (c) => {
+    const id = c.req.param('id')
+    if (splitVersionedId(id)) return legacyRedirect(c, id)
+    const segment = c.req.param('version')
+    const n = parseVersionSegment(segment)
+    if (n == null) return shellOnly(c)
+    if (segment !== `v${n}`) return redirect(c, preprintPath(id, n), 301)
+
     const [shell, rec] = await Promise.all([
       c.env.ASSETS.fetch(new URL('/index.html', c.req.url)),
       apiJson<PreprintRecord>(c, `/api/v1/preprints/${encodeURIComponent(id)}`),
     ])
-    if (!rec) return render(shell, { preload: [] })
+    const v = rec?.versions.find((x) => x.version === n)
+    if (!rec || !v)
+      return render(shell, { preload: rec ? [{ key: preloadKey.preprint(id), data: rec }] : [] })
 
     const base = c.env.APP_URL
-    // Scholar's full-text link: the current version's file, when it is a PDF.
-    const current = rec.versions.find((v) => v.version === rec.version)
+    const url = `${base}${preprintPath(rec.id, n)}`
+    const title = v.title || rec.title
+    // Scholar's full-text link: this version's file, when it is a PDF and still up.
     const pdf =
       rec.state === 'published' &&
-      rec.fileUrl &&
-      documentKind(current?.contentType, current?.fileName) === 'pdf'
-        ? rec.fileUrl
+      v.state === 'published' &&
+      v.fileUrl &&
+      documentKind(v.contentType, v.fileName) === 'pdf'
+        ? v.fileUrl
         : null
     const meta: [string, string][] = [
-      ['citation_title', rec.title],
+      ['citation_title', title],
       ...rec.authors.map((a): [string, string] => ['citation_author', a.name]),
       ['citation_publication_date', (rec.firstPostedAt ?? '').slice(0, 10).replace(/-/g, '/')],
-      ['citation_online_date', (rec.versionPostedAt ?? '').slice(0, 10).replace(/-/g, '/')],
+      ['citation_online_date', (v.postedAt ?? '').slice(0, 10).replace(/-/g, '/')],
       ['citation_publisher', 'PsyArXiv'],
       ['citation_technical_report_institution', 'PsyArXiv'],
-      ['citation_abstract_html_url', `${base}/preprint/${rec.id}`],
-      ...(rec.doi ? [['citation_doi', rec.doi] as [string, string]] : []),
+      ['citation_abstract_html_url', url],
+      ...(v.doi ? [['citation_doi', v.doi] as [string, string]] : []),
       ...(pdf
         ? [['citation_pdf_url', pdf.startsWith('/') ? base + pdf : pdf] as [string, string]]
         : []),
-      ['dc.title', rec.title],
+      ['dc.title', title],
       ['dc.type', 'Preprint'],
-      ['og:title', rec.title],
+      ['og:title', title],
       ['og:type', 'article'],
-      ['og:url', `${base}/preprint/${rec.id}`],
+      ['og:url', url],
       ['og:site_name', 'PsyArXiv'],
       ['og:description', (rec.abstract ?? '').slice(0, 300)],
       ['twitter:card', 'summary'],
     ]
     const tags = meta
-      .filter(([, v]) => v)
-      .map(([k, v]) =>
+      .filter(([, value]) => value)
+      .map(([k, value]) =>
         k.startsWith('og:')
-          ? `<meta property="${k}" content="${attr(v)}">`
-          : `<meta name="${k}" content="${attr(v)}">`,
+          ? `<meta property="${k}" content="${attr(value)}">`
+          : `<meta name="${k}" content="${attr(value)}">`,
       )
-      .join('\n    ')
+    tags.push(`<link rel="canonical" href="${attr(url)}">`)
+    // RFC 5829 version links, so an older version points at the latest.
+    if (n !== rec.version)
+      tags.push(
+        `<link rel="latest-version" href="${attr(`${base}${preprintPath(rec.id, rec.version)}`)}">`,
+      )
 
     return render(shell, {
-      title: `${rec.title} | PsyArXiv`,
-      head: `\n    ${tags}\n    <link rel="canonical" href="${attr(`${base}/preprint/${rec.id}`)}">\n`,
+      title: `${title} | PsyArXiv`,
+      head: `\n    ${tags.join('\n    ')}\n`,
       preload: [{ key: preloadKey.preprint(id), data: rec }],
     })
   })

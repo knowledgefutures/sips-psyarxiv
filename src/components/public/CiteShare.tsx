@@ -3,6 +3,7 @@ import { Check, Copy, Link2, Mail, Quote, Share2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { apaAuthors, doiUrl, type PreprintRecord } from '~/lib/catalog'
+import { preprintPath } from '~/shared/preprint-urls'
 
 import { SideCard } from './bits'
 
@@ -21,7 +22,8 @@ function useCopy() {
 export function CiteBox({ p }: { p: PreprintRecord }) {
   const { copied, copy } = useCopy()
   const year = p.firstPostedAt?.slice(0, 4) ?? 'n.d.'
-  const link = p.doi ? doiUrl(p.doi) : `${window.location.origin}/preprint/${p.id}`
+  // The version's DOI, or its page: a citation names one version.
+  const link = p.doi ? doiUrl(p.doi) : `${window.location.origin}${preprintPath(p.id, p.version)}`
   const apa = `${apaAuthors(p.authors)} (${year}). ${p.title}${/[.?!]$/.test(p.title) ? '' : '.'} PsyArXiv. ${link}`
   return (
     <SideCard title="Cite" icon={<Quote className="text-brand-500 h-4 w-4" aria-hidden="true" />}>
@@ -52,7 +54,8 @@ export function CiteBox({ p }: { p: PreprintRecord }) {
 
 export function ShareLinks({ p }: { p: PreprintRecord }) {
   const { copied, copy } = useCopy()
-  const url = `${window.location.origin}/preprint/${p.id}`
+  // The work's link, which goes to its latest version.
+  const url = `${window.location.origin}${preprintPath(p.id)}`
   const text = `${p.title}`
   const enc = encodeURIComponent
   const links: [string, string][] = [

@@ -10,6 +10,7 @@ import { Link } from 'react-router'
 import { formatDate } from '~/components/ui'
 import { doiUrl, type PreprintRecord, type PreprintVersion } from '~/lib/catalog'
 import { documentKind } from '~/shared/documents'
+import { preprintPath } from '~/shared/preprint-urls'
 
 import { OrcidBadge, SideSection } from './bits'
 
@@ -74,12 +75,15 @@ function ViewButton({
 function VersionItem({
   v,
   current,
+  href,
   files,
   viewing,
   onView,
 }: {
   v: PreprintVersion
   current: boolean
+  /** The version's page; null for the one being shown, or when versions aren't linked. */
+  href: string | null
   files: boolean
   viewing?: string | undefined
   onView?: ((v: Viewing) => void) | undefined
@@ -90,7 +94,13 @@ function VersionItem({
     <li className="border-line border-b pb-3 text-sm last:border-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium">
-          Version {v.version}
+          {href ? (
+            <Link to={href} className="link">
+              Version {v.version}
+            </Link>
+          ) : (
+            <>Version {v.version}</>
+          )}
           {current ? (
             <span className="badge border-brand-200 bg-brand-50 text-brand-700 ml-1.5">
               Current
@@ -188,11 +198,14 @@ function gapNote(from: number, to: number): string {
  */
 export function VersionHistory({
   p,
+  shown,
   files = true,
   viewing,
   onView,
 }: {
   p: PreprintRecord
+  /** The version whose page this is; the others link to theirs. Omitted, nothing links. */
+  shown?: number | undefined
   files?: boolean
   viewing?: string | undefined
   onView?: ((v: Viewing) => void) | undefined
@@ -205,6 +218,7 @@ export function VersionHistory({
         key={v.version}
         v={v}
         current={v.version === p.version}
+        href={shown != null && v.version !== shown ? preprintPath(p.id, v.version) : null}
         files={files}
         viewing={viewing}
         onView={onView}
