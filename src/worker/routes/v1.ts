@@ -56,6 +56,14 @@ export function searchParams(c: Context<AppEnv>): SearchParams {
     return v
   }
   const bool = (k: string) => (['1', 'true', 'yes'].includes(qs(k) ?? '') ? true : undefined)
+  /** A filter that can be asked either way: true, false, or (left out) not filtered. */
+  const either = (k: string) => {
+    const v = qs(k)?.toLowerCase()
+    if (v == null) return undefined
+    if (['1', 'true', 'yes'].includes(v)) return true
+    if (['0', 'false', 'no'].includes(v)) return false
+    throw new HttpError(400, `${k} must be true or false`)
+  }
   const sort = qs('sort') as Sort | undefined
   if (sort && !SORTS.includes(sort)) {
     throw new HttpError(400, `sort must be one of ${SORTS.join(', ')}`)
@@ -72,8 +80,8 @@ export function searchParams(c: Context<AppEnv>): SearchParams {
     yearTo: year('year_to'),
     from: date('from'),
     to: date('to'),
-    hasData: bool('has_data'),
-    hasPrereg: bool('has_prereg'),
+    hasData: either('has_data'),
+    hasPrereg: either('has_prereg'),
     author: qs('author'),
     language: qs('language'),
     state: state as SearchParams['state'],

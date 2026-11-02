@@ -190,10 +190,19 @@ export default function SearchPage() {
         setParams(next)
       },
     })
-  if (params.get('has_data'))
-    chips.push({ label: 'Has open data', clear: () => set('has_data', null) })
-  if (params.get('has_prereg'))
-    chips.push({ label: 'Preregistered', clear: () => set('has_prereg', null) })
+  const no = (v: string) => ['0', 'false', 'no'].includes(v.toLowerCase())
+  const hasData = params.get('has_data')
+  if (hasData)
+    chips.push({
+      label: no(hasData) ? 'No open data' : 'Has open data',
+      clear: () => set('has_data', null),
+    })
+  const hasPrereg = params.get('has_prereg')
+  if (hasPrereg)
+    chips.push({
+      label: no(hasPrereg) ? 'Not preregistered' : 'Preregistered',
+      clear: () => set('has_prereg', null),
+    })
   if (params.get('state') === 'all')
     chips.push({ label: 'Including withdrawn', clear: () => set('state', null) })
 

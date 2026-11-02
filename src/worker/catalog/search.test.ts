@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { publicRecord, type PreprintRecord, type PreprintVersion } from './search'
+import { HttpError } from '../http'
+import { build, publicRecord, type PreprintRecord, type PreprintVersion } from './search'
 
 const file = (v: number, rev = 1) => ({
   fileUrl: `/files/osf/abcde_v${v}/${rev}/m.pdf`,
@@ -66,5 +67,18 @@ describe('publicRecord', () => {
         .flat()
         .every((x) => x === null),
     ).toBe(true)
+  })
+})
+
+describe('build', () => {
+  it('filters open data and preregistration either way', () => {
+    expect(build({ hasData: true }).where).toContain("p.data_status = 'available'")
+    expect(build({ hasData: false }).where).toContain("p.data_status IS NOT 'available'")
+    expect(build({ hasPrereg: false }).where).toContain("p.prereg_status IS NOT 'available'")
+    expect(build({}).where).toEqual(['p.state = ?'])
+  })
+
+  it('answers a malformed query with 400', () => {
+    expect(() => build({ q: 'title:(' })).toThrow(HttpError)
   })
 })

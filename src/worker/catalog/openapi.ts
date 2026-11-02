@@ -33,13 +33,13 @@ const searchParameters = [
   {
     name: 'has_data',
     in: 'query',
-    description: 'Only preprints with open data links.',
+    description: 'true: only preprints with open data links; false: only those without.',
     schema: bool,
   },
   {
     name: 'has_prereg',
     in: 'query',
-    description: 'Only preprints with preregistration links.',
+    description: 'true: only preprints with preregistration links; false: only those without.',
     schema: bool,
   },
   { name: 'author', in: 'query', description: 'An author id from /authors.', schema: str },

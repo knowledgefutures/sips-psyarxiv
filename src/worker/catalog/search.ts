@@ -108,7 +108,7 @@ function markSnippet(raw: string | null): string | null {
   return escapeHtml(raw).split(MARK_OPEN).join('<mark>').split(MARK_CLOSE).join('</mark>')
 }
 
-interface Built {
+export interface Built {
   from: string
   where: string[]
   binds: unknown[]
@@ -116,7 +116,7 @@ interface Built {
 }
 
 /** The FROM/WHERE shared by the result query and every facet query. */
-function build(p: SearchParams): Built {
+export function build(p: SearchParams): Built {
   const where: string[] = []
   const binds: unknown[] = []
   let match: string | null = null
@@ -172,8 +172,11 @@ function build(p: SearchParams): Built {
     where.push("p.first_posted_at < date(?, '+1 day')")
     binds.push(p.to)
   }
-  if (p.hasData) where.push("p.data_status = 'available'")
-  if (p.hasPrereg) where.push("p.prereg_status = 'available'")
+  // `IS NOT` so that false also matches rows with no status at all.
+  if (p.hasData != null) where.push(`p.data_status ${p.hasData ? '=' : 'IS NOT'} 'available'`)
+  if (p.hasPrereg != null) {
+    where.push(`p.prereg_status ${p.hasPrereg ? '=' : 'IS NOT'} 'available'`)
+  }
   if (p.author) {
     where.push('p.id IN (SELECT preprint_id FROM preprint_authors WHERE person_id = ?)')
     binds.push(p.author)
