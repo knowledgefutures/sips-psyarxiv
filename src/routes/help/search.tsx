@@ -114,8 +114,16 @@ export default function SearchHelp() {
             Accents are ignored: <code>Muller</code> finds Müller.
           </li>
           <li>
-            A query that cannot be read, such as one that starts with <code>NOT</code> or ends with{' '}
-            <code>AND</code>, is refused with an explanation rather than guessed at.
+            <code>subject:</code> searches subject names as listed under{' '}
+            <Link to="/subjects">Subjects</Link>. A quoted name matches those words in order, so{' '}
+            <code>subject:"Social and Personality Psychology"</code> finds it and{' '}
+            <code>subject:"Social Psychology"</code> does not. To include a subject's subfields, use
+            the Subject filter (the API's <code>subject</code> parameter).
+          </li>
+          <li>
+            A query that cannot be read, such as one that starts with <code>NOT</code>, ends with{' '}
+            <code>AND</code>, or leaves a bracket empty, is refused with an explanation rather than
+            guessed at.
           </li>
           <li>
             Under the results, <em>Searched as</em> shows exactly what was run, so a search can be
