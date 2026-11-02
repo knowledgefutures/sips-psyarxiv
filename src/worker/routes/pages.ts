@@ -27,19 +27,39 @@ import { parseVersionSegment, preprintPath, splitVersionedId } from '~/shared/pr
 
 import type { PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
+import { HttpError } from '../http'
 import { v1 } from './v1'
 
-/** The public API on its real path, so internal requests share its cache keys. */
+/**
+ * The public API on its real path, so internal requests share its cache keys. Its errors keep
+ * their status (index.ts's `onError` doesn't reach this app), so a missing record is a 404.
+ */
 const api = new Hono<AppEnv>().route('/api/v1', v1)
+api.onError((err, c) => {
+  if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
+  console.error('[pages] inline data failed', c.req.path, err)
+  return c.json({ error: 'failed' }, 500)
+})
 
-async function apiJson<T>(c: Context<AppEnv>, path: string): Promise<T | null> {
+/**
+ * An API response for inlining. `status` tells "there is no such record" (404) from a failure
+ * (anything else, or 0 when the request threw), which must not be reported as not found.
+ */
+async function apiFetch<T>(
+  c: Context<AppEnv>,
+  path: string,
+): Promise<{ status: number; data: T | null }> {
   try {
     const res = await api.request(path, { method: 'GET' }, c.env, c.executionCtx)
-    return res.ok ? ((await res.json()) as T) : null
+    return { status: res.status, data: res.ok ? ((await res.json()) as T) : null }
   } catch (err) {
     console.error('[pages] inline data failed', path, err)
-    return null
+    return { status: 0, data: null }
   }
+}
+
+async function apiJson<T>(c: Context<AppEnv>, path: string): Promise<T | null> {
+  return (await apiFetch<T>(c, path)).data
 }
 
 function attr(s: string): string {
@@ -49,11 +69,12 @@ function attr(s: string): string {
 /**
  * The shell with extra head content and inline data. The HTML is never cached by browsers or
  * the edge (it must not outlive the deploy whose assets it names); the data inside it is
- * already edge-cached.
+ * already edge-cached. `status` 404 serves the same shell, whose app shows its own not-found
+ * page, with a status crawlers and link checkers can read.
  */
 function render(
   shell: Response,
-  opts: { title?: string; head?: string; preload: PreloadEntry[] },
+  opts: { title?: string; head?: string; preload: PreloadEntry[]; status?: number },
 ): Response {
   const rewritten = new HTMLRewriter()
     .on('title', {
@@ -77,15 +98,21 @@ function render(
       },
     })
     .transform(shell)
-  const out = new Response(rewritten.body, rewritten)
+  const out = new Response(rewritten.body, {
+    status: opts.status ?? rewritten.status,
+    headers: rewritten.headers,
+  })
   out.headers.delete('ETag')
   out.headers.set('Cache-Control', 'public, max-age=0, must-revalidate')
   return out
 }
 
 /** The shell alone: the SPA decides what to show (its own not-found page, say). */
-async function shellOnly(c: Context<AppEnv>): Promise<Response> {
-  return render(await c.env.ASSETS.fetch(new URL('/index.html', c.req.url)), { preload: [] })
+async function shellOnly(c: Context<AppEnv>, status?: number): Promise<Response> {
+  return render(await c.env.ASSETS.fetch(new URL('/index.html', c.req.url)), {
+    preload: [],
+    ...(status ? { status } : {}),
+  })
 }
 
 /**
@@ -140,7 +167,12 @@ export const pages = new Hono<AppEnv>()
   .get('/preprint/:id', async (c) => {
     const id = c.req.param('id')
     if (splitVersionedId(id)) return legacyRedirect(c, id)
-    const rec = await apiJson<PreprintRecord>(c, `/api/v1/preprints/${encodeURIComponent(id)}`)
+    const { status, data: rec } = await apiFetch<PreprintRecord>(
+      c,
+      `/api/v1/preprints/${encodeURIComponent(id)}`,
+    )
+    if (status === 404) return shellOnly(c, 404)
+    // A failure: the app retries and shows its error page.
     if (!rec) return shellOnly(c)
     return redirect(c, preprintPath(rec.id, rec.version), 302)
   })
@@ -151,16 +183,19 @@ export const pages = new Hono<AppEnv>()
     if (splitVersionedId(id)) return legacyRedirect(c, id)
     const segment = c.req.param('version')
     const n = parseVersionSegment(segment)
-    if (n == null) return shellOnly(c)
+    if (n == null) return shellOnly(c, 404)
     if (segment !== `v${n}`) return redirect(c, preprintPath(id, n), 301)
 
-    const [shell, rec] = await Promise.all([
+    const [shell, { status, data: rec }] = await Promise.all([
       c.env.ASSETS.fetch(new URL('/index.html', c.req.url)),
-      apiJson<PreprintRecord>(c, `/api/v1/preprints/${encodeURIComponent(id)}`),
+      apiFetch<PreprintRecord>(c, `/api/v1/preprints/${encodeURIComponent(id)}`),
     ])
-    const v = rec?.versions.find((x) => x.version === n)
-    if (!rec || !v)
-      return render(shell, { preload: rec ? [{ key: preloadKey.preprint(id), data: rec }] : [] })
+    if (status === 404) return render(shell, { preload: [], status: 404 })
+    if (!rec) return render(shell, { preload: [] })
+    const v = rec.versions.find((x) => x.version === n)
+    // No such version: the app's "version not found", with the record so it can link the latest.
+    if (!v)
+      return render(shell, { preload: [{ key: preloadKey.preprint(id), data: rec }], status: 404 })
 
     const base = c.env.APP_URL
     const url = `${base}${preprintPath(rec.id, n)}`
@@ -214,3 +249,6 @@ export const pages = new Hono<AppEnv>()
       preload: [{ key: preloadKey.preprint(id), data: rec }],
     })
   })
+
+  // Anything deeper under /preprint/ is not a page.
+  .get('/preprint/*', (c) => shellOnly(c, 404))

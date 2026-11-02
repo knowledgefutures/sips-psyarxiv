@@ -34,8 +34,19 @@ function get(path: string) {
   return pages.request(path, { method: 'GET' }, env, executionCtx as never)
 }
 
+/** Workers' HTMLRewriter, as a pass-through: these tests read statuses, not markup. */
+class PassThroughRewriter {
+  on() {
+    return this
+  }
+  transform(res: Response) {
+    return res
+  }
+}
+
 beforeEach(() => {
   vi.stubGlobal('caches', { default: new MemoryCache() })
+  vi.stubGlobal('HTMLRewriter', PassThroughRewriter)
   getPreprint.mockReset()
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -69,5 +80,40 @@ describe('preprint redirects', () => {
     const res = await get('/preprint/7hcjw/2')
     expect(res.status).toBe(301)
     expect(res.headers.get('Location')).toBe('/preprint/7hcjw/v2')
+  })
+})
+
+describe('not found', () => {
+  const rec = {
+    id: '7hcjw',
+    version: 2,
+    state: 'published',
+    title: 'T',
+    authors: [],
+    versions: [
+      { version: 2, title: 'T', state: 'published' },
+      { version: 1, title: 'T', state: 'published' },
+    ],
+  } as unknown as PreprintRecord
+
+  it('is a 404 for a preprint that does not exist', async () => {
+    getPreprint.mockResolvedValue(null)
+    expect((await get('/preprint/nopes')).status).toBe(404)
+    expect((await get('/preprint/nopes/v1')).status).toBe(404)
+  })
+
+  it('is a 404 for a version that does not exist, or a path that is not a page', async () => {
+    getPreprint.mockResolvedValue(rec)
+    expect((await get('/preprint/7hcjw/v9')).status).toBe(404)
+    expect((await get('/preprint/7hcjw/latest')).status).toBe(404)
+    expect((await get('/preprint/7hcjw/v1/extra')).status).toBe(404)
+    expect((await get('/preprint/7hcjw/v1')).status).toBe(200)
+  })
+
+  it('is not a 404 when the catalog fails', async () => {
+    getPreprint.mockRejectedValue(new Error('D1 is down'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await get('/preprint/7hcjw')).status).toBe(200)
+    expect((await get('/preprint/7hcjw/v1')).status).toBe(200)
   })
 })
