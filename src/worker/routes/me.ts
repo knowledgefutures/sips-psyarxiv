@@ -44,6 +44,8 @@ function profile(u: UserRow) {
     name: u.name,
     role: u.role,
     orcid: u.orcid,
+    orcidVerified: u.orcidVerified,
+    osfGuid: u.osfGuid,
     affiliation: u.affiliation,
     languages: u.languages,
     createdAt: u.createdAt,
@@ -60,7 +62,14 @@ export const meRoutes = new Hono<AppEnv>()
     const user = c.get('user')
     const patch: Partial<typeof schema.users.$inferInsert> = { updatedAt: now() }
 
-    if (body.orcid !== undefined) {
+    // An ORCID from the person's ORCID login is theirs by proof; the form can't replace it.
+    if (body.orcid !== undefined && user.orcidVerified && (body.orcid ?? null) !== user.orcid) {
+      throw new HttpError(
+        400,
+        'Your ORCID iD comes from your ORCID login on Knowledge Futures, so it can’t be changed here.',
+      )
+    }
+    if (body.orcid !== undefined && !user.orcidVerified) {
       if (body.orcid === null || !body.orcid.trim()) {
         patch.orcid = null
       } else {

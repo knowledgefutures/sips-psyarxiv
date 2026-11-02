@@ -24,6 +24,7 @@ import {
 } from '../invitations'
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
+import { claimOsfRecords } from '../osf-claim'
 
 const LabelBody = z.object({
   name: z.string().trim().min(1).max(40),
@@ -311,6 +312,65 @@ export const adminRoutes = new Hono<AppEnv>()
       .bind(status)
       .run()
     return c.json({ requeued: r.meta.changes })
+  })
+
+  // --- OSF claims (osf-claim.ts) ---------------------------------------------
+
+  /**
+   * Sign-in claims that stopped: an OSF person (or GUID) that matched someone but already
+   * belongs to another account. Newest first.
+   */
+  .get('/osf/claims', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT e.id, e.kind, e.created_at AS at, e.entity_id AS userId,
+         u.name AS userName, u.email AS userEmail,
+         json_extract(e.data, '$.personId') AS personId,
+         json_extract(e.data, '$.guid') AS guid,
+         json_extract(e.data, '$.linkedTo') AS linkedTo,
+         o.name AS linkedToName, o.email AS linkedToEmail
+       FROM events e
+       LEFT JOIN users u ON u.id = e.entity_id
+       LEFT JOIN users o ON o.id = json_extract(e.data, '$.linkedTo')
+       WHERE e.entity_type = 'user' AND e.kind IN ('osf.claim_conflict', 'osf.guid_conflict')
+       ORDER BY e.created_at DESC LIMIT 200`,
+    ).all()
+    return c.json({ conflicts: results })
+  })
+
+  /**
+   * Claim by hand: an OSF person, and the preprints they submitted, to an account. For a merged
+   * OSF account (its GUID never signs in again) or someone who lost access to theirs. Refuses a
+   * person who already belongs to another account; that is a conversation, not a click.
+   */
+  .post('/osf/claims', async (c) => {
+    const body = await readBody(
+      c,
+      z.object({
+        personId: z
+          .string()
+          .trim()
+          .regex(/^osf:[a-z0-9]{5,10}$/i, 'An OSF person id, osf:<guid>'),
+        email: z.email().transform((e) => e.trim().toLowerCase()),
+      }),
+    )
+    const target = await c.env.DB.prepare(`SELECT id FROM users WHERE lower(email) = ?`)
+      .bind(body.email)
+      .first<{ id: string }>()
+    if (!target) throw new HttpError(404, 'No account with that email has signed in here.')
+    const person = await c.env.DB.prepare(`SELECT user_id FROM people WHERE id = ?`)
+      .bind(body.personId)
+      .first<{ user_id: string | null }>()
+    if (!person) throw new HttpError(404, 'No OSF person with that id.')
+    if (person.user_id && person.user_id !== target.id) {
+      throw new HttpError(409, 'That OSF person already belongs to another account.')
+    }
+    const result = await claimOsfRecords(
+      c.env.DB,
+      target.id,
+      {},
+      { personIds: [body.personId], actorId: c.get('user').id },
+    )
+    return c.json(result)
   })
 
   // --- Beta testers and their feedback ---------------------------------------

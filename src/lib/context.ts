@@ -10,6 +10,10 @@ export interface AppContext {
     role: Role
     status: string
     orcid: string | null
+    /** The ORCID came from the person's ORCID login on KF; the profile can't change it. */
+    orcidVerified?: boolean
+    /** The OSF account linked on KF, whose OSF-era preprints are this account's. */
+    osfGuid?: string | null
     affiliation: string | null
     languages: string[]
     createdAt: string
@@ -18,6 +22,8 @@ export interface AppContext {
   } | null
   capabilities: { isModerator: boolean; isAdmin: boolean; isBetaTester?: boolean }
   accountUrl?: string
+  /** KF's page for connecting OSF to this account; null once it is connected. */
+  connectOsfUrl?: string | null
   /** True on localhost with DEV_LOGIN=1: the sign-in page offers a no-OIDC sign-in. */
   devLogin: boolean
 }

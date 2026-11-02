@@ -13,8 +13,70 @@ import { atLeast, type Role } from '~/shared/roles'
 
 import { getSessionUser } from './auth'
 import { db } from './db'
-import type { AppEnv } from './env'
+import type { AppContext, AppEnv, SessionUser, UserRow } from './env'
 import { HttpError, now } from './http'
+
+/**
+ * Resolve the cookie to a `users` row, creating it on first sign-in.
+ *
+ * This is where identity becomes authorization. KF Auth says who you are; the row says what
+ * you may do. `BOOTSTRAP_ADMIN_EMAILS` exists only so the very first deploy has someone who
+ * can promote everyone else — it is checked on every sign-in so a locked-out admin can be
+ * recovered by editing a var, but it can only ever *raise* a role, never lower one.
+ */
+function isBootstrapAdmin(c: AppContext, email: string): boolean {
+  return (c.env.BOOTSTRAP_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email)
+}
+
+/**
+ * The `users` row for a signed-in identity, created on first sign-in. Shared by `loadUser` and
+ * the sign-in callback (auth.ts), which claims OSF records for the row before the first page.
+ *
+ * Resolve by KF Auth's `sub` first, then by email.
+ *
+ * The email fallback is not a convenience. `users.email` is unique, so a person whose
+ * row was created under one `sub` and who later arrives under another — a KF account
+ * remade, an ORCID sign-in where there was an emailed code, a row seeded by hand before
+ * they ever signed in — used to hit the unique index, have the insert quietly do
+ * nothing, and end up **signed in with no user row**: authenticated, and treated as
+ * anonymous, with nothing in the logs to say so. Adopting the existing row also keeps
+ * their submissions attached, which re-keying it would not.
+ */
+export async function findOrCreateUser(
+  c: AppContext,
+  session: SessionUser,
+): Promise<{ row: UserRow; created: boolean }> {
+  const d = db(c)
+  const email = session.email.trim().toLowerCase()
+  const [byId] = await d.select().from(schema.users).where(eq(schema.users.id, session.sub))
+  const existing =
+    byId ?? (await d.select().from(schema.users).where(eq(schema.users.email, email)))[0]
+  if (existing) return { row: existing, created: false }
+
+  await d
+    .insert(schema.users)
+    .values({
+      id: session.sub,
+      email: session.email,
+      name: session.name,
+      role: (isBootstrapAdmin(c, email) ? 'admin' : 'author') as Role,
+      lastSeenAt: now(),
+    })
+    .onConflictDoNothing()
+  const [created] = await d.select().from(schema.users).where(eq(schema.users.id, session.sub))
+  if (!created) {
+    // Nothing by id, nothing by email, and the insert still did not land. Something is
+    // wrong with the row rather than with this request; say so instead of serving the
+    // page as though nobody is signed in.
+    console.error('[auth] could not create or find a user row', { sub: session.sub, email })
+    throw new HttpError(500, 'Your account could not be loaded. Try again in a moment.')
+  }
+  return { row: created, created: true }
+}
 
 /**
  * Resolve the cookie to a `users` row, creating it on first sign-in.
@@ -31,49 +93,12 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   const d = db(c)
   const email = session.email.trim().toLowerCase()
-
-  /**
-   * Resolve by KF Auth's `sub` first, then by email.
-   *
-   * The email fallback is not a convenience. `users.email` is unique, so a person whose
-   * row was created under one `sub` and who later arrives under another — a KF account
-   * remade, an ORCID sign-in where there was an emailed code, a row seeded by hand before
-   * they ever signed in — used to hit the unique index, have the insert quietly do
-   * nothing, and end up **signed in with no user row**: authenticated, and treated as
-   * anonymous, with nothing in the logs to say so. Adopting the existing row also keeps
-   * their submissions attached, which re-keying it would not.
-   */
-  const [byId] = await d.select().from(schema.users).where(eq(schema.users.id, session.sub))
-  const existing =
-    byId ?? (await d.select().from(schema.users).where(eq(schema.users.email, email)))[0]
-
-  const bootstrapAdmins = (c.env.BOOTSTRAP_ADMIN_EMAILS ?? '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean)
-  const shouldBeAdmin = bootstrapAdmins.includes(email)
-
-  if (!existing) {
-    const row = {
-      id: session.sub,
-      email: session.email,
-      name: session.name,
-      role: (shouldBeAdmin ? 'admin' : 'author') as Role,
-      lastSeenAt: now(),
-    }
-    await d.insert(schema.users).values(row).onConflictDoNothing()
-    const [created] = await d.select().from(schema.users).where(eq(schema.users.id, session.sub))
-    if (created) {
-      c.set('user', created)
-    } else {
-      // Nothing by id, nothing by email, and the insert still did not land. Something is
-      // wrong with the row rather than with this request; say so instead of serving the
-      // page as though nobody is signed in.
-      console.error('[auth] could not create or find a user row', { sub: session.sub, email })
-      throw new HttpError(500, 'Your account could not be loaded. Try again in a moment.')
-    }
+  const { row: existing, created } = await findOrCreateUser(c, session)
+  if (created) {
+    c.set('user', existing)
     return next()
   }
+  const shouldBeAdmin = isBootstrapAdmin(c, email)
 
   // Keep name/email in step with KF Auth, and honour the bootstrap list upward only.
   // Write only when something changed or an hour has passed: this runs on every signed-in API
