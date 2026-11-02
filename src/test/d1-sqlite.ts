@@ -25,7 +25,8 @@ export function createTestD1(): { d1: D1Database; sqlite: DatabaseSync } {
       p === undefined ? null : typeof p === 'boolean' ? Number(p) : (p as SQLInputValue),
     )
 
-  const returnsRows = (sql: string) => /^\s*(select|with)\b/i.test(sql) || /\breturning\b/i.test(sql)
+  const returnsRows = (sql: string) =>
+    /^\s*(select|with)\b/i.test(sql) || /\breturning\b/i.test(sql)
 
   class Statement {
     constructor(

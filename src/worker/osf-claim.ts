@@ -72,7 +72,8 @@ export async function claimOsfRecords(
   // Who matches, and how.
   const candidates = new Map<string, { userId: string | null; via: ClaimVia }>()
   const consider = (rows: { id: string; user_id: string | null }[], via: ClaimVia) => {
-    for (const r of rows) if (!candidates.has(r.id)) candidates.set(r.id, { userId: r.user_id, via })
+    for (const r of rows)
+      if (!candidates.has(r.id)) candidates.set(r.id, { userId: r.user_id, via })
   }
   if (opts.personIds?.length) {
     const { results } = await db
@@ -105,7 +106,9 @@ export async function claimOsfRecords(
   if (unclaimed.length) {
     const results = await db.batch(
       unclaimed.map((id) =>
-        db.prepare(`UPDATE people SET user_id = ? WHERE id = ? AND user_id IS NULL`).bind(userId, id),
+        db
+          .prepare(`UPDATE people SET user_id = ? WHERE id = ? AND user_id IS NULL`)
+          .bind(userId, id),
       ),
     )
     results.forEach((r, i) => {

@@ -162,7 +162,11 @@ export async function completeLogin(c: AppContext): Promise<Response> {
 
   const code = c.req.query('code')
   // A silent sign-in KF couldn't complete (signed out there): ask with a screen instead.
-  if (!code && silent && /^(login|consent|interaction)_required$/.test(c.req.query('error') ?? '')) {
+  if (
+    !code &&
+    silent &&
+    /^(login|consent|interaction)_required$/.test(c.req.query('error') ?? '')
+  ) {
     return c.redirect(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`, 302)
   }
   if (!code) return failLogin(c, 'oauth_no_code', c.req.query('error') ?? undefined)

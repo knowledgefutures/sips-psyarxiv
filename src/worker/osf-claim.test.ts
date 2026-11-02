@@ -30,9 +30,11 @@ function user(id: string) {
 }
 
 const submitterOf = (id: string) =>
-  (sqlite.prepare('SELECT submitter_id FROM preprints WHERE id = ?').get(id) as {
-    submitter_id: string | null
-  }).submitter_id
+  (
+    sqlite.prepare('SELECT submitter_id FROM preprints WHERE id = ?').get(id) as {
+      submitter_id: string | null
+    }
+  ).submitter_id
 const personUser = (id: string) =>
   (sqlite.prepare('SELECT user_id FROM people WHERE id = ?').get(id) as { user_id: string | null })
     .user_id
@@ -145,7 +147,12 @@ describe('claimOsfRecords', () => {
   it('lets an admin claim a person by hand, logged as the admin', async () => {
     person('osf:merged')
     preprint('p1', 'osf:merged')
-    const r = await claimOsfRecords(db, 'u-ada', {}, { personIds: ['osf:merged'], actorId: 'admin' })
+    const r = await claimOsfRecords(
+      db,
+      'u-ada',
+      {},
+      { personIds: ['osf:merged'], actorId: 'admin' },
+    )
     expect(r.people).toEqual(['osf:merged'])
     expect(submitterOf('p1')).toBe('u-ada')
     const row = sqlite
@@ -180,7 +187,11 @@ describe('recordIdentities', () => {
       { osf: 'abc12', orcid: '0000-0002-1825-0097' },
     )
     expect(usable).toEqual({ osf: 'abc12', orcid: '0000-0002-1825-0097' })
-    expect(row('u-ada')).toEqual({ osf_guid: 'abc12', orcid: '0000-0002-1825-0097', orcid_verified: 1 })
+    expect(row('u-ada')).toEqual({
+      osf_guid: 'abc12',
+      orcid: '0000-0002-1825-0097',
+      orcid_verified: 1,
+    })
   })
 
   it('refuses a GUID another account holds, and flags it', async () => {

@@ -39,6 +39,7 @@ import {
   type OsfImport,
   type OsfMonth,
 } from '~/components/admin/osf'
+import { OsfClaims } from '~/components/admin/OsfClaims'
 import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiPost } from '~/lib/api-client'
@@ -189,6 +190,9 @@ export default function OsfImportPage() {
       ) : (
         <OsfBody data={data} />
       )}
+      <div className="mt-8">
+        <OsfClaims />
+      </div>
     </AdminFrame>
   )
 }

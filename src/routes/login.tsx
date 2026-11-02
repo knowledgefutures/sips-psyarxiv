@@ -22,6 +22,10 @@ export default function Login() {
       <a href={loginUrl(returnTo)} className="btn btn-primary">
         Continue with Knowledge Futures
       </a>
+      <p className="text-ink-soft mt-4 max-w-md text-sm">
+        Posted preprints on OSF? Choose <strong>Continue with OSF</strong> on the next screen and
+        the preprints you submitted there come with you.
+      </p>
       {data?.devLogin ? (
         <form
           className="card mt-8 max-w-md space-y-3 p-5"
