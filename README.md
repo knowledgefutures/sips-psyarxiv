@@ -66,7 +66,7 @@ wrangler secret put SESSION_SECRET
 wrangler secret put OIDC_CLIENT_SECRET
 ```
 
-Then `pnpm deploy`. New migrations: `pnpm db:migrate:remote` before deploying code that needs
+Then `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own workspace command). New migrations: `pnpm db:migrate:remote` before deploying code that needs
 them. After an import, rebuild the bulk files from Admin → Data.
 
 The custom domain `next.psyarxiv.org` is declared in `wrangler.jsonc` (`routes`); the
