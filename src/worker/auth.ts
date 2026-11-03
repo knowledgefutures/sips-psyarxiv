@@ -18,6 +18,8 @@
 import { getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
 
 import type { AppContext, SessionUser } from './env'
+import { findOrCreateUser } from './middleware'
+import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
 
 const SESSION_COOKIE = 'px_session'
 const OAUTH_COOKIE = 'px_oauth'
@@ -114,11 +116,14 @@ export async function startLogin(c: AppContext): Promise<Response> {
   // KF Auth reads `login_hint` as "this person has given us an email and not a password",
   // and opens on the emailed-code form with it filled in.
   const loginHint = c.req.query('login_hint')?.trim().toLowerCase()
+  // `prompt=none`: sign in again without a screen, as the return from connecting OSF on KF
+  // does (planning: osf-login-plan.md §Connect OSF), so the callback reads the new identity.
+  const silent = c.req.query('prompt') === 'none'
 
   await setSignedCookie(
     c,
     OAUTH_COOKIE,
-    JSON.stringify({ verifier, state, returnTo }),
+    JSON.stringify({ verifier, state, returnTo, silent }),
     sessionSecret(c),
     { httpOnly: true, secure: isSecure(c), sameSite: 'Lax', path: '/', maxAge: 600 },
   )
@@ -132,6 +137,7 @@ export async function startLogin(c: AppContext): Promise<Response> {
   url.searchParams.set('code_challenge', await pkceChallenge(verifier))
   url.searchParams.set('code_challenge_method', 'S256')
   if (loginHint && loginHint.includes('@')) url.searchParams.set('login_hint', loginHint)
+  if (silent) url.searchParams.set('prompt', 'none')
 
   return c.redirect(url.toString(), 302)
 }
@@ -146,14 +152,23 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   const raw = await getSignedCookie(c, sessionSecret(c), OAUTH_COOKIE)
   if (!raw) return failLogin(c, 'oauth_state_missing')
 
-  const { verifier, state, returnTo } = JSON.parse(raw) as {
+  const { verifier, state, returnTo, silent } = JSON.parse(raw) as {
     verifier: string
     state: string
     returnTo: string
+    silent?: boolean
   }
   if (c.req.query('state') !== state) return failLogin(c, 'oauth_state_mismatch')
 
   const code = c.req.query('code')
+  // A silent sign-in KF couldn't complete (signed out there): ask with a screen instead.
+  if (
+    !code &&
+    silent &&
+    /^(login|consent|interaction)_required$/.test(c.req.query('error') ?? '')
+  ) {
+    return c.redirect(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`, 302)
+  }
   if (!code) return failLogin(c, 'oauth_no_code', c.req.query('error') ?? undefined)
 
   const cfg = await discover(c.env.OIDC_ISSUER_URL)
@@ -207,6 +222,8 @@ export async function completeLogin(c: AppContext): Promise<Response> {
     console.warn(`[auth] session cookie is ${encodeURIComponent(payload).length} bytes encoded`)
   }
 
+  await claimAtSignIn(c, user, info)
+
   // Access token is used once for userinfo, then discarded — never stored.
   await setSignedCookie(c, SESSION_COOKIE, payload, sessionSecret(c), {
     httpOnly: true,
@@ -217,6 +234,31 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   })
 
   return c.redirect(safeReturnTo(returnTo), 302)
+}
+
+/**
+ * OSF-era records come with the person (osf-claim.ts): the identities claim names the OSF
+ * account and verified ORCID linked on KF, which are stored on the account and claim the
+ * imported people and preprints that match. A failure here never stops the sign-in; the next
+ * one tries again, and the claim is safe to repeat.
+ */
+async function claimAtSignIn(
+  c: AppContext,
+  session: SessionUser,
+  info: Record<string, unknown>,
+): Promise<void> {
+  const identities = readIdentities(info)
+  if (!identities.osf && !identities.orcid) return
+  try {
+    const { row } = await findOrCreateUser(c, session)
+    const usable = await recordIdentities(c.env.DB, row, identities)
+    const result = await claimOsfRecords(c.env.DB, row.id, usable)
+    if (result.people.length || result.preprints || result.conflicts.length) {
+      console.log('[auth] OSF claim', { user: row.id, ...result })
+    }
+  } catch (e) {
+    console.error('[auth] OSF claim failed', e)
+  }
 }
 
 /**

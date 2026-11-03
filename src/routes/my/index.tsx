@@ -3,7 +3,7 @@
  * their author actions (new version, request withdrawal).
  */
 import { FilePlus2, GitBranchPlus, Undo2 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { SignInRequired } from '~/components/public/states'
@@ -18,7 +18,7 @@ import {
   StateBadge,
 } from '~/components/ui'
 import { useAppContext } from '~/lib/context'
-import type { MyPreprintRow, MySubmissionRow } from '~/shared/submission'
+import type { MyPreprintRow, MySubmissionRow, OsfClaimNotice } from '~/shared/submission'
 
 const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] }[] = [
   {
@@ -35,7 +35,25 @@ const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] 
   { title: 'Decided', hint: '', states: ['accepted', 'rejected', 'declined', 'canceled'] },
 ]
 
+/** A submission from OSF's history: shown for the record, with nothing to open or edit. */
+function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
+  return (
+    <li className="py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-ink font-serif text-lg">{s.title || 'Untitled submission'}</span>
+        <StateBadge state={s.state} />
+        <span className="badge border-line text-muted">On OSF</span>
+      </div>
+      <div className="text-muted mt-1 text-xs">
+        {s.submittedAt ? `Submitted ${formatDate(s.submittedAt)}` : ''}
+        {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
+      </div>
+    </li>
+  )
+}
+
 function SubmissionItem({ s }: { s: MySubmissionRow }) {
+  if (s.source === 'osf') return <OsfSubmissionItem s={s} />
   const editable = s.state === 'draft' || s.state === 'revisions_requested'
   return (
     <li className="py-4">
@@ -136,6 +154,45 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
   )
 }
 
+/**
+ * "We found N preprints from your OSF account": the last claim that found any, until this
+ * browser dismisses it.
+ */
+function OsfClaimBanner({ claim }: { claim: OsfClaimNotice }) {
+  const key = `psyarxiv:osf-claim-seen:${claim.id}`
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(key) === '1'
+    } catch {
+      return false
+    }
+  })
+  if (hidden) return null
+  return (
+    <div className="card mb-6 flex items-start gap-3 p-4" role="status">
+      <p className="text-ink m-0 flex-1 text-sm">
+        We found {claim.preprints} {claim.preprints === 1 ? 'preprint' : 'preprints'} from your OSF
+        account. {claim.preprints === 1 ? 'It is' : 'They are'} listed under Posted preprints, where
+        you can add new versions or request a withdrawal.
+      </p>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={() => {
+          try {
+            localStorage.setItem(key, '1')
+          } catch {
+            // Private mode: it shows again next time, which is harmless.
+          }
+          setHidden(true)
+        }}
+      >
+        Dismiss
+      </button>
+    </div>
+  )
+}
+
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="card p-5">
@@ -162,6 +219,7 @@ export default function MyPreprints() {
 
   const subs = mine.data?.submissions ?? []
   const preprints = mine.data?.preprints ?? []
+  const claim = mine.data?.osfClaim
 
   return (
     <Page>
@@ -174,6 +232,7 @@ export default function MyPreprints() {
           </Link>
         }
       />
+      {claim ? <OsfClaimBanner claim={claim} /> : null}
       {mine.isLoading ? (
         <Loading label="Loading your preprints" rows={3} />
       ) : mine.error ? (
@@ -207,10 +266,15 @@ export default function MyPreprints() {
               ))}
             </Section>
           ) : null}
-          <p className="text-muted text-xs">
-            Preprints you posted on OSF will appear here once they are claimed after the move to the
-            new platform.
-          </p>
+          {ctx?.connectOsfUrl ? (
+            <p className="text-muted text-xs">
+              Posted preprints on OSF?{' '}
+              <a href={ctx.connectOsfUrl} className="link">
+                Connect your OSF account
+              </a>{' '}
+              and the ones you submitted there are listed here.
+            </p>
+          ) : null}
         </div>
       )}
     </Page>

@@ -81,6 +81,42 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         ) : null}
       </section>
 
+      <section className="card mb-6 p-5" aria-labelledby="osf-heading">
+        <h2 id="osf-heading" className="text-lg">
+          OSF account
+        </h2>
+        {user.osfGuid ? (
+          <p className="text-ink-soft mt-1 text-sm">
+            Connected:{' '}
+            <a
+              href={`https://osf.io/${user.osfGuid}/`}
+              target="_blank"
+              rel="noreferrer"
+              className="link font-mono"
+            >
+              osf.io/{user.osfGuid}
+            </a>
+            . The preprints you submitted on OSF are listed under{' '}
+            <Link to="/my" className="link">
+              My preprints
+            </Link>
+            .
+          </p>
+        ) : (
+          <>
+            <p className="text-ink-soft mt-1 text-sm">
+              Connect the OSF account you used before the move, and the preprints you submitted
+              there come to this account.
+            </p>
+            {ctx.connectOsfUrl ? (
+              <a href={ctx.connectOsfUrl} className="btn btn-secondary btn-sm mt-3">
+                Connect OSF account
+              </a>
+            ) : null}
+          </>
+        )}
+      </section>
+
       <form
         className="card space-y-6 p-5"
         onSubmit={(e) => {
@@ -97,6 +133,7 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
             className="input max-w-sm font-mono"
             value={orcid}
             placeholder="0000-0002-1825-0097"
+            readOnly={user.orcidVerified}
             onChange={(e) => setOrcid(e.target.value)}
             aria-invalid={orcidState === 'invalid'}
             aria-describedby="orcid-hint"
@@ -119,6 +156,9 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
                 This is not a valid ORCID iD. An ORCID iD has 16 digits (the last may be X), for
                 example 0000-0002-1825-0097.
               </p>
+            ) : null}
+            {user.orcidVerified ? (
+              <p>From your ORCID login on Knowledge Futures, so it can’t be edited here.</p>
             ) : null}
             <p>
               Required to submit. Moderators consult your ORCID record to confirm authorship, so

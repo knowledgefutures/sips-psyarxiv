@@ -6,7 +6,7 @@
  * `events` row. What the author sees of that log is `timeline()`: their own actions and the
  * moderators' public messages, never private notes or who the moderator was.
  */
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 
@@ -17,6 +17,7 @@ import {
   MAX_SUBJECTS,
   type MyPreprintRow,
   type MySubmissionRow,
+  type OsfClaimNotice,
   type WithdrawalThread,
 } from '~/shared/submission'
 import { canTake, type SubmissionAction } from '~/shared/workflow'
@@ -101,6 +102,20 @@ function normalizeDoi(raw: string | null | undefined): string | null {
   if (!/^10\.\d{4,9}\/\S+$/.test(v))
     throw new HttpError(422, 'The publication DOI is not valid. Use the form 10.1037/abc0000123.')
   return v
+}
+
+/** The newest OSF claim on this account that found preprints, for My preprints' notice. */
+async function lastOsfClaim(db: D1Database, userId: string): Promise<OsfClaimNotice | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, created_at AS at, json_extract(data, '$.preprints') AS preprints FROM events
+       WHERE entity_type = 'user' AND entity_id = ? AND kind = 'osf.claimed'
+         AND json_extract(data, '$.preprints') > 0
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(userId)
+    .first<OsfClaimNotice>()
+  return row ?? null
 }
 
 function requireEditable(row: SubmissionRow) {
@@ -230,10 +245,23 @@ export const submissionRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const d = db(c)
     const user = c.get('user')
+    // Theirs, and the OSF-era ones (`osf:<guid>` submitters) of the OSF people claimed by
+    // this account (src/worker/osf-claim.ts).
     const subs = await d
       .select()
       .from(schema.submissions)
-      .where(eq(schema.submissions.submitterId, user.id))
+      .where(
+        or(
+          eq(schema.submissions.submitterId, user.id),
+          inArray(
+            schema.submissions.submitterId,
+            d
+              .select({ id: schema.people.id })
+              .from(schema.people)
+              .where(and(eq(schema.people.userId, user.id), like(schema.people.id, 'osf:%'))),
+          ),
+        ),
+      )
       .orderBy(desc(schema.submissions.updatedAt))
     const submissions: MySubmissionRow[] = []
     for (const s of subs) {
@@ -248,6 +276,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         submittedAt: s.submittedAt,
         decidedAt: s.decidedAt,
         lastMessage: s.state === 'draft' ? null : await lastDecision(d, s.id),
+        source: s.source,
       })
     }
 
@@ -268,7 +297,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       ...r,
       withdrawal: r.withdrawal ? JSON.parse(r.withdrawal) : null,
     }))
-    return c.json({ submissions, preprints })
+    return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
   })
 
   // --- Withdrawal requests (before /:id so the paths don't collide) -------------

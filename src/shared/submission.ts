@@ -185,6 +185,15 @@ export interface MySubmissionRow {
   submittedAt: string | null
   decidedAt: string | null
   lastMessage: PublicDecision | null
+  /** `osf`: from OSF's history, through the OSF account linked here. Read-only. */
+  source?: 'native' | 'osf'
+}
+
+/** The last OSF claim on this account (src/worker/osf-claim.ts), for My preprints' notice. */
+export interface OsfClaimNotice {
+  id: string
+  preprints: number
+  at: string
 }
 
 export interface MyPreprintRow {

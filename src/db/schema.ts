@@ -65,6 +65,17 @@ export const users = sqliteTable('users', {
   status: text('status').notNull().$type<UserStatus>().default('active'),
   /** ORCID iD, `0000-0000-0000-000X`. Required before submitting (crum S16). */
   orcid: text('orcid'),
+  /**
+   * The ORCID came from the person's ORCID login on KF (the identities claim), not from the
+   * profile form. Only a verified one claims OSF records (src/worker/osf-claim.ts), and the
+   * profile can't change it.
+   */
+  orcidVerified: integer('orcid_verified', { mode: 'boolean' }).notNull().default(false),
+  /**
+   * The OSF GUID of the OSF account linked on KF (the identities claim): imported records
+   * by `osf:<guid>` belong to this account. One account per GUID.
+   */
+  osfGuid: text('osf_guid').unique(),
   affiliation: text('affiliation'),
   /** Languages this moderator reads, ISO 639-1, for routing non-English submissions (M7). */
   languages: text('languages', { mode: 'json' }).$type<string[]>().notNull().default([]),

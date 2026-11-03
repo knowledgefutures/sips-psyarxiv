@@ -3,7 +3,22 @@ import { Hono } from 'hono'
 
 import { isAdmin, isModerator } from '~/shared/roles'
 
-import type { AppEnv } from '../env'
+import type { AppEnv, WorkerEnv } from '../env'
+
+/**
+ * KF's Logins page, asked to connect OSF for this app and come back through a silent sign-in
+ * that reads the new identity and claims (planning: osf-login-plan.md §Connect OSF).
+ */
+export function connectOsfUrl(
+  env: Pick<WorkerEnv, 'OIDC_ISSUER_URL' | 'OIDC_CLIENT_ID' | 'APP_URL'>,
+): string {
+  const back = `${env.APP_URL}/auth/login?prompt=none&returnTo=${encodeURIComponent('/my')}`
+  const url = new URL('/logins', new URL(env.OIDC_ISSUER_URL).origin)
+  url.searchParams.set('link', 'osf')
+  url.searchParams.set('app', env.OIDC_CLIENT_ID)
+  url.searchParams.set('return_to', back)
+  return url.toString()
+}
 
 export const context = new Hono<AppEnv>().get('/', (c) => {
   const user = c.get('user')
@@ -21,6 +36,8 @@ export const context = new Hono<AppEnv>().get('/', (c) => {
           role: user.role,
           status: user.status,
           orcid: user.orcid,
+          orcidVerified: user.orcidVerified,
+          osfGuid: user.osfGuid,
           affiliation: user.affiliation,
           languages: user.languages,
           createdAt: user.createdAt,
@@ -33,6 +50,7 @@ export const context = new Hono<AppEnv>().get('/', (c) => {
       isBetaTester: !!user?.betaTester,
     },
     accountUrl: c.env.OIDC_ACCOUNT_URL,
+    connectOsfUrl: user && !user.osfGuid ? connectOsfUrl(c.env) : null,
     devLogin,
   })
 })

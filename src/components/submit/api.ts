@@ -6,6 +6,7 @@ import { api, ApiError, apiGet } from '~/lib/api-client'
 import type {
   MyPreprintRow,
   MySubmissionRow,
+  OsfClaimNotice,
   SubmissionAuthor,
   SubmissionDetail,
   TimelineEntry,
@@ -23,7 +24,11 @@ export function useSubmission(id: string) {
 }
 
 export function useMine() {
-  return useQuery<{ submissions: MySubmissionRow[]; preprints: MyPreprintRow[] }>({
+  return useQuery<{
+    submissions: MySubmissionRow[]
+    preprints: MyPreprintRow[]
+    osfClaim?: OsfClaimNotice | null
+  }>({
     queryKey: ['my-submissions'],
     queryFn: () => apiGet('/api/submissions'),
   })
