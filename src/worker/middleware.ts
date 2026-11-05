@@ -100,6 +100,17 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   const shouldBeAdmin = isBootstrapAdmin(c, email)
 
+  // A new email from KF Auth may already sit on another row (an admin added the new address,
+  // as a moderator or beta tester, before the person changed their KF email). Make room first:
+  // copying the email over would hit the unique index and fail every request this person makes.
+  let syncEmail = session.email
+  if (existing.email.toLowerCase() !== email) {
+    const claim = await claimEmail(c.env.DB, existing, session.email)
+    syncEmail = claim.email
+    existing.role = claim.role
+    existing.betaTester = claim.betaTester
+  }
+
   // Keep name/email in step with KF Auth, and honour the bootstrap list upward only.
   // Write only when something changed or an hour has passed: this runs on every signed-in API
   // call, and a D1 write per page view is the most expensive thing a request can do.
@@ -107,24 +118,21 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const seenRecently =
     existing.lastSeenAt != null &&
     Date.now() - new Date(existing.lastSeenAt.replace(' ', 'T') + 'Z').getTime() < 3_600_000
-  if (
-    promote ||
-    !seenRecently ||
-    existing.email !== session.email ||
-    existing.name !== session.name
-  ) {
+  if (promote || !seenRecently || existing.email !== syncEmail || existing.name !== session.name) {
     await d
       .update(schema.users)
       .set({
-        email: session.email,
+        email: syncEmail,
         name: session.name,
         lastSeenAt: now(),
-        ...(promote ? { role: 'admin' as Role } : {}),
+        role: promote ? 'admin' : existing.role,
+        betaTester: existing.betaTester,
       })
       .where(eq(schema.users.id, existing.id))
   }
 
-  c.set('user', promote ? { ...existing, role: 'admin' as Role } : existing)
+  const user = { ...existing, email: syncEmail, name: session.name }
+  c.set('user', promote ? { ...user, role: 'admin' as Role } : user)
   return next()
 }
 
@@ -150,5 +158,67 @@ export function requireRole(min: Role): MiddlewareHandler<AppEnv> {
     if (!atLeast(user.role, min))
       throw new HttpError(403, 'You do not have permission to access this')
     return next()
+  }
+}
+
+/** Every column that holds a `users.id`, for moving a placeholder's links to the real row. */
+const USER_REFERENCES: [table: string, column: string][] = [
+  ['people', 'user_id'],
+  ['preprints', 'submitter_id'],
+  ['submissions', 'submitter_id'],
+  ['submission_authors', 'user_id'],
+  ['submission_flags', 'created_by'],
+  ['events', 'actor_id'],
+  ['feedback', 'user_id'],
+  ['feedback_comments', 'user_id'],
+  ['beta_updates', 'created_by'],
+]
+
+/**
+ * Make room for an email a user's row is about to take from KF Auth.
+ *
+ * Another row may already hold it. One that has never signed in is an admin's placeholder for
+ * the same person (added as a moderator or beta tester by the new address): it is folded in,
+ * with the higher of the two roles, beta access if either had it, and anything already linked
+ * to it moved across, then removed. One that has signed in belongs to a different KF account:
+ * the row keeps its old email and the clash is logged for an admin, rather than the unique
+ * index failing every request this person makes.
+ *
+ * Returns the email, role and beta access the row should have.
+ */
+export async function claimEmail(
+  DB: D1Database,
+  user: { id: string; email: string; role: Role; betaTester: boolean },
+  email: string,
+): Promise<{ email: string; role: Role; betaTester: boolean }> {
+  const other = await DB.prepare(
+    `SELECT id, role, beta_tester AS betaTester, last_seen_at AS lastSeenAt FROM users
+     WHERE lower(email) = lower(?) AND id != ?`,
+  )
+    .bind(email, user.id)
+    .first<{ id: string; role: Role; betaTester: number; lastSeenAt: string | null }>()
+  if (!other) return { email, role: user.role, betaTester: user.betaTester }
+  if (other.lastSeenAt != null) {
+    console.warn('[auth] email already belongs to another account; keeping the old one', {
+      user: user.id,
+      other: other.id,
+      email,
+    })
+    return { email: user.email, role: user.role, betaTester: user.betaTester }
+  }
+  await DB.batch([
+    ...USER_REFERENCES.map(([table, column]) =>
+      DB.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).bind(user.id, other.id),
+    ),
+    DB.prepare(`UPDATE events SET entity_id = ? WHERE entity_type = 'user' AND entity_id = ?`).bind(
+      user.id,
+      other.id,
+    ),
+    DB.prepare('DELETE FROM users WHERE id = ?').bind(other.id),
+  ])
+  return {
+    email,
+    role: atLeast(other.role, user.role) ? other.role : user.role,
+    betaTester: user.betaTester || !!other.betaTester,
   }
 }
