@@ -171,19 +171,11 @@ export function authorActions(state: SubmissionState): SubmissionAction[] {
 }
 
 /**
- * What a moderator verified, recorded with each decision (M5). `fail` items are what the next
- * moderator checks first on resubmission.
+ * What a moderator verified is recorded with each decision (M5), by check key; `fail` items
+ * are what the next moderator checks first on resubmission. The checks themselves are rows of
+ * `moderation_checks`, kept by admins (src/shared/checks.ts).
  */
-export const CHECKLIST = [
-  { key: 'title', label: 'Title matches the manuscript' },
-  { key: 'authors', label: 'Author list and order match the manuscript' },
-  { key: 'contact', label: 'Manuscript has a contact email' },
-  { key: 'scope', label: 'In scope for psychological science' },
-  { key: 'file', label: 'File is the complete manuscript' },
-  { key: 'language', label: 'The stated language matches the manuscript' },
-] as const
-export type ChecklistKey = (typeof CHECKLIST)[number]['key']
-export type ChecklistValue = 'pass' | 'fail' | 'na'
+export type { ChecklistValue } from './checks'
 
 /** Preprint-level (post-publication) actions. */
 export const PREPRINT_ACTIONS = {

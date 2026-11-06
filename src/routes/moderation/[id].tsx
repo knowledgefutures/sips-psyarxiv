@@ -21,7 +21,12 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
-import { DecisionPanel, type DecisionDraft } from '~/components/moderation/DecisionPanel'
+import { useActiveChecks } from '~/components/moderation/checks'
+import {
+  DecisionPanel,
+  startDraft,
+  type DecisionDraft,
+} from '~/components/moderation/DecisionPanel'
 import { FlagsBar } from '~/components/moderation/FlagsBar'
 import {
   Badge,
@@ -38,15 +43,8 @@ import { TrustPanel } from '~/components/moderation/TrustPanel'
 import type { Review } from '~/components/moderation/types'
 import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
-import {
-  CHECKLIST,
-  MODERATOR_DECISIONS,
-  STATES,
-  type ChecklistValue,
-  type SubmissionState,
-} from '~/shared/workflow'
-
-const EMPTY: DecisionDraft = { action: null, templateId: null, message: '', privateNote: '' }
+import { checkNotes, type ChecklistValue, type ModerationCheck } from '~/shared/checks'
+import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
 
 const ASSERTION: Record<string, string> = {
   available: 'Available',
@@ -122,137 +120,200 @@ function Changed({ on }: { on: boolean | undefined }) {
   )
 }
 
-function Metadata({ r }: { r: Review }) {
+/**
+ * The author list as names, in order, with emails and affiliations behind a toggle: a long
+ * list stays short, and the checks below it stay put (beta feedback #84). The submitter's own
+ * details are under About the submitter.
+ */
+function Authors({ authors }: { authors: Review['authors'] }) {
+  const [details, setDetails] = useState(false)
+  const any = authors.some((a) => a.email || a.affiliation)
+  return (
+    <>
+      {details ? (
+        <ol className="mt-1 space-y-1 text-sm">
+          {authors.map((a, i) => (
+            <li key={a.id} className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-muted w-5 text-right text-xs tabular-nums">{i + 1}.</span>
+              <span className="text-ink font-medium">{a.name}</span>
+              <Orcid orcid={a.orcid} />
+              {a.email ? <span className="text-ink-soft text-xs">{a.email}</span> : null}
+              {a.affiliation ? <span className="text-muted text-xs">{a.affiliation}</span> : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <ol className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
+          {authors.map((a, i) => (
+            <li key={a.id} className="inline-flex items-baseline gap-1">
+              <span className="text-muted text-xs tabular-nums">{i + 1}.</span>
+              <span className="text-ink font-medium">{a.name}</span>
+              <Orcid orcid={a.orcid} short />
+            </li>
+          ))}
+        </ol>
+      )}
+      {any ? (
+        <button
+          type="button"
+          className="btn-link mt-1 text-xs"
+          aria-expanded={details}
+          onClick={() => setDetails((d) => !d)}
+        >
+          {details ? 'Show names only' : 'Show emails and affiliations'}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
+function Orcid({ orcid, short = false }: { orcid: string | null; short?: boolean }) {
+  if (!orcid)
+    return short ? (
+      <span className="text-muted text-xs" title="No ORCID">
+        <span aria-hidden="true">·</span>
+        <span className="sr-only">no ORCID</span>
+      </span>
+    ) : (
+      <span className="text-muted text-xs">no ORCID</span>
+    )
+  return (
+    <a
+      href={`https://orcid.org/${orcid}`}
+      target="_blank"
+      rel="noreferrer"
+      className="text-xs text-emerald-800 hover:underline"
+      title={`ORCID ${orcid}`}
+    >
+      {short ? (
+        <>
+          <span aria-hidden="true">✓</span>
+          <span className="sr-only">ORCID</span>
+        </>
+      ) : (
+        '✓ ORCID'
+      )}
+    </a>
+  )
+}
+
+function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
   const s = r.submission
   const v = r.version
   return (
     <Panel id="meta-h" title="Submission">
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <StateBadge state={s.state as SubmissionState} />
-        {v ? (
-          <Link
-            to={`/preprint/${v.preprintId}`}
-            className="badge border-brand-200 bg-brand-50 text-brand-700 hover:underline"
-          >
-            <Layers className="h-3 w-3" aria-hidden="true" /> Version{' '}
-            {s.version ?? v.currentVersion + 1} of a published preprint
-          </Link>
-        ) : (
-          <Badge>New preprint</Badge>
-        )}
-        {s.language !== 'en' ? <Badge tone="info">{languageName(s.language)}</Badge> : null}
-        <span className="text-muted">Submitted {timeAgo(s.submittedAt)}</span>
+      {/* While deciding, the panel keeps one height and scrolls inside, so the checks and the
+          decision below it don't move with the length of the abstract (beta feedback #83). */}
+      <div
+        className={fixed ? 'lg:-mr-2 lg:h-[38vh] lg:overflow-y-auto lg:pr-2' : ''}
+        {...(fixed ? { tabIndex: 0, role: 'region', 'aria-label': 'Submission details' } : {})}
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <StateBadge state={s.state as SubmissionState} />
+          {v ? (
+            <Link
+              to={`/preprint/${v.preprintId}`}
+              className="badge border-brand-200 bg-brand-50 text-brand-700 hover:underline"
+            >
+              <Layers className="h-3 w-3" aria-hidden="true" /> Version{' '}
+              {s.version ?? v.currentVersion + 1} of a published preprint
+            </Link>
+          ) : (
+            <Badge>New preprint</Badge>
+          )}
+          {s.language !== 'en' ? <Badge tone="info">{languageName(s.language)}</Badge> : null}
+          <span className="text-muted">Submitted {timeAgo(s.submittedAt)}</span>
+        </div>
+
+        <FieldLabel className="mt-3">Title</FieldLabel>
+        <p className="text-ink font-serif text-xl leading-snug">
+          {s.title}
+          <Changed on={v?.changes.title} />
+        </p>
+        {v?.changes.title ? <p className="text-muted mt-1 text-xs">Was: {v.title}</p> : null}
+
+        <FieldLabel className="mt-3">
+          Authors ({r.authors.length}) <Changed on={v?.changes.authors} />
+        </FieldLabel>
+        <Authors authors={r.authors} />
+        {v?.changes.authors ? (
+          <p className="text-muted mt-1 text-xs">Was: {v.authors.join(', ')}</p>
+        ) : null}
+
+        <FieldLabel className="mt-3">
+          Abstract <Changed on={v?.changes.abstract} />
+        </FieldLabel>
+        <p className="text-ink-soft mt-1 text-sm leading-relaxed whitespace-pre-line">
+          {s.abstract || <em>No abstract.</em>}
+        </p>
+
+        {s.changeNote ? (
+          <>
+            <FieldLabel className="mt-3">What changed (from the author)</FieldLabel>
+            <p className="text-ink-soft mt-1 text-sm whitespace-pre-line">{s.changeNote}</p>
+          </>
+        ) : null}
+
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted">Subjects</dt>
+          <dd className="text-ink">
+            {r.subjects.length
+              ? r.subjects
+                  .map((x) => (x.parentName ? `${x.parentName} › ${x.name}` : x.name))
+                  .join('; ')
+              : '–'}
+          </dd>
+          <dt className="text-muted">Keywords</dt>
+          <dd className="text-ink">{s.tags.length ? s.tags.join(', ') : '–'}</dd>
+          <dt className="text-muted">License</dt>
+          <dd className="text-ink">{r.license?.shortName ?? r.license?.name ?? '–'}</dd>
+          <dt className="text-muted">Conflict of interest</dt>
+          <dd className="text-ink">
+            {s.hasCoi == null
+              ? 'Not answered'
+              : s.hasCoi
+                ? `Declared: ${s.coiStatement ?? ''}`
+                : 'None declared'}
+          </dd>
+          {(
+            [
+              ['Data', s.dataStatus, s.dataLinks],
+              ['Preregistration', s.preregStatus, s.preregLinks],
+              ['Materials', s.materialsStatus, s.materialsLinks],
+            ] as const
+          ).map(([label, status, links]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted">{label}</dt>
+              <dd className="text-ink">
+                {status ? (ASSERTION[status] ?? status) : '–'}
+                {links.map((l) => (
+                  <a
+                    key={l}
+                    className="link ml-2 text-xs break-all"
+                    href={l}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {l}
+                  </a>
+                ))}
+              </dd>
+            </div>
+          ))}
+          {s.publicationDoi ? (
+            <>
+              <dt className="text-muted">Published as</dt>
+              <dd className="text-ink">{s.publicationDoi}</dd>
+            </>
+          ) : null}
+          {r.plannedDoi ? (
+            <>
+              <dt className="text-muted">Version DOI</dt>
+              <dd className="text-ink font-mono text-xs">{r.plannedDoi}</dd>
+            </>
+          ) : null}
+        </dl>
       </div>
-
-      <FieldLabel className="mt-3">Title</FieldLabel>
-      <p className="text-ink font-serif text-xl leading-snug">
-        {s.title}
-        <Changed on={v?.changes.title} />
-      </p>
-      {v?.changes.title ? <p className="text-muted mt-1 text-xs">Was: {v.title}</p> : null}
-
-      <FieldLabel className="mt-3">
-        Authors ({r.authors.length}) <Changed on={v?.changes.authors} />
-      </FieldLabel>
-      <ol className="mt-1 space-y-1 text-sm">
-        {r.authors.map((a, i) => (
-          <li key={a.id} className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-muted w-4 text-right text-xs tabular-nums">{i + 1}.</span>
-            <span className="text-ink font-medium">{a.name}</span>
-            {a.orcid ? (
-              <a
-                href={`https://orcid.org/${a.orcid}`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-emerald-800 hover:underline"
-              >
-                ✓ ORCID
-              </a>
-            ) : (
-              <span className="text-muted text-xs">no ORCID</span>
-            )}
-            {a.email ? <span className="text-ink-soft text-xs">{a.email}</span> : null}
-            {a.affiliation ? <span className="text-muted text-xs">{a.affiliation}</span> : null}
-          </li>
-        ))}
-      </ol>
-      {v?.changes.authors ? (
-        <p className="text-muted mt-1 text-xs">Was: {v.authors.join(', ')}</p>
-      ) : null}
-
-      <FieldLabel className="mt-3">
-        Abstract <Changed on={v?.changes.abstract} />
-      </FieldLabel>
-      <p className="text-ink-soft mt-1 text-sm leading-relaxed whitespace-pre-line">
-        {s.abstract || <em>No abstract.</em>}
-      </p>
-
-      {s.changeNote ? (
-        <>
-          <FieldLabel className="mt-3">What changed (from the author)</FieldLabel>
-          <p className="text-ink-soft mt-1 text-sm whitespace-pre-line">{s.changeNote}</p>
-        </>
-      ) : null}
-
-      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted">Subjects</dt>
-        <dd className="text-ink">
-          {r.subjects.length
-            ? r.subjects
-                .map((x) => (x.parentName ? `${x.parentName} › ${x.name}` : x.name))
-                .join('; ')
-            : '–'}
-        </dd>
-        <dt className="text-muted">Keywords</dt>
-        <dd className="text-ink">{s.tags.length ? s.tags.join(', ') : '–'}</dd>
-        <dt className="text-muted">License</dt>
-        <dd className="text-ink">{r.license?.shortName ?? r.license?.name ?? '–'}</dd>
-        <dt className="text-muted">Conflict of interest</dt>
-        <dd className="text-ink">
-          {s.hasCoi == null
-            ? 'Not answered'
-            : s.hasCoi
-              ? `Declared: ${s.coiStatement ?? ''}`
-              : 'None declared'}
-        </dd>
-        {(
-          [
-            ['Data', s.dataStatus, s.dataLinks],
-            ['Preregistration', s.preregStatus, s.preregLinks],
-            ['Materials', s.materialsStatus, s.materialsLinks],
-          ] as const
-        ).map(([label, status, links]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted">{label}</dt>
-            <dd className="text-ink">
-              {status ? (ASSERTION[status] ?? status) : '–'}
-              {links.map((l) => (
-                <a
-                  key={l}
-                  className="link ml-2 text-xs break-all"
-                  href={l}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {l}
-                </a>
-              ))}
-            </dd>
-          </div>
-        ))}
-        {s.publicationDoi ? (
-          <>
-            <dt className="text-muted">Published as</dt>
-            <dd className="text-ink">{s.publicationDoi}</dd>
-          </>
-        ) : null}
-        {r.plannedDoi ? (
-          <>
-            <dt className="text-muted">Version DOI</dt>
-            <dd className="text-ink font-mono text-xs">{r.plannedDoi}</dd>
-          </>
-        ) : null}
-      </dl>
     </Panel>
   )
 }
@@ -354,7 +415,8 @@ function ReviewScreen() {
     queryFn: () => apiGet<Review>(`/api/moderation/submissions/${id}`),
   })
 
-  const [draft, setDraft] = useState<DecisionDraft>(EMPTY)
+  const [draft, setDraft] = useState<DecisionDraft>(() => startDraft(null))
+  const checks = useActiveChecks()
   const [checklist, setChecklist] = useState<Record<string, ChecklistValue>>({})
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
@@ -422,12 +484,7 @@ function ReviewScreen() {
         ['1', '2', '3', '4'].includes(e.key)
       ) {
         const a = MODERATOR_DECISIONS[Number(e.key) - 1]!
-        setDraft((prev) => ({
-          action: a,
-          templateId: null,
-          message: '',
-          privateNote: prev.privateNote,
-        }))
+        setDraft((prev) => startDraft(a, prev.privateNote))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -625,12 +682,13 @@ function ReviewScreen() {
           </div>
         </div>
         <div className="space-y-4">
-          <Metadata r={r} />
+          <Metadata r={r} fixed={pending} />
           {/* Checks and decision sit under the metadata, so both stay in view beside the
               manuscript; the submitter's background follows (beta feedback). */}
           {pending ? (
             <>
               <ChecklistPanel
+                checks={checks}
                 value={checklist}
                 onChange={setChecklist}
                 previous={r.lastChecklist}
@@ -642,7 +700,8 @@ function ReviewScreen() {
                 onSend={send}
                 sending={sending}
                 error={sendError}
-                acceptWarning={checksWarning(checklist)}
+                acceptWarning={checksWarning(checks, checklist)}
+                notes={checkNotes(checks, checklist)}
               />
             </>
           ) : (
@@ -685,14 +744,17 @@ function ReviewScreen() {
 }
 
 /** Why an accept needs a second click: checks left unmarked or marked as a problem. */
-function checksWarning(checklist: Record<string, ChecklistValue>): string | null {
-  const failed = CHECKLIST.filter((c) => checklist[c.key] === 'fail')
-  const open = CHECKLIST.filter((c) => !checklist[c.key])
+function checksWarning(
+  checks: ModerationCheck[],
+  checklist: Record<string, ChecklistValue>,
+): string | null {
+  const failed = checks.filter((c) => checklist[c.key] === 'fail')
+  const open = checks.filter((c) => !checklist[c.key])
   const parts = [
     failed.length
       ? `marked as a problem: ${failed.map((c) => c.label.toLowerCase()).join('; ')}`
       : '',
-    open.length ? `${open.length} of ${CHECKLIST.length} not marked` : '',
+    open.length ? `${open.length} of ${checks.length} not marked` : '',
   ].filter(Boolean)
   return parts.length ? `Checks ${parts.join(', and ')}.` : null
 }

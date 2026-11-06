@@ -45,6 +45,61 @@ interface Detail {
     withdrawalReason: string | null
   } | null
   events: TimelineEvent[]
+  /** The preprint's other withdrawal requests, newest first, with their exchanges. */
+  others: {
+    id: string
+    reason: string
+    state: 'pending' | 'approved' | 'declined'
+    source: 'native' | 'osf'
+    createdAt: string
+    decidedAt: string | null
+    requesterName: string | null
+    events: TimelineEvent[]
+  }[]
+}
+
+const REQUEST_STATE: Record<string, string> = {
+  pending: 'Pending',
+  approved: 'Approved',
+  declined: 'Declined',
+}
+
+/** Other requests to withdraw the same preprint, so a repeat is read with its history. */
+function OtherRequests({ others }: { others: Detail['others'] }) {
+  if (!others.length) return null
+  return (
+    <Panel id="wd-others" title={`Other requests for this preprint (${others.length})`}>
+      <ul className="space-y-3">
+        {others.map((o, i) => (
+          <li key={o.id}>
+            <details open={i === 0} className="border-line rounded-md border p-3">
+              <summary className="cursor-pointer text-sm">
+                <span className="text-ink font-medium">{REQUEST_STATE[o.state] ?? o.state}</span>{' '}
+                <span className="text-muted">
+                  · {o.requesterName ?? 'Unknown'} · {formatDate(o.createdAt)}
+                  {o.source === 'osf' ? ' · on OSF' : ''}
+                </span>
+              </summary>
+              <blockquote className="text-ink mt-2 text-sm leading-relaxed whitespace-pre-line">
+                {o.reason}
+              </blockquote>
+              {o.events.length ? (
+                <div className="mt-3">
+                  <Timeline events={o.events} />
+                </div>
+              ) : null}
+              <Link
+                to={`/moderation/withdrawals/${o.id}`}
+                className="link mt-2 inline-block text-xs"
+              >
+                Open this request
+              </Link>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
 }
 
 function WithdrawalScreen() {
@@ -198,6 +253,8 @@ function WithdrawalScreen() {
               regardless of the decision.
             </p>
           </Panel>
+
+          <OtherRequests others={data.others ?? []} />
 
           <Panel id="wd-exchange" title="Exchange">
             <Timeline events={data.events} />

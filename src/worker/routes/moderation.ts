@@ -11,11 +11,12 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { preprintPath } from '~/shared/preprint-urls'
-import { ACTIONS, CHECKLIST, canTake, type SubmissionAction } from '~/shared/workflow'
+import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
+import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
@@ -40,11 +41,8 @@ const DECISION_SUBJECT: Record<string, (title: string) => string> = {
   decline: (t) => `Not accepted on PsyArXiv: ${t}`,
 }
 
-const Checklist = z
-  .record(z.string(), z.enum(['pass', 'fail', 'na']))
-  .refine((c) => Object.keys(c).every((k) => CHECKLIST.some((i) => i.key === k)), {
-    message: 'Unknown checklist item',
-  })
+/** Keys are checked against `moderation_checks` in the handler. */
+const Checklist = z.record(z.string().max(60), z.enum(['pass', 'fail', 'na']))
 
 const Decision = z.object({
   action: z.enum(['accept', 'request_revisions', 'reject', 'decline']),
@@ -383,6 +381,8 @@ export const moderationRoutes = new Hono<AppEnv>()
   .post('/submissions/:id/decision', async (c) => {
     const body = await readBody(c, Decision)
     const id = c.req.param('id')
+    const unknown = await unknownCheckKeys(c.env.DB, Object.keys(body.checklist))
+    if (unknown.length) throw new HttpError(400, `Unknown check: ${unknown.join(', ')}`)
     const result = await decide(
       c,
       id,
@@ -548,6 +548,9 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
     return c.text(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
   })
+
+  /** The checks, inactive ones too, so old decisions can show what they recorded. */
+  .get('/checks', async (c) => c.json({ checks: await listChecks(c.env.DB) }))
 
   .get('/templates', async (c) => {
     const kind = c.req.query('kind')
@@ -855,7 +858,38 @@ export const moderationRoutes = new Hono<AppEnv>()
     )
       .bind(id)
       .all()
+    // The preprint's other withdrawal requests and their exchanges, so a repeated request is
+    // read with what was said before (beta feedback #80).
+    const { results: others } = await c.env.DB.prepare(
+      `SELECT w.id, w.reason, w.state, w.source, w.created_at AS createdAt,
+         w.decided_at AS decidedAt, coalesce(u.name, pe.name) AS requesterName
+       FROM withdrawal_requests w LEFT JOIN users u ON u.id = w.requester_id
+       LEFT JOIN people pe ON pe.id = w.requester_id
+       WHERE w.preprint_id = ? AND w.id != ? ORDER BY w.created_at DESC LIMIT 20`,
+    )
+      .bind(w['preprint_id'], id)
+      .all<Record<string, string | null>>()
+    const otherEvents = others.length
+      ? (
+          await c.env.DB.prepare(
+            `SELECT e.id, e.entity_id AS requestId, e.kind, e.public_message AS publicMessage,
+               e.private_note AS privateNote, e.from_state AS fromState, e.to_state AS toState,
+               e.data, e.created_at AS createdAt, ${ACTOR_NAME} AS actorName,
+               e.actor_id AS actorId
+             FROM events e ${ACTOR_JOINS}
+             WHERE e.entity_type = 'withdrawal'
+               AND e.entity_id IN (SELECT value FROM json_each(?))
+             ORDER BY e.created_at, e.rowid`,
+          )
+            .bind(JSON.stringify(others.map((o) => o['id'])))
+            .all<Record<string, unknown>>()
+        ).results
+      : []
     return c.json({
+      others: others.map((o) => ({
+        ...o,
+        events: otherEvents.filter((e) => e['requestId'] === o['id']),
+      })),
       request: {
         id: w['id'],
         preprintId: w['preprint_id'],
