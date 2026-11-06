@@ -22,6 +22,7 @@ import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
 import { crossrefXml } from '../moderation/crossref'
+import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
 import { publishSubmission, versionDoi } from '../moderation/publish'
 import {
@@ -248,68 +249,6 @@ async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<s
     .bind(preprintId)
     .first<{ id: string }>()
   return row?.id ?? null
-}
-
-/**
- * The decision history's outcome counts (one grouped scan of the event log, ~170 ms), for the
- * year and source filters in force, so the tabs agree with the list beneath them. They change
- * only when someone decides something, so each isolate keeps each combination for a minute.
- */
-const countsCache = new Map<string, { at: number; value: Record<string, number> }>()
-
-async function decisionCounts(
-  db: D1Database,
-  all: string[],
-  year: number | null,
-  source: 'osf' | 'here' | undefined,
-): Promise<Record<string, number>> {
-  const key = `${year ?? ''}|${source ?? ''}`
-  const hit = countsCache.get(key)
-  if (hit && Date.now() - hit.at < 60_000) return hit.value
-  const where = [
-    'to_state IN (SELECT value FROM json_each(?))',
-    "entity_type IN ('preprint', 'submission')",
-    "kind != 'osf_edit_comment'",
-  ]
-  const binds: unknown[] = [JSON.stringify(all)]
-  // Pending on OSF is a count of submissions, so a year means the year they were submitted.
-  const pendingWhere = ["source = 'osf'", "state = 'pending'"]
-  const pendingBinds: unknown[] = []
-  if (source === 'osf') where.push("json_extract(data, '$.source') = 'osf'")
-  if (source === 'here') {
-    where.push("json_extract(data, '$.source') IS NULL")
-    pendingWhere.push('0')
-  }
-  if (year) {
-    where.push('created_at >= ? AND created_at < ?')
-    binds.push(`${year}-01-01`, `${year + 1}-01-01`)
-    pendingWhere.push('submitted_at >= ? AND submitted_at < ?')
-    pendingBinds.push(`${year}-01-01`, `${year + 1}-01-01`)
-  }
-  const [counts, pending] = await db.batch<{ state?: string; n: number }>([
-    db
-      .prepare(
-        // A year reads its range of the created_at index (~250 ms for 2025) instead of the
-        // whole log (~680 ms).
-        `SELECT to_state AS state, count(*) AS n
-         FROM events ${year ? 'INDEXED BY events_created_idx' : ''}
-         WHERE ${where.join(' AND ')} GROUP BY to_state`,
-      )
-      .bind(...binds),
-    db
-      .prepare(`SELECT count(*) AS n FROM submissions WHERE ${pendingWhere.join(' AND ')}`)
-      .bind(...pendingBinds),
-  ])
-  const byState = Object.fromEntries(counts!.results.map((r) => [r.state, r.n]))
-  const value = {
-    accepted: byState['accepted'] ?? 0,
-    rejected: (byState['rejected'] ?? 0) + (byState['declined'] ?? 0),
-    revisions: byState['revisions_requested'] ?? 0,
-    withdrawn: byState['withdrawn'] ?? 0,
-    pending: pending!.results[0]?.n ?? 0,
-  }
-  countsCache.set(key, { at: Date.now(), value })
-  return value
 }
 
 export const moderationRoutes = new Hono<AppEnv>()
@@ -629,7 +568,8 @@ export const moderationRoutes = new Hono<AppEnv>()
    * still waiting on OSF instead (they have no decision yet).
    *
    * Filters: outcome (accepted | rejected | revisions | withdrawn | pending), source (osf |
-   * here), year, q (title or submitter). 50 a page.
+   * here), year, moderator (an account id: their decisions here and on OSF), q (title or
+   * submitter). 50 a page. The response lists the moderators to filter by.
    */
   .get('/decisions', async (c) => {
     const OUTCOMES: Record<string, string[]> = {
@@ -646,13 +586,26 @@ export const moderationRoutes = new Hono<AppEnv>()
     const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1)
     const perPage = 50
     const db = c.env.DB
+    const moderator = c.req.query('moderator') || null
 
-    const countsOut = await decisionCounts(
-      db,
-      ALL,
-      Number.isInteger(year) && year > 2000 ? year : null,
-      source === 'osf' || source === 'here' ? source : undefined,
-    )
+    const [countsOut, moderators] = await Promise.all([
+      decisionCounts(
+        db,
+        ALL,
+        Number.isInteger(year) && year > 2000 ? year : null,
+        source === 'osf' || source === 'here' ? source : undefined,
+        moderator,
+      ),
+      db
+        .prepare(
+          `SELECT u.id, u.name,
+             (u.osf_guid IS NOT NULL OR EXISTS (
+               SELECT 1 FROM people p WHERE p.user_id = u.id AND p.id LIKE 'osf:%')) AS osfLinked
+           FROM users u WHERE u.role IN ('moderator', 'admin') ORDER BY u.name COLLATE NOCASE`,
+        )
+        .all<{ id: string; name: string; osfLinked: number }>()
+        .then((r) => r.results.map((m) => ({ ...m, osfLinked: !!m.osfLinked }))),
+    ])
 
     // Pending on OSF: submissions, not events.
     if (outcome === 'pending') {
@@ -693,6 +646,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         page,
         perPage,
         counts: countsOut,
+        moderators,
       })
     }
 
@@ -709,6 +663,10 @@ export const moderationRoutes = new Hono<AppEnv>()
       where.push('e.created_at >= ? AND e.created_at < ?')
       binds.push(`${year}-01-01`, `${year + 1}-01-01`)
     }
+    if (moderator) {
+      where.push(`e.actor_id IN (${ACCOUNT_ACTORS})`)
+      binds.push(moderator, moderator, moderator)
+    }
     const joins = `
       LEFT JOIN preprints p ON e.entity_type = 'preprint' AND p.id = e.entity_id
       LEFT JOIN submissions s ON e.entity_type = 'submission' AND s.id = e.entity_id
@@ -719,12 +677,15 @@ export const moderationRoutes = new Hono<AppEnv>()
       binds.push(`%${text}%`, `%${text}%`)
     }
     const whereSql = where.join(' AND ')
+    // A moderator's decisions are a few thousand at most: read them by actor (~40 ms for 10,000),
+    // or SQLite walks the entity index across the whole log.
+    const fromEvents = moderator ? 'events e INDEXED BY events_actor_idx' : 'events e'
     // Without a text filter, choose the page of events first (an index range read) and join only
     // those 50 to their preprints and people; joining all ~32,000 decisions before sorting read
     // 188,000 rows for the first page. A text filter needs the joins to match on.
     const source_ = text
-      ? `events e ${joins} WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
-      : `(SELECT * FROM events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}
+      ? `${fromEvents} ${joins} WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
+      : `(SELECT * FROM ${moderator ? fromEvents : `events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}`}
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
     // Without a text filter, the total is one of the outcome counts already in hand (they follow
     // the year and source).
@@ -754,7 +715,9 @@ export const moderationRoutes = new Hono<AppEnv>()
       ...(knownTotal == null
         ? [
             db
-              .prepare(`SELECT count(*) AS n FROM events e ${text ? joins : ''} WHERE ${whereSql}`)
+              .prepare(
+                `SELECT count(*) AS n FROM ${fromEvents} ${text ? joins : ''} WHERE ${whereSql}`,
+              )
               .bind(...binds),
           ]
         : []),
@@ -810,6 +773,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       page,
       perPage,
       counts: countsOut,
+      moderators,
     })
   })
 
