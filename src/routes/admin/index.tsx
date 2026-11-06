@@ -2,9 +2,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { AdminFrame, Card, KeyValueList, Stat, StatGrid } from '~/components/admin/AdminNav'
+import {
+  AdminFrame,
+  Card,
+  Stat,
+  StatGrid,
+  Table,
+  TBODY,
+  TD,
+  TH,
+  THEAD_ROW,
+} from '~/components/admin/AdminNav'
 import { formatHours, recentMedianHours, useOsfImport } from '~/components/admin/osf'
-import { ErrorNote, Loading, timeAgo } from '~/components/ui'
+import { ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
 interface Stats {
@@ -23,8 +33,18 @@ interface Stats {
     decided30: number | null
   }
   decisions: Record<string, number>
+  decisionsAllTime: Record<string, number>
   medianHoursToDecision: number | null
-  activeModerators: { id: string; name: string; n: number }[]
+  /** Moderators and admins, with their decisions here and on OSF (once OSF is linked). */
+  moderators: {
+    id: string
+    name: string
+    osfLinked: boolean
+    last30: number
+    here: number
+    osf: number
+    lastAt: string | null
+  }[]
   submissionsByDay: { day: string; n: number }[]
 }
 
@@ -95,7 +115,7 @@ export default function AdminHome() {
   return (
     <AdminFrame
       title="Overview"
-      subtitle="Moderation activity. Figures cover submissions made on this site."
+      subtitle="Moderation activity on this site, and each moderator's decisions here and on OSF."
     >
       {isLoading ? (
         <Loading label="Loading the overview" variant="block" />
@@ -146,57 +166,123 @@ export default function AdminHome() {
             <Stat
               label="Moderators"
               value={data.queue.moderators}
-              hint={`${data.activeModerators.length} active in 30 days`}
+              hint={`${data.moderators.filter((m) => m.last30 > 0).length} active in 30 days`}
             />
             <Stat label="Accounts" value={data.queue.accounts} />
           </StatGrid>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card title="Decisions, last 30 days">
-              <KeyValueList
-                items={Object.keys(KIND_LABEL).map((k) => ({
-                  key: k,
-                  label: KIND_LABEL[k],
-                  value: data.decisions[k] ?? 0,
-                }))}
-              />
+            <Card title="Decisions here">
+              <table className="w-full text-sm tabular-nums">
+                <caption className="sr-only">Decisions made on this site</caption>
+                <thead>
+                  <tr className="text-muted border-line border-b text-left text-xs">
+                    <th scope="col" className="pb-1.5 font-medium">
+                      Decision
+                    </th>
+                    <th scope="col" className="pb-1.5 text-right font-medium">
+                      Last 30 days
+                    </th>
+                    <th scope="col" className="pb-1.5 text-right font-medium">
+                      All time
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className={TBODY}>
+                  {Object.keys(KIND_LABEL).map((k) => (
+                    <tr key={k}>
+                      <th scope="row" className="text-ink-soft py-1.5 text-left font-normal">
+                        {KIND_LABEL[k]}
+                      </th>
+                      <td className="py-1.5 text-right font-medium">{data.decisions[k] ?? 0}</td>
+                      <td className="py-1.5 text-right">{data.decisionsAllTime[k] ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-muted mt-3 text-xs">
+                Decisions made on OSF are under PsyArXiv on OSF above and, per moderator, below.
+              </p>
             </Card>
-            <Card title="Active moderators">
-              <KeyValueList
-                empty="No decisions in the last 30 days."
-                items={data.activeModerators.map((m) => ({
-                  key: m.id,
-                  label: m.name,
-                  value: `${m.n} decisions`,
-                }))}
-              />
+
+            <Card title="Submissions per day, last 30 days">
+              {data.submissionsByDay.length ? (
+                <div
+                  className="flex h-32 items-end gap-1"
+                  role="img"
+                  aria-label="Submissions per day"
+                >
+                  {data.submissionsByDay.map((d) => (
+                    <div
+                      key={d.day}
+                      className="flex flex-1 flex-col items-center gap-1"
+                      title={`${d.day}: ${d.n}`}
+                    >
+                      <div
+                        className="bg-brand-400 w-full rounded-t"
+                        style={{ height: `${(d.n / max) * 100}%` }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted text-sm">No submissions yet.</p>
+              )}
             </Card>
           </div>
 
-          <Card title="Submissions per day, last 30 days">
-            {data.submissionsByDay.length ? (
-              <div
-                className="flex h-32 items-end gap-1"
-                role="img"
-                aria-label="Submissions per day"
-              >
-                {data.submissionsByDay.map((d) => (
-                  <div
-                    key={d.day}
-                    className="flex flex-1 flex-col items-center gap-1"
-                    title={`${d.day}: ${d.n}`}
-                  >
-                    <div
-                      className="bg-brand-400 w-full rounded-t"
-                      style={{ height: `${(d.n / max) * 100}%` }}
-                    />
-                  </div>
+          <section aria-labelledby="moderators-heading">
+            <h2 id="moderators-heading" className="mb-1 text-lg">
+              Moderators
+            </h2>
+            <p className="text-muted mb-3 text-sm">
+              Decisions on OSF count once the moderator&rsquo;s OSF account is linked: by signing in
+              with OSF, or with an ORCID iD that OSF verified. Each name opens their decision
+              history.
+            </p>
+            <Table caption="Decisions per moderator">
+              <thead>
+                <tr className={THEAD_ROW}>
+                  <th scope="col" className={TH}>
+                    Moderator
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    Last 30 days
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    Here
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    On OSF
+                  </th>
+                  <th scope="col" className={TH}>
+                    Last decision
+                  </th>
+                </tr>
+              </thead>
+              <tbody className={TBODY}>
+                {data.moderators.map((m) => (
+                  <tr key={m.id}>
+                    <td className={TD}>
+                      <Link className="link" to={`/moderation/history?moderator=${m.id}`}>
+                        {m.name}
+                      </Link>
+                    </td>
+                    <td className={`${TD} text-right tabular-nums`}>{m.last30}</td>
+                    <td className={`${TD} text-right tabular-nums`}>{m.here}</td>
+                    <td className={`${TD} text-right tabular-nums`}>
+                      {m.osfLinked ? (
+                        m.osf.toLocaleString('en')
+                      ) : (
+                        <span className="text-muted">Not linked</span>
+                      )}
+                    </td>
+                    <td className={`${TD} text-muted`}>{m.lastAt ? formatDate(m.lastAt) : '–'}</td>
+                  </tr>
                 ))}
-              </div>
-            ) : (
-              <p className="text-muted text-sm">No submissions yet.</p>
-            )}
-          </Card>
+              </tbody>
+            </Table>
+          </section>
         </div>
       )}
     </AdminFrame>
