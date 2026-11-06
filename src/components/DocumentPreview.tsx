@@ -89,7 +89,7 @@ export function DocumentPreview({
     return (
       <iframe
         title={title}
-        src={kind === 'pdf' ? `${url}#view=FitH` : url}
+        src={kind === 'pdf' ? `${url}#view=FitH&pagemode=none&navpanes=0` : url}
         className={`bg-paper w-full ${className}`}
       />
     )
