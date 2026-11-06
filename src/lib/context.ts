@@ -85,3 +85,19 @@ export function useAppContext() {
 export function loginUrl(returnTo = window.location.pathname + window.location.search) {
   return `/auth/login?returnTo=${encodeURIComponent(returnTo)}`
 }
+
+/**
+ * A path on this site to come back to, from a `?return=` parameter, or null if it is missing or
+ * could lead elsewhere (`//host`, `/\host`, a full URL).
+ */
+export function safeReturnPath(value: string | null | undefined): string | null {
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+    return null
+  }
+  return value
+}
+
+/** The profile page, coming back to the current page after saving. */
+export function profileUrl(returnTo = window.location.pathname + window.location.search) {
+  return `/account?return=${encodeURIComponent(returnTo)}`
+}

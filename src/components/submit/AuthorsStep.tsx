@@ -99,7 +99,10 @@ export function AuthorsStep({
           title="Your ORCID iD is required"
           className="mb-4"
           action={
-            <Link to="/account" className="btn btn-secondary btn-sm">
+            <Link
+              to={`/account?return=${encodeURIComponent(location.pathname + location.search)}`}
+              className="btn btn-secondary btn-sm"
+            >
               Add it to your account
             </Link>
           }

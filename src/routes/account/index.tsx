@@ -6,13 +6,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { PageLoading, SignInRequired } from '~/components/public/states'
 import { formatDate, Page, PageHeader } from '~/components/ui'
 import { Avatar } from '~/components/UserMenu'
 import { api } from '~/lib/api-client'
-import { useAppContext, type AppContext } from '~/lib/context'
+import { safeReturnPath, useAppContext, type AppContext } from '~/lib/context'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast, ROLE_LABELS } from '~/shared/roles'
 import { LANGUAGES } from '~/shared/submission'
@@ -36,6 +36,10 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
   const [affiliation, setAffiliation] = useState(user.affiliation ?? '')
   const [languages, setLanguages] = useState<string[]>(user.languages ?? [])
   const [saved, setSaved] = useState(false)
+  // Where the person was sent from, such as a submission that needs their ORCID.
+  const [params] = useSearchParams()
+  const returnTo = safeReturnPath(params.get('return'))
+  const navigate = useNavigate()
 
   const save = useMutation({
     mutationFn: () =>
@@ -45,6 +49,13 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['context'] })
+      // Saving an ORCID fills it in on drafts (src/worker/submissions/orcid.ts).
+      void qc.invalidateQueries({ queryKey: ['submission'] })
+      void qc.invalidateQueries({ queryKey: ['my-submissions'] })
+      if (returnTo) {
+        void navigate(returnTo)
+        return
+      }
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
     },
@@ -59,6 +70,15 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         title="Profile"
         subtitle="How you appear to moderators and on the preprints you submit."
       />
+      {returnTo ? (
+        <p className="text-ink-soft -mt-2 mb-6 text-sm">
+          Saving takes you back to{' '}
+          <Link to={returnTo} className="link">
+            {returnTo.startsWith('/submit/') ? 'your submission' : 'the page you came from'}
+          </Link>
+          .
+        </p>
+      ) : null}
 
       <section className="card mb-6 flex flex-wrap items-center gap-4 p-5">
         <Avatar name={user.name} image={user.image} size={52} />
@@ -230,7 +250,7 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
             className="btn btn-primary"
             disabled={orcidState === 'invalid' || save.isPending}
           >
-            {save.isPending ? 'Saving…' : 'Save profile'}
+            {save.isPending ? 'Saving…' : returnTo ? 'Save and go back' : 'Save profile'}
           </button>
           <span role="status" aria-live="polite" className="text-sm text-emerald-800">
             {saved ? 'Saved' : ''}
