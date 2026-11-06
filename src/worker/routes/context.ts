@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 
 import { isAdmin, isModerator } from '~/shared/roles'
 
+import { listChecks } from '../checks'
 import type { AppEnv, WorkerEnv } from '../env'
 
 /**
@@ -20,37 +21,44 @@ export function connectOsfUrl(
   return url.toString()
 }
 
-export const context = new Hono<AppEnv>().get('/', (c) => {
-  const user = c.get('user')
-  // The avatar isn't stored: it comes from KF on each sign-in, in the session cookie.
-  const image = c.get('session')?.image ?? null
-  const devLogin =
-    c.env.DEV_LOGIN === '1' && ['localhost', '127.0.0.1'].includes(new URL(c.env.APP_URL).hostname)
-  c.header('Cache-Control', 'private, no-store')
-  return c.json({
-    user: user
-      ? {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-          status: user.status,
-          orcid: user.orcid,
-          orcidVerified: user.orcidVerified,
-          osfGuid: user.osfGuid,
-          affiliation: user.affiliation,
-          languages: user.languages,
-          createdAt: user.createdAt,
-          image,
-        }
-      : null,
-    capabilities: {
-      isModerator: isModerator(user?.role),
-      isAdmin: isAdmin(user?.role),
-      isBetaTester: !!user?.betaTester,
-    },
-    accountUrl: c.env.OIDC_ACCOUNT_URL,
-    connectOsfUrl: user && !user.osfGuid ? connectOsfUrl(c.env) : null,
-    devLogin,
+export const context = new Hono<AppEnv>()
+  /** What moderators check, for /about/workflow: the active checks' labels. */
+  .get('/checks', async (c) => {
+    const checks = await listChecks(c.env.DB)
+    return c.json({ checks: checks.filter((x) => x.active).map((x) => x.label) })
   })
-})
+  .get('/', (c) => {
+    const user = c.get('user')
+    // The avatar isn't stored: it comes from KF on each sign-in, in the session cookie.
+    const image = c.get('session')?.image ?? null
+    const devLogin =
+      c.env.DEV_LOGIN === '1' &&
+      ['localhost', '127.0.0.1'].includes(new URL(c.env.APP_URL).hostname)
+    c.header('Cache-Control', 'private, no-store')
+    return c.json({
+      user: user
+        ? {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            status: user.status,
+            orcid: user.orcid,
+            orcidVerified: user.orcidVerified,
+            osfGuid: user.osfGuid,
+            affiliation: user.affiliation,
+            languages: user.languages,
+            createdAt: user.createdAt,
+            image,
+          }
+        : null,
+      capabilities: {
+        isModerator: isModerator(user?.role),
+        isAdmin: isAdmin(user?.role),
+        isBetaTester: !!user?.betaTester,
+      },
+      accountUrl: c.env.OIDC_ACCOUNT_URL,
+      connectOsfUrl: user && !user.osfGuid ? connectOsfUrl(c.env) : null,
+      devLogin,
+    })
+  })

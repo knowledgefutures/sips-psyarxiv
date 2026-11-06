@@ -2,13 +2,14 @@
  * The submission state machine, rendered from src/shared/workflow.ts — the same table the
  * Worker enforces and the buttons are drawn from (crum V7).
  */
+import { useQuery } from '@tanstack/react-query'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { Page, PageHeader, StateBadge } from '~/components/ui'
+import { apiGet } from '~/lib/api-client'
 import {
   ACTIONS,
-  CHECKLIST,
   PREPRINT_ACTIONS,
   STATES,
   type SubmissionAction,
@@ -88,6 +89,13 @@ function Diagram() {
 }
 
 export default function Workflow() {
+  // The checks are kept by admins; this lists the ones in use.
+  const checks =
+    useQuery({
+      queryKey: ['public-checks'],
+      queryFn: () => apiGet<{ checks: string[] }>('/api/context/checks'),
+      staleTime: 300_000,
+    }).data?.checks ?? []
   const actions = Object.entries(ACTIONS) as [
     SubmissionAction,
     (typeof ACTIONS)[SubmissionAction],
@@ -193,8 +201,8 @@ export default function Workflow() {
             resubmission can be reviewed against the earlier findings.
           </p>
           <ol className="card list-decimal space-y-1 py-3 pr-4 pl-9 text-sm">
-            {CHECKLIST.map((c) => (
-              <li key={c.key}>{c.label}</li>
+            {checks.map((label) => (
+              <li key={label}>{label}</li>
             ))}
           </ol>
         </section>

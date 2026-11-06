@@ -149,7 +149,9 @@ function Editor({
           <p className="hint">
             Placeholders: <code>{'{{title}}'}</code> the preprint&apos;s title,{' '}
             <code>{'{{authorName}}'}</code> the first author, <code>{'{{url}}'}</code> its address
-            on PsyArXiv. Moderators can edit the message before sending.
+            on PsyArXiv, <code>{'{{checks}}'}</code> the messages of the checks the moderator marked
+            as problems (without it, they go after the greeting; edit them under Moderation checks).
+            Moderators can edit the message before sending.
           </p>
         )}
       </div>

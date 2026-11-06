@@ -13,6 +13,7 @@ import { atLeast } from '~/shared/roles'
 import { listBetaUpdates } from '../beta-updates'
 import { purge } from '../cache'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
+import { listChecks } from '../checks'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { HttpError, intParam, now, readBody } from '../http'
@@ -112,6 +113,30 @@ const Template = z.object({
   body: z.string().trim().min(1),
   active: z.boolean().optional(),
 })
+
+const CheckIn = z.object({
+  label: z.string().trim().min(1, 'A check needs a label').max(200),
+  message: z.string().trim().max(2000).optional(),
+  active: z.boolean().optional(),
+})
+
+/** A stable key from a new check's label: `contact-email`, `contact-email-2`. */
+async function checkKey(d1: D1Database, label: string): Promise<string> {
+  const base =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'check'
+  const { results } = await d1
+    .prepare("SELECT key FROM moderation_checks WHERE key = ? OR key LIKE ? || '-%'")
+    .bind(base, base)
+    .all<{ key: string }>()
+  const taken = new Set(results.map((r) => r.key))
+  let key = base
+  for (let n = 2; taken.has(key); n++) key = `${base}-${n}`
+  return key
+}
 
 const SubjectIn = z.object({
   name: z.string().trim().min(1).max(120),
@@ -802,6 +827,53 @@ export const adminRoutes = new Hono<AppEnv>()
     await db(c)
       .delete(schema.messageTemplates)
       .where(eq(schema.messageTemplates.id, c.req.param('id')))
+    return c.json({ ok: true })
+  })
+
+  // --- Moderation checks -----------------------------------------------------
+  // Never deleted: past decisions record results by key. Deactivating hides a check from new
+  // reviews; old decisions still show it.
+
+  .get('/checks', async (c) => c.json({ checks: await listChecks(c.env.DB) }))
+
+  .post('/checks', async (c) => {
+    const body = await readBody(c, CheckIn)
+    const key = await checkKey(c.env.DB, body.label)
+    await c.env.DB.prepare(
+      `INSERT INTO moderation_checks (key, label, message, active, position)
+       VALUES (?, ?, ?, ?, (SELECT coalesce(max(position), -1) + 1 FROM moderation_checks))`,
+    )
+      .bind(key, body.label, body.message ?? '', body.active === false ? 0 : 1)
+      .run()
+    return c.json({ key }, 201)
+  })
+
+  .patch('/checks/:key', async (c) => {
+    const body = await readBody(c, CheckIn.partial())
+    const res = await c.env.DB.prepare(
+      `UPDATE moderation_checks SET label = coalesce(?, label), message = coalesce(?, message),
+         active = coalesce(?, active), updated_at = datetime('now') WHERE key = ?`,
+    )
+      .bind(
+        body.label ?? null,
+        body.message ?? null,
+        body.active === undefined ? null : body.active ? 1 : 0,
+        c.req.param('key'),
+      )
+      .run()
+    if (!res.meta.changes) throw new HttpError(404, 'No such check')
+    return c.json({ ok: true })
+  })
+
+  .put('/checks/order', async (c) => {
+    const { keys } = await readBody(c, z.object({ keys: z.array(z.string()).min(1).max(100) }))
+    await c.env.DB.prepare(
+      `UPDATE moderation_checks
+       SET position = (SELECT j.key FROM json_each(?) j WHERE j.value = moderation_checks.key)
+       WHERE key IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(JSON.stringify(keys), JSON.stringify(keys))
+      .run()
     return c.json({ ok: true })
   })
 

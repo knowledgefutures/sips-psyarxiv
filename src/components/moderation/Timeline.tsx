@@ -6,8 +6,9 @@
 import { Lock, MessageSquare } from 'lucide-react'
 
 import { formatDate } from '~/components/ui'
-import { CHECKLIST } from '~/shared/workflow'
+import type { ModerationCheck } from '~/shared/checks'
 
+import { useChecks } from './checks'
 import { MessageBlock } from './frame'
 import type { TimelineEvent } from './types'
 
@@ -77,7 +78,17 @@ function dataOf(e: TimelineEvent): Record<string, unknown> {
   return e.data
 }
 
+/** A recorded checklist in the checks' order, with their labels; an unknown key shows as is. */
+function labelled(checks: ModerationCheck[], checklist: Record<string, string>) {
+  const known = checks.filter((c) => checklist[c.key])
+  const rest = Object.keys(checklist)
+    .filter((k) => !checks.some((c) => c.key === k))
+    .map((key) => ({ key, label: key }))
+  return [...known, ...rest]
+}
+
 export function Timeline({ events }: { events: TimelineEvent[] }) {
+  const checks = useChecks()
   if (!events.length) return <p className="text-muted text-sm">Nothing recorded yet.</p>
   return (
     <ol className="space-y-4">
@@ -136,7 +147,7 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
             ) : null}
             {checklist && Object.keys(checklist).length ? (
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                {CHECKLIST.filter((c) => checklist[c.key]).map((c) => (
+                {labelled(checks, checklist).map((c) => (
                   <li
                     key={c.key}
                     className={`badge ${

@@ -11,6 +11,7 @@ const LINKS = [
   { to: '/admin', label: 'Overview', end: true },
   { to: '/admin/people', label: 'People' },
   { to: '/admin/messages', label: 'Message templates' },
+  { to: '/admin/checks', label: 'Moderation checks' },
   { to: '/admin/subjects', label: 'Subjects' },
   { to: '/admin/email', label: 'Email log' },
   { to: '/admin/feedback', label: 'Feedback' },

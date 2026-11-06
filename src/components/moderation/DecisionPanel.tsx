@@ -1,7 +1,8 @@
 /**
  * The decision: four equal choices, none preselected (crum M3 — accidental accepts were
  * "somewhat common" when Accept was the default). Choosing one offers that outcome's canned
- * messages (M13), which fill an editable message to all the authors.
+ * messages (M13), which fill an editable message to all the authors. The notes of checks marked
+ * as a problem go into that message too (beta feedback #81), where the moderator can edit them.
  */
 import { useQuery } from '@tanstack/react-query'
 import { Send } from 'lucide-react'
@@ -9,6 +10,7 @@ import { useEffect, useState } from 'react'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
+import { CHECKS_PLACEHOLDER, insertNotes, replaceNotes } from '~/shared/checks'
 import { ACTIONS, MODERATOR_DECISIONS, type SubmissionAction } from '~/shared/workflow'
 
 import { ChoiceCard, Panel } from './frame'
@@ -30,6 +32,13 @@ export interface DecisionDraft {
   templateId: string | null
   message: string
   privateNote: string
+  /** The check notes as they went into the message, to swap them when the checks change. */
+  notes: string
+}
+
+/** A fresh draft for an outcome, keeping the moderators' note. */
+export function startDraft(action: SubmissionAction | null, privateNote = ''): DecisionDraft {
+  return { action, templateId: null, message: '', privateNote, notes: '' }
 }
 
 export function DecisionPanel({
@@ -41,10 +50,13 @@ export function DecisionPanel({
   error,
   disabled,
   acceptWarning,
+  notes = '',
 }: {
   draft: DecisionDraft
   setDraft: (d: DecisionDraft) => void
   vars: Record<string, string>
+  /** The notes of the checks marked as a problem, one paragraph each. */
+  notes?: string
   onSend: () => void
   sending: boolean
   error: string | null
@@ -65,13 +77,29 @@ export function DecisionPanel({
   const mustConfirm = draft.action === 'accept' && !!acceptWarning
   if (confirming && !mustConfirm) setConfirming(false)
 
-  // Picking an outcome with an untouched message fills in its most-used template.
+  // A template keeps {{checks}} for the notes to go in.
+  const compose = (body: string) =>
+    insertNotes(fill(body, { ...vars, checks: CHECKS_PLACEHOLDER }), notes)
+
+  // Picking an outcome with an untouched message fills in its most-used template, or the check
+  // notes alone when the outcome has no templates.
   useEffect(() => {
-    if (!draft.action || draft.message || !templates.length) return
-    const t = templates[0]!
-    setDraft({ ...draft, templateId: t.id, message: fill(t.body, vars) })
+    if (!draft.action || draft.message) return
+    const t = templates[0]
+    if (t) setDraft({ ...draft, templateId: t.id, message: compose(t.body), notes })
+    else if (notes && kind && data) setDraft({ ...draft, message: notes, notes })
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [templates])
+  }, [templates, draft.action])
+
+  // Checks marked after the message was filled: swap the notes in place, unless the moderator
+  // has edited them (then the button below adds them again).
+  const swapped = draft.action ? replaceNotes(draft.message, draft.notes, notes) : null
+  useEffect(() => {
+    if (!draft.action || draft.notes === notes || swapped === null) return
+    setDraft({ ...draft, message: swapped, notes })
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes])
+  const notesStale = !!draft.action && !!draft.message && draft.notes !== notes && !!notes
 
   const ready = !!draft.action && draft.message.trim().length > 0 && !disabled
 
@@ -86,14 +114,7 @@ export function DecisionPanel({
               key={a}
               name="decision"
               checked={draft.action === a}
-              onChange={() =>
-                setDraft({
-                  action: a,
-                  templateId: null,
-                  message: '',
-                  privateNote: draft.privateNote,
-                })
-              }
+              onChange={() => setDraft(startDraft(a, draft.privateNote))}
               label={ACTIONS[a].label}
               hint={ACTIONS[a].hint}
               shortcut={String(i + 1)}
@@ -118,7 +139,8 @@ export function DecisionPanel({
                 setDraft({
                   ...draft,
                   templateId: t?.id ?? null,
-                  message: t ? fill(t.body, vars) : draft.message,
+                  message: t ? compose(t.body) : draft.message,
+                  notes: t ? notes : draft.notes,
                 })
               }}
             >
@@ -148,7 +170,24 @@ export function DecisionPanel({
             />
             <p className="hint">
               Sent to all authors with an email address and kept on the record.
+              {draft.notes && draft.message.includes(draft.notes)
+                ? ' Includes the notes of the checks marked as a problem.'
+                : ''}
             </p>
+            {notesStale ? (
+              <p className="text-ink-soft mt-1 text-xs">
+                The checks changed after you edited the message.{' '}
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() =>
+                    setDraft({ ...draft, message: insertNotes(draft.message, notes), notes })
+                  }
+                >
+                  Add the check notes
+                </button>
+              </p>
+            ) : null}
           </div>
           {showNote || draft.privateNote ? (
             <div>

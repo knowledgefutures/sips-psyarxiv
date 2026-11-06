@@ -21,7 +21,12 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
-import { DecisionPanel, type DecisionDraft } from '~/components/moderation/DecisionPanel'
+import { useActiveChecks } from '~/components/moderation/checks'
+import {
+  DecisionPanel,
+  startDraft,
+  type DecisionDraft,
+} from '~/components/moderation/DecisionPanel'
 import { FlagsBar } from '~/components/moderation/FlagsBar'
 import {
   Badge,
@@ -38,15 +43,8 @@ import { TrustPanel } from '~/components/moderation/TrustPanel'
 import type { Review } from '~/components/moderation/types'
 import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
-import {
-  CHECKLIST,
-  MODERATOR_DECISIONS,
-  STATES,
-  type ChecklistValue,
-  type SubmissionState,
-} from '~/shared/workflow'
-
-const EMPTY: DecisionDraft = { action: null, templateId: null, message: '', privateNote: '' }
+import { checkNotes, type ChecklistValue, type ModerationCheck } from '~/shared/checks'
+import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
 
 const ASSERTION: Record<string, string> = {
   available: 'Available',
@@ -354,7 +352,8 @@ function ReviewScreen() {
     queryFn: () => apiGet<Review>(`/api/moderation/submissions/${id}`),
   })
 
-  const [draft, setDraft] = useState<DecisionDraft>(EMPTY)
+  const [draft, setDraft] = useState<DecisionDraft>(() => startDraft(null))
+  const checks = useActiveChecks()
   const [checklist, setChecklist] = useState<Record<string, ChecklistValue>>({})
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
@@ -422,12 +421,7 @@ function ReviewScreen() {
         ['1', '2', '3', '4'].includes(e.key)
       ) {
         const a = MODERATOR_DECISIONS[Number(e.key) - 1]!
-        setDraft((prev) => ({
-          action: a,
-          templateId: null,
-          message: '',
-          privateNote: prev.privateNote,
-        }))
+        setDraft((prev) => startDraft(a, prev.privateNote))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -631,6 +625,7 @@ function ReviewScreen() {
           {pending ? (
             <>
               <ChecklistPanel
+                checks={checks}
                 value={checklist}
                 onChange={setChecklist}
                 previous={r.lastChecklist}
@@ -642,7 +637,8 @@ function ReviewScreen() {
                 onSend={send}
                 sending={sending}
                 error={sendError}
-                acceptWarning={checksWarning(checklist)}
+                acceptWarning={checksWarning(checks, checklist)}
+                notes={checkNotes(checks, checklist)}
               />
             </>
           ) : (
@@ -685,14 +681,17 @@ function ReviewScreen() {
 }
 
 /** Why an accept needs a second click: checks left unmarked or marked as a problem. */
-function checksWarning(checklist: Record<string, ChecklistValue>): string | null {
-  const failed = CHECKLIST.filter((c) => checklist[c.key] === 'fail')
-  const open = CHECKLIST.filter((c) => !checklist[c.key])
+function checksWarning(
+  checks: ModerationCheck[],
+  checklist: Record<string, ChecklistValue>,
+): string | null {
+  const failed = checks.filter((c) => checklist[c.key] === 'fail')
+  const open = checks.filter((c) => !checklist[c.key])
   const parts = [
     failed.length
       ? `marked as a problem: ${failed.map((c) => c.label.toLowerCase()).join('; ')}`
       : '',
-    open.length ? `${open.length} of ${CHECKLIST.length} not marked` : '',
+    open.length ? `${open.length} of ${checks.length} not marked` : '',
   ].filter(Boolean)
   return parts.length ? `Checks ${parts.join(', and ')}.` : null
 }

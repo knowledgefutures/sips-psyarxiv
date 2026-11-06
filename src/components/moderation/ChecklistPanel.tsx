@@ -1,9 +1,10 @@
-import { Notice } from '~/components/ui'
 /**
  * What the moderator verified (crum M5). Recorded with the decision, so on resubmission the
- * next moderator sees which items failed last time and can check those first.
+ * next moderator sees which items failed last time and can check those first. The checks and
+ * their messages to the authors are kept by admins (Admin, Moderation checks).
  */
-import { CHECKLIST, type ChecklistValue } from '~/shared/workflow'
+import { Notice } from '~/components/ui'
+import type { ChecklistValue, ModerationCheck } from '~/shared/checks'
 
 import { Panel } from './frame'
 
@@ -14,15 +15,18 @@ const OPTIONS: { v: ChecklistValue; label: string; short: string }[] = [
 ]
 
 export function ChecklistPanel({
+  checks,
   value,
   onChange,
   previous,
 }: {
+  /** The active checks. */
+  checks: ModerationCheck[]
   value: Record<string, ChecklistValue>
   onChange: (v: Record<string, ChecklistValue>) => void
   previous: Record<string, ChecklistValue> | null
 }) {
-  const failedBefore = previous ? CHECKLIST.filter((c) => previous[c.key] === 'fail') : []
+  const failedBefore = previous ? checks.filter((c) => previous[c.key] === 'fail') : []
   return (
     <Panel
       id="check-h"
@@ -32,7 +36,7 @@ export function ChecklistPanel({
           type="button"
           className="btn-link text-xs"
           onClick={() =>
-            onChange(Object.fromEntries(CHECKLIST.map((c) => [c.key, 'pass' as ChecklistValue])))
+            onChange(Object.fromEntries(checks.map((c) => [c.key, 'pass' as ChecklistValue])))
           }
         >
           Mark all OK
@@ -46,7 +50,7 @@ export function ChecklistPanel({
         </Notice>
       ) : null}
       <ul className="mt-2 space-y-1.5">
-        {CHECKLIST.map((c) => {
+        {checks.map((c) => {
           const was = previous?.[c.key]
           return (
             <li key={c.key} className="flex items-center justify-between gap-3">
@@ -95,6 +99,11 @@ export function ChecklistPanel({
           )
         })}
       </ul>
+      {checks.some((c) => value[c.key] === 'fail' && c.message) ? (
+        <p className="text-muted mt-2 text-xs">
+          Checks marked as a problem add their note to the message to the authors.
+        </p>
+      ) : null}
     </Panel>
   )
 }

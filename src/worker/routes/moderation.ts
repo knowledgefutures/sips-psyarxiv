@@ -11,11 +11,12 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { preprintPath } from '~/shared/preprint-urls'
-import { ACTIONS, CHECKLIST, canTake, type SubmissionAction } from '~/shared/workflow'
+import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
+import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
@@ -39,11 +40,8 @@ const DECISION_SUBJECT: Record<string, (title: string) => string> = {
   decline: (t) => `Not accepted on PsyArXiv: ${t}`,
 }
 
-const Checklist = z
-  .record(z.string(), z.enum(['pass', 'fail', 'na']))
-  .refine((c) => Object.keys(c).every((k) => CHECKLIST.some((i) => i.key === k)), {
-    message: 'Unknown checklist item',
-  })
+/** Keys are checked against `moderation_checks` in the handler. */
+const Checklist = z.record(z.string().max(60), z.enum(['pass', 'fail', 'na']))
 
 const Decision = z.object({
   action: z.enum(['accept', 'request_revisions', 'reject', 'decline']),
@@ -444,6 +442,8 @@ export const moderationRoutes = new Hono<AppEnv>()
   .post('/submissions/:id/decision', async (c) => {
     const body = await readBody(c, Decision)
     const id = c.req.param('id')
+    const unknown = await unknownCheckKeys(c.env.DB, Object.keys(body.checklist))
+    if (unknown.length) throw new HttpError(400, `Unknown check: ${unknown.join(', ')}`)
     const result = await decide(
       c,
       id,
@@ -609,6 +609,9 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
     return c.text(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
   })
+
+  /** The checks, inactive ones too, so old decisions can show what they recorded. */
+  .get('/checks', async (c) => c.json({ checks: await listChecks(c.env.DB) }))
 
   .get('/templates', async (c) => {
     const kind = c.req.query('kind')
