@@ -204,6 +204,8 @@ export interface MyPreprintRow {
   firstPostedAt: string | null
   versionPostedAt: string | null
   doi: string | null
+  /** The journal article it became, which the submitter can add or change at any time. */
+  publicationDoi: string | null
   /** An open submission for a new version, if any. */
   openSubmissionId: string | null
   withdrawal: { id: string; state: string; createdAt: string } | null

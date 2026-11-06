@@ -12,6 +12,7 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { normalizeOrcid } from '~/shared/orcid'
+import { atLeast } from '~/shared/roles'
 import {
   LANGUAGE_CODES,
   MAX_SUBJECTS,
@@ -22,6 +23,8 @@ import {
 } from '~/shared/submission'
 import { canTake, type SubmissionAction } from '~/shared/workflow'
 
+import { catalogPathsFor, purge } from '../cache'
+import { markCatalogChanged } from '../catalog/aggregates'
 import { db, type Db } from '../db'
 import type { AppEnv, UserRow } from '../env'
 import { logEvent } from '../events'
@@ -91,6 +94,8 @@ const WithdrawalBody = z.object({
 })
 
 const ReplyBody = z.object({ message: z.string().trim().min(1).max(5000) })
+
+const PublicationDoiBody = z.object({ publicationDoi: z.string().max(200).nullable() })
 
 /** `10.1037/xyz`, also accepting a pasted https://doi.org/ link. */
 function normalizeDoi(raw: string | null | undefined): string | null {
@@ -282,7 +287,7 @@ export const submissionRoutes = new Hono<AppEnv>()
 
     const { results } = await c.env.DB.prepare(
       `SELECT p.id, p.title, p.state, p.current_version AS currentVersion,
-         p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
+         p.publication_doi AS publicationDoi, p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
@@ -298,6 +303,41 @@ export const submissionRoutes = new Hono<AppEnv>()
       withdrawal: r.withdrawal ? JSON.parse(r.withdrawal) : null,
     }))
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
+  })
+
+  // --- The journal DOI of a posted preprint --------------------------------------
+
+  // Added or changed by the submitter without moderation, since it only points at the article
+  // the preprint became; moderators can correct it. Logged, so a change can be traced.
+  .put('/preprints/:id/publication-doi', async (c) => {
+    const user = c.get('user')
+    const body = await readBody(c, PublicationDoiBody)
+    const id = c.req.param('id')
+    const p = await c.env.DB.prepare(
+      'SELECT submitter_id AS submitterId, publication_doi AS publicationDoi FROM preprints WHERE id = ?',
+    )
+      .bind(id)
+      .first<{ submitterId: string | null; publicationDoi: string | null }>()
+    const mayEdit = p && (p.submitterId === user.id || atLeast(user.role, 'moderator'))
+    if (!mayEdit) throw new HttpError(404, 'No such preprint of yours')
+    const doi = normalizeDoi(body.publicationDoi)
+    if (doi === p.publicationDoi) return c.json({ publicationDoi: doi })
+    const stamp = now()
+    await c.env.DB.prepare(
+      'UPDATE preprints SET publication_doi = ?, modified_at = ?, updated_at = ? WHERE id = ?',
+    )
+      .bind(doi, stamp, stamp, id)
+      .run()
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'publication_doi_changed',
+      data: { from: p.publicationDoi, to: doi },
+    })
+    await purge(c.env, catalogPathsFor(id))
+    await markCatalogChanged(c.env.DB)
+    return c.json({ publicationDoi: doi })
   })
 
   // --- Withdrawal requests (before /:id so the paths don't collide) -------------

@@ -38,6 +38,7 @@ const LABELS: Record<string, string> = {
   published: 'Published',
   version_published: 'New version published',
   author_reply: 'Author replied',
+  publication_doi_changed: 'Changed the journal article DOI',
   // OSF's review history (tools/osf/build.mjs)
   osf_submit: 'Submitted',
   osf_accept: 'Accepted',
