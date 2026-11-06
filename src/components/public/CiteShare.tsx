@@ -48,6 +48,14 @@ export function CiteBox({ p }: { p: PreprintRecord }) {
           BibTeX
         </a>
       </div>
+      <a
+        className="link text-muted mt-3 inline-block text-xs"
+        href={`/api/v1/preprints/${p.id}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        API record (JSON)<span className="sr-only"> (opens in a new tab)</span>
+      </a>
     </SideCard>
   )
 }
