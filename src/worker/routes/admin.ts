@@ -118,6 +118,18 @@ const SubjectIn = z.object({
   parentId: z.string().nullable().optional(),
 })
 
+const MemberIn = z.object({
+  name: z.string().trim().min(1).max(200),
+  url: z
+    .string()
+    .trim()
+    .max(500)
+    .regex(/^https?:\/\//, 'A link starts with https://')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
+})
+
 const SubjectPatch = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   active: z.boolean().optional(),
@@ -179,6 +191,14 @@ export const adminRoutes = new Hono<AppEnv>()
   .use('/subjects', async (c, next) => {
     await next()
     if (c.req.method !== 'GET') await purge(c.env, ['/api/v1/subjects'])
+  })
+  .use('/members/*', async (c, next) => {
+    await next()
+    if (c.req.method !== 'GET') await purge(c.env, ['/api/v1/members'])
+  })
+  .use('/members', async (c, next) => {
+    await next()
+    if (c.req.method !== 'GET') await purge(c.env, ['/api/v1/members'])
   })
 
   // --- People ----------------------------------------------------------------
@@ -881,6 +901,57 @@ export const adminRoutes = new Hono<AppEnv>()
         c.env.DB.prepare('UPDATE subjects SET position = ? WHERE id = ?').bind(i, id),
       ),
     )
+    return c.json({ ok: true })
+  })
+
+  // --- Member institutions (/about) -------------------------------------------
+
+  .get('/members', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      'SELECT id, name, url, position FROM member_institutions ORDER BY position, name',
+    ).all()
+    return c.json({ members: results })
+  })
+
+  .post('/members', async (c) => {
+    const body = await readBody(c, MemberIn)
+    const id = crypto.randomUUID()
+    await c.env.DB.prepare(
+      `INSERT INTO member_institutions (id, name, url, position)
+       VALUES (?, ?, ?, (SELECT coalesce(max(position), -1) + 1 FROM member_institutions))`,
+    )
+      .bind(id, body.name, body.url || null)
+      .run()
+    return c.json({ id }, 201)
+  })
+
+  .patch('/members/:id', async (c) => {
+    const body = await readBody(c, MemberIn)
+    const r = await c.env.DB.prepare(
+      `UPDATE member_institutions SET name = ?, url = ?, updated_at = datetime('now') WHERE id = ?`,
+    )
+      .bind(body.name, body.url || null, c.req.param('id'))
+      .run()
+    if (!r.meta.changes) throw new HttpError(404, 'No such member institution')
+    return c.json({ ok: true })
+  })
+
+  .delete('/members/:id', async (c) => {
+    await c.env.DB.prepare('DELETE FROM member_institutions WHERE id = ?')
+      .bind(c.req.param('id'))
+      .run()
+    return c.json({ ok: true })
+  })
+
+  .post('/members/reorder', async (c) => {
+    const { ids } = await readBody(c, z.object({ ids: z.array(z.string()).min(1).max(500) }))
+    await c.env.DB.prepare(
+      `UPDATE member_institutions
+       SET position = (SELECT j.key FROM json_each(?) j WHERE j.value = member_institutions.id)
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(JSON.stringify(ids), JSON.stringify(ids))
+      .run()
     return c.json({ ok: true })
   })
 

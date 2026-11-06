@@ -17,7 +17,6 @@
  */
 import {
   BookOpen,
-  Code2,
   Download,
   ExternalLink,
   FilePlus2,
@@ -532,14 +531,6 @@ function VersionPage({
                   <Download className="h-4 w-4" aria-hidden="true" /> {downloadLabel(viewing)}
                 </a>
               ) : null}
-              <a
-                href={`/api/v1/preprints/${p.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-secondary"
-              >
-                <Code2 className="h-4 w-4" aria-hidden="true" /> API record
-              </a>
             </div>
 
             {isSubmitter ? (

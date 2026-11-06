@@ -1,7 +1,48 @@
 /** About PsyArXiv: what it is, who runs it, and this new platform. */
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { Notice, Page, PageHeader } from '~/components/ui'
+import { apiGet } from '~/lib/api-client'
+
+interface Member {
+  id: string
+  name: string
+  url: string | null
+}
+
+/** SIPS's member institutions, kept by admins (Admin, Members). Left out while the list is empty. */
+function MemberInstitutions() {
+  const { data } = useQuery({
+    queryKey: ['members'],
+    queryFn: () => apiGet<{ members: Member[] }>('/api/v1/members'),
+    staleTime: 5 * 60_000,
+  })
+  if (!data?.members.length) return null
+  return (
+    <>
+      <h2>Member institutions</h2>
+      <p>
+        These institutions support PsyArXiv financially and strategically through the Member
+        Advisory Board.
+      </p>
+      <ul className="sm:columns-2">
+        {data.members.map((m) => (
+          <li key={m.id} className="break-inside-avoid">
+            {m.url ? (
+              <a href={m.url} target="_blank" rel="noreferrer">
+                {m.name}
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            ) : (
+              m.name
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
 
 export default function About() {
   return (
@@ -39,19 +80,23 @@ export default function About() {
         <h2>Governance</h2>
         <p>
           PsyArXiv is owned and run by the{' '}
-          <a href="https://improvingpsych.org">
+          <a href="https://improvingpsych.org" target="_blank" rel="noreferrer">
             Society for the Improvement of Psychological Science
+            <span className="sr-only"> (opens in a new tab)</span>
           </a>{' '}
           (SIPS). Policy is set by the PsyArXiv Scientific Advisory Board, whose members are
           approved by the SIPS Executive Committee, and a Member Advisory Board of supporting
           institutions and librarians helps sustain the service. Moderators are volunteers.
         </p>
 
+        <MemberInstitutions />
+
         <h2>The new platform</h2>
         <p>
           PsyArXiv is moving from the Open Science Framework to a platform built and hosted by{' '}
           <a href="https://www.knowledgefutures.org">Knowledge Futures</a>, a non-profit that builds
-          open infrastructure for research communities. The code is open source. SIPS retains
+          open infrastructure for research communities. The code is{' '}
+          <a href="https://github.com/knowledgefutures/sips-psyarxiv">open source</a>. SIPS retains
           authority over policy, moderation, and the data, and PsyArXiv will register its own DOIs
           with Crossref.
         </p>

@@ -242,7 +242,6 @@ export default function SearchPage() {
               id="q"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder='Try: "working memory" AND child*'
               className="input pl-9 font-mono text-[0.95rem]"
               autoComplete="off"
               spellCheck={false}

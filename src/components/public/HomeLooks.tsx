@@ -10,7 +10,7 @@
  *   humanist   split hero with the newest preprint featured; a reading column and a sidebar
  *   archive    no hero: search and a figures table, then dense tables
  */
-import { ArrowRight, BookOpen, Code2, Database, FileUp, Search } from 'lucide-react'
+import { ArrowRight, BookOpen, Database, FileUp, Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -87,14 +87,19 @@ function SearchForm({
   )
 }
 
+/**
+ * The headline numbers: about PsyArXiv itself. Open data and preregistration are self-reported
+ * by authors, so they stay on /stats rather than up here (#100).
+ */
 function figures(stats: ReturnType<typeof useStats>['data']) {
   if (!stats) return null
-  return [
+  const out = [
     { label: 'Preprints', value: stats.totals.published },
     { label: 'Authors', value: stats.totals.authors },
-    { label: 'With open data', value: stats.totals.withData },
-    { label: 'Preregistered', value: stats.totals.withPrereg },
   ]
+  // Missing until the stats aggregate is next computed.
+  if (stats.totals.pastYear != null) out.push({ label: 'Past year', value: stats.totals.pastYear })
+  return out
 }
 
 function authorsLine(p: PreprintSummary, max = 3): string {
@@ -137,7 +142,7 @@ function ClassicHome() {
             backgroundSize: '28px 28px',
           }}
         />
-        <div className="page relative py-14 sm:py-20">
+        <div className="page relative py-8 sm:py-14">
           <div className="max-w-3xl">
             <h1 className="text-4xl leading-[1.1] text-white sm:text-5xl">
               Psychology research,
@@ -151,16 +156,16 @@ function ClassicHome() {
             </p>
             <SearchForm
               id="home-q"
-              className="mt-8 flex max-w-2xl items-center gap-2 rounded-[calc(var(--radius-button)*2)] bg-white p-1.5 shadow-lg"
+              className="mt-6 flex max-w-2xl items-center gap-2 rounded-[calc(var(--radius-button)*2)] bg-white p-1.5 shadow-lg"
               inputClass="w-full min-w-0 bg-transparent py-2 text-base text-ink placeholder:text-muted focus:outline-none"
               buttonClass="btn btn-accent shrink-0"
             />
             {f ? (
-              <dl className="mt-10 grid grid-cols-2 gap-6 sm:grid-cols-4">
+              <dl className="mt-6 grid grid-cols-3 gap-4 sm:mt-8 sm:max-w-xl sm:gap-6">
                 {f.map((x) => (
                   <div key={x.label}>
                     <dt className="text-brand-100 text-sm">{x.label}</dt>
-                    <dd className="font-serif text-3xl text-white tabular-nums">
+                    <dd className="font-serif text-2xl text-white tabular-nums sm:text-3xl">
                       {formatNumber(x.value)}
                     </dd>
                   </div>
@@ -215,11 +220,9 @@ function ClassicHome() {
 function SubmitCard() {
   return (
     <div className="card p-5">
-      <FileUp className="text-accent-500 h-6 w-6" aria-hidden="true" />
-      <h2 className="mt-2 text-xl">For authors</h2>
+      <h2 className="text-xl">For authors</h2>
       <p className="text-ink-soft mt-1 text-sm">
-        Submit a preprint, a postprint, or a registered report. Moderators usually reach a decision
-        within 24 to 72 hours.
+        Submit a document. Moderation usually happens within 72 hours.
       </p>
       <Link to="/submit" className="btn btn-accent mt-4 w-full">
         Submit a preprint
@@ -231,21 +234,20 @@ function SubmitCard() {
 function DataCard() {
   return (
     <div className="card p-5">
-      <Database className="text-brand-500 h-6 w-6" aria-hidden="true" />
-      <h2 className="mt-2 text-xl">For metascientists</h2>
+      <h2 className="text-xl">Data and statistics</h2>
       <p className="text-ink-soft mt-1 text-sm">
-        The full catalog is available through an open API with Boolean search and exports, and as
-        yearly bulk downloads. No key is required.
+        Charts of what is posted on PsyArXiv, and the full catalog through an open API with Boolean
+        search and exports, or as yearly bulk downloads. No key is required.
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
+        <Link to="/stats" className="btn btn-secondary btn-sm">
+          Statistics
+        </Link>
         <Link to="/api" className="btn btn-secondary btn-sm">
-          <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> API docs
+          API docs
         </Link>
         <Link to="/api#bulk" className="btn btn-secondary btn-sm">
           Bulk data
-        </Link>
-        <Link to="/stats" className="btn btn-ghost btn-sm">
-          Statistics
         </Link>
       </div>
     </div>
@@ -368,16 +370,25 @@ function EditorialHome() {
             </Link>
           </div>
           <div className="border-ink border-t-2 pt-4">
-            <h2 className="text-xl">For metascientists</h2>
+            <h2 className="text-xl">Data and statistics</h2>
             <p className="text-ink-soft mt-2 font-serif">
-              The catalog is available through an open API, as exports, and in yearly bulk files.
+              Charts of what is posted, and the catalog through an open API, as exports, and in
+              yearly bulk files.
             </p>
-            <Link
-              to="/api"
-              className="text-accent-700 mt-3 inline-flex items-center gap-1 text-sm font-semibold tracking-widest uppercase"
-            >
-              API and data <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+              <Link
+                to="/stats"
+                className="text-accent-700 inline-flex items-center gap-1 text-sm font-semibold tracking-widest uppercase"
+              >
+                Statistics <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/api"
+                className="text-accent-700 inline-flex items-center gap-1 text-sm font-semibold tracking-widest uppercase"
+              >
+                API and data <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
           {blog?.length ? (
             <div className="border-ink border-t-2 pt-4">
@@ -436,12 +447,9 @@ function MinimalHome() {
           buttonClass="btn btn-primary shrink-0"
         />
         {f ? (
-          <dl className="sm:divide-line border-line mt-14 grid grid-cols-2 gap-x-6 border-y sm:grid-cols-4 sm:gap-x-0 sm:divide-x">
+          <dl className="sm:divide-line border-line mt-14 grid grid-cols-3 gap-x-6 border-y sm:gap-x-0 sm:divide-x">
             {f.map((x) => (
-              <div
-                key={x.label}
-                className="border-line py-5 not-last:border-b sm:border-b-0 sm:px-5 sm:first:pl-0 [&:nth-child(3)]:border-b-0"
-              >
+              <div key={x.label} className="border-line py-5 sm:px-5 sm:first:pl-0">
                 <dt className="text-muted text-xs font-medium tracking-wide uppercase">
                   {x.label}
                 </dt>
@@ -600,7 +608,7 @@ function BrightHome() {
           </div>
         </div>
         {f ? (
-          <dl className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <dl className="mt-6 grid grid-cols-3 gap-4">
             {f.map((x, i) => (
               <div key={x.label} className="card p-5 text-center">
                 <dd
@@ -739,7 +747,7 @@ function HumanistHome() {
       </section>
       {f ? (
         <div className="bg-brand-50">
-          <dl className="page grid grid-cols-2 gap-6 py-8 sm:grid-cols-4">
+          <dl className="page grid grid-cols-3 gap-6 py-8">
             {f.map((x) => (
               <div key={x.label}>
                 <dd className="text-brand-700 font-serif text-4xl tabular-nums">
