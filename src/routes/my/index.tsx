@@ -2,12 +2,12 @@
  * My preprints: submissions grouped by what they need from you, and published preprints with
  * their author actions (new version, request withdrawal, the journal article's DOI).
  */
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FilePlus2, GitBranchPlus, Undo2 } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { SignInRequired } from '~/components/public/states'
+import { PublicationDoi } from '~/components/PublicationDoi'
 import { useMine } from '~/components/submit/api'
 import {
   Empty,
@@ -18,8 +18,6 @@ import {
   PageHeader,
   StateBadge,
 } from '~/components/ui'
-import { api } from '~/lib/api-client'
-import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import type { MyPreprintRow, MySubmissionRow, OsfClaimNotice } from '~/shared/submission'
 
@@ -127,7 +125,13 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
           : ''}
         {p.doi ? ` · DOI ${p.doi}` : ''}
       </div>
-      {p.state === 'published' ? <PublicationDoi p={p} /> : null}
+      {p.state === 'published' ? (
+        <PublicationDoi
+          preprintId={p.id}
+          publicationDoi={p.publicationDoi}
+          invalidate={['my-submissions']}
+        />
+      ) : null}
       {pendingWithdrawal ? (
         <p className="text-ink-soft mt-2 text-sm">
           Withdrawal requested {formatDate(p.withdrawal!.createdAt)}, awaiting a moderator.{' '}
@@ -155,95 +159,6 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         </div>
       ) : null}
     </li>
-  )
-}
-
-/**
- * The DOI of the journal article a preprint became. The submitter adds or changes it here,
- * without moderation; it shows on the preprint page and in the API.
- */
-function PublicationDoi({ p }: { p: MyPreprintRow }) {
-  const qc = useQueryClient()
-  const id = useId()
-  const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState(p.publicationDoi ?? '')
-  const save = useMutation({
-    mutationFn: (doi: string | null) =>
-      api(`/api/submissions/preprints/${p.id}/publication-doi`, {
-        method: 'PUT',
-        body: { publicationDoi: doi },
-      }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['my-submissions'] })
-      setEditing(false)
-    },
-  })
-
-  if (!editing) {
-    return (
-      <p className="text-ink-soft mt-2 text-sm">
-        {p.publicationDoi ? (
-          <>
-            Published as{' '}
-            <a className="link" href={doiUrl(p.publicationDoi)} target="_blank" rel="noreferrer">
-              {p.publicationDoi}
-            </a>{' '}
-            <button
-              type="button"
-              className="btn-link"
-              onClick={() => {
-                setValue(p.publicationDoi ?? '')
-                setEditing(true)
-              }}
-            >
-              Change<span className="sr-only"> the journal article DOI</span>
-            </button>
-          </>
-        ) : (
-          <button type="button" className="btn-link" onClick={() => setEditing(true)}>
-            Published in a journal? Add the article's DOI
-          </button>
-        )}
-      </p>
-    )
-  }
-
-  return (
-    <form
-      className="mt-2 flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save.mutate(value.trim() || null)
-      }}
-    >
-      <div className="min-w-0 flex-1 basis-64">
-        <label htmlFor={id} className="label">
-          Journal article DOI
-        </label>
-        <input
-          id={id}
-          className="input"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="10.1037/abc0000123"
-          aria-describedby={`${id}-hint`}
-        />
-        <p id={`${id}-hint`} className="text-muted mt-1 text-xs">
-          Shown on the preprint page and in the API. Leave it empty to remove it.
-        </p>
-      </div>
-      <button type="submit" className="btn btn-primary btn-sm" disabled={save.isPending}>
-        {save.isPending ? 'Saving…' : 'Save'}
-      </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>
-        Cancel
-      </button>
-      {save.error ? (
-        <p role="alert" className="text-accent-700 w-full text-sm">
-          {save.error instanceof Error ? save.error.message : String(save.error)}
-        </p>
-      ) : null}
-    </form>
   )
 }
 

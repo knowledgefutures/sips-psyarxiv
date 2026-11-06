@@ -1,7 +1,3 @@
-/**
- * A published preprint, as moderators see it: its history (submissions, versions, requests)
- * and the withdraw action (crum W1). Moderators can still read a withdrawn preprint (W6).
- */
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -16,6 +12,11 @@ import {
   WithdrawFields,
   type WithdrawDraft,
 } from '~/components/moderation/WithdrawForm'
+/**
+ * A published preprint, as moderators see it: its history (submissions, versions, requests)
+ * and the withdraw action (crum W1). Moderators can still read a withdrawn preprint (W6).
+ */
+import { PublicationDoi } from '~/components/PublicationDoi'
 import {
   ErrorNote,
   formatDate,
@@ -35,6 +36,7 @@ interface Detail {
     state: 'published' | 'withdrawn'
     version: number
     doi: string | null
+    publicationDoi: string | null
     firstPostedAt: string | null
     withdrawnAt: string | null
     withdrawalReason: string | null
@@ -177,6 +179,13 @@ function PreprintModeration() {
                 </li>
               ))}
             </ul>
+          </Panel>
+          <Panel id="pp-journal" title="Journal article">
+            <PublicationDoi
+              preprintId={p.id}
+              publicationDoi={p.publicationDoi}
+              invalidate={['mod-preprint', id]}
+            />
           </Panel>
           {data.submissions.length ? (
             <Panel id="pp-subs" title="Unpublished submissions">
