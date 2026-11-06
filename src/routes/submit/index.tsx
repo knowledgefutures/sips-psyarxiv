@@ -1,5 +1,4 @@
 /** Before you submit: what PsyArXiv accepts, what you'll need, and what happens next. */
-import { CheckCircle2, Clock, FileText, Fingerprint, Scale, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -10,14 +9,12 @@ import { loginUrl, useAppContext } from '~/lib/context'
 const CC_BY = 'https://creativecommons.org/licenses/by/4.0/'
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/'
 
-const NEEDS: { icon: typeof FileText; title: string; body: ReactNode }[] = [
+const NEEDS: { title: string; body: ReactNode }[] = [
   {
-    icon: FileText,
     title: 'The manuscript',
     body: 'PDF preferred; Word, OpenDocument, and Markdown are also accepted, up to 50 MB. Include a title page with a contact email, the title, and the authors and their affiliations.',
   },
   {
-    icon: Fingerprint,
     title: 'Your ORCID iD',
     body: (
       <>
@@ -31,12 +28,10 @@ const NEEDS: { icon: typeof FileText; title: string; body: ReactNode }[] = [
     ),
   },
   {
-    icon: Users,
     title: 'Co-author details',
-    body: 'Names in manuscript order, with email addresses for co-authors who should be notified. Long author lists can be pasted in a single step.',
+    body: 'Names in manuscript order, with an email address for each author. Long author lists can be pasted in a single step.',
   },
   {
-    icon: Scale,
     title: 'A license',
     body: (
       <>
@@ -108,20 +103,14 @@ export default function SubmitLanding() {
         <div className="space-y-8">
           <section>
             <h2 className="text-2xl">What PsyArXiv accepts</h2>
-            <ul className="text-ink-soft mt-3 space-y-2">
+            <ul className="text-ink-soft mt-3 list-disc space-y-2 pl-5">
               {[
                 'Research in the psychological sciences, broadly defined, including psychology, cognitive neuroscience, methods, and metascience.',
                 'Preprints before peer review, author-accepted versions or postprints of accepted articles (where the journal allows), and registered reports at all stages.',
                 'Manuscripts in any language. Please state the language. We will try to find a moderator who reads it; otherwise, moderators use translation tools.',
                 'Not accepted: work outside the field, papers without a scholarly structure, analysis of primary or secondary data without a responsible institutional review board, or material you do not have the right to share (such as publisher typeset versions of manuscripts).',
               ].map((t) => (
-                <li key={t} className="flex gap-2">
-                  <CheckCircle2
-                    className="text-brand-500 mt-1 h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>{t}</span>
-                </li>
+                <li key={t}>{t}</li>
               ))}
             </ul>
           </section>
@@ -129,10 +118,9 @@ export default function SubmitLanding() {
           <section>
             <h2 className="text-2xl">What you will need</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {NEEDS.map(({ icon: Icon, title, body }) => (
+              {NEEDS.map(({ title, body }) => (
                 <div key={title} className="card p-5">
-                  <Icon className="text-accent-500 h-5 w-5" aria-hidden="true" />
-                  <h3 className="mt-2 text-lg">{title}</h3>
+                  <h3 className="text-lg">{title}</h3>
                   <p className="text-ink-soft mt-1 text-sm">{body}</p>
                 </div>
               ))}
@@ -142,8 +130,7 @@ export default function SubmitLanding() {
 
         <aside className="space-y-4">
           <div className="card p-5">
-            <Clock className="text-brand-500 h-5 w-5" aria-hidden="true" />
-            <h2 className="mt-2 text-xl">What happens next</h2>
+            <h2 className="text-xl">What happens next</h2>
             <ol className="text-ink-soft mt-3 list-decimal space-y-2 pl-5 text-sm">
               <li>
                 A volunteer moderator checks that the details match the manuscript and that it is in
