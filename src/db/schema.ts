@@ -523,6 +523,31 @@ export const messageTemplates = sqliteTable('message_templates', {
   ...timestamps,
 })
 
+/**
+ * What moderators check on each submission, editable by admins (Admin, Messages). A check
+ * marked failed adds its `message` to the decision message, so a request for revisions says
+ * what to fix. Keys are stable: a decision's `data.checklist` records results by key, so
+ * retiring a check sets `active` false rather than deleting it.
+ */
+export const moderationChecks = sqliteTable('moderation_checks', {
+  key: text('key').primaryKey(),
+  label: text('label').notNull(),
+  /** Added to the message to the authors when this check fails. Plain text. */
+  message: text('message').notNull().default(''),
+  position: integer('position').notNull().default(0),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  ...timestamps,
+})
+
+/** SIPS's member institutions, listed on /about. Admins keep the list (Admin, Members). */
+export const memberInstitutions = sqliteTable('member_institutions', {
+  id: uuid(),
+  name: text('name').notNull(),
+  url: text('url'),
+  position: integer('position').notNull().default(0),
+  ...timestamps,
+})
+
 export const emailLog = sqliteTable(
   'email_log',
   {
