@@ -8,6 +8,7 @@ export async function computeStats(db: D1Database) {
          sum(data_status = 'available' AND state = 'published') AS withData,
          sum(prereg_status = 'available' AND state = 'published') AS withPrereg,
          sum(publication_doi IS NOT NULL AND state = 'published') AS withPublicationDoi,
+         sum(state = 'published' AND first_posted_at >= date('now', '-1 year')) AS pastYear,
          (SELECT count(*) FROM people) AS authors,
          min(first_posted_at) AS firstPosted, max(version_posted_at) AS lastPosted
        FROM preprints`,

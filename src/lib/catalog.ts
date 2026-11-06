@@ -165,6 +165,8 @@ export interface Stats {
     withdrawn: number
     withData: number
     withPrereg: number
+    /** Preprints first posted in the last 12 months, as of the last stats refresh. */
+    pastYear: number
     withPublicationDoi: number
     authors: number
     firstPosted: string | null
