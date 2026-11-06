@@ -168,9 +168,11 @@ export function TrustPanel({ r }: { r: Review }) {
               heading={fromOsf ? 'Their PsyArXiv history on OSF' : 'The same person on OSF'}
             />
           </div>
-        ) : !fromOsf && t.submitterOrcid ? (
+        ) : !fromOsf && !t.osfLinked ? (
           <Signal tone="neutral" label="On OSF:">
-            no OSF account has this ORCID, so this is a first-time PsyArXiv submitter.
+            {t.submitterOrcid
+              ? 'no OSF account has their ORCID, and they haven’t linked an OSF account here. They may be new to PsyArXiv, or have used OSF without this ORCID.'
+              : 'they haven’t linked an OSF account here and gave no ORCID, so their OSF history can’t be found.'}
           </Signal>
         ) : null}
 

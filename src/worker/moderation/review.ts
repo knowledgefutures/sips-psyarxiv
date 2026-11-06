@@ -12,7 +12,14 @@ import { db } from '../db'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 import { orcidRecord, type OrcidRecord } from './orcid'
-import { ACTOR_JOINS, ACTOR_NAME, osfHistory, osfPersonForOrcid, type OsfHistory } from './osf'
+import {
+  ACTOR_JOINS,
+  ACTOR_NAME,
+  osfHistory,
+  osfPersonForOrcid,
+  osfPersonForUser,
+  type OsfHistory,
+} from './osf'
 import { versionDoi } from './publish'
 
 export const CLAIM_MINUTES = 30
@@ -252,10 +259,17 @@ export async function reviewPayload(
   // their own author entry.
   const submitterOrcid =
     submitter?.orcid ?? authorRows.find((a) => a.user_id === sub.submitter_id)?.orcid ?? null
-  // Their PsyArXiv history on OSF: the submitter themself for imported history, else whoever
-  // OSF knows by the submitter's ORCID.
+  // Their PsyArXiv history on OSF: the submitter themself for imported history, else the OSF
+  // account they linked to theirs, else whoever OSF knows by the submitter's ORCID.
+  let osfLinked = false
   const osfFor = async (): Promise<OsfHistory | null> => {
     if (osfSubmitterId) return osfHistory(env, osfSubmitterId, 'osf-submitter')
+    const linked =
+      sub.source !== 'osf' && sub.submitter_id
+        ? await osfPersonForUser(env, sub.submitter_id)
+        : null
+    osfLinked = !!linked
+    if (linked) return osfHistory(env, linked, 'linked')
     if (!submitterOrcid) return null
     const personId = await osfPersonForOrcid(env, submitterOrcid)
     return personId ? osfHistory(env, personId, 'orcid') : null
@@ -406,6 +420,8 @@ export async function reviewPayload(
       otherPending: otherR!.results as { id: string; title: string; submittedAt: string | null }[],
       submitterBlocked: submitter?.status === 'blocked',
       osf,
+      /** The submitter has linked an OSF account here (native submissions). */
+      osfLinked,
     },
     version,
     events,

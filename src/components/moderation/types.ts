@@ -50,7 +50,7 @@ export interface OsfHistory {
   personId: string
   name: string
   profileUrl: string
-  matchedBy: 'osf-submitter' | 'orcid'
+  matchedBy: 'osf-submitter' | 'linked' | 'orcid'
   accountCreatedAt: string | null
   orcid: string | null
   orcidVerified: boolean
@@ -155,6 +155,8 @@ export interface Review {
     otherPending: { id: string; title: string; submittedAt: string | null }[]
     submitterBlocked: boolean
     osf: OsfHistory | null
+    /** The submitter has linked an OSF account here (native submissions). */
+    osfLinked?: boolean
   }
   version: null | {
     preprintId: string

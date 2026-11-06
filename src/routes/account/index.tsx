@@ -106,7 +106,11 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
           <>
             <p className="text-ink-soft mt-1 text-sm">
               Connect the OSF account you used before the move, and the preprints you submitted
-              there come to this account.
+              there come to this account. Moderators see your PsyArXiv history on OSF when you
+              submit.
+              {atLeast(user.role, 'moderator')
+                ? ' If you moderated PsyArXiv on OSF, your decisions there count toward your moderation history here.'
+                : ''}
             </p>
             {ctx.connectOsfUrl ? (
               <a href={ctx.connectOsfUrl} className="btn btn-secondary btn-sm mt-3">
