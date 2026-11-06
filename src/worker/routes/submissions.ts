@@ -38,6 +38,7 @@ import {
   type SubmissionRow,
 } from '../submissions/load'
 import { fillOwnOrcid } from '../submissions/orcid'
+import { orcidAuthor, searchPeople } from '../submissions/people'
 
 const assertion = z.enum(schema.ASSERTION_STATES).nullable()
 const links = z
@@ -571,6 +572,16 @@ export const submissionRoutes = new Hono<AppEnv>()
     return respond(c, d, id)
   })
 
+  // Author lookups for the Authors step: an ORCID record's name and affiliation, and people
+  // already in the catalog. Declared before `/:id` so the paths aren't read as ids.
+  .get('/orcid/:orcid', async (c) => {
+    const orcid = normalizeOrcid(c.req.param('orcid'))
+    if (!orcid) throw new HttpError(422, 'That ORCID iD is not valid.')
+    return c.json(await orcidAuthor(orcid))
+  })
+
+  .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))
+
   .get('/:id', async (c) => respond(c, db(c), c.req.param('id')))
 
   .get('/:id/timeline', async (c) => {
@@ -653,18 +664,18 @@ export const submissionRoutes = new Hono<AppEnv>()
       previous.find((p) => p.personId && ((orcid && p.orcid === orcid) || p.name === name))
         ?.personId ?? null
 
-    await d
-      .delete(schema.submissionAuthors)
-      .where(eq(schema.submissionAuthors.submissionId, row.id))
-    for (const r of rows) {
-      await d
-        .insert(schema.submissionAuthors)
-        .values({ ...r, personId: personFor(r.name, r.orcid) })
-    }
-    await d
-      .update(schema.submissions)
-      .set({ updatedAt: now() })
-      .where(eq(schema.submissions.id, row.id))
+    // One batch, so the list is replaced in a single transaction: a long list saved row by row
+    // could fail partway and leave the submission with only some of its authors.
+    await d.batch([
+      d.delete(schema.submissionAuthors).where(eq(schema.submissionAuthors.submissionId, row.id)),
+      ...rows.map((r) =>
+        d.insert(schema.submissionAuthors).values({ ...r, personId: personFor(r.name, r.orcid) }),
+      ),
+      d
+        .update(schema.submissions)
+        .set({ updatedAt: now() })
+        .where(eq(schema.submissions.id, row.id)),
+    ])
     return respond(c, d, row.id)
   })
 

@@ -31,6 +31,8 @@ export interface SubmissionDraft {
   materialsStatus: string | null
   materialsLinks: string[]
   authorCount: number
+  /** Authors with no email address; each author must have one (beta feedback #15). */
+  authorsWithoutEmail: number
   subjectCount: number
   /** Whether the submitter's profile carries an ORCID iD (crum S16). */
   submitterHasOrcid: boolean
@@ -59,6 +61,16 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
   }
   if (s.authorCount < 1)
     out.push({ key: 'authors', label: 'List at least one author', step: 'authors' })
+  if (s.authorsWithoutEmail > 0) {
+    out.push({
+      key: 'author_emails',
+      label:
+        s.authorsWithoutEmail === 1
+          ? 'Add an email address for one author'
+          : `Add email addresses for ${s.authorsWithoutEmail} authors`,
+      step: 'authors',
+    })
+  }
   if (s.subjectCount < 1) {
     out.push({ key: 'subjects', label: 'Choose at least one subject', step: 'subjects' })
   }
@@ -114,6 +126,13 @@ export interface SubmissionAuthor {
   affiliation: string | null
   userId?: string | null
   personId?: string | null
+}
+
+/** A person to add as an author: from an ORCID record or from the catalog. Never an email. */
+export interface AuthorSuggestion {
+  name: string | null
+  orcid: string | null
+  affiliation: string | null
 }
 
 export interface SubmissionFile {

@@ -139,6 +139,7 @@ export async function detail(
     materialsStatus: row.materialsStatus,
     materialsLinks: row.materialsLinks,
     authorCount: authors.length,
+    authorsWithoutEmail: authors.filter((a) => !a.email?.trim()).length,
     subjectCount: subjects.length,
     submitterHasOrcid,
   })
