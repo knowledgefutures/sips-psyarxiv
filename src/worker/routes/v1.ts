@@ -203,6 +203,16 @@ export const v1 = new Hono<AppEnv>()
     }),
   )
 
+  // SIPS's member institutions, for /about. Not part of the documented API.
+  .get('/members', (c) =>
+    edgeCached(c, POLICIES.reference, async () => {
+      const { results } = await readReplica(c.env)
+        .DB.prepare('SELECT id, name, url FROM member_institutions ORDER BY position, name')
+        .all()
+      return c.json({ members: results })
+    }),
+  )
+
   .get('/stats', (c) =>
     edgeCached(c, POLICIES.list, async () => {
       const db = readReplica(c.env).DB
