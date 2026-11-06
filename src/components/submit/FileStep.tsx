@@ -4,7 +4,7 @@
  * replaced as long as the submission is editable (S3).
  */
 import { FileText, UploadCloud } from 'lucide-react'
-import { useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
 import type { SubmissionDetail } from '~/shared/submission'
@@ -29,6 +29,39 @@ export function FileStep({
   const [over, setOver] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A file being dragged anywhere over the page. The preview is an iframe, which swallows drag
+  // events, so while a file is in the air the preview gets a drop target laid over it.
+  const [dragging, setDragging] = useState(false)
+
+  useEffect(() => {
+    if (!editable) return
+    const isFile = (e: globalThis.DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const enter = (e: globalThis.DragEvent) => {
+      if (isFile(e)) setDragging(true)
+    }
+    const leave = (e: globalThis.DragEvent) => {
+      if (!e.relatedTarget) setDragging(false)
+    }
+    // A file dropped beside the target would otherwise open in the tab, leaving the form.
+    const stray = (e: globalThis.DragEvent) => {
+      if (!isFile(e)) return
+      e.preventDefault()
+      if (e.type === 'drop') setDragging(false)
+    }
+    const end = () => setDragging(false)
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('dragover', stray)
+    window.addEventListener('drop', stray)
+    window.addEventListener('dragend', end)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('dragover', stray)
+      window.removeEventListener('drop', stray)
+      window.removeEventListener('dragend', end)
+    }
+  }, [editable])
 
   const send = async (file: File) => {
     setError(null)
@@ -55,7 +88,9 @@ export function FileStep({
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
+    e.stopPropagation()
     setOver(false)
+    setDragging(false)
     const f = e.dataTransfer.files[0]
     if (f) void send(f)
   }
@@ -136,7 +171,22 @@ export function FileStep({
               Open in a new tab
             </a>
           </div>
-          <div className="border-line bg-surface flex h-[70vh] flex-col overflow-hidden rounded-[var(--radius-card)] border">
+          <div className="border-line bg-surface relative flex h-[70vh] flex-col overflow-hidden rounded-[var(--radius-card)] border">
+            {editable && dragging ? (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setOver(true)
+                }}
+                onDragLeave={() => setOver(false)}
+                onDrop={onDrop}
+                className={`absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed p-6 text-center ${
+                  over ? 'border-brand-500 bg-brand-50' : 'border-line bg-surface/90'
+                }`}
+              >
+                <p className="text-ink font-medium">Drop the file here to replace {sub.file.name}</p>
+              </div>
+            ) : null}
             <DocumentPreview
               url={sub.file.url}
               mime={sub.file.mime}
