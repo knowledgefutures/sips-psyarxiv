@@ -8,7 +8,7 @@
  *   minimal    big tight headline, bordered search, a flat grid of cards
  *   bright     a rounded colour panel with shapes and topic chips; rounded cards and tiles
  *   humanist   split hero with the newest preprint featured; a reading column and a sidebar
- *   archive    no hero: search and a figures table, then dense tables
+ *   archive    no hero: search, then dense tables
  */
 import { ArrowRight, BookOpen, Database, FileUp, Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -87,21 +87,6 @@ function SearchForm({
   )
 }
 
-/**
- * The headline numbers: about PsyArXiv itself. Open data and preregistration are self-reported
- * by authors, so they stay on /stats rather than up here (#100).
- */
-function figures(stats: ReturnType<typeof useStats>['data']) {
-  if (!stats) return null
-  const out = [
-    { label: 'Preprints', value: stats.totals.published },
-    { label: 'Authors', value: stats.totals.authors },
-  ]
-  // Missing until the stats aggregate is next computed.
-  if (stats.totals.pastYear != null) out.push({ label: 'Past year', value: stats.totals.pastYear })
-  return out
-}
-
 function authorsLine(p: PreprintSummary, max = 3): string {
   const names = p.authors.slice(0, max).map((a) => a.name)
   const more = p.authorCount - names.length
@@ -130,7 +115,6 @@ function BlogTeaser({
 
 function ClassicHome() {
   const { recent, stats, blog } = useHome()
-  const f = figures(stats)
   return (
     <>
       <section className="bg-brand-900 relative overflow-hidden text-white">
@@ -160,18 +144,6 @@ function ClassicHome() {
               inputClass="w-full min-w-0 bg-transparent py-2 text-base text-ink placeholder:text-muted focus:outline-none"
               buttonClass="btn btn-accent shrink-0"
             />
-            {f ? (
-              <dl className="mt-6 grid grid-cols-3 gap-4 sm:mt-8 sm:max-w-xl sm:gap-6">
-                {f.map((x) => (
-                  <div key={x.label}>
-                    <dt className="text-brand-100 text-sm">{x.label}</dt>
-                    <dd className="font-serif text-2xl text-white tabular-nums sm:text-3xl">
-                      {formatNumber(x.value)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
           </div>
         </div>
       </section>
@@ -285,7 +257,6 @@ function SubjectColumns({ stats }: { stats: ReturnType<typeof useStats>['data'] 
 
 function EditorialHome() {
   const { recent, stats, blog } = useHome()
-  const f = figures(stats)
   return (
     <>
       <section className="border-line border-b">
@@ -307,16 +278,6 @@ function EditorialHome() {
             buttonClass="text-ink hover:text-accent-600 shrink-0 py-3 text-xs font-semibold tracking-[0.2em] uppercase"
             placeholder="Search the archive"
           />
-          {f ? (
-            <p className="text-muted mt-8 text-xs tracking-[0.2em] uppercase">
-              {f.map((x, i) => (
-                <span key={x.label}>
-                  {i ? <span aria-hidden="true"> · </span> : null}
-                  <span className="text-ink tabular-nums">{formatNumber(x.value)}</span> {x.label}
-                </span>
-              ))}
-            </p>
-          ) : null}
         </div>
       </section>
       <div className="page grid gap-12 py-14 lg:grid-cols-[1fr_18rem]">
@@ -431,7 +392,6 @@ function EditorialHome() {
 
 function MinimalHome() {
   const { recent, stats, blog } = useHome()
-  const f = figures(stats)
   return (
     <>
       <section className="page pt-16 pb-12 sm:pt-24">
@@ -446,20 +406,6 @@ function MinimalHome() {
           inputClass="w-full min-w-0 bg-transparent py-2 text-base text-ink placeholder:text-muted focus:outline-none"
           buttonClass="btn btn-primary shrink-0"
         />
-        {f ? (
-          <dl className="sm:divide-line border-line mt-14 grid grid-cols-3 gap-x-6 border-y sm:gap-x-0 sm:divide-x">
-            {f.map((x) => (
-              <div key={x.label} className="border-line py-5 sm:px-5 sm:first:pl-0">
-                <dt className="text-muted text-xs font-medium tracking-wide uppercase">
-                  {x.label}
-                </dt>
-                <dd className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
-                  {formatNumber(x.value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
       </section>
       <div className="page space-y-16 pb-20">
         <section>
@@ -558,7 +504,6 @@ function MinimalHome() {
 
 function BrightHome() {
   const { recent, stats, blog } = useHome()
-  const f = figures(stats)
   return (
     <>
       <section className="page pt-8">
@@ -607,20 +552,6 @@ function BrightHome() {
             ) : null}
           </div>
         </div>
-        {f ? (
-          <dl className="mt-6 grid grid-cols-3 gap-4">
-            {f.map((x, i) => (
-              <div key={x.label} className="card p-5 text-center">
-                <dd
-                  className={`text-3xl font-bold tabular-nums ${i % 2 ? 'text-accent-600' : 'text-brand-600'}`}
-                >
-                  {formatNumber(x.value)}
-                </dd>
-                <dt className="text-ink-soft mt-1 text-sm font-medium">{x.label}</dt>
-              </div>
-            ))}
-          </dl>
-        ) : null}
       </section>
       <div className="page space-y-16 py-14">
         <section>
@@ -697,7 +628,6 @@ function BrightHome() {
 
 function HumanistHome() {
   const { recent, stats, blog } = useHome()
-  const f = figures(stats)
   const featured = recent?.[0]
   return (
     <>
@@ -745,20 +675,6 @@ function HumanistHome() {
           </div>
         )}
       </section>
-      {f ? (
-        <div className="bg-brand-50">
-          <dl className="page grid grid-cols-3 gap-6 py-8">
-            {f.map((x) => (
-              <div key={x.label}>
-                <dd className="text-brand-700 font-serif text-4xl tabular-nums">
-                  {formatNumber(x.value)}
-                </dd>
-                <dt className="text-ink-soft mt-1 text-sm">{x.label}</dt>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ) : null}
       <div className="page grid gap-12 py-14 lg:grid-cols-[1fr_20rem]">
         <section>
           <SectionTitle
@@ -811,7 +727,6 @@ function HumanistHome() {
 
 function ArchiveHome() {
   const { recent, stats, blog } = useHome()
-  const f = figures(stats)
   return (
     <div className="page space-y-12 py-10">
       <section className="border-ink grid gap-8 border-b-2 pb-10 lg:grid-cols-[1fr_22rem]">
@@ -832,31 +747,6 @@ function ArchiveHome() {
             placeholder='title:"working memory" AND child*'
           />
         </div>
-        {f && stats ? (
-          <table className="look-mono w-full self-end text-sm">
-            <caption className="sr-only">The catalog in figures</caption>
-            <tbody className="divide-line divide-y">
-              {[...f, { label: 'Withdrawn', value: stats.totals.withdrawn }].map((x) => (
-                <tr key={x.label}>
-                  <th scope="row" className="text-ink-soft py-1.5 text-left font-normal">
-                    {x.label}
-                  </th>
-                  <td className="py-1.5 text-right font-semibold tabular-nums">
-                    {formatNumber(x.value)}
-                  </td>
-                </tr>
-              ))}
-              <tr>
-                <th scope="row" className="text-ink-soft py-1.5 text-left font-normal">
-                  First posted
-                </th>
-                <td className="py-1.5 text-right tabular-nums">
-                  {stats.totals.firstPosted?.slice(0, 10)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        ) : null}
       </section>
       <section>
         <SectionTitle
