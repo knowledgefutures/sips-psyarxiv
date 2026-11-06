@@ -86,6 +86,9 @@
 @layer base {
   html {
     font-size: var(--root-size);
+    /* Room for the scrollbar is kept even when a page is short, so a page that grows long
+       enough to scroll (adding an author, opening a panel) doesn't shift sideways. */
+    scrollbar-gutter: stable;
   }
   body {
     @apply bg-paper text-ink font-sans antialiased;

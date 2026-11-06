@@ -30,6 +30,7 @@ export default function SubmissionEditor() {
   const q = useSubmission(id)
   const write = useSubmissionWrite(id)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [authorsUnsaved, setAuthorsUnsaved] = useState(false)
   const visited = useVisitedSteps(id, (params.get('step') as EditorStep | null) ?? 'file')
   const { data: lic } = useQuery<{
     licenses: { id: string; shortName: string | null; name: string }[]
@@ -105,7 +106,15 @@ export default function SubmissionEditor() {
           </div>
         </div>
         <div className="text-muted text-sm" role="status" aria-live="polite">
-          {editable ? (saving ? 'Saving…' : saveError ? null : 'All changes saved') : null}
+          {editable
+            ? saving
+              ? 'Saving…'
+              : saveError
+                ? null
+                : authorsUnsaved && step === 'authors'
+                  ? 'Author changes not saved yet'
+                  : 'All changes saved'
+            : null}
         </div>
       </div>
 
@@ -204,9 +213,10 @@ export default function SubmissionEditor() {
               <AuthorsStep
                 sub={sub}
                 editable={editable}
-                save={(list) => write.authors.mutate(list)}
+                save={(list) => write.authors.mutateAsync(list)}
                 saving={write.authors.isPending}
                 error={write.authors.error ? errorMessage(write.authors.error) : null}
+                onUnsavedChange={setAuthorsUnsaved}
               />
             ) : step === 'subjects' ? (
               <SubjectsStep

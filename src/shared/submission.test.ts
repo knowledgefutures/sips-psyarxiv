@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseAuthorLines } from '~/components/submit/AuthorsStep'
+import { authorProblems, moveItem, parseAuthorLines } from '~/components/submit/AuthorsStep'
 
 import { missingRequirements, type SubmissionDraft } from './submission'
 
@@ -18,6 +18,7 @@ const complete: SubmissionDraft = {
   materialsStatus: 'not_applicable',
   materialsLinks: [],
   authorCount: 1,
+  authorsWithoutEmail: 0,
   subjectCount: 2,
   submitterHasOrcid: true,
 }
@@ -48,6 +49,13 @@ describe('missingRequirements', () => {
       'prereg',
       'materials',
     ])
+  })
+
+  it('requires an email for each author', () => {
+    expect(keys({ authorsWithoutEmail: 1 })).toEqual(['author_emails'])
+    expect(missingRequirements({ ...complete, authorsWithoutEmail: 3 })[0]?.label).toBe(
+      'Add email addresses for 3 authors',
+    )
   })
 
   it('bounds subjects', () => {
@@ -82,5 +90,35 @@ describe('parseAuthorLines', () => {
       },
       { name: 'Lee, Ann', email: 'ann@x.org', orcid: '', affiliation: '' },
     ])
+  })
+})
+
+describe('authorProblems', () => {
+  const a = (name: string, email = '', orcid = '') => ({ name, email, orcid, affiliation: '' })
+
+  it('ignores empty rows and a missing email, which the Review step asks for', () => {
+    expect(authorProblems([a('Jane Smith'), a('')])).toEqual([])
+  })
+
+  it('names the author and what each needs', () => {
+    expect(
+      authorProblems([a('Jane Smith', 'jane@'), a('', 'raj@inst.org'), a('Lee', '', '1234')]),
+    ).toEqual([
+      'Author 1 needs a valid email address.',
+      'Author 2 needs a name.',
+      'Author 3 needs a valid ORCID iD.',
+    ])
+  })
+
+  it('needs at least one author', () => {
+    expect(authorProblems([a('')])).toEqual(['List at least one author.'])
+  })
+})
+
+describe('moveItem', () => {
+  it('moves an item to any position', () => {
+    expect(moveItem(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c'])
+    expect(moveItem(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+    expect(moveItem(['a', 'b'], 0, 9)).toEqual(['b', 'a'])
   })
 })
