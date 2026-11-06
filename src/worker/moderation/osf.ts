@@ -25,8 +25,11 @@ export interface OsfHistory {
   personId: string
   name: string
   profileUrl: string
-  /** How this person was found: they are the OSF submitter, or their ORCID matched. */
-  matchedBy: 'osf-submitter' | 'orcid'
+  /**
+   * How this person was found: they are the OSF submitter, the submitter linked this OSF account
+   * to theirs, or their ORCID matched.
+   */
+  matchedBy: 'osf-submitter' | 'linked' | 'orcid'
   accountCreatedAt: string | null
   orcid: string | null
   orcidVerified: boolean
@@ -46,6 +49,22 @@ export interface OsfHistory {
 }
 
 /** The OSF person behind an ORCID, preferring one OSF verified, then the oldest account. */
+/**
+ * The OSF person an account here has linked: by signing in with OSF (`users.osf_guid`), or a
+ * claim at sign-in through a verified ORCID or by an admin (`people.user_id`).
+ */
+export async function osfPersonForUser(env: WorkerEnv, userId: string): Promise<string | null> {
+  const row = await env.DB.prepare(
+    `SELECT 'osf:' || osf_guid AS id FROM users WHERE id = ?1 AND osf_guid IS NOT NULL
+     UNION ALL
+     SELECT id FROM (SELECT id FROM people WHERE user_id = ?1 AND id LIKE 'osf:%' ORDER BY id)
+     LIMIT 1`,
+  )
+    .bind(userId)
+    .first<{ id: string }>()
+  return row?.id ?? null
+}
+
 export async function osfPersonForOrcid(env: WorkerEnv, orcid: string): Promise<string | null> {
   const row = await env.DB.prepare(
     `SELECT id FROM people WHERE orcid = ? AND id LIKE 'osf:%'

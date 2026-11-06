@@ -70,7 +70,11 @@ export function OsfHistoryCard({
       </div>
       <p className="text-ink mt-1">
         <span className="font-medium">{h.name}</span>
-        {h.matchedBy === 'orcid' ? <span className="text-muted"> (matched by ORCID)</span> : null}
+        {h.matchedBy === 'orcid' ? (
+          <span className="text-muted"> (matched by ORCID)</span>
+        ) : h.matchedBy === 'linked' ? (
+          <span className="text-muted"> (OSF account linked by the submitter)</span>
+        ) : null}
       </p>
       <ul className="text-ink-soft mt-1 space-y-0.5">
         <li className={newAccount ? 'font-medium text-amber-900' : undefined}>

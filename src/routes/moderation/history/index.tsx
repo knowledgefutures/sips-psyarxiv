@@ -1,7 +1,7 @@
 /**
  * The decision history: every accept, reject, revision request and withdrawal — OSF's, imported
  * from 2018 on, and the ones made here — with the moderator, the message sent and the submitter.
- * Filter by outcome, source, year or text; "Pending on OSF" lists what OSF's moderators haven't
+ * Filter by outcome, source, year, moderator or text; "Pending on OSF" lists what OSF's moderators haven't
  * decided yet. Each row opens the preprint's moderation page or, for a rejection, the
  * submission read-only. Cards or a table, as the moderators prefer.
  */
@@ -54,6 +54,8 @@ interface DecisionsResponse {
   page: number
   perPage: number
   counts: Record<'accepted' | 'rejected' | 'revisions' | 'withdrawn' | 'pending', number>
+  /** Moderators and admins here; OSF decisions count once an OSF account is linked. */
+  moderators: { id: string; name: string; osfLinked: boolean }[]
 }
 
 const OUTCOME: Record<
@@ -189,6 +191,8 @@ function DecisionList() {
     placeholderData: keepPreviousData,
   })
   const outcome = params.get('outcome') ?? ''
+  const moderatorId = params.get('moderator') ?? ''
+  const moderator = data?.moderators.find((m) => m.id === moderatorId)
   const c = data?.counts
   const all = c ? c.accepted + c.rejected + c.revisions + c.withdrawn : undefined
 
@@ -264,8 +268,34 @@ function DecisionList() {
               ))}
             </select>
           </Field>
+          <Field id="hmoderator" label="Moderator">
+            <select
+              id="hmoderator"
+              className="input"
+              value={moderatorId}
+              onChange={(e) => set('moderator', e.target.value || null)}
+              disabled={outcome === 'pending'}
+            >
+              <option value="">Anyone</option>
+              {/* Keep a linked moderator selectable while the list loads. */}
+              {moderatorId && !data ? <option value={moderatorId}>…</option> : null}
+              {data?.moderators.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </Field>
         </FilterBar>
       </form>
+
+      {moderator && outcome !== 'pending' ? (
+        <p className="text-muted mb-3 text-xs">
+          {moderator.osfLinked
+            ? `Decisions ${moderator.name} made here and on OSF.`
+            : `Decisions ${moderator.name} made here. Their OSF decisions are included once they link their OSF account under Account.`}
+        </p>
+      ) : null}
 
       {outcome === 'rejected' ? (
         <p className="text-muted mb-3 text-xs">
@@ -278,7 +308,7 @@ function DecisionList() {
       {isLoading ? <Loading label="Loading the history" rows={6} /> : null}
       {data && !data.results.length ? (
         <Empty title="No matching decisions">
-          Try fewer search terms, another outcome, or another year.
+          Try fewer search terms, another outcome, another year, or another moderator.
         </Empty>
       ) : null}
       {data?.results.length ? (
