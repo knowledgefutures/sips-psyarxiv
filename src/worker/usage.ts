@@ -193,8 +193,12 @@ export interface SiteMetricRow {
 export function metricsStatements(db: D1Database, preprintId: string): D1PreparedStatement[] {
   return [
     db
+      // Only versions in the catalog: the scrape also holds OSF's pending and rejected ones.
       .prepare(
-        'SELECT version, views, downloads, captured_at FROM osf_metrics WHERE preprint_id = ?',
+        `SELECT m.version, m.views, m.downloads, m.captured_at FROM osf_metrics m
+         JOIN preprint_versions v
+           ON v.preprint_id = m.preprint_id AND v.version = m.version AND v.osf_id = m.osf_id
+         WHERE m.preprint_id = ?`,
       )
       .bind(preprintId),
     db
@@ -259,12 +263,12 @@ export function mergeMetrics(
 export async function usageStats(db: D1Database) {
   const [osf, site, monthly, top] = await db.batch([
     db.prepare(
-      `SELECT count(*) AS versions, coalesce(sum(views), 0) AS views,
-         coalesce(sum(downloads), 0) AS downloads, max(captured_at) AS capturedAt,
-         (SELECT count(*) FROM preprint_versions WHERE osf_id IS NOT NULL) AS importedVersions,
-         (SELECT count(*) FROM preprint_versions v JOIN osf_metrics m ON m.osf_id = v.osf_id)
-           AS countedVersions
-       FROM osf_metrics`,
+      // Catalog versions only (the scrape also holds OSF's pending and rejected versions).
+      `SELECT count(m.osf_id) AS versions, coalesce(sum(m.views), 0) AS views,
+         coalesce(sum(m.downloads), 0) AS downloads, max(m.captured_at) AS capturedAt,
+         count(*) AS importedVersions, count(m.osf_id) AS countedVersions
+       FROM preprint_versions v LEFT JOIN osf_metrics m ON m.osf_id = v.osf_id
+       WHERE v.osf_id IS NOT NULL`,
     ),
     db.prepare(
       `SELECT coalesce(sum(CASE WHEN kind = 'view' THEN total END), 0) AS views,
@@ -282,7 +286,9 @@ export async function usageStats(db: D1Database) {
     // Most downloaded published preprints, OSF and site together, all versions.
     db.prepare(
       `WITH t AS (
-         SELECT preprint_id, views AS v, downloads AS d FROM osf_metrics
+         SELECT m.preprint_id, m.views AS v, m.downloads AS d FROM osf_metrics m
+         JOIN preprint_versions pv
+           ON pv.preprint_id = m.preprint_id AND pv.version = m.version AND pv.osf_id = m.osf_id
          UNION ALL
          SELECT preprint_id, CASE WHEN kind = 'view' THEN total ELSE 0 END,
            CASE WHEN kind != 'view' THEN total ELSE 0 END FROM usage_daily
@@ -296,7 +302,7 @@ export async function usageStats(db: D1Database) {
     ),
   ])
   const o = osf!.results[0] as {
-    /** Versions with OSF counts, including any not in the catalog. */
+    /** Catalog versions with OSF counts. */
     versions: number
     views: number
     downloads: number

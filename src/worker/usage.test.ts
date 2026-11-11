@@ -129,13 +129,15 @@ describe('rollUpUsage', () => {
       INSERT INTO preprint_versions (id, preprint_id, version, title, osf_id)
         VALUES ('v1', 'abcde', 1, 'A preprint', 'abcde_v1');
       INSERT INTO osf_metrics VALUES ('abcde_v1', 'abcde', 1, 10, 20, '2026-11-11T20:00:00Z');
+      -- A rejected version on OSF: not in the catalog, not counted.
+      INSERT INTO osf_metrics VALUES ('abcde_v2', 'abcde', 2, 500, 500, '2026-11-11T20:00:00Z');
       INSERT INTO usage_daily VALUES ('abcde', 1, 'view', '2026-11-11', 3, 2);
       INSERT INTO usage_daily VALUES ('abcde', 1, 'read', '2026-11-11', 1, 1);
     `)
     const s = await usageStats(d1)
     expect(s.views).toBe(13)
     expect(s.downloads).toBe(21)
-    expect(s.osf).toMatchObject({ importedVersions: 1, countedVersions: 1 })
+    expect(s.osf).toMatchObject({ versions: 1, views: 10, importedVersions: 1, countedVersions: 1 })
     expect(s.mostDownloaded).toEqual([
       { id: 'abcde', title: 'A preprint', firstPostedAt: null, views: 13, downloads: 21 },
     ])
