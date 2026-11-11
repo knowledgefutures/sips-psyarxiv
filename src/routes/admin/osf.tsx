@@ -2,7 +2,7 @@
  * The OSF import: what came over from OSF (tools/osf/build.mjs), PsyArXiv's moderation history
  * as monthly statistics, the moderator roster to invite, and the provider settings. Two parts of
  * the import are still arriving: file revision history (the scrape finishes Monday morning) and
- * view/download counts (awaiting an export from COS).
+ * view/download counts (scraped per version, `tools/osf/scrape.mjs metrics`).
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -43,9 +43,38 @@ import { OsfClaims } from '~/components/admin/OsfClaims'
 import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiPost } from '~/lib/api-client'
+import { formatNumber, useStats } from '~/lib/catalog'
 import { formatBytes } from '~/lib/catalog'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
+
+/**
+ * OSF's view and download counts: how many imported versions have them so far, and when they
+ * were taken. Read from the public stats, which the cron recomputes every 15 minutes.
+ */
+function OsfUsageCard() {
+  const { data } = useStats()
+  const o = data?.usage?.osf
+  return (
+    <div className={`card p-5 ${o && o.countedVersions >= o.importedVersions ? '' : 'border-dashed'}`}>
+      <div className="text-muted text-xs font-semibold tracking-wide uppercase">
+        {o && o.countedVersions >= o.importedVersions ? 'Imported' : 'Still arriving'}
+      </div>
+      <h3 className="mt-1 text-lg">Views and downloads</h3>
+      <p className="text-ink-soft mt-1 text-sm">
+        {o
+          ? `OSF's counts for ${formatNumber(o.countedVersions)} of ${formatNumber(o.importedVersions)} imported versions, taken up to ${formatDate(o.capturedAt)}: ${formatNumber(o.views)} views, ${formatNumber(o.downloads)} downloads. `
+          : 'Being collected from OSF, one version at a time. '}
+        Preprint pages and{' '}
+        <Link to="/stats" className="link">
+          Statistics
+        </Link>{' '}
+        show them added to this site&apos;s own counts. A final collection after the move gives
+        OSF&apos;s last numbers.
+      </p>
+    </div>
+  )
+}
 
 function stripHtml(s: unknown): string {
   return typeof s === 'string'
@@ -404,16 +433,7 @@ function OsfBody({ data }: { data: OsfImport }) {
             </details>
           ) : null}
         </div>
-        <div className="card border-dashed p-5">
-          <div className="text-muted text-xs font-semibold tracking-wide uppercase">
-            Still arriving
-          </div>
-          <h3 className="mt-1 text-lg">Views and downloads</h3>
-          <p className="text-ink-soft mt-1 text-sm">
-            The OSF API does not provide preprint metrics. An export has been requested from COS;
-            counts will appear on preprint pages and here once it is received.
-          </p>
-        </div>
+        <OsfUsageCard />
       </section>
 
       <div>

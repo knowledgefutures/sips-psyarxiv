@@ -36,6 +36,7 @@ import {
   currentViewing,
   isOwnFile,
   subViewing,
+  UsageCounts,
   Supplements,
   VersionHistory,
   type Viewing,
@@ -310,7 +311,7 @@ function Manuscript({
       ) : own && viewing.fileUrl ? (
         <DocumentPreview
           key={viewing.fileUrl}
-          url={viewing.fileUrl}
+          url={readUrl(viewing.fileUrl)}
           mime={viewing.contentType}
           name={viewing.fileName}
           title={title}
@@ -320,7 +321,7 @@ function Manuscript({
         <iframe
           key={viewing.viewUrl}
           title={title}
-          src={viewing.viewUrl}
+          src={readUrl(viewing.viewUrl)}
           className={`bg-paper ${frame}`}
           loading="lazy"
         />
@@ -336,6 +337,14 @@ function Manuscript({
       )}
     </section>
   )
+}
+
+/**
+ * The address the page's own viewer loads a file from: ours carry `?read=1`, so the file
+ * request counts as reading in the page rather than a download (src/worker/usage.ts).
+ */
+function readUrl(url: string): string {
+  return url.startsWith('/files/') ? `${url}${url.includes('?') ? '&' : '?'}read=1` : url
 }
 
 function fileKindLabel(v: Viewing): string {
@@ -455,6 +464,20 @@ function VersionPage({
   const sub = r == null ? null : (subs.find((s) => s.revision === r) ?? null)
   const p = work && v ? atVersion(work, v) : null
   const key = `${id}/${segment}`
+
+  // One view per page shown (this address, once the record is here), whatever the reader does
+  // next. Sent as a beacon so leaving the page doesn't cancel it.
+  const shownVersion = work && v ? v.version : null
+  useEffect(() => {
+    if (shownVersion == null) return
+    const body = JSON.stringify({ preprint: id, version: shownVersion })
+    try {
+      if (!navigator.sendBeacon?.('/api/usage', new Blob([body], { type: 'application/json' })))
+        void fetch('/api/usage', { method: 'POST', body, keepalive: true }).catch(() => {})
+    } catch {
+      // Counting never gets in the reader's way.
+    }
+  }, [id, segment, shownVersion])
 
   const title = p?.title
   useEffect(() => {
@@ -587,6 +610,7 @@ function VersionPage({
                 <MetaRow label="License">{p.license?.name ?? 'None'}</MetaRow>
                 <MetaRow label="Language">{p.language.toUpperCase()}</MetaRow>
               </dl>
+              <UsageCounts p={work} />
             </div>
             <SubjectsAndKeywords p={p} />
             <VersionHistory p={work} shown={{ version: v.version, sub: sub?.revision ?? null }} />

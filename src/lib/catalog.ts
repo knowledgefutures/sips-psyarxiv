@@ -81,6 +81,27 @@ export interface PreprintVersion {
   viewUrl?: string | null
   /** OSF file revisions as sub-versions (1.1, 1.2…), oldest first; empty if never replaced. */
   subVersions?: SubVersion[]
+  /** This version's views and downloads, OSF's plus this site's. Absent in older records. */
+  metrics?: VersionMetrics
+}
+
+export interface UsageCounts {
+  views: number
+  downloads: number
+}
+
+/**
+ * Views and downloads: OSF's counts (imported versions, to the last snapshot) plus this
+ * site's. `downloads` includes the site's in-page reads (`site.reads`).
+ */
+export interface VersionMetrics extends UsageCounts {
+  osf: UsageCounts | null
+  site: { views: number; downloads: number; reads: number }
+}
+
+export interface PreprintMetrics extends UsageCounts {
+  osf: (UsageCounts & { capturedAt: string }) | null
+  site: { views: number; downloads: number; reads: number }
 }
 
 export interface SubVersion {
@@ -120,6 +141,8 @@ export interface PreprintRecord extends PreprintSummary {
   versions: PreprintVersion[]
   submitterId: string | null
   supplements: Supplements | null
+  /** Views and downloads of the work, all versions. Absent in older records. */
+  metrics?: PreprintMetrics
 }
 
 /** An entry in an OSF profile's employment or education history, as OSF returns it. */
@@ -176,6 +199,28 @@ export interface Stats {
   monthly: { month: string; count: number }[]
   topSubjects: { id: string; name: string; count: number }[]
   licenses: { id: string; name: string; count: number }[]
+  /** Views and downloads. Absent in stats computed before they were counted. */
+  usage?: UsageStats
+}
+
+export interface UsageStats extends UsageCounts {
+  osf: {
+    versions: number
+    views: number
+    downloads: number
+    capturedAt: string | null
+    importedVersions: number
+    countedVersions: number
+  } | null
+  site: { views: number; downloads: number; reads: number; since: string | null }
+  monthly: { month: string; views: number; downloads: number }[]
+  mostDownloaded: {
+    id: string
+    title: string
+    firstPostedAt: string | null
+    views: number
+    downloads: number
+  }[]
 }
 
 export interface DumpFile {

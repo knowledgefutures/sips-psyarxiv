@@ -1,0 +1,328 @@
+/**
+ * Views and downloads: OSF's counts for imported versions, merged with what this site counts.
+ *
+ * Recording. A preprint page reports a `view` once it has rendered (`POST /api/usage`, from the
+ * page), so readers moving around inside the site count and crawlers that run no script don't.
+ * `/files/*` records a `download`, or a `read` when the page's own viewer asked for the file
+ * (`?read=1`), once per request that starts at the file's first byte, so a PDF viewer's range
+ * requests count once. Each is one `usage_events` row, written after the response.
+ *
+ * Counting. The cron rolls the events up into `usage_daily`: per version, kind and day, bots
+ * left out, a visitor's repeat within 30 seconds counted once (COUNTER's double-click rule),
+ * and distinct visitors as `uniq`. Events are kept 40 days, so a changed rule can be
+ * re-applied to recent days. Staff views are recorded with a flag and still counted, until
+ * SIPS decides what counts as a view.
+ *
+ * Totals. A version's views are OSF's (frozen at the last snapshot) plus ours; its downloads
+ * are OSF's plus our downloads and in-page reads.
+ */
+import type { Context } from 'hono'
+
+import { isModerator } from '~/shared/roles'
+
+import type { AppEnv, WorkerEnv } from './env'
+import { now } from './http'
+import type { UsageKind } from '../db/schema'
+
+/** Events older than this are deleted once rolled up. */
+const KEEP_DAYS = 40
+
+/**
+ * User agents that are not readers: crawlers, link checkers, scripts and HTTP libraries. The
+ * common entries of the COUNTER-Robots list, kept short; the events keep the flag, so a later,
+ * longer list can recount the last 40 days.
+ */
+const BOT_UA =
+  /bot|crawl|spider|slurp|archiver|scrap|fetch|monitor|preview|headless|phantom|lighthouse|curl|wget|python|java\/|okhttp|go-http|httpclient|libwww|axios|node-fetch|undici|ruby|perl|php|scholar|semantic|zotero|mendeley|citeulike|facebookexternalhit|embedly|whatsapp|slackbot|discordbot|telegrambot/i
+
+export function isBot(userAgent: string | undefined): boolean {
+  return !userAgent || BOT_UA.test(userAgent)
+}
+
+/**
+ * A request for a file counts when it starts at the first byte: no Range, or `bytes=0-…`.
+ * HEAD requests never do.
+ */
+export function countsAsFetch(method: string, range: string | undefined): boolean {
+  if (method !== 'GET') return false
+  return !range || /^bytes=0-/.test(range.trim())
+}
+
+async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** A day's pseudonym for one IP and user agent; tomorrow's differs, and neither reveals the IP. */
+export async function visitorId(
+  secret: string,
+  day: string,
+  ip: string,
+  userAgent: string,
+): Promise<string> {
+  return (await sha256(`${secret}|${day}|${ip}|${userAgent}`)).slice(0, 20)
+}
+
+function referrerHost(ref: string | undefined): string | null {
+  if (!ref) return null
+  try {
+    return new URL(ref).host || null
+  } catch {
+    return null
+  }
+}
+
+/** Record one view, read or download, after the response. Never throws into the request. */
+export function recordUsage(
+  c: Context<AppEnv>,
+  e: { preprintId: string; version: number; kind: UsageKind },
+): void {
+  const work = (async () => {
+    const at = now()
+    const day = at.slice(0, 10)
+    const ua = c.req.header('User-Agent') ?? ''
+    const ip = c.req.header('CF-Connecting-IP') ?? ''
+    const cf = (c.req.raw as { cf?: { country?: string } }).cf
+    const ref = referrerHost(c.req.header('Referer'))
+    const host = new URL(c.req.url).host
+    await c.env.DB.prepare(
+      `INSERT INTO usage_events
+         (at, day, preprint_id, version, kind, visitor, host, country, referrer, bot, staff)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        at,
+        day,
+        e.preprintId,
+        e.version,
+        e.kind,
+        await visitorId(c.env.SESSION_SECRET, day, ip, ua),
+        host,
+        cf?.country ?? null,
+        // Our own pages as referrer say nothing; keep only outside ones.
+        ref === host ? null : ref,
+        isBot(ua) ? 1 : 0,
+        isModerator(c.get('user')?.role) ? 1 : 0,
+      )
+      .run()
+  })().catch((err) => console.error('[usage] record failed', err))
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    // No execution context (tests): the promise runs on its own.
+  }
+}
+
+/** `abc12_v3` → `{ preprintId: 'abc12', version: 3 }`. */
+export function splitOsfVersionId(id: string): { preprintId: string; version: number } | null {
+  const m = /^([0-9a-z]+)_v(\d+)$/.exec(id)
+  return m ? { preprintId: m[1]!, version: Number(m[2]) } : null
+}
+
+/**
+ * Recompute `usage_daily` for the given days from the events, and drop events past keeping.
+ * Idempotent: a day's rows are replaced whole.
+ */
+export async function rollUpUsage(db: D1Database, days: string[]): Promise<void> {
+  const stmts: D1PreparedStatement[] = []
+  for (const day of days) {
+    stmts.push(db.prepare('DELETE FROM usage_daily WHERE day = ?').bind(day))
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO usage_daily (preprint_id, version, kind, day, total, uniq)
+           SELECT preprint_id, version, kind, day,
+             count(DISTINCT visitor || ':' || (CAST(strftime('%s', at) AS INTEGER) / 30)),
+             count(DISTINCT visitor)
+           FROM usage_events WHERE day = ? AND bot = 0
+           GROUP BY preprint_id, version, kind`,
+        )
+        .bind(day),
+    )
+  }
+  stmts.push(
+    db.prepare(`DELETE FROM usage_events WHERE day < date('now', ?)`).bind(`-${KEEP_DAYS} days`),
+  )
+  await db.batch(stmts)
+}
+
+/** Today and yesterday (UTC), every ten minutes of the cron. */
+export async function refreshUsage(env: WorkerEnv, at = new Date()): Promise<void> {
+  if (at.getUTCMinutes() % 10 !== 0) return
+  const today = at.toISOString().slice(0, 10)
+  const yesterday = new Date(at.getTime() - 86_400_000).toISOString().slice(0, 10)
+  try {
+    await rollUpUsage(env.DB, [yesterday, today])
+  } catch (err) {
+    console.error('[usage] roll-up failed', err)
+  }
+}
+
+// --- Reading -----------------------------------------------------------------
+
+export interface UsageCounts {
+  views: number
+  downloads: number
+}
+
+export interface VersionMetrics extends UsageCounts {
+  /** OSF's counts for this version, or null when there are none (native, or not yet loaded). */
+  osf: UsageCounts | null
+  /** This site's: page views, file downloads, and in-page reads (counted in `downloads`). */
+  site: { views: number; downloads: number; reads: number }
+}
+
+export interface PreprintMetrics extends UsageCounts {
+  osf: (UsageCounts & { capturedAt: string }) | null
+  site: { views: number; downloads: number; reads: number }
+}
+
+export interface OsfMetricRow {
+  version: number
+  views: number
+  downloads: number
+  captured_at: string
+}
+export interface SiteMetricRow {
+  version: number
+  kind: UsageKind
+  n: number
+}
+
+/** The statements `metricsFor` reads, for a caller's batch. */
+export function metricsStatements(db: D1Database, preprintId: string): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        'SELECT version, views, downloads, captured_at FROM osf_metrics WHERE preprint_id = ?',
+      )
+      .bind(preprintId),
+    db
+      .prepare(
+        `SELECT version, kind, sum(total) AS n FROM usage_daily WHERE preprint_id = ?
+         GROUP BY version, kind`,
+      )
+      .bind(preprintId),
+  ]
+}
+
+/** Merge OSF's and this site's counts, per version and for the work. */
+export function mergeMetrics(
+  osfRows: OsfMetricRow[],
+  siteRows: SiteMetricRow[],
+): { total: PreprintMetrics; byVersion: Map<number, VersionMetrics> } {
+  const byVersion = new Map<number, VersionMetrics>()
+  const get = (version: number) => {
+    let m = byVersion.get(version)
+    if (!m) {
+      m = { views: 0, downloads: 0, osf: null, site: { views: 0, downloads: 0, reads: 0 } }
+      byVersion.set(version, m)
+    }
+    return m
+  }
+  let capturedAt: string | null = null
+  for (const r of osfRows) {
+    const m = get(r.version)
+    m.osf = { views: r.views, downloads: r.downloads }
+    if (!capturedAt || r.captured_at > capturedAt) capturedAt = r.captured_at
+  }
+  for (const r of siteRows) {
+    const m = get(r.version)
+    if (r.kind === 'view') m.site.views += r.n
+    else if (r.kind === 'read') m.site.reads += r.n
+    else m.site.downloads += r.n
+  }
+  const total: PreprintMetrics = {
+    views: 0,
+    downloads: 0,
+    osf: null,
+    site: { views: 0, downloads: 0, reads: 0 },
+  }
+  for (const m of byVersion.values()) {
+    m.views = (m.osf?.views ?? 0) + m.site.views
+    m.downloads = (m.osf?.downloads ?? 0) + m.site.downloads + m.site.reads
+    total.views += m.views
+    total.downloads += m.downloads
+    total.site.views += m.site.views
+    total.site.downloads += m.site.downloads
+    total.site.reads += m.site.reads
+    if (m.osf) {
+      total.osf ??= { views: 0, downloads: 0, capturedAt: capturedAt! }
+      total.osf.views += m.osf.views
+      total.osf.downloads += m.osf.downloads
+    }
+  }
+  return { total, byVersion }
+}
+
+/** Catalog-wide figures for /stats. */
+export async function usageStats(db: D1Database) {
+  const [osf, site, monthly, top] = await db.batch([
+    db.prepare(
+      `SELECT count(*) AS versions, coalesce(sum(views), 0) AS views,
+         coalesce(sum(downloads), 0) AS downloads, max(captured_at) AS capturedAt,
+         (SELECT count(*) FROM preprint_versions WHERE osf_id IS NOT NULL) AS importedVersions,
+         (SELECT count(*) FROM preprint_versions v JOIN osf_metrics m ON m.osf_id = v.osf_id)
+           AS countedVersions
+       FROM osf_metrics`,
+    ),
+    db.prepare(
+      `SELECT coalesce(sum(CASE WHEN kind = 'view' THEN total END), 0) AS views,
+         coalesce(sum(CASE WHEN kind = 'download' THEN total END), 0) AS downloads,
+         coalesce(sum(CASE WHEN kind = 'read' THEN total END), 0) AS reads,
+         min(day) AS since
+       FROM usage_daily`,
+    ),
+    db.prepare(
+      `SELECT substr(day, 1, 7) AS month,
+         coalesce(sum(CASE WHEN kind = 'view' THEN total END), 0) AS views,
+         coalesce(sum(CASE WHEN kind != 'view' THEN total END), 0) AS downloads
+       FROM usage_daily GROUP BY month ORDER BY month`,
+    ),
+    // Most downloaded published preprints, OSF and site together, all versions.
+    db.prepare(
+      `WITH t AS (
+         SELECT preprint_id, views AS v, downloads AS d FROM osf_metrics
+         UNION ALL
+         SELECT preprint_id, CASE WHEN kind = 'view' THEN total ELSE 0 END,
+           CASE WHEN kind != 'view' THEN total ELSE 0 END FROM usage_daily
+       ), s AS (
+         SELECT preprint_id, sum(v) AS views, sum(d) AS downloads FROM t
+         GROUP BY preprint_id ORDER BY downloads DESC LIMIT 40
+       )
+       SELECT p.id, p.title, p.first_posted_at AS firstPostedAt, s.views, s.downloads
+       FROM s JOIN preprints p ON p.id = s.preprint_id
+       WHERE p.state = 'published' ORDER BY s.downloads DESC LIMIT 10`,
+    ),
+  ])
+  const o = osf!.results[0] as {
+    /** Versions with OSF counts, including any not in the catalog. */
+    versions: number
+    views: number
+    downloads: number
+    capturedAt: string | null
+    /** Catalog versions imported from OSF, and how many of them have OSF counts so far. */
+    importedVersions: number
+    countedVersions: number
+  }
+  const s = site!.results[0] as {
+    views: number
+    downloads: number
+    reads: number
+    since: string | null
+  }
+  return {
+    views: o.views + s.views,
+    downloads: o.downloads + s.downloads + s.reads,
+    osf: o.versions ? o : null,
+    site: s,
+    monthly: monthly!.results as { month: string; views: number; downloads: number }[],
+    mostDownloaded: top!.results as {
+      id: string
+      title: string
+      firstPostedAt: string | null
+      views: number
+      downloads: number
+    }[],
+  }
+}

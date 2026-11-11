@@ -105,6 +105,11 @@ function DownloadIcon({ url, label }: { url: string; label: string }) {
  * One version in the list. Every version and sub-version is a link to its own page (the last
  * sub-version is the version's page); the one on screen is marked rather than linked.
  */
+/** `1,234 views`, `1 download`. */
+export function countLabel(n: number, noun: string): string {
+  return `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`
+}
+
 function VersionItem({
   p,
   v,
@@ -148,6 +153,11 @@ function VersionItem({
           >
             {v.doi}
           </a>
+        </div>
+      ) : null}
+      {files && !withdrawn && v.metrics && p.versions.length > 1 ? (
+        <div className="text-muted mt-0.5 text-xs">
+          {countLabel(v.metrics.views, 'view')} · {countLabel(v.metrics.downloads, 'download')}
         </div>
       ) : null}
       {withdrawn ? (
@@ -336,5 +346,38 @@ export function AuthorDetails({ p }: { p: PreprintRecord }) {
         ))}
       </ol>
     </SideSection>
+  )
+}
+
+/**
+ * Views and downloads of the work, all versions: OSF's counts to the last snapshot plus this
+ * site's. Under the record's details in the sidebar.
+ */
+export function UsageCounts({ p }: { p: PreprintRecord }) {
+  const m = p.metrics
+  if (!m) return null
+  const note = m.osf
+    ? `All versions. Includes ${m.osf.views.toLocaleString('en-US')} views and ${m.osf.downloads.toLocaleString('en-US')} downloads on OSF, counted to ${formatDate(m.osf.capturedAt)}.`
+    : p.source === 'osf'
+      ? 'All versions, on this site. The counts from OSF for this preprint are still being collected.'
+      : 'All versions.'
+  return (
+    <div className="border-line border-t py-2.5">
+      <dl className="grid grid-cols-2 gap-2">
+        <div>
+          <dt className="text-muted text-xs">Views</dt>
+          <dd className="text-ink text-lg font-semibold tabular-nums">
+            {m.views.toLocaleString('en-US')}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-xs">Downloads</dt>
+          <dd className="text-ink text-lg font-semibold tabular-nums">
+            {m.downloads.toLocaleString('en-US')}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-muted mt-1 text-xs">{note}</p>
+    </div>
   )
 }

@@ -25,6 +25,7 @@ import { moderationRoutes } from './routes/moderation'
 import { pages } from './routes/pages'
 import { submissionRoutes } from './routes/submissions'
 import { v1 } from './routes/v1'
+import { recordUsage, refreshUsage } from './usage'
 
 const app = new Hono<AppEnv>()
 
@@ -73,6 +74,23 @@ app.use('/files/*', loadUser)
 app.get('/api/health', (c) => c.json({ ok: true }))
 
 /**
+ * A preprint page was shown: `{ preprint, version }`, sent by the page once it renders
+ * (usage.ts). Answers 204 whatever happens; a malformed report is dropped.
+ */
+app.post('/api/usage', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    preprint?: unknown
+    version?: unknown
+  } | null
+  const preprintId = typeof body?.preprint === 'string' ? body.preprint : ''
+  const version = typeof body?.version === 'number' ? body.version : 0
+  if (/^[0-9a-z]{5,12}$/.test(preprintId) && Number.isInteger(version) && version >= 1 && version < 1000) {
+    recordUsage(c, { preprintId, version, kind: 'view' })
+  }
+  return c.body(null, 204)
+})
+
+/**
  * Hashed assets. Static assets answer a missing path with the SPA shell (200, text/html) —
  * and `_headers` marks everything under /assets immutable — so a page from before a deploy
  * asking for a chunk that no longer exists would cache HTML as JavaScript for a year and
@@ -109,7 +127,7 @@ app.route('/', pages)
 app.notFound(async (c) => {
   // /api/* reaches the Worker first, but /api (the docs) and /api/osf are SPA pages: only the
   // real API prefixes answer JSON.
-  if (/^\/api\/(v1|context|me|submissions|moderation|admin|health)(\/|$)/.test(c.req.path)) {
+  if (/^\/api\/(v1|context|me|submissions|moderation|admin|health|usage)(\/|$)/.test(c.req.path)) {
     return c.json(
       { error: `No such API route: ${c.req.method} ${c.req.path}`, statusCode: 404 },
       404,
@@ -153,9 +171,11 @@ function technicalDetail(err: Error): string {
 export default {
   fetch: app.fetch,
   // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts), and recompute the stored
-  // catalog counts that are due (catalog/aggregates.ts).
-  scheduled: (_event, env, ctx) => {
+  // catalog counts that are due (catalog/aggregates.ts). Every ten: roll up views and
+  // downloads (usage.ts).
+  scheduled: (event, env, ctx) => {
     ctx.waitUntil(mirrorBatch(env))
     ctx.waitUntil(refreshCatalogAggregates(env))
+    ctx.waitUntil(refreshUsage(env, new Date(event.scheduledTime)))
   },
 } satisfies ExportedHandler<Env>

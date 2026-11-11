@@ -12,6 +12,14 @@ import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
 import type { WorkerEnv } from '../env'
 import { fileUrl as ownFileUrl, osfCopyUrl } from '../files'
 import { HttpError } from '../http'
+import {
+  mergeMetrics,
+  metricsStatements,
+  type OsfMetricRow,
+  type PreprintMetrics,
+  type SiteMetricRow,
+  type VersionMetrics,
+} from '../usage'
 import { aggregate } from './aggregates'
 import { QuerySyntaxError, toFts } from './query'
 
@@ -443,6 +451,8 @@ export interface PreprintVersion {
    * replaced. The last one is the version's current file.
    */
   subVersions: SubVersion[]
+  /** Views and downloads of this version: OSF's (imported versions) plus this site's. */
+  metrics: VersionMetrics
 }
 
 export interface SubVersion {
@@ -508,6 +518,11 @@ export interface PreprintRecord extends PreprintSummary {
    * `private` (OSF refuses it to us), `deleted`, or null when not yet checked.
    */
   supplements: { url: string; status: string | null } | null
+  /**
+   * Views and downloads of the work, all versions: OSF's counts to `osf.capturedAt` plus this
+   * site's (src/worker/usage.ts).
+   */
+  metrics: PreprintMetrics
 }
 
 export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintRecord | null> {
@@ -541,7 +556,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
   const [summary] = await hydrate(env, [row])
   // The versions, and the copies of their OSF files by primary key (`<version id>/<n>`). The
   // `+` keeps SQLite off the status index, which would read all ~100k done rows.
-  const [versions, copies] = await env.DB.batch([
+  const [versions, copies, osfMetrics, siteMetrics] = await env.DB.batch([
     env.DB.prepare(
       `SELECT v.version, v.title, v.doi, v.posted_at, v.state, v.withdrawn_at, v.file_hash,
          v.file_name, fl.mime_type, v.osf_id, v.osf_download_url, v.file_revisions,
@@ -556,7 +571,18 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
          FROM preprint_versions v, json_each(v.file_history) r
          WHERE v.preprint_id = ? AND v.osf_id IS NOT NULL AND v.file_history IS NOT NULL)`,
     ).bind(id),
+    ...metricsStatements(env.DB, id),
   ])
+  const metrics = mergeMetrics(
+    osfMetrics!.results as OsfMetricRow[],
+    siteMetrics!.results as SiteMetricRow[],
+  )
+  const noMetrics = (): VersionMetrics => ({
+    views: 0,
+    downloads: 0,
+    osf: null,
+    site: { views: 0, downloads: 0, reads: 0 },
+  })
   const copyById = new Map(
     (
       copies!.results as { id: string; file_name: string | null; content_type: string | null }[]
@@ -599,6 +625,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       withdrawalReason: v.withdrawal_reason,
       fileRevisions: v.file_revisions,
       subVersions: revisions.length > 1 ? revisions : [],
+      metrics: metrics.byVersion.get(v.version) ?? noMetrics(),
     }
     if (v.file_hash) {
       const own = ownFileUrl(v.file_hash, v.file_name ?? 'manuscript')
@@ -648,6 +675,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     supplements: row.osf_node_id
       ? { url: `https://osf.io/${row.osf_node_id}/`, status: row.osf_node_status }
       : null,
+    metrics: metrics.total,
   }
 }
 

@@ -16,6 +16,7 @@ import { isModerator, type Role } from '~/shared/roles'
 
 import type { AppEnv, WorkerEnv } from './env'
 import { HttpError } from './http'
+import { countsAsFetch, recordUsage, splitOsfVersionId } from './usage'
 
 export const FILE_PREFIX = 'files/'
 
@@ -62,26 +63,43 @@ export async function putFile(
   return { hash, size: bytes.byteLength }
 }
 
-/** `public` when anyone may read it (a published version), `private` for the few who may. */
-async function access(c: Context<AppEnv>, hash: string): Promise<'public' | 'private' | null> {
+/** A published version a public file belongs to, for counting its downloads. */
+type PublishedVersion = { preprintId: string; version: number }
+
+/**
+ * `public` when anyone may read it (a published version, returned too), `private` for the few
+ * who may.
+ */
+async function access(
+  c: Context<AppEnv>,
+  hash: string,
+): Promise<{ who: 'public'; version: PublishedVersion } | { who: 'private' } | null> {
   const user = c.get('user')
   // CROSS JOIN pins the order: find the version by its file (indexed), then its preprint. Led
   // by `preprints.state` instead, this walked every published preprint (430 ms a download).
   const published = await c.env.DB.prepare(
-    `SELECT 1 FROM preprint_versions v CROSS JOIN preprints p ON p.id = v.preprint_id
-     WHERE v.file_hash = ? AND v.state = 'published' AND p.state = 'published' LIMIT 1`,
+    `SELECT v.preprint_id AS preprintId, v.version FROM preprint_versions v
+     CROSS JOIN preprints p ON p.id = v.preprint_id
+     WHERE v.file_hash = ? AND v.state = 'published' AND p.state = 'published'
+     ORDER BY v.version DESC LIMIT 1`,
   )
     .bind(hash)
-    .first()
-  if (published) return 'public'
+    .first<PublishedVersion>()
+  if (published) return { who: 'public', version: published }
   if (!user) return null
-  if (isModerator(user.role)) return 'private'
+  if (isModerator(user.role)) return { who: 'private' }
   const own = await c.env.DB.prepare(
     'SELECT 1 FROM submissions WHERE file_hash = ? AND submitter_id = ? LIMIT 1',
   )
     .bind(hash, user.id)
     .first()
-  return own ? 'private' : null
+  return own ? { who: 'private' } : null
+}
+
+/** Count a public file request as a download, or a read when the page's viewer asked. */
+function countFetch(c: Context<AppEnv>, v: PublishedVersion): void {
+  if (!countsAsFetch(c.req.method, c.req.header('Range'))) return
+  recordUsage(c, { ...v, kind: c.req.query('read') === '1' ? 'read' : 'download' })
 }
 
 /**
@@ -125,12 +143,14 @@ function respond(
 export async function serveFile(c: Context<AppEnv>): Promise<Response> {
   const hash = c.req.param('hash') ?? ''
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new HttpError(404, 'Not found')
-  const who = await access(c, hash)
-  if (!who) throw new HttpError(404, 'Not found')
+  const allowed = await access(c, hash)
+  if (!allowed) throw new HttpError(404, 'Not found')
+  const who = allowed.who
 
   const range = c.req.header('Range')
   const obj = await c.env.FILES.get(FILE_PREFIX + hash, range ? { range: c.req.raw.headers } : {})
   if (!obj) throw new HttpError(404, 'Not found')
+  if (allowed.who === 'public') countFetch(c, allowed.version)
 
   return respond(
     obj,
@@ -194,6 +214,8 @@ export async function serveOsfCopy(c: Context<AppEnv>): Promise<Response> {
   const range = c.req.header('Range')
   const obj = await c.env.FILES.get(row.r2Key, range ? { range: c.req.raw.headers } : {})
   if (!obj) throw new HttpError(404, 'Not found')
+  const v = splitOsfVersionId(version)
+  if (who === 'public' && v) countFetch(c, v)
 
   return respond(
     obj,

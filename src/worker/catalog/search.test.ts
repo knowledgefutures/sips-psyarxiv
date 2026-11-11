@@ -20,6 +20,7 @@ const version = (v: number, state: 'published' | 'withdrawn'): PreprintVersion =
   contentType: 'application/pdf',
   withdrawalReason: null,
   fileRevisions: 2,
+  metrics: { views: 0, downloads: 0, osf: null, site: { views: 0, downloads: 0, reads: 0 } },
   ...file(v, 2),
   subVersions: [1, 2].map((n) => ({
     label: `${v}.${n}`,

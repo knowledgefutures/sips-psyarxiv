@@ -22,6 +22,7 @@
  *   withdrawal_actions  each withdrawal request's actions: the moderator's decision and comment.
  *   nodes         the OSF project linked to each preprint (supplements), whatever its access.
  *   files         each version's primary file and its revision history (one call each; long).
+ *   metrics       view and download totals per version, as a dated snapshot (one call each; long).
  *
  * Output: `$OSF_OUT` (default `~/psyarxiv-osf`), outside Dropbox — a few hundred MB that changes
  * constantly while running. One gzipped JSON:API page per file, untouched; the importer reads
@@ -412,6 +413,58 @@ const PHASES = {
         return
       }
       save(`files/${id}.json.gz`, { fileId, versions })
+    })
+  },
+
+  /**
+   * View and download counts, per version. OSF answers `metrics[views]=total` and
+   * `metrics[downloads]=total` on a single preprint (meta.metrics), not on lists, so this is
+   * one call per version (~27 hours at OSF's pace). Counts are all-time totals for that version,
+   * not rolled up across versions and with no history.
+   *
+   * Each run is a snapshot: `metrics/<date>.jsonl`, one line per version, appended as it goes,
+   * so a stopped run resumes by skipping ids already in the file. The date is today unless
+   * OSF_METRICS_SNAPSHOT names one (to resume yesterday's). Run it again after the switchover,
+   * once OSF stops counting, for the final numbers; the importer reads the newest snapshot.
+   * Newest versions first.
+   */
+  async metrics() {
+    const snapshot = process.env.OSF_METRICS_SNAPSHOT ?? new Date().toISOString().slice(0, 10)
+    const file = join(OUT, `metrics/${snapshot}.jsonl`)
+    mkdirSync(join(OUT, 'metrics'), { recursive: true })
+    const have = new Set()
+    if (existsSync(file)) {
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        if (!line) continue
+        const r = JSON.parse(line)
+        if (!r.error) have.add(r.id)
+      }
+    }
+    const versions = new Map()
+    for (const f of readdirSync(join(OUT, 'preprints')).filter((f) => f.endsWith('.json.gz'))) {
+      for (const p of readPage(`preprints/${f}`).data) {
+        versions.set(p.id, p.attributes.date_created ?? '')
+      }
+    }
+    const todo = [...versions]
+      .filter(([id]) => !have.has(id))
+      .sort((a, b) => b[1].localeCompare(a[1]))
+      .map(([id]) => id)
+    log(`metrics: snapshot ${snapshot}, ${versions.size} versions, ${todo.length} to fetch`)
+    await pool(todo, async (id) => {
+      let row
+      try {
+        const { body } = await get(
+          `/preprints/${id}/?metrics[views]=total&metrics[downloads]=total&fields[preprints]=title`,
+        )
+        const m = body.meta?.metrics ?? {}
+        row = { id, views: m.views ?? 0, downloads: m.downloads ?? 0 }
+      } catch (err) {
+        // Gone or hidden versions are recorded and skipped next time; anything else is retried.
+        const gone = /^(403|404|410) /.test(err.message)
+        row = { id, [gone ? 'status' : 'error']: err.message.slice(0, 120) }
+      }
+      appendFileSync(file, JSON.stringify({ ...row, at: new Date().toISOString() }) + '\n')
     })
   },
 }

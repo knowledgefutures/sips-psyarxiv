@@ -14,7 +14,7 @@ import {
 
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page, PageHeader } from '~/components/ui'
-import { formatNumber, useStats } from '~/lib/catalog'
+import { formatNumber, useStats, type UsageStats } from '~/lib/catalog'
 
 function Tile({ value, label, hint }: { value: string; label: string; hint?: string }) {
   return (
@@ -60,6 +60,112 @@ function DataTable({
         </tbody>
       </table>
     </details>
+  )
+}
+
+/**
+ * Views and downloads: OSF's counts (all-time per version, to the last snapshot) plus this
+ * site's since it started counting, and the most downloaded preprints.
+ */
+function Usage({ u }: { u: UsageStats | undefined }) {
+  if (!u || (!u.osf && !u.site.since)) {
+    return (
+      <section
+        className="card border-line bg-paper border-dashed p-5 lg:col-span-2"
+        aria-labelledby="usage"
+      >
+        <h2 id="usage" className="text-lg">
+          Views and downloads
+        </h2>
+        <p className="text-ink-soft mt-2 text-sm">
+          The counts from OSF are being collected. They will appear here, per preprint, shortly.
+        </p>
+      </section>
+    )
+  }
+  const partial = u.osf && u.osf.countedVersions < u.osf.importedVersions
+  return (
+    <section className="card p-5 lg:col-span-2" aria-labelledby="usage">
+      <h2 id="usage" className="text-lg">
+        Views and downloads
+      </h2>
+      <div className="mt-3 grid grid-cols-2 gap-4 sm:max-w-md">
+        <div>
+          <div className="text-brand-700 font-serif text-2xl tabular-nums">
+            {formatNumber(u.views)}
+          </div>
+          <div className="text-muted text-xs">Views</div>
+        </div>
+        <div>
+          <div className="text-brand-700 font-serif text-2xl tabular-nums">
+            {formatNumber(u.downloads)}
+          </div>
+          <div className="text-muted text-xs">Downloads</div>
+        </div>
+      </div>
+      <ul className="text-ink-soft mt-3 space-y-1 text-sm">
+        {u.osf ? (
+          <li>
+            On OSF, counted to {formatDate(u.osf.capturedAt)}: {formatNumber(u.osf.views)} views
+            and {formatNumber(u.osf.downloads)} downloads.
+            {partial
+              ? ` Collected so far for ${formatNumber(u.osf.countedVersions)} of ${formatNumber(u.osf.importedVersions)} versions, newest first.`
+              : ''}
+          </li>
+        ) : null}
+        {u.site.since ? (
+          <li>
+            On this site, since {formatDate(u.site.since)}: {formatNumber(u.site.views)} views and{' '}
+            {formatNumber(u.site.downloads + u.site.reads)} downloads (
+            {formatNumber(u.site.reads)} of them read in the page).
+          </li>
+        ) : null}
+      </ul>
+      <p className="text-muted mt-2 text-xs">
+        OSF reports a total for each version, with no breakdown by month; OSF&apos;s counts stop
+        when PsyArXiv moves here, and this site&apos;s continue from there.
+      </p>
+      {u.mostDownloaded.length ? (
+        <table className="mt-4 w-full text-sm">
+          <caption className="text-ink mb-1 text-left font-sans text-sm font-semibold">
+            Most downloaded
+          </caption>
+          <thead>
+            <tr className="border-line text-muted border-b text-xs">
+              <th scope="col" className="py-1 text-left font-normal">
+                Preprint
+              </th>
+              <th scope="col" className="py-1 text-right font-normal">
+                Views
+              </th>
+              <th scope="col" className="py-1 text-right font-normal">
+                Downloads
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {u.mostDownloaded.map((p) => (
+              <tr key={p.id} className="border-line border-b last:border-0">
+                <td className="py-1.5 pr-3">
+                  <Link to={`/preprint/${p.id}`} className="link">
+                    {p.title}
+                  </Link>
+                </td>
+                <td className="py-1.5 text-right tabular-nums">{formatNumber(p.views)}</td>
+                <td className="py-1.5 text-right tabular-nums">{formatNumber(p.downloads)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {u.monthly.length ? (
+        <DataTable
+          caption="Views on this site per month"
+          head={['Month', 'Views']}
+          rows={u.monthly.map((m) => [m.month, m.views])}
+        />
+      ) : null}
+    </section>
   )
 }
 
@@ -202,21 +308,7 @@ export default function StatsPage() {
           </table>
         </section>
 
-        <section
-          className="card border-line bg-paper border-dashed p-5 lg:col-span-2"
-          aria-labelledby="usage"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="usage" className="text-lg">
-              Views and downloads
-            </h2>
-            <span className="badge border-line bg-surface text-muted">Not yet available</span>
-          </div>
-          <p className="text-ink-soft mt-2 text-sm">
-            Awaiting export from the Center for Open Science. View and download counts recorded on
-            OSF will appear here, per preprint and over time, once the export arrives.
-          </p>
-        </section>
+        <Usage u={s.usage} />
       </div>
       <p className="text-muted mt-6 text-xs">
         These figures come from{' '}

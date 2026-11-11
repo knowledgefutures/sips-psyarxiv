@@ -792,3 +792,77 @@ export const catalogAggregates = sqliteTable('catalog_aggregates', {
     .notNull()
     .default(sql`(datetime('now'))`),
 })
+
+// =====================================================================
+// Views and downloads
+// =====================================================================
+
+/**
+ * OSF's counts for imported versions: all-time totals per version (not rolled up), from the
+ * newest metrics snapshot (`tools/osf/scrape.mjs metrics`, loaded by `tools/osf/metrics.mjs`).
+ * Replaced whole on each load; the final load comes from a scrape after the switchover, once
+ * OSF stops counting. Public totals are these plus `usage_daily` (src/worker/usage.ts).
+ */
+export const osfMetrics = sqliteTable(
+  'osf_metrics',
+  {
+    /** OSF's version id, `sd5z7_v3`. */
+    osfId: text('osf_id').primaryKey(),
+    preprintId: text('preprint_id').notNull(),
+    version: integer('version').notNull(),
+    views: integer('views').notNull(),
+    downloads: integer('downloads').notNull(),
+    /** When OSF was asked, for this version. */
+    capturedAt: text('captured_at').notNull(),
+  },
+  (t) => [index('osf_metrics_preprint_idx').on(t.preprintId, t.version)],
+)
+
+export const USAGE_KINDS = ['view', 'read', 'download'] as const
+export type UsageKind = (typeof USAGE_KINDS)[number]
+
+/**
+ * Each counted request on this site: a preprint page shown (`view`), its manuscript loaded in
+ * the page (`read`), or fetched as a file (`download`). Kept 40 days, so the daily counts can
+ * be recomputed if the rules for what counts change. `visitor` is a hash of IP and user agent
+ * that changes daily; no IP is stored. Bots and staff are flagged, not dropped.
+ */
+export const usageEvents = sqliteTable(
+  'usage_events',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    at: text('at').notNull(),
+    day: text('day').notNull(),
+    preprintId: text('preprint_id').notNull(),
+    version: integer('version').notNull(),
+    kind: text('kind').notNull().$type<UsageKind>(),
+    visitor: text('visitor').notNull(),
+    host: text('host'),
+    country: text('country'),
+    /** The referring site's host, not the full address. */
+    referrer: text('referrer'),
+    bot: integer('bot', { mode: 'boolean' }).notNull().default(false),
+    /** Signed in as a moderator or admin. */
+    staff: integer('staff', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [index('usage_events_day_idx').on(t.day)],
+)
+
+/** Counts per version, kind and day, rolled up from `usage_events` by the cron. */
+export const usageDaily = sqliteTable(
+  'usage_daily',
+  {
+    preprintId: text('preprint_id').notNull(),
+    version: integer('version').notNull(),
+    kind: text('kind').notNull().$type<UsageKind>(),
+    day: text('day').notNull(),
+    /** Requests, a repeat by the same visitor within 30 seconds counted once. */
+    total: integer('total').notNull(),
+    /** Distinct visitors that day. */
+    uniq: integer('uniq').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.preprintId, t.version, t.kind, t.day] }),
+    index('usage_daily_day_idx').on(t.day),
+  ],
+)
