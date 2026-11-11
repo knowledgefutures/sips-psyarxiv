@@ -426,7 +426,9 @@ const PHASES = {
    * so a stopped run resumes by skipping ids already in the file. The date is today unless
    * OSF_METRICS_SNAPSHOT names one (to resume yesterday's). Run it again after the switchover,
    * once OSF stops counting, for the final numbers; the importer reads the newest snapshot.
-   * Newest versions first.
+   * Newest versions first. Keep the default pace: on 2026-11-11, 0.6 s allowed a burst of about
+   * 100 requests and then OSF throttled for minutes at a time, while 1.3 s (about 46 a minute)
+   * ran for hours without a 429. About 24 hours for the 66,853 catalog versions.
    */
   async metrics() {
     const snapshot = process.env.OSF_METRICS_SNAPSHOT ?? new Date().toISOString().slice(0, 10)
@@ -436,13 +438,21 @@ const PHASES = {
     if (existsSync(file)) {
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!line) continue
-        const r = JSON.parse(line)
+        let r
+        try {
+          r = JSON.parse(line)
+        } catch {
+          continue // cut off when a run was stopped mid-write
+        }
         if (!r.error) have.add(r.id)
       }
     }
+    // Only versions the catalog holds (accepted or withdrawn); the provider role also lists
+    // rejected and pending ones, about 7,000, which the site never shows.
     const versions = new Map()
     for (const f of readdirSync(join(OUT, 'preprints')).filter((f) => f.endsWith('.json.gz'))) {
       for (const p of readPage(`preprints/${f}`).data) {
+        if (!['accepted', 'withdrawn'].includes(p.attributes.reviews_state)) continue
         versions.set(p.id, p.attributes.date_created ?? '')
       }
     }
