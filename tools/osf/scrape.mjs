@@ -108,7 +108,8 @@ async function get(url, attempt = 1) {
     res = await fetch(full, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${TOKEN}`,
+        // OSF_API_TOKEN=none sends no token: enough for public data (the metrics phase).
+        ...(TOKEN === 'none' ? {} : { Authorization: `Bearer ${TOKEN}` }),
         'User-Agent': UA,
         Accept: 'application/vnd.api+json',
       },
