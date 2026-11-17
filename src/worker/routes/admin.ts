@@ -12,6 +12,7 @@ import { atLeast } from '~/shared/roles'
 
 import { listBetaUpdates } from '../beta-updates'
 import { purge } from '../cache'
+import { markCatalogChanged } from '../catalog/aggregates'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
 import { listChecks } from '../checks'
 import { db } from '../db'
@@ -208,10 +209,14 @@ async function refreshSubjectIndex(c: AppContext, subjectIds: string[]) {
 export const adminRoutes = new Hono<AppEnv>()
   .use('*', requireRole('admin'))
   // A taxonomy edit changes the public subject tree: drop this colo's cached copy so the admin
-  // sees it at once (other colos refresh within the reference policy's window).
+  // sees it at once (other colos refresh within the reference policy's window), and have the
+  // cron recount the stored subject counts and facets.
   .use('/subjects/*', async (c, next) => {
     await next()
-    if (c.req.method !== 'GET') await purge(c.env, ['/api/v1/subjects'])
+    if (c.req.method !== 'GET') {
+      await markCatalogChanged(c.env.DB)
+      await purge(c.env, ['/api/v1/subjects'])
+    }
   })
   .use('/subjects', async (c, next) => {
     await next()

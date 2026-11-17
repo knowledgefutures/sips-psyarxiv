@@ -7,18 +7,27 @@
  * query at a time: thirty or forty colos would have spent all of its time on the home page.
  * Now the cron recomputes them (`refresh.ts`) and a reader's miss costs one primary-key read.
  *
- * A stored value is recomputed when the catalog has changed since it was computed (moderation
- * calls `markCatalogChanged`), and every 15 minutes regardless, for writes that don't mark it
- * (the OSF importer writes D1 directly).
+ * A stored value is recomputed when the catalog has changed since it was computed (moderation,
+ * submissions, taxonomy edits and the OSF importer mark it), and otherwise once a day. Each
+ * recompute of all four reads a few million D1 rows; every 15 minutes, as at first, came to
+ * ~350M rows a day (2026-11-17). `usage` (views and downloads) moves with the ten-minute
+ * rollup rather than the catalog, so it is kept apart and recomputed hourly.
  */
 import { now } from '../http'
 
-export const AGGREGATE_KEYS = ['stats', 'facets', 'subject_counts', 'keywords'] as const
+export const AGGREGATE_KEYS = ['stats', 'facets', 'subject_counts', 'keywords', 'usage'] as const
 export type AggregateKey = (typeof AGGREGATE_KEYS)[number]
 
 /** The row whose `computed_at` is the last catalog change. */
 const CHANGED = 'changed'
-const MAX_AGE_MS = 15 * 60_000
+const HOUR_MS = 60 * 60_000
+const MAX_AGE_MS: Record<AggregateKey, number> = {
+  stats: 24 * HOUR_MS,
+  facets: 24 * HOUR_MS,
+  subject_counts: 24 * HOUR_MS,
+  keywords: 24 * HOUR_MS,
+  usage: HOUR_MS,
+}
 
 async function store(db: D1Database, key: string, value: unknown, at: string): Promise<void> {
   await db
@@ -68,7 +77,7 @@ export function dueKeys(
   return keys.filter((k) => {
     const at = computedAt.get(k)
     // `>=`: a change in the same second as the computation may not be in it.
-    return !at || (changed != null && changed >= at) || nowMs - ms(at) > MAX_AGE_MS
+    return !at || (changed != null && changed >= at) || nowMs - ms(at) > MAX_AGE_MS[k]
   })
 }
 

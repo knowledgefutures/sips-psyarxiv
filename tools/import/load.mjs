@@ -89,6 +89,12 @@ try {
       }
     }
   }
+  // The stored catalog counts (src/worker/catalog/aggregates.ts) are recomputed on a change
+  // and otherwise only daily; this load bypasses the Worker, so mark the change here.
+  sql(
+    `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES ('changed', 'null', datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET computed_at = excluded.computed_at`,
+  )
 } finally {
   if (paused) resumeCopies()
 }

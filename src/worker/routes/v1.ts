@@ -34,6 +34,7 @@ import { computeStats } from '../catalog/stats'
 import { readReplica } from '../db'
 import type { AppEnv } from '../env'
 import { HttpError, intParam } from '../http'
+import { usageStats } from '../usage'
 
 /** Parse the shared search query string. Exported for the site's own routes. */
 export function searchParams(c: Context<AppEnv>): SearchParams {
@@ -216,7 +217,12 @@ export const v1 = new Hono<AppEnv>()
   .get('/stats', (c) =>
     edgeCached(c, POLICIES.list, async () => {
       const db = readReplica(c.env).DB
-      return c.json(await aggregate(db, 'stats', () => computeStats(db)))
+      const [usage, stats] = await Promise.all([
+        aggregate(db, 'usage', () => usageStats(db)),
+        aggregate(db, 'stats', () => computeStats(db)),
+      ])
+      // `usage` last: a `stats` stored before the split still carries an old copy.
+      return c.json({ ...stats, usage })
     }),
   )
 

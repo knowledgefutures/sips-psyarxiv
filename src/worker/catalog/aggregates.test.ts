@@ -29,11 +29,22 @@ describe('dueKeys', () => {
     expect(dueKeys(rows, at('2026-10-29 12:01:00'), keys)).toEqual(['stats', 'facets'])
   })
 
-  it('recomputes after 15 minutes without a change', () => {
+  it('leaves catalog counts alone for a day without a change', () => {
     const rows = new Map([
       ['stats', '2026-10-29 12:00:00'],
-      ['facets', '2026-10-29 12:10:00'],
+      ['facets', '2026-10-29 18:00:00'],
     ])
-    expect(dueKeys(rows, at('2026-10-29 12:16:00'), keys)).toEqual(['stats'])
+    expect(dueKeys(rows, at('2026-10-30 11:59:00'), keys)).toEqual([])
+    expect(dueKeys(rows, at('2026-10-30 12:01:00'), keys)).toEqual(['stats'])
+  })
+
+  it('recomputes usage hourly', () => {
+    const rows = new Map([
+      ['stats', '2026-10-29 12:00:00'],
+      ['usage', '2026-10-29 12:00:00'],
+    ])
+    const both = ['stats', 'usage'] as const
+    expect(dueKeys(rows, at('2026-10-29 12:59:00'), both)).toEqual([])
+    expect(dueKeys(rows, at('2026-10-29 13:01:00'), both)).toEqual(['usage'])
   })
 })

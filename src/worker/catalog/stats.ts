@@ -1,6 +1,7 @@
-import { usageStats } from '../usage'
-
-/** `/api/v1/stats`: catalog totals, by year and month, top subjects, licenses, views and downloads. */
+/**
+ * `/api/v1/stats` without its `usage`: catalog totals, by year and month, top subjects and
+ * licenses. Views and downloads are stored apart (`usage` in aggregates.ts).
+ */
 export async function computeStats(db: D1Database) {
   const [totals, byYear, monthly, topSubjects, licenses] = await db.batch([
     db.prepare(
@@ -37,7 +38,6 @@ export async function computeStats(db: D1Database) {
     ),
   ])
   return {
-    usage: await usageStats(db),
     totals: totals!.results[0],
     byYear: byYear!.results,
     monthly: monthly!.results,
