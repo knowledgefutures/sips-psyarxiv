@@ -8,10 +8,11 @@
  * Now the cron recomputes them (`refresh.ts`) and a reader's miss costs one primary-key read.
  *
  * A stored value is recomputed when the catalog has changed since it was computed (moderation,
- * submissions, taxonomy edits and the OSF importer mark it), and otherwise once a day. Each
- * recompute of all four reads a few million D1 rows; every 15 minutes, as at first, came to
- * ~350M rows a day (2026-11-17). `usage` (views and downloads) moves with the ten-minute
- * rollup rather than the catalog, so it is kept apart and recomputed hourly.
+ * submissions, taxonomy edits and the OSF importer mark it), but at most once an hour, so a
+ * moderator accepting ten preprints in ten minutes costs one recount, not ten; and otherwise
+ * once a day. Each recompute of all four reads a few million D1 rows; every 15 minutes, as at
+ * first, came to ~350M rows a day (2026-11-17). `usage` (views and downloads) moves with the
+ * ten-minute rollup rather than the catalog, so it is kept apart and recomputed hourly.
  */
 import { now } from '../http'
 
@@ -28,6 +29,8 @@ const MAX_AGE_MS: Record<AggregateKey, number> = {
   keywords: 24 * HOUR_MS,
   usage: HOUR_MS,
 }
+/** A change waits until the stored value is at least this old. */
+const MIN_AGE_MS = HOUR_MS
 
 async function store(db: D1Database, key: string, value: unknown, at: string): Promise<void> {
   await db
@@ -76,8 +79,10 @@ export function dueKeys(
   const changed = computedAt.get(CHANGED)
   return keys.filter((k) => {
     const at = computedAt.get(k)
+    if (!at) return true
+    const age = nowMs - ms(at)
     // `>=`: a change in the same second as the computation may not be in it.
-    return !at || (changed != null && changed >= at) || nowMs - ms(at) > MAX_AGE_MS[k]
+    return (changed != null && changed >= at && age >= MIN_AGE_MS) || age > MAX_AGE_MS[k]
   })
 }
 
