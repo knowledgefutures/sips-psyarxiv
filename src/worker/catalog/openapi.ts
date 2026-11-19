@@ -86,7 +86,10 @@ const PreprintSummary = {
     snippet: { ...strN, description: 'Abstract excerpt with <mark> highlights (with q only).' },
     state: { type: 'string', enum: ['published', 'withdrawn'] },
     version: int,
-    doi: { ...strN, description: "The current version's DOI." },
+    doi: {
+      ...strN,
+      description: "The current version's DOI, once registered with Crossref (until then null).",
+    },
     publicationDoi: { ...strN, description: 'DOI of the published journal article, if known.' },
     firstPostedAt: { ...strN, description: 'When version 1 went public (UTC).' },
     versionPostedAt: { ...strN, description: 'When the current version went public (UTC).' },

@@ -69,6 +69,16 @@ wrangler secret put OIDC_CLIENT_SECRET
 Then `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own workspace command). New migrations: `pnpm db:migrate:remote` before deploying code that needs
 them. After an import, rebuild the bulk files from Admin → Data.
 
+### Version DOIs
+
+Each version accepted here gets a DOI under KF's prefix `10.21428`, minted and deposited by
+Doily, KF's DOI service, declared as `kf/doily@1` in `kf.project.jsonc` (`src/worker/dois/`).
+The page shows "being registered" until Crossref has it, then the DOI. Doily posts the outcome
+to `/api/doi-events`; a cron sweep every ten minutes resends what never reached Doily, and
+moderators can send a refused one again from the preprint's moderation page. The Worker needs
+`KF_DOILY_URL` and `KF_DOILY_WEBHOOK_SECRET` as secrets; without them DOIs stay pending.
+Imported versions keep OSF's `10.31234` DOIs.
+
 The custom domain `next.psyarxiv.org` is declared in `wrangler.jsonc` (`routes`); the
 `psyarxiv.org` zone is in KF's Cloudflare account. The KF console client `sips_psyarxiv`
 lists `https://next.psyarxiv.org/auth/callback`, `https://www.psyarxiv.org/auth/callback` and

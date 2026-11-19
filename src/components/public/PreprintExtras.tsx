@@ -154,6 +154,8 @@ function VersionItem({
             {v.doi}
           </a>
         </div>
+      ) : v.doiPending ? (
+        <div className="text-muted mt-0.5 text-xs">DOI being registered</div>
       ) : null}
       {files && !withdrawn && v.metrics && p.versions.length > 1 ? (
         <div className="text-muted mt-0.5 text-xs">

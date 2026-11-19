@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { DoiPanel } from '~/components/moderation/DoiPanel'
 import { Badge, BackLink, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
@@ -180,6 +181,7 @@ function PreprintModeration() {
               ))}
             </ul>
           </Panel>
+          <DoiPanel preprintId={p.id} />
           <Panel id="pp-journal" title="Journal article">
             <PublicationDoi
               preprintId={p.id}

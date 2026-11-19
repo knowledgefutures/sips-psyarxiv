@@ -306,12 +306,6 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
               <dd className="text-ink">{s.publicationDoi}</dd>
             </>
           ) : null}
-          {r.plannedDoi ? (
-            <>
-              <dt className="text-muted">Version DOI</dt>
-              <dd className="text-ink font-mono text-xs">{r.plannedDoi}</dd>
-            </>
-          ) : null}
         </dl>
       </div>
     </Panel>
@@ -364,11 +358,11 @@ function Crossref({ id }: { id: string }) {
   const { data, error, isLoading } = useQuery({
     queryKey: ['crossref', id],
     queryFn: async () => {
-      const res = await fetch(`/api/moderation/submissions/${id}/crossref`, {
+      const res = await fetch(`/api/moderation/submissions/${id}/deposit`, {
         credentials: 'include',
       })
       if (!res.ok) throw new Error(`The deposit could not be built (HTTP ${res.status}).`)
-      return res.text()
+      return JSON.stringify(await res.json(), null, 2)
     },
     enabled: open,
   })
@@ -378,8 +372,8 @@ function Crossref({ id }: { id: string }) {
         What Crossref will receive
       </summary>
       <p className="text-muted mt-2 text-xs">
-        The deposit this version would send when its DOI is registered. This is a preview:
-        PsyArXiv's own Crossref deposits begin at launch.
+        The record this version sends to Doily, KF's DOI service, which writes it for Crossref. Its
+        DOI is assigned when it is accepted.
       </p>
       {isLoading ? (
         <div className="mt-2">
@@ -520,7 +514,7 @@ function ReviewScreen() {
       const res = await apiPost<{
         state: string
         nextId: string | null
-        published: { preprintId: string; doi: string } | null
+        published: { preprintId: string; version: number } | null
       }>(`/api/moderation/submissions/${id}/decision`, {
         action: draft.action,
         message: draft.message,
@@ -529,7 +523,7 @@ function ReviewScreen() {
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
       })
       const label = STATES[res.state as SubmissionState]?.label ?? res.state
-      const msg = `“${s.title}”: ${label}${res.published ? ` as ${res.published.doi}` : ''}. Authors notified.`
+      const msg = `“${s.title}”: ${label}${res.published ? ` as ${res.published.preprintId} v${res.published.version}, DOI being registered` : ''}. Authors notified.`
       void qc.invalidateQueries({ queryKey: ['mod-queue'] })
       void qc.invalidateQueries({ queryKey: ['mod-summary'] })
       // Prefetched neighbours carry queue positions from before this decision: shown at once,

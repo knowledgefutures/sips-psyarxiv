@@ -10,7 +10,6 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
-import { preprintPath } from '~/shared/preprint-urls'
 import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, purge } from '../cache'
@@ -18,14 +17,15 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
+import { depositInput, submissionRecord } from '../dois/input'
+import { markDoisStale, retryDoi, sendDoisSoon } from '../dois/sync'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
-import { crossrefXml } from '../moderation/crossref'
 import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
-import { publishSubmission, versionDoi } from '../moderation/publish'
+import { publishSubmission } from '../moderation/publish'
 import {
   claimIsLive,
   loadSubmission,
@@ -189,9 +189,7 @@ async function decide(
     data: {
       checklist,
       ...(templateId ? { templateId } : {}),
-      ...(published
-        ? { preprintId: published.preprintId, version: published.version, doi: published.doi }
-        : {}),
+      ...(published ? { preprintId: published.preprintId, version: published.version } : {}),
       ...extra,
     },
   })
@@ -202,10 +200,13 @@ async function decide(
       actorId: user.id,
       kind: published.isNew ? 'published' : 'version_published',
       toState: 'published',
-      data: { version: published.version, doi: published.doi, submissionId: id },
+      data: { version: published.version, submissionId: id },
     })
     await purge(c.env, catalogPathsFor(published.preprintId))
     await markCatalogChanged(c.env.DB)
+    // The new version's DOI; the earlier ones' too when this version names a journal article.
+    if (published.journalDoiChanged) await markDoisStale(c.env.DB, published.preprintId)
+    sendDoisSoon(c.env, c.executionCtx, published.preprintId)
   }
   await bumpTemplate(c, templateId)
   await notifyAuthors(d, c.env, id, {
@@ -500,53 +501,44 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  .get('/submissions/:id/crossref', async (c) => {
-    const id = c.req.param('id')
-    const sub = await loadSubmission(c.env, id)
-    const { results: authors } = await c.env.DB.prepare(
-      'SELECT name, orcid, affiliation FROM submission_authors WHERE submission_id = ? ORDER BY position',
+  /** What this version would send Doily for its DOI, which Doily mints on acceptance. */
+  .get('/submissions/:id/deposit', async (c) => {
+    const record = await submissionRecord(c.env.DB, c.req.param('id'))
+    if (!record) throw new HttpError(404, 'No such submission')
+    return c.json(depositInput(record, c.env.APP_URL))
+  })
+
+  /** Each version's DOI from Doily: pending, registered or failed, and why. */
+  .get('/preprints/:id/dois', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT version, doi, status, stale, error, sent_at AS sentAt, registered_at AS registeredAt
+       FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
-      .bind(id)
-      .all<{ name: string; orcid: string | null; affiliation: string | null }>()
-    const license = await c.env.DB.prepare('SELECT url FROM licenses WHERE id = ?')
-      .bind(sub.license_id ?? '')
-      .first<{ url: string | null }>()
-    let preprintId = sub.preprint_id
-    let version = sub.version
-    if (!preprintId) {
-      preprintId = 'xxxxx'
-      version = 1
-    } else if (!version) {
-      const p = await c.env.DB.prepare('SELECT current_version FROM preprints WHERE id = ?')
-        .bind(preprintId)
-        .first<{ current_version: number }>()
-      version = (p?.current_version ?? 0) + 1
-    }
-    const previous =
-      sub.preprint_id && version > 1
-        ? await c.env.DB.prepare(
-            'SELECT doi FROM preprint_versions WHERE preprint_id = ? AND version < ? ORDER BY version DESC LIMIT 1',
-          )
-            .bind(sub.preprint_id, version)
-            .first<{ doi: string | null }>()
-        : null
-    const xml = crossrefXml({
-      doi: versionDoi(preprintId, version),
-      // The DOI names one version, so it resolves to that version's page.
-      url: `${c.env.APP_URL}${preprintPath(preprintId, version)}`,
-      title: sub.title,
-      abstract: sub.abstract || null,
-      postedAt:
-        sub.decided_at && sub.state === 'accepted'
-          ? new Date(sub.decided_at.replace(' ', 'T') + 'Z')
-          : new Date(),
-      authors,
-      licenseUrl: license?.url ?? null,
-      previousDoi: previous?.doi ?? null,
-      publicationDoi: sub.publication_doi,
-      batchId: `psyarxiv-${id}`,
+      .bind(c.req.param('id'))
+      .all()
+    return c.json({ dois: results })
+  })
+
+  /** Send a version's deposit again, once what Crossref refused is fixed. */
+  .post('/preprints/:id/dois/:version/retry', async (c) => {
+    const preprintId = c.req.param('id')
+    const version = Number(c.req.param('version'))
+    const row = await c.env.DB.prepare(
+      'SELECT version_id, status FROM version_dois WHERE preprint_id = ? AND version = ?',
+    )
+      .bind(preprintId, version)
+      .first<{ version_id: string; status: string }>()
+    if (!row) throw new HttpError(404, 'This version has no DOI from Doily')
+    await retryDoi(c.env.DB, row.version_id)
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: preprintId,
+      actorId: c.get('user').id,
+      kind: 'doi_retry',
+      data: { version, status: row.status },
     })
-    return c.text(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
+    sendDoisSoon(c.env, c.executionCtx, preprintId)
+    return c.json({ ok: true })
   })
 
   /** The checks, inactive ones too, so old decisions can show what they recorded. */

@@ -26,6 +26,7 @@ import { canTake, type SubmissionAction } from '~/shared/workflow'
 import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { db, type Db } from '../db'
+import { markDoisStale, sendDoisSoon } from '../dois/sync'
 import type { AppEnv, UserRow } from '../env'
 import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
@@ -338,6 +339,8 @@ export const submissionRoutes = new Hono<AppEnv>()
     })
     await purge(c.env, catalogPathsFor(id))
     await markCatalogChanged(c.env.DB)
+    // Each version's DOI record carries the article as `isPreprintOf`.
+    if (await markDoisStale(c.env.DB, id)) sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ publicationDoi: doi })
   })
 

@@ -10,3 +10,8 @@ SESSION_SECRET=
 
 # OAuth client secret for sips_psyarxiv in the KF console. Not needed with DEV_LOGIN=1.
 OIDC_CLIENT_SECRET=
+
+# Version DOIs (src/worker/dois/). memory:// is a stand-in Doily in the process: it mints and
+# registers at once and reaches nothing. Empty: DOIs stay pending.
+KF_DOILY_URL=memory://doily/?prefixes=10.21428
+KF_DOILY_WEBHOOK_SECRET=

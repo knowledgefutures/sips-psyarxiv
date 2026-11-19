@@ -1,4 +1,3 @@
-import type { WorkerEnv } from '../env'
 /**
  * Accept → the catalog. Turns an accepted submission into a public preprint version.
  *
@@ -8,16 +7,16 @@ import type { WorkerEnv } from '../env'
  * (crum Q1). Either way a `preprint_versions` row records the version with its own DOI (V1).
  *
  * All catalog writes go in one D1 batch, which D1 runs as a transaction: a half-published
- * preprint (row but no authors, or no search entry) can't happen.
+ * preprint (row but no authors, or no search entry) can't happen. The batch also asks for the
+ * version's DOI, which Doily mints and Crossref registers after (src/worker/dois/): until then
+ * the version has none.
  */
+import { requestDoi } from '../dois/sync'
+import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 
 /** OSF guids avoid easily confused characters; ours follow suit so ids look alike. */
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
-
-export function versionDoi(preprintId: string, version: number): string {
-  return `10.31234/osf.io/${preprintId}_v${version}`
-}
 
 async function newPreprintId(env: WorkerEnv): Promise<string> {
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -65,8 +64,10 @@ interface AuthorRow {
 export interface Published {
   preprintId: string
   version: number
-  doi: string
+  versionId: string
   isNew: boolean
+  /** A new version named a journal article the earlier versions' DOIs don't carry yet. */
+  journalDoiChanged: boolean
 }
 
 /** Find or create the catalog person for each author; returns person ids in author order. */
@@ -143,17 +144,26 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   let seq: number
   let version: number
   const isNew = !sub.preprint_id
+  let journalDoiChanged = false
 
   if (sub.preprint_id) {
-    const p = await env.DB.prepare('SELECT seq, state, current_version FROM preprints WHERE id = ?')
+    const p = await env.DB.prepare(
+      'SELECT seq, state, current_version, publication_doi FROM preprints WHERE id = ?',
+    )
       .bind(sub.preprint_id)
-      .first<{ seq: number; state: string; current_version: number }>()
+      .first<{
+        seq: number
+        state: string
+        current_version: number
+        publication_doi: string | null
+      }>()
     if (!p) throw new HttpError(409, 'The preprint this version belongs to no longer exists')
     if (p.state !== 'published') {
       throw new HttpError(409, 'The preprint has been withdrawn; it cannot take a new version')
     }
     preprintId = sub.preprint_id
     seq = p.seq
+    journalDoiChanged = !!sub.publication_doi && sub.publication_doi !== p.publication_doi
     // Contiguous numbering (V2): the version fixed at submit, unless something else has been
     // accepted since, in which case this one follows it.
     version = Math.max(sub.version ?? p.current_version + 1, p.current_version + 1)
@@ -166,7 +176,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     version = 1
   }
 
-  const doi = versionDoi(preprintId, version)
+  const versionId = crypto.randomUUID()
   const { ids: personIds, inserts: personStmts } = await resolvePeople(env, authors)
   const stmts: D1PreparedStatement[] = [...personStmts]
 
@@ -243,19 +253,19 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     env.DB.prepare(
       `INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at,
          state, file_hash, file_name, submission_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, NULL, ?, 'published', ?, ?, ?)`,
     ).bind(
-      crypto.randomUUID(),
+      versionId,
       preprintId,
       version,
       sub.title,
       sub.abstract,
-      doi,
       stamp,
       sub.file_hash,
       sub.file_name,
       submissionId,
     ),
+    requestDoi(env.DB, { versionId, preprintId, version }),
     env.DB.prepare('DELETE FROM preprint_authors WHERE preprint_id = ?').bind(preprintId),
     env.DB.prepare('DELETE FROM preprint_subjects WHERE preprint_id = ?').bind(preprintId),
     // One statement per author keeps each well under D1's 100-parameter cap, whatever the
@@ -289,7 +299,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   )
 
   await env.DB.batch(stmts)
-  return { preprintId, version, doi, isNew }
+  return { preprintId, version, versionId, isNew, journalDoiChanged }
 }
 
 function safeList(s: string | null): string[] {

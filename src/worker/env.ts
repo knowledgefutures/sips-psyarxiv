@@ -20,6 +20,12 @@ export type WorkerEnv = Widen<Env> & {
   OIDC_CLIENT_SECRET: string
   /** Signs this app's session cookies and magic-link tokens. */
   SESSION_SECRET: string
+  /**
+   * kf/doily@1: Doily with this environment's instance and secret in it, and what its deposit
+   * events are signed with. Without the first, version DOIs wait (src/worker/dois/).
+   */
+  KF_DOILY_URL?: string
+  KF_DOILY_WEBHOOK_SECRET?: string
 }
 
 /**

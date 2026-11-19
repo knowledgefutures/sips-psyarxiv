@@ -594,6 +594,10 @@ function VersionPage({
                       {p.doi}
                     </a>
                   </MetaRow>
+                ) : p.versions.find((v) => v.version === p.version)?.doiPending ? (
+                  <MetaRow label="DOI">
+                    <span className="text-muted">Being registered</span>
+                  </MetaRow>
                 ) : null}
                 {p.publicationDoi ? (
                   <MetaRow label="Published as">

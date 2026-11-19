@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@knowledgefutures/sdk':
+        specifier: 0.2.2
+        version: 0.2.2
       '@tanstack/react-query':
         specifier: ^5.101.4
         version: 5.104.3(react@19.3.1)
@@ -775,6 +778,9 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
+
+  '@knowledgefutures/sdk@0.2.2':
+    resolution: {integrity: sha512-Qf68Toarxkp9LAEYzAVDBFfw6JSNFaNSEUjcqbVXkC/tfHCpdSo6qsS3YntWiDxBp6uV1zu6YxnF0F9p5f3pHQ==}
 
   '@oxc-project/types@0.154.0':
     resolution: {integrity: sha512-KYOUGQFlLWR+s4QMV2Q9ko38TZm7EdO87Qm7rvZLqk/webse/cDjtyxKhg/47l0byCbs/k46LT8qc4PKjAikzA==}
@@ -2730,6 +2736,8 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@knowledgefutures/sdk@0.2.2': {}
 
   '@oxc-project/types@0.154.0': {}
 

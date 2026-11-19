@@ -5,6 +5,21 @@
   "name": "PsyArXiv",
   "account": "sips",
 
-  // No environments yet: the console registers the project and deploys
-  // nothing. Add "environments" (with at least "production") to deploy.
+  // Deployed by hand with wrangler (README, "Deploying"), not by the console: the console hosts
+  // nothing here, but registers the services the environment declares.
+  "environments": {
+    "production": {
+      "elsewhere": { "hosts": ["next.psyarxiv.org"] },
+      "services": {
+        // Version DOIs through Doily (src/worker/dois/). `test` deposits to Crossref's test
+        // system; `live` at cutover, once APP_URL is www.psyarxiv.org. Doily approves both the
+        // prefix and the mode.
+        "kf/doily@1": {
+          "prefixes": ["10.21428"],
+          "mode": "test",
+          "webhook": "/api/doi-events",
+        },
+      },
+    },
+  },
 }

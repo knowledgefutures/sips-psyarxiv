@@ -174,7 +174,6 @@ export interface Review {
   claim: { userId: string; name: string; at: string | null; mine: boolean } | null
   moderators: { id: string; name: string; languages: string[] }[]
   queue: { position: number | null; total: number; prevId: string | null; nextId: string | null }
-  plannedDoi: string | null
 }
 
 export interface Template {

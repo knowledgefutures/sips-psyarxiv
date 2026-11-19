@@ -20,7 +20,6 @@ import {
   osfPersonForUser,
   type OsfHistory,
 } from './osf'
-import { versionDoi } from './publish'
 
 export const CLAIM_MINUTES = 30
 
@@ -455,6 +454,5 @@ export async function reviewPayload(
       prevId: at > 0 ? queue[at - 1]! : null,
       nextId: at >= 0 ? (queue[at + 1] ?? null) : (queue[0] ?? null),
     },
-    plannedDoi: sub.preprint_id && sub.version ? versionDoi(sub.preprint_id, sub.version) : null,
   }
 }

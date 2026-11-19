@@ -25,6 +25,7 @@
     "check": "tsc --noEmit && oxlint . && vitest run && vite build"
   },
   "dependencies": {
+    "@knowledgefutures/sdk": "0.2.2",
     "@tanstack/react-query": "^5.101.4",
     "dompurify": "3.2.4",
     "drizzle-orm": "^0.45.2",
