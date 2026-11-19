@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3e588f69-eaa5-49ef-a08e-5d7f8c370d1b",
+  "id": "5bb75281-cb52-4661-a84d-3cb93b35cae0",
   "prevId": "1906e662-5f10-49a9-947b-1dd529d3f7dc",
   "tables": {
     "beta_updates": {
@@ -2765,6 +2765,20 @@
         },
         "deposit_id": {
           "name": "deposit_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "mint_key": {
+          "name": "mint_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "mint_request": {
+          "name": "mint_request",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

@@ -11,7 +11,7 @@
  * Retrying a registrar's refusal is Doily's job. The sweep (cron, every ten minutes) only resends
  * what never reached Doily, or a change made while the deposit was queued there.
  */
-import { isDoilyError, type Deposit } from '@knowledgefutures/sdk/doily'
+import { isDoilyError } from '@knowledgefutures/sdk/doily'
 
 import type { DoiStatus } from '~/db/schema'
 
@@ -19,8 +19,8 @@ import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import type { WorkerEnv } from '../env'
 import { now } from '../http'
-import { registrarFor, type Registrar } from './doily'
-import { depositInput, loadVersionRecord } from './input'
+import { registrarFor, type Deposit, type MintTarget, type Registrar } from './doily'
+import { depositInput, loadVersionRecord, type PreprintDepositInput } from './input'
 import { mintTarget, VERSION_DOIS } from './scheme'
 
 export interface DoiDeps {
@@ -54,16 +54,44 @@ interface Row {
   stale: number
   deposit_at: string | null
   changed_at: string | null
+  mint_key: string | null
+  /** JSON: `MintRequest`. */
+  mint_request: string | null
+}
+
+/** A minting create as first sent, and the metadata change it was read after. */
+interface MintRequest {
+  input: PreprintDepositInput
+  target: MintTarget
+  changedAt: string | null
 }
 
 /** A sweep that died mid-send gives the row up after this long. */
 const CLAIM_MINUTES = 5
 
 /**
- * Doily's codes for a deposit whose metadata is wrong: sending it again unchanged would not
- * help. Anything else (Doily down, not approved yet, a call it doesn't understand yet) waits.
+ * Doily's codes for a create that is wrong in itself: sending it again unchanged would not
+ * help. Anything else waits for the next sweep: Doily down or busy (`unavailable`,
+ * `doi_check_unavailable`, `mint_failed`), not set up or approved yet (`no_prefix`,
+ * `ambiguous_prefix`, `prefix_not_approved`, …), or a call it doesn't understand yet.
  */
-const REFUSED = new Set(['invalid_input', 'unknown_deposit', 'doi_taken'])
+const REFUSED = new Set([
+  'invalid_input',
+  'unknown_deposit',
+  'doi_taken',
+  'doi_exists_elsewhere',
+  'cannot_mint_under',
+  'idempotency_key_reused',
+])
+
+/**
+ * A refused mint made nothing at Doily, so once the metadata changes or a moderator retries,
+ * it is built afresh under a new idempotency key. Old row values throughout (SQLite evaluates
+ * SET against the row as it was).
+ */
+const FRESH_MINT = `
+  mint_request = CASE WHEN doi IS NULL AND status = 'failed' THEN NULL ELSE mint_request END,
+  mint_key = CASE WHEN doi IS NULL AND status = 'failed' THEN version_id || ':' || ? ELSE mint_key END`
 
 /** The statement that asks for a version's DOI; part of the publish batch. */
 export function requestDoi(
@@ -82,9 +110,10 @@ export function requestDoi(
 export async function markDoisStale(db: D1Database, preprintId: string): Promise<number> {
   const r = await db
     .prepare(
-      `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ? WHERE preprint_id = ?`,
+      `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ?, ${FRESH_MINT}
+       WHERE preprint_id = ?`,
     )
-    .bind(new Date().toISOString(), now(), preprintId)
+    .bind(new Date().toISOString(), now(), Date.now().toString(36), preprintId)
     .run()
   return r.meta.changes ?? 0
 }
@@ -138,16 +167,34 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     .first<Row>())!
   let doi = fresh.doi
   let depositId = fresh.deposit_id
+  let sentChange = fresh.changed_at
   try {
-    const record = await loadVersionRecord(db, row.version_id)
-    if (!record) throw new Error('The version, or the submission it came from, is gone')
-    const input = depositInput(record, deps.appUrl)
     let d: Deposit
     if (!doi) {
-      d = await registrar.mint(input, mintTarget(VERSION_DOIS, record.workDoi))
+      // The first request is kept: a retry after a lost answer sends it again, unchanged, with
+      // the same key, and Doily answers the DOI it minted then. A change made since goes as an
+      // update once the DOI is known (it leaves the row stale).
+      let request = fresh.mint_request ? (JSON.parse(fresh.mint_request) as MintRequest) : null
+      const key = fresh.mint_key ?? row.version_id
+      if (!request) {
+        const record = await loadVersionRecord(db, row.version_id)
+        if (!record) throw new Error('The version, or the submission it came from, is gone')
+        request = {
+          input: depositInput(record, deps.appUrl),
+          target: mintTarget(VERSION_DOIS, record.workDoi),
+          changedAt: fresh.changed_at,
+        }
+        await db
+          .prepare(
+            'UPDATE version_dois SET mint_key = ?, mint_request = ?, updated_at = ? WHERE version_id = ?',
+          )
+          .bind(key, JSON.stringify(request), now(), row.version_id)
+          .run()
+      }
+      sentChange = request.changedAt
+      d = await registrar.mint(request.input, { ...request.target, idempotencyKey: key })
       doi = d.doi
       depositId = d.id
-      // Kept before submitting: a retry updates this deposit instead of minting another.
       await db
         .prepare(
           'UPDATE version_dois SET doi = ?, deposit_id = ?, updated_at = ? WHERE version_id = ?',
@@ -155,18 +202,21 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
         .bind(doi, depositId, now(), row.version_id)
         .run()
     } else {
-      d = await registrar.update(doi, input)
+      const record = await loadVersionRecord(db, row.version_id)
+      if (!record) throw new Error('The version, or the submission it came from, is gone')
+      d = await registrar.update(doi, depositInput(record, deps.appUrl))
       depositId = d.id
     }
-    d = await registrar.submit(d.id)
-    // Still stale if the metadata changed again while this was sending.
+    // A retried mint can answer a deposit already submitted.
+    if (d.status === 'draft') d = await registrar.submit(d.id)
+    // Still stale if the metadata changed after what was sent was read.
     await db
       .prepare(
         `UPDATE version_dois SET stale = CASE WHEN changed_at IS ? THEN 0 ELSE 1 END,
            claimed_at = NULL, deposit_id = ?, error = NULL, sent_at = ?, updated_at = ?
          WHERE version_id = ?`,
       )
-      .bind(fresh.changed_at, d.id, now(), now(), row.version_id)
+      .bind(sentChange, d.id, now(), now(), row.version_id)
       .run()
     await logDoiEvent(db, fresh, fresh.doi ? 'doi_update_sent' : 'doi_requested', {
       doi: d.doi,
@@ -291,11 +341,11 @@ export async function applyDeposit(deps: DoiDeps, d: Deposit): Promise<ApplyResu
 export async function retryDoi(db: D1Database, versionId: string): Promise<boolean> {
   const r = await db
     .prepare(
-      `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ?,
+      `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ?, ${FRESH_MINT},
          status = CASE status WHEN 'failed' THEN 'pending' ELSE status END
        WHERE version_id = ?`,
     )
-    .bind(new Date().toISOString(), now(), versionId)
+    .bind(new Date().toISOString(), now(), Date.now().toString(36), versionId)
     .run()
   return !!r.meta.changes
 }

@@ -93,7 +93,7 @@ describe('accepting a version', () => {
     const p = await accept('s1')
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
     const row = doiRow(p.versionId)
-    expect(row.doi).toMatch(/^10\.21428\/[a-z2-7]{10}$/)
+    expect(row.doi).toMatch(/^10\.21428\/[0-9a-hjkmnp-tv-z]{10}$/)
     expect(row).toMatchObject({ status: 'pending', stale: 0 })
     expect(publicDoi(p.versionId)).toBeNull()
     expect(events('doi_requested')).toHaveLength(1)
@@ -175,6 +175,50 @@ describe('sending', () => {
     await syncDois(deps)
     expect(doiRow(p.versionId)).toMatchObject({ doi, stale: 0 })
     expect(doily.deposits.size).toBe(1)
+  })
+
+  it('mint answer lost: the retry sends the same request and key, and gets the same DOI', async () => {
+    const p = await accept('s1')
+    doily.loseNextAnswer = true
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doiRow(p.versionId).doi).toBeNull()
+    const minted = [...doily.deposits.values()][0]!
+
+    // The metadata changes before the retry: the kept request still goes as it was.
+    sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
+    await markDoisStale(db, p.preprintId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.mintCalls).toEqual([p.versionId, p.versionId])
+    expect(doily.deposits.size).toBe(1)
+    expect(doiRow(p.versionId)).toMatchObject({ doi: minted.doi, stale: 1 })
+
+    // …and the change follows as an update of that deposit, once it settles.
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.inputs.get(minted.id)!.relations).toContainEqual(
+      expect.objectContaining({ relationshipType: 'isPreprintOf' }),
+    )
+  })
+
+  it.each(['doi_check_unavailable', 'mint_failed', 'no_prefix', 'prefix_not_approved'])(
+    '%s: not a failure, sent again later',
+    async (code) => {
+      const p = await accept('s1')
+      doily.failNext = new DoilyError(code, code, 503)
+      expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+      expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', stale: 1 })
+      expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    },
+  )
+
+  it('a refused mint is retried under a new key', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('invalid_input', 'title: required', 422)
+    await syncDois(deps)
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.mintCalls[0]).toBe(p.versionId)
+    expect(doily.mintCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
   })
 
   it('a change made while sending is sent again', async () => {

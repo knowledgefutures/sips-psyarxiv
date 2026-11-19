@@ -4,6 +4,8 @@ CREATE TABLE `version_dois` (
 	`version` integer NOT NULL,
 	`doi` text,
 	`deposit_id` text,
+	`mint_key` text,
+	`mint_request` text,
 	`status` text DEFAULT 'pending' NOT NULL,
 	`stale` integer DEFAULT true NOT NULL,
 	`changed_at` text,

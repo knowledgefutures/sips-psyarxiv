@@ -279,6 +279,12 @@ export const versionDois = sqliteTable(
     /** Null until Doily mints it. */
     doi: text('doi'),
     depositId: text('deposit_id'),
+    /**
+     * The minting create, kept until it is answered: a retry sends the same request with the
+     * same idempotency key, so Doily answers the DOI it already minted instead of another.
+     */
+    mintKey: text('mint_key'),
+    mintRequest: text('mint_request', { mode: 'json' }).$type<Record<string, unknown>>(),
     status: text('status').notNull().$type<DoiStatus>().default('pending'),
     stale: integer('stale', { mode: 'boolean' }).notNull().default(true),
     /** When the metadata last changed: a send that read an older one leaves it stale. */
