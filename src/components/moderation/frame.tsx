@@ -3,7 +3,7 @@
  * withdrawal lists look and behave alike: one page header, one tab bar, one segmented control,
  * one filter bar with a visible label on every control, one list-row card.
  */
-import { LayoutList, Table2 } from 'lucide-react'
+import { ArrowLeft, LayoutList, Table2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -277,7 +277,7 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
       to={to}
       className="text-ink-soft hover:text-ink mb-3 inline-flex items-center gap-1 text-sm"
     >
-      <span aria-hidden="true">←</span> {children}
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {children}
     </Link>
   )
 }

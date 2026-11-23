@@ -7,6 +7,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -182,17 +183,11 @@ function Orcid({ orcid, short = false }: { orcid: string | null; short?: boolean
       href={`https://orcid.org/${orcid}`}
       target="_blank"
       rel="noreferrer"
-      className="text-xs text-emerald-800 hover:underline"
+      className="inline-flex items-center gap-0.5 text-xs text-emerald-800 hover:underline"
       title={`ORCID ${orcid}`}
     >
-      {short ? (
-        <>
-          <span aria-hidden="true">✓</span>
-          <span className="sr-only">ORCID</span>
-        </>
-      ) : (
-        '✓ ORCID'
-      )}
+      <Check className="h-3 w-3" aria-hidden="true" />
+      {short ? <span className="sr-only">ORCID</span> : 'ORCID'}
     </a>
   )
 }

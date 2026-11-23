@@ -24,6 +24,9 @@
   --header-fg: #ffffff;
   /* ORCID's own green, for its iD icon (orcid.org brand guidelines); not a theme colour. */
   --orcid: #a6ce39;
+  /* Lucide's chevron-down for every select, in --muted (a background image can't read a
+     variable, so the colour is repeated here; change both together). */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d6474' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   /* Type */
   --font-body: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
@@ -173,6 +176,20 @@
   input.input,
   select.input {
     min-height: 2.625rem;
+  }
+  /* The browser's own arrow sits a few pixels from the edge and differs by browser; draw
+     Lucide's chevron instead, inset like the text. */
+  select.input {
+    appearance: none;
+    padding-right: 2.5rem;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem 1rem;
+  }
+  select.input[multiple] {
+    padding-right: 0.75rem;
+    background-image: none;
   }
   .label {
     @apply text-ink mb-1 block text-sm font-medium;

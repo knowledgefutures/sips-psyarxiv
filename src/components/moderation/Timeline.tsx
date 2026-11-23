@@ -3,7 +3,7 @@
  * flags, moderator discussion, author replies. Private notes are marked so nobody mistakes one
  * for something the authors saw.
  */
-import { Lock, MessageSquare } from 'lucide-react'
+import { Check, Lock, MessageSquare, Minus, X } from 'lucide-react'
 
 import { formatDate } from '~/components/ui'
 import type { ModerationCheck } from '~/shared/checks'
@@ -159,7 +159,13 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
                           : 'border-line text-muted'
                     }`}
                   >
-                    {checklist[c.key] === 'fail' ? '✗' : checklist[c.key] === 'pass' ? '✓' : '–'}{' '}
+                    {checklist[c.key] === 'fail' ? (
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    ) : checklist[c.key] === 'pass' ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <Minus className="h-3 w-3" aria-hidden="true" />
+                    )}
                     {c.label}
                   </li>
                 ))}
