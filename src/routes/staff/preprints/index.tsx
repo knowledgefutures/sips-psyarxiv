@@ -34,7 +34,9 @@ interface Row {
 
 interface Response {
   exactId: string | null
-  total: number
+  /** Null when unfiltered: the status tab's count is the total. */
+  total: number | null
+  capped: boolean
   page: number
   perPage: number
   results: Row[]
@@ -47,6 +49,9 @@ interface Subject {
   depth: number
   active: boolean
 }
+
+/** The Worker serves results up to 10,000 deep; past that, narrow the search. */
+const MAX_PAGE = 200
 
 const THIS_YEAR = new Date().getFullYear()
 const YEARS = Array.from({ length: THIS_YEAR - 2015 }, (_, i) => THIS_YEAR - i)
@@ -102,6 +107,8 @@ export default function StaffPreprints() {
     if (exactId) navigate(`/staff/preprints/${exactId}`, { replace: true })
   }, [exactId, navigate])
   const c = data?.counts
+  const tabTotal = c ? c[status as keyof typeof c] : 0
+  const total = data?.total ?? tabTotal ?? 0
 
   return (
     <ModFrame title="Preprints">
@@ -229,7 +236,7 @@ export default function StaffPreprints() {
         <Empty title="No preprints match" />
       ) : (
         <div className={isPlaceholderData ? 'opacity-60 transition-opacity' : ''}>
-          <Table caption="Preprints">
+          <Table caption="Preprints" minWidth="min-w-[52rem]">
             <thead>
               <tr className={THEAD_ROW}>
                 <th scope="col" className={`${TH} w-20`}>
@@ -292,12 +299,14 @@ export default function StaffPreprints() {
           <Pager
             page={data.page}
             perPage={data.perPage}
-            total={data.total}
+            total={total}
+            more={data.capped}
+            maxPage={MAX_PAGE}
             onPage={(p) => set('page', String(p))}
           />
-          {data.total <= data.perPage ? (
+          {total <= data.perPage ? (
             <p className="text-muted mt-3 text-sm tabular-nums">
-              {formatNumber(data.total)} preprint{data.total === 1 ? '' : 's'}
+              {formatNumber(total)} preprint{total === 1 ? '' : 's'}
             </p>
           ) : null}
         </div>

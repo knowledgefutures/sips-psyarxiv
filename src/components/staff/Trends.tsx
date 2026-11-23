@@ -3,7 +3,7 @@
  * range before it, then submissions and decisions, time to decision, and active moderators.
  * OSF's history and this site's decisions are one series (src/worker/moderation/overview.ts).
  *
- * Colours: decisions are categorical (accepted, revisions requested, rejected, in that order,
+ * Colours: decisions are categorical (accepted, revisions requested, rejected, declined, in that order,
  * checked for colour-blind separation); a single series takes the first of them. Every chart
  * has a legend or a title that names it, a hover tooltip, and the table below.
  */
@@ -32,10 +32,12 @@ const COLOR = {
   accepted: '#3b5998',
   revisions: '#d68a1e',
   rejected: '#c1272d',
+  declined: '#8e44ad',
   submitted: '#384156',
 } as const
 
 const RANGES = [
+  { key: '30d', label: '30 days', unit: 'day', days: 30 },
   { key: '90d', label: '90 days', unit: 'week', weeks: 13 },
   { key: '12m', label: '12 months', unit: 'week', weeks: 52 },
   { key: '3y', label: '3 years', unit: 'month', months: 36 },
@@ -51,13 +53,13 @@ const AXIS_TICK = { fontSize: 12, fill: 'var(--muted)' }
  * submissions pending since as early as 2022, so a range reaching back before then has no
  * like-for-like figures to compare against.
  */
-const COMPARABLE_FROM = { week: '2025-09-15', month: '2025-10' } as const
+const COMPARABLE_FROM = { day: '2025-09-15', week: '2025-09-15', month: '2025-10' } as const
 
 /**
  * A median from a handful of decisions says little (OSF kept only a few a month before August
  * 2025, some years old), so the chart leaves a period's median out below this many decisions.
  */
-const MEDIAN_MIN_DECISIONS = { week: 50, month: 200 } as const
+const MEDIAN_MIN_DECISIONS = { day: 10, week: 50, month: 200 } as const
 
 /** Hour ticks for the time-to-decision axis: whole hours or days, at most five steps. */
 function hourTicks(maxHours: number): number[] {
@@ -84,6 +86,13 @@ function mondayOf(d: Date): Date {
 /** The first period of the range, and of the range of the same length before it. */
 function bounds(range: (typeof RANGES)[number]): { from: string; before: string | null } {
   const now = new Date()
+  if ('days' in range) {
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    from.setUTCDate(from.getUTCDate() - (range.days - 1))
+    const before = new Date(from)
+    before.setUTCDate(before.getUTCDate() - range.days)
+    return { from: from.toISOString().slice(0, 10), before: before.toISOString().slice(0, 10) }
+  }
   if ('weeks' in range) {
     const from = mondayOf(now)
     from.setUTCDate(from.getUTCDate() - 7 * (range.weeks - 1))
@@ -104,12 +113,13 @@ function bounds(range: (typeof RANGES)[number]): { from: string; before: string 
 /** Every period from `from` to the current one, so a week or month with nothing still shows. */
 function periodsFrom(from: string, unit: TrendUnit): string[] {
   const out: string[] = []
-  if (unit === 'week') {
-    const end = mondayOf(new Date()).toISOString().slice(0, 10)
+  if (unit === 'week' || unit === 'day') {
+    const end = (unit === 'week' ? mondayOf(new Date()) : new Date()).toISOString().slice(0, 10)
+    const step = unit === 'week' ? 7 : 1
     const d = new Date(`${from}T00:00:00Z`)
     while (d.toISOString().slice(0, 10) <= end) {
       out.push(d.toISOString().slice(0, 10))
-      d.setUTCDate(d.getUTCDate() + 7)
+      d.setUTCDate(d.getUTCDate() + step)
     }
   } else {
     const now = new Date()
@@ -135,10 +145,16 @@ function filled(rows: TrendRow[], from: string, unit: TrendUnit): TrendRow[] {
         accepted: 0,
         revisions: 0,
         rejected: 0,
+        declined: 0,
         medianHours: null,
         moderators: 0,
       },
   )
+}
+
+/** Every decision that period, whatever the outcome. */
+function decided(r: TrendRow): number {
+  return r.accepted + r.revisions + r.rejected + r.declined
 }
 
 interface Totals {
@@ -149,9 +165,9 @@ interface Totals {
 }
 
 function totals(rows: TrendRow[]): Totals {
-  const sum = (k: 'submitted' | 'accepted' | 'revisions' | 'rejected') =>
+  const sum = (k: 'submitted' | 'accepted' | 'revisions' | 'rejected' | 'declined') =>
     rows.reduce((s, r) => s + r[k], 0)
-  const decisions = sum('accepted') + sum('revisions') + sum('rejected')
+  const decisions = sum('accepted') + sum('revisions') + sum('rejected') + sum('declined')
   return {
     submitted: sum('submitted'),
     decisions,
@@ -159,7 +175,7 @@ function totals(rows: TrendRow[]): Totals {
     medianHours: weightedMedian(
       rows
         .filter((r) => r.medianHours != null)
-        .map((r) => ({ value: r.medianHours!, weight: r.accepted + r.revisions + r.rejected })),
+        .map((r) => ({ value: r.medianHours!, weight: decided(r) })),
     ),
   }
 }
@@ -170,8 +186,8 @@ export function formatDuration(h: number | null): string {
 }
 
 function periodLabel(p: string, unit: TrendUnit, long = false): string {
-  const d = new Date(unit === 'week' ? `${p}T00:00:00Z` : `${p}-01T00:00:00Z`)
-  if (unit === 'week')
+  const d = new Date(unit === 'month' ? `${p}-01T00:00:00Z` : `${p}T00:00:00Z`)
+  if (unit !== 'month')
     return d.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
@@ -345,7 +361,7 @@ export function Trends() {
     const chart = rows.map((x) => ({
       ...x,
       medianHours:
-        x.medianHours == null || x.accepted + x.revisions + x.rejected < MEDIAN_MIN_DECISIONS[unit]
+        x.medianHours == null || decided(x) < MEDIAN_MIN_DECISIONS[unit]
           ? null
           : Math.round(x.medianHours * 10) / 10,
     }))
@@ -467,6 +483,7 @@ export function Trends() {
                   { label: 'Accepted', color: COLOR.accepted },
                   { label: 'Revisions requested', color: COLOR.revisions },
                   { label: 'Rejected', color: COLOR.rejected },
+                  { label: 'Declined', color: COLOR.declined },
                   { label: 'Submitted', color: COLOR.submitted, line: true },
                 ]}
               />
@@ -525,7 +542,16 @@ export function Trends() {
                 maxBarSize={24}
                 stroke="var(--surface)"
                 strokeWidth={1}
-                radius={[4, 4, 0, 0]}
+              />
+              <Bar
+                animationDuration={300}
+                dataKey="declined"
+                name="Declined"
+                stackId="d"
+                fill={COLOR.declined}
+                maxBarSize={24}
+                stroke="var(--surface)"
+                strokeWidth={1}
               />
               <Line
                 animationDuration={300}
@@ -627,13 +653,14 @@ export function Trends() {
                 <thead className="bg-paper text-muted sticky top-0 text-xs">
                   <tr className="border-line border-b">
                     <th scope="col" className="px-3 py-2 font-medium">
-                      {unit === 'week' ? 'Week of' : 'Month'}
+                      {unit === 'week' ? 'Week of' : unit === 'day' ? 'Day' : 'Month'}
                     </th>
                     {[
                       'Submitted',
                       'Accepted',
                       'Revisions requested',
                       'Rejected',
+                      'Declined',
                       'Median time to decision',
                       'Moderators',
                     ].map((h) => (
@@ -653,6 +680,7 @@ export function Trends() {
                       <td className="px-3 py-1.5 text-right">{x.accepted.toLocaleString('en')}</td>
                       <td className="px-3 py-1.5 text-right">{x.revisions.toLocaleString('en')}</td>
                       <td className="px-3 py-1.5 text-right">{x.rejected.toLocaleString('en')}</td>
+                      <td className="px-3 py-1.5 text-right">{x.declined.toLocaleString('en')}</td>
                       <td className="px-3 py-1.5 text-right">{formatDuration(x.medianHours)}</td>
                       <td className="px-3 py-1.5 text-right">{x.moderators}</td>
                     </tr>

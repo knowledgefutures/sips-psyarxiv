@@ -19,3 +19,9 @@ Thank you for your help.
 
 The PsyArXiv team'
 WHERE id = 'sys-beta-tester-added' AND updated_at = created_at;
+--> statement-breakpoint
+-- The moderator invitation pointed at "the moderation area", now the staff area.
+UPDATE message_templates SET body = replace(body,
+  'Guidance on reviewing submissions is on the How decisions work page in the moderation area.',
+  'Guidance on reviewing submissions is on the How moderation works page, linked from the staff area.')
+WHERE id = 'sys-moderator-added' AND updated_at = created_at;

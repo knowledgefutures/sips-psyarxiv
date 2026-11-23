@@ -255,9 +255,12 @@ export default function People() {
   const [q, setQ] = useState('')
   const [role, setRole] = useState('')
   const { data, isLoading, error } = useQuery({
+    enabled: !!ctx?.capabilities.isAdmin,
     queryKey: ['admin-users', q, role],
     queryFn: () =>
-      apiGet<{ users: User[] }>(`/api/admin/users?q=${encodeURIComponent(q)}&role=${role}`),
+      apiGet<{ total: number; users: User[] }>(
+        `/api/admin/users?q=${encodeURIComponent(q)}&role=${role}`,
+      ),
   })
   // Arriving from Staff → OSF migration's roster: the name is known, the email isn't (OSF doesn't
   // expose emails).
@@ -577,6 +580,12 @@ export default function People() {
           </tbody>
         </Table>
       )}
+      {data ? (
+        <p className="text-muted mt-3 text-sm tabular-nums">
+          {data.total.toLocaleString('en')} {data.total === 1 ? 'person' : 'people'}
+          {data.total > data.users.length ? `, first ${data.users.length} shown` : ''}
+        </p>
+      ) : null}
     </AdminFrame>
   )
 }

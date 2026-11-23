@@ -247,19 +247,24 @@ export const adminRoutes = new Hono<AppEnv>()
       where.push('u.role = ?')
       binds.push(role)
     }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+    const total = await c.env.DB.prepare(`SELECT count(*) AS n FROM users u ${whereSql}`)
+      .bind(...binds)
+      .first<{ n: number }>()
     const { results } = await c.env.DB.prepare(
       `SELECT u.id, u.email, u.name, u.role, u.status, u.orcid, u.languages,
          u.last_seen_at AS lastSeenAt, u.created_at AS createdAt, u.beta_tester AS betaTester,
          (SELECT count(*) FROM submissions s WHERE s.submitter_id = u.id AND s.state != 'draft') AS submissions,
          (SELECT count(*) FROM events e WHERE e.actor_id = u.id
             AND e.kind IN ('accept','request_revisions','reject','decline')) AS decisions
-       FROM users u ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       FROM users u ${whereSql}
        ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, u.name
        LIMIT 500`,
     )
       .bind(...binds)
       .all<Record<string, unknown>>()
     return c.json({
+      total: total?.n ?? results.length,
       users: results.map((u) => ({
         ...u,
         languages: JSON.parse((u['languages'] as string) ?? '[]'),

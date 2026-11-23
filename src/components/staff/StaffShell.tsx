@@ -162,6 +162,9 @@ function StaffNav({ admin }: { admin: boolean }) {
               </Link>
             )
           })}
+        <Link to="/about/workflow" className="text-muted shrink-0 text-sm whitespace-nowrap">
+          How moderation works
+        </Link>
       </nav>
     </>
   )

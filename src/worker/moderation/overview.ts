@@ -5,21 +5,30 @@
  * (`osf_records`: per week and per month, computed by tools/osf/build.mjs from OSF's review
  * actions); since, the decisions made here, from `submissions` and the event log. Counts add up.
  * A period's median time to decision weighs the two: OSF's median counts once for each OSF
- * decision that period, beside each decision made here. OSF has no "revisions requested".
+ * decision that period, beside each decision made here. OSF has no "revisions requested" or
+ * "declined", and no daily figures, so the daily series is this site's alone.
+ *
+ * Cost (production, 2026-11-23, 171k events): reading the decisions from the event log read
+ * every event, 17k rows a load, and the per-moderator totals 19k rows and 0.4 s. The decisions
+ * are now read from this site's submissions (an index on `source`) out to their events, and the
+ * routes keep both through the edge cache for ten minutes (routes/moderation.ts); only what is
+ * waiting is read live.
  */
 import type { MedianInput, TrendRow, TrendUnit } from '~/shared/overview'
 import { weightedMedian } from '~/shared/overview'
 
 const DECISIONS = `('accept','request_revisions','reject','decline')`
 
-/** The SQL that turns a timestamp column into its period: the Monday of its week, or its month. */
+/** The SQL that turns a timestamp column into its period. */
 function periodOf(unit: TrendUnit, col: string): string {
+  if (unit === 'day') return `date(${col})`
   return unit === 'week' ? `date(${col}, '-6 days', 'weekday 1')` : `strftime('%Y-%m', ${col})`
 }
 
-export async function overviewNow(db: D1Database) {
-  const [queue, mods] = await db.batch([
-    db.prepare(
+/** What is waiting: cheap counts on indexed columns, read live. */
+export async function overviewQueue(db: D1Database) {
+  const row = await db
+    .prepare(
       `SELECT
          (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
          (SELECT min(submitted_at) FROM submissions WHERE state = 'pending' AND source = 'native') AS oldestPending,
@@ -27,37 +36,11 @@ export async function overviewNow(db: D1Database) {
          (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
          (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
          (SELECT min(created_at) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS oldestWithdrawal,
-         (SELECT count(DISTINCT f.submission_id) FROM submission_flags f JOIN submissions s ON s.id = f.submission_id
-            WHERE f.resolved_at IS NULL AND s.state = 'pending' AND s.source = 'native') AS flagged,
+         (SELECT count(DISTINCT f.submission_id) FROM submissions s JOIN submission_flags f ON f.submission_id = s.id
+            WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL) AS flagged,
          (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback`,
-    ),
-    // Each moderator's decisions, here and on OSF. OSF's are under the OSF people linked to
-    // the account (at sign-in through OSF or a verified ORCID, or by an admin), read by actor.
-    db.prepare(
-      `WITH mods AS (SELECT id, name FROM users WHERE role IN ('moderator','admin') AND status = 'active'),
-       actors AS (
-         SELECT id AS uid, id AS actor FROM mods
-         UNION SELECT p.user_id, p.id FROM people p
-           WHERE p.user_id IN (SELECT id FROM mods) AND p.id LIKE 'osf:%'
-         UNION SELECT u.id, 'osf:' || u.osf_guid FROM users u
-           WHERE u.id IN (SELECT id FROM mods) AND u.osf_guid IS NOT NULL)
-       SELECT m.id, m.name,
-         (SELECT count(*) FROM actors a WHERE a.uid = m.id AND a.actor LIKE 'osf:%') > 0 AS osfLinked,
-         coalesce(d.last30, 0) AS last30, coalesce(d.allTime, 0) AS allTime, d.lastAt
-       FROM mods m LEFT JOIN (
-         SELECT a.uid,
-           sum(e.created_at >= datetime('now','-30 days')) AS last30,
-           count(*) AS allTime,
-           max(e.created_at) AS lastAt
-         FROM actors a JOIN events e INDEXED BY events_actor_idx ON e.actor_id = a.actor
-         WHERE e.kind IN ('accept','request_revisions','reject','decline','osf_accept','osf_reject')
-         GROUP BY a.uid
-       ) d ON d.uid = m.id
-       ORDER BY last30 DESC, allTime DESC, m.name COLLATE NOCASE`,
-    ),
-  ])
-  return {
-    queue: queue!.results[0] as {
+    )
+    .first<{
       pending: number
       oldestPending: string | null
       newVersions: number
@@ -66,18 +49,54 @@ export async function overviewNow(db: D1Database) {
       oldestWithdrawal: string | null
       flagged: number
       feedback: number
-    },
-    moderators: (
-      mods!.results as {
-        id: string
-        name: string
-        osfLinked: number
-        last30: number
-        allTime: number
-        lastAt: string | null
-      }[]
-    ).map((m) => ({ ...m, osfLinked: !!m.osfLinked })),
-  }
+    }>()
+  return row!
+}
+
+export interface ModeratorRow {
+  id: string
+  name: string
+  active: boolean
+  osfLinked: boolean
+  last30: number
+  here: number
+  osf: number
+  lastAt: string | null
+}
+
+/**
+ * Each moderator's decisions, here and on OSF. OSF's are under the OSF people linked to the
+ * account (at sign-in through OSF or a verified ORCID, or by an admin), read by actor. People
+ * no longer active are kept, so their history stays visible.
+ */
+export async function overviewModerators(db: D1Database): Promise<ModeratorRow[]> {
+  const { results } = await db
+    .prepare(
+      `WITH mods AS (SELECT id, name, status FROM users WHERE role IN ('moderator','admin')),
+       actors AS (
+         SELECT id AS uid, id AS actor FROM mods
+         UNION SELECT p.user_id, p.id FROM people p
+           WHERE p.user_id IN (SELECT id FROM mods) AND p.id LIKE 'osf:%'
+         UNION SELECT u.id, 'osf:' || u.osf_guid FROM users u
+           WHERE u.id IN (SELECT id FROM mods) AND u.osf_guid IS NOT NULL)
+       SELECT m.id, m.name, m.status = 'active' AS active,
+         (SELECT count(*) FROM actors a WHERE a.uid = m.id AND a.actor LIKE 'osf:%') > 0 AS osfLinked,
+         coalesce(d.last30, 0) AS last30, coalesce(d.here, 0) AS here, coalesce(d.osf, 0) AS osf,
+         d.lastAt
+       FROM mods m LEFT JOIN (
+         SELECT a.uid,
+           sum(e.kind IN ${DECISIONS} AND e.created_at >= datetime('now','-30 days')) AS last30,
+           sum(e.kind IN ${DECISIONS}) AS here,
+           sum(e.kind IN ('osf_accept','osf_reject')) AS osf,
+           max(e.created_at) AS lastAt
+         FROM actors a JOIN events e INDEXED BY events_actor_idx ON e.actor_id = a.actor
+         WHERE e.kind IN ('accept','request_revisions','reject','decline','osf_accept','osf_reject')
+         GROUP BY a.uid
+       ) d ON d.uid = m.id
+       ORDER BY active DESC, last30 DESC, here DESC, osf DESC, m.name COLLATE NOCASE`,
+    )
+    .all<Omit<ModeratorRow, 'active' | 'osfLinked'> & { active: number; osfLinked: number }>()
+  return results.map((m) => ({ ...m, active: !!m.active, osfLinked: !!m.osfLinked }))
 }
 
 interface OsfPeriod {
@@ -91,18 +110,24 @@ interface OsfPeriod {
 }
 
 export async function overviewTrends(db: D1Database, unit: TrendUnit): Promise<TrendRow[]> {
-  const key = unit === 'week' ? 'moderation_stats_weekly' : 'moderation_stats'
+  const key =
+    unit === 'week' ? 'moderation_stats_weekly' : unit === 'month' ? 'moderation_stats' : null
   const [osf, submitted, decided] = await db.batch([
-    db.prepare('SELECT value FROM osf_records WHERE key = ?').bind(key),
+    key
+      ? db.prepare('SELECT value FROM osf_records WHERE key = ?').bind(key)
+      : db.prepare('SELECT NULL AS value'),
     db.prepare(
       `SELECT ${periodOf(unit, 'submitted_at')} AS period, count(*) AS n FROM submissions
        WHERE source = 'native' AND submitted_at IS NOT NULL GROUP BY period`,
     ),
+    // From this site's submissions out to their decisions (events_entity_idx), never a scan of
+    // the event log, which is mostly OSF's history.
     db.prepare(
       `SELECT ${periodOf(unit, 'e.created_at')} AS period, e.kind, e.actor_id AS actor,
          (julianday(e.created_at) - julianday(s.submitted_at)) * 24 AS hours
-       FROM events e JOIN submissions s ON s.id = e.entity_id
-       WHERE e.entity_type = 'submission' AND e.kind IN ${DECISIONS} AND s.source = 'native'`,
+       FROM submissions s CROSS JOIN events e
+         ON e.entity_type = 'submission' AND e.entity_id = s.id
+       WHERE s.source = 'native' AND e.kind IN ${DECISIONS}`,
     ),
   ])
 
@@ -116,6 +141,7 @@ export async function overviewTrends(db: D1Database, unit: TrendUnit): Promise<T
         accepted: 0,
         revisions: 0,
         rejected: 0,
+        declined: 0,
         medianHours: null,
         moderators: 0,
         medians: [],
@@ -126,7 +152,7 @@ export async function overviewTrends(db: D1Database, unit: TrendUnit): Promise<T
     return r
   }
 
-  const raw = (osf!.results[0] as { value: string } | undefined)?.value
+  const raw = (osf!.results[0] as { value: string | null } | undefined)?.value
   let osfRows: OsfPeriod[] = []
   try {
     osfRows = raw ? (JSON.parse(raw) as OsfPeriod[]) : []
@@ -155,6 +181,7 @@ export async function overviewTrends(db: D1Database, unit: TrendUnit): Promise<T
     const r = at(d.period)
     if (d.kind === 'accept') r.accepted++
     else if (d.kind === 'request_revisions') r.revisions++
+    else if (d.kind === 'decline') r.declined++
     else r.rejected++
     if (d.hours != null && d.hours >= 0) r.medians.push({ value: d.hours, weight: 1 })
     if (d.actor) r.actors.add(d.actor)

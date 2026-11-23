@@ -129,12 +129,21 @@ export function KeyValueList({
  * The admin table: a card with a horizontally scrollable table, a ruled header row and even
  * cell padding. Use `<th className={TH}>` and `<td className={TD}>` inside.
  */
-export function Table({ caption, children }: { caption?: string; children: ReactNode }) {
+export function Table({
+  caption,
+  minWidth,
+  children,
+}: {
+  caption?: string
+  /** Keep columns at least this wide and scroll sideways on a phone instead of squeezing. */
+  minWidth?: string
+  children: ReactNode
+}) {
   return (
     // `relative` so sr-only header text (absolutely positioned) is clipped by the scroller
     // instead of widening the page on a phone.
     <div className="card relative overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className={`w-full text-sm ${minWidth ?? ''}`}>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         {children}
       </table>

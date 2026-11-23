@@ -14,7 +14,7 @@ import { preprintPath } from '~/shared/preprint-urls'
 import { isAdmin } from '~/shared/roles'
 import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
-import { catalogPathsFor, purge } from '../cache'
+import { catalogPathsFor, edgeCachedJson, purge, type CachePolicy } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
@@ -26,7 +26,7 @@ import { requireRole } from '../middleware'
 import { crossrefXml } from '../moderation/crossref'
 import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
-import { overviewNow, overviewTrends } from '../moderation/overview'
+import { overviewModerators, overviewQueue, overviewTrends } from '../moderation/overview'
 import {
   STAFF_PREPRINT_STATUSES,
   staffPreprintCounts,
@@ -257,6 +257,13 @@ async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<s
   return row?.id ?? null
 }
 
+/**
+ * The overview's figures over time and per moderator: the same for every staff member and slow
+ * to change, so kept ten minutes (and served up to an hour stale while one refresh runs).
+ * Internal cache keys only; never sent to a browser with these headers.
+ */
+const STAFF_FIGURES: CachePolicy = { fresh: 600, stale: 3600, browser: 0 }
+
 export const moderationRoutes = new Hono<AppEnv>()
   .use('*', requireRole('moderator'))
 
@@ -275,17 +282,35 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
   })
 
-  /** The staff overview: what is waiting, and each moderator's decisions. */
+  /**
+   * The staff overview: what is waiting (live), and each moderator's decisions (kept ten
+   * minutes in the edge cache; reading them goes through every linked moderator's events).
+   */
   .get('/overview', async (c) => {
-    const data = await overviewNow(c.env.DB)
-    if (!isAdmin(c.get('user').role)) data.queue.feedback = 0
-    return c.json(data)
+    const [queue, moderators] = await Promise.all([
+      overviewQueue(c.env.DB),
+      edgeCachedJson(c, STAFF_FIGURES, `${c.env.APP_URL}/__staff/moderators`, () =>
+        overviewModerators(c.env.DB),
+      ),
+    ])
+    if (!isAdmin(c.get('user').role)) queue.feedback = 0
+    return c.json({ queue, moderators: moderators ?? [] })
   })
 
-  /** Moderation over time, OSF's history and this site's joined: `?unit=week|month`. */
+  /**
+   * Moderation over time, OSF's history and this site's joined: `?unit=day|week|month`. The
+   * same for every staff member, so kept ten minutes in the edge cache.
+   */
   .get('/trends', async (c) => {
-    const unit = c.req.query('unit') === 'month' ? 'month' : 'week'
-    return c.json({ unit, rows: await overviewTrends(c.env.DB, unit) })
+    const u = c.req.query('unit')
+    const unit = u === 'month' || u === 'day' ? u : 'week'
+    const rows = await edgeCachedJson(
+      c,
+      STAFF_FIGURES,
+      `${c.env.APP_URL}/__staff/trends?unit=${unit}`,
+      () => overviewTrends(c.env.DB, unit),
+    )
+    return c.json({ unit, rows: rows ?? [] })
   })
 
   /** Every preprint, filtered and paged, with counts for the status tabs. */
@@ -322,8 +347,15 @@ export const moderationRoutes = new Hono<AppEnv>()
 
   .get('/queue', async (c) => {
     const q = (k: string) => c.req.query(k)?.trim() || undefined
-    const where = ["s.state = 'pending'", "s.source = 'native'"]
+    // `state=revisions`: the submissions back with their authors, revisions requested.
+    const state = q('state') === 'revisions' ? 'revisions_requested' : 'pending'
+    const where = [`s.state = '${state}'`, "s.source = 'native'"]
     const binds: unknown[] = []
+    if (q('flagged')) {
+      where.push(
+        'EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL)',
+      )
+    }
     const flag = q('flag')
     if (flag) {
       if (!schema.FLAG_KINDS.includes(flag as schema.FlagKind))
@@ -395,6 +427,9 @@ export const moderationRoutes = new Hono<AppEnv>()
            (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS all_,
            (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native' AND preprint_id IS NOT NULL) AS versions,
            (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native' AND language != 'en') AS nonEnglish,
+           (SELECT count(DISTINCT f.submission_id) FROM submissions s JOIN submission_flags f ON f.submission_id = s.id
+              WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL) AS flagged,
+           (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
            (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
            (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory`,
       ),
@@ -418,6 +453,8 @@ export const moderationRoutes = new Hono<AppEnv>()
         all: cnt['all_'] ?? 0,
         versions: cnt['versions'] ?? 0,
         nonEnglish: cnt['nonEnglish'] ?? 0,
+        flagged: cnt['flagged'] ?? 0,
+        withAuthors: cnt['withAuthors'] ?? 0,
         withdrawals: cnt['withdrawals'] ?? 0,
         osfHistory: cnt['osfHistory'] ?? 0,
         flags: Object.fromEntries(

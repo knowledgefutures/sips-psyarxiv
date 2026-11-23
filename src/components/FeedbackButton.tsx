@@ -243,7 +243,6 @@ export function FeedbackButton() {
         elementText: picked?.text ?? null,
         note,
         viewport: `${window.innerWidth}x${window.innerHeight}`,
-        look: document.documentElement.dataset.look ?? null,
         screenshot,
       })
       setSentNumber(res.number)

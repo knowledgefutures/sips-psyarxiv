@@ -212,6 +212,8 @@ export const preprints = sqliteTable(
     index('preprints_submitter_idx').on(t.submitterId),
     // The default sort (newest): walked in order instead of sorting every published row.
     index('preprints_state_posted_idx').on(t.state, t.versionPostedAt, t.seq),
+    // Staff → Preprints: every state, newest version first (migration 0027).
+    index('preprints_posted_idx').on(t.versionPostedAt, t.seq),
   ],
 )
 

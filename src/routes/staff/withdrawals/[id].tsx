@@ -181,7 +181,7 @@ function WithdrawalScreen() {
       <BackLink to={fromOsf ? '/staff/withdrawals?source=osf' : '/staff/withdrawals'}>
         Withdrawal requests
       </BackLink>
-      <PageHeader eyebrow="Moderation" title="Withdrawal request" />
+      <PageHeader title="Withdrawal request" />
       {fromOsf ? (
         <Notice
           tone="info"

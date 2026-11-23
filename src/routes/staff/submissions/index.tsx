@@ -42,6 +42,7 @@ import { apiGet } from '~/lib/api-client'
 const TABS: { key: string; label: string; params: Record<string, string> }[] = [
   { key: 'all', label: 'All', params: {} },
   { key: 'unflagged', label: 'Unflagged', params: { unflagged: '1' } },
+  { key: 'flagged', label: 'Flagged', params: { flagged: '1' } },
   {
     key: 'second_opinion',
     label: 'Second opinion',
@@ -51,6 +52,7 @@ const TABS: { key: string; label: string; params: Record<string, string> }[] = [
   { key: 'language', label: 'Language', params: { flag: 'language' } },
   { key: 'spam', label: 'Possible spam', params: { flag: 'spam' } },
   { key: 'versions', label: 'New versions', params: { type: 'version' } },
+  { key: 'with_authors', label: 'With authors', params: { state: 'revisions' } },
 ]
 
 function accountAge(since: string | null): { text: string; fresh: boolean } {
@@ -239,6 +241,8 @@ function QueuePage() {
     if (!data) return undefined
     if (key === 'all') return data.counts.all
     if (key === 'versions') return data.counts.versions
+    if (key === 'flagged') return data.counts.flagged
+    if (key === 'with_authors') return data.counts.withAuthors
     if (key === 'unflagged') return undefined
     return data.counts.flags[key as Flag['kind']] ?? 0
   }
@@ -362,7 +366,15 @@ function QueuePage() {
       ) : error ? (
         <ErrorNote error={error} />
       ) : !data?.results.length ? (
-        <Empty title={tab.key === 'all' ? 'No submissions waiting' : 'None in this view'} />
+        <Empty
+          title={
+            tab.key === 'all'
+              ? 'No submissions waiting'
+              : tab.key === 'with_authors'
+                ? 'None with authors'
+                : 'None in this view'
+          }
+        />
       ) : layout === 'table' ? (
         <QueueTable rows={data.results} stale={isPlaceholderData} />
       ) : (

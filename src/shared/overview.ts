@@ -2,17 +2,18 @@
  * The staff overview's moderation-over-time series, shared by the Worker (which builds it) and
  * the overview page (which charts it and sums it over the chosen range).
  */
-export type TrendUnit = 'week' | 'month'
+export type TrendUnit = 'day' | 'week' | 'month'
 
 export interface TrendRow {
-  /** `YYYY-MM-DD` (the Monday a week starts) or `YYYY-MM`. */
+  /** `YYYY-MM-DD` (a day, or the Monday a week starts) or `YYYY-MM`. */
   period: string
   submitted: number
   accepted: number
   /** Revisions requested; only made here, OSF had no such decision. */
   revisions: number
-  /** Rejected and declined. */
   rejected: number
+  /** Declined, no resubmission; only made here. */
+  declined: number
   /** Median hours from submission to decision, for decisions that period. */
   medianHours: number | null
   /** Moderators who made at least one decision that period. */

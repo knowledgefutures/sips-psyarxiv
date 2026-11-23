@@ -27,9 +27,11 @@ interface Overview {
   moderators: {
     id: string
     name: string
+    active: boolean
     osfLinked: boolean
     last30: number
-    allTime: number
+    here: number
+    osf: number
     lastAt: string | null
   }[]
 }
@@ -125,9 +127,9 @@ export default function StaffOverview() {
                   value={q.withdrawals}
                   hint={q.oldestWithdrawal ? `Oldest ${timeAgo(q.oldestWithdrawal)}` : null}
                 />
-                <Waiting to="/staff/submissions" label="Flagged" value={q.flagged} />
+                <Waiting to="/staff/submissions?tab=flagged" label="Flagged" value={q.flagged} />
                 <Waiting
-                  to="/staff/decisions?outcome=revisions"
+                  to="/staff/submissions?tab=with_authors"
                   label="Back with authors"
                   value={q.withAuthors}
                 />
@@ -153,7 +155,10 @@ export default function StaffOverview() {
                       Last 30 days
                     </th>
                     <th scope="col" className={`${TH} text-right`}>
-                      All time
+                      Here
+                    </th>
+                    <th scope="col" className={`${TH} text-right`}>
+                      On OSF
                     </th>
                     <th scope="col" className={TH}>
                       Last decision
@@ -167,18 +172,17 @@ export default function StaffOverview() {
                         <Link className="link" to={`/staff/decisions?moderator=${m.id}`}>
                           {m.name}
                         </Link>
+                        {m.active ? null : <span className="text-muted text-xs"> · inactive</span>}
                       </td>
                       <td className={`${TD} text-right tabular-nums`}>{m.last30}</td>
                       <td className={`${TD} text-right tabular-nums`}>
-                        {m.allTime.toLocaleString('en')}
-                        {m.osfLinked ? null : (
-                          <span
-                            className="text-muted"
-                            title="OSF account not linked, so OSF decisions are not counted"
-                          >
-                            {' '}
-                            *
-                          </span>
+                        {m.here.toLocaleString('en')}
+                      </td>
+                      <td className={`${TD} text-right tabular-nums`}>
+                        {m.osfLinked ? (
+                          m.osf.toLocaleString('en')
+                        ) : (
+                          <span className="text-muted">Not linked</span>
                         )}
                       </td>
                       <td className={`${TD} text-muted`}>
@@ -188,11 +192,6 @@ export default function StaffOverview() {
                   ))}
                 </tbody>
               </Table>
-              {data.moderators.some((m) => !m.osfLinked) ? (
-                <p className="text-muted mt-2 text-xs">
-                  * OSF account not linked; OSF decisions not counted.
-                </p>
-              ) : null}
             </section>
           </div>
         )}

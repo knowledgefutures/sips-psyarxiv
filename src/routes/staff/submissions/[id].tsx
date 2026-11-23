@@ -547,7 +547,7 @@ function ReviewScreen() {
   const decidedEvent = !pending ? [...r.events].reverse().find((e) => e.toState === s.state) : null
 
   return (
-    <div className="mx-auto w-full max-w-[110rem] px-4 py-6">
+    <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
       {notice ? (
         <Notice tone="success" className="mb-3">
           {notice}
@@ -560,7 +560,7 @@ function ReviewScreen() {
             to="/staff/decisions"
             className="text-ink-soft hover:text-ink mb-3 inline-flex items-center gap-1 text-sm"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Decision history
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Decisions
           </Link>
           <Notice
             tone="info"
@@ -594,7 +594,7 @@ function ReviewScreen() {
             to="/staff/submissions"
             className="text-ink-soft hover:text-ink inline-flex items-center gap-1"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Queue
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Submissions
           </Link>
           {r.queue.position ? (
             <span className="text-muted tabular-nums">

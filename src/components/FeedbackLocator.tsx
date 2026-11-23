@@ -131,7 +131,7 @@ export function FeedbackLocator() {
         className="card fixed bottom-4 left-4 z-[9999] w-[min(24rem,calc(100vw-2rem))] p-4 text-sm shadow-xl"
       >
         <div className="mb-1 flex items-start justify-between gap-2">
-          <div className="text-muted text-xs">Feedback from {note.userName ?? 'a tester'}</div>
+          <div className="text-muted text-xs">Feedback from {note.userName ?? 'someone'}</div>
           <button
             type="button"
             className="btn btn-ghost btn-sm -mt-1 -mr-2"

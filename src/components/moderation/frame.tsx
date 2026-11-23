@@ -214,7 +214,7 @@ export function FieldLabel({
 /** The review screen's placeholder while a submission loads: the two-pane shape, shimmering. */
 export function ReviewSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[110rem] px-4 py-6">
+    <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
       <Loading label="Loading the submission" variant="inline" />
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
         <Loading label="Loading the manuscript" variant="block" />
