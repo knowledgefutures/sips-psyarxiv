@@ -21,7 +21,7 @@ public site, and its data snapshot seeds the catalog here (`tools/import/`).
 - Everything else under `src/` is the SPA: `routes/**` are pages (filesystem routing,
   `[param]`, `_`-prefixed files are not routes), `components/`, `layouts/`, `lib/`.
 - Moderation and administration are one staff area under `/staff` (`routes/staff/`): a
-  sidebar (`components/staff/StaffShell.tsx`) in groups, moderators seeing Moderation and Catalog,
+  sidebar (`components/staff/StaffShell.tsx`) in groups, moderators seeing Moderation,
   admins everything. Old `/moderation` and `/admin` paths redirect (`App.tsx`). Staff pages
   have titles, not explanatory subtitles: the people using them use them every day.
 

@@ -1,8 +1,8 @@
 /**
  * The staff area: moderation and administration in one place under /staff. A navigation column
- * pinned to the left edge under the site header, in four groups (moderation, the catalog,
- * the settings admins keep, and the running of the site), and the page beside it at the full
- * width of the window. Moderators see the first two groups; admins all four. Below the `lg`
+ * pinned to the left edge under the site header, in three groups (moderation, from what is
+ * waiting to every preprint; the settings admins keep; and the running of the site), and the
+ * page beside it at the full width of the window. Moderators see the first; admins all three. Below the `lg`
  * width the navigation is a scrolling row above the page.
  */
 import { useQuery } from '@tanstack/react-query'
@@ -47,14 +47,8 @@ const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
       { to: '/staff', label: 'Overview', end: true },
       { to: '/staff/submissions', label: 'Submissions', count: 'pending' },
       { to: '/staff/withdrawals', label: 'Withdrawal requests', count: 'withdrawals' },
-    ],
-  },
-  {
-    heading: 'Catalog',
-    admin: false,
-    links: [
-      { to: '/staff/preprints', label: 'Preprints' },
       { to: '/staff/decisions', label: 'Decisions' },
+      { to: '/staff/preprints', label: 'Preprints' },
     ],
   },
   {
