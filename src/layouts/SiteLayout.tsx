@@ -103,13 +103,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             {isStaff ? (
               <NavLink
                 to="/staff"
-                className={({ isActive }) =>
-                  `header-signin hidden items-center border px-3 py-1.5 text-sm font-medium transition-colors md:inline-flex ${
-                    isActive
-                      ? 'border-current/50 bg-white/15'
-                      : 'border-current/30 hover:bg-white/10'
-                  }`
-                }
+                // Always the filled look, as a button rather than one more nav link.
+                className="nav-link is-active hidden items-center hover:bg-white/20 md:inline-flex"
               >
                 Staff
               </NavLink>
