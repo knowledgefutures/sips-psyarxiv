@@ -584,31 +584,31 @@ function ReviewScreen() {
       <div
         className={`mb-3 flex-wrap items-center justify-between gap-3 ${fromOsf ? 'hidden' : 'flex'}`}
       >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <Link
             to="/staff/submissions"
             className="text-ink-soft hover:text-ink inline-flex items-center gap-1"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Submissions
           </Link>
-          {r.queue.position ? (
-            <span className="text-muted tabular-nums">
-              {r.queue.position} of {r.queue.total}
-            </span>
-          ) : null}
-          <span className="flex">
+          <span className="border-line bg-surface inline-flex items-stretch overflow-hidden rounded-md border text-sm">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="text-ink-soft hover:bg-brand-50 hover:text-ink px-2 disabled:opacity-35 disabled:hover:bg-transparent"
               disabled={!r.queue.prevId}
               onClick={() => go(r.queue.prevId)}
               aria-label="Previous submission (k)"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
+            {r.queue.position ? (
+              <span className="border-line text-muted flex items-center border-x px-2.5 py-1 tabular-nums">
+                {r.queue.position} of {r.queue.total}
+              </span>
+            ) : null}
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="text-ink-soft hover:bg-brand-50 hover:text-ink inline-flex items-center gap-0.5 py-1 pr-1.5 pl-2.5 font-medium disabled:opacity-35 disabled:hover:bg-transparent"
               disabled={!r.queue.nextId}
               onClick={() => go(r.queue.nextId)}
               aria-label="Skip to next submission (j)"
@@ -616,49 +616,51 @@ function ReviewScreen() {
               Skip <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </span>
-          <span className="relative" ref={keysRef}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              aria-expanded={showKeys}
-              onClick={() => setShowKeys((v) => !v)}
-            >
-              <Keyboard className="h-4 w-4" aria-hidden="true" />{' '}
-              <span className="sr-only sm:not-sr-only">Keys</span>
-            </button>
-            {showKeys ? (
-              <div
-                role="note"
-                className="border-line bg-surface absolute top-full left-0 z-20 mt-1 w-60 space-y-1.5 rounded-md border p-3 text-xs shadow-lg"
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="relative" ref={keysRef}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-expanded={showKeys}
+                onClick={() => setShowKeys((v) => !v)}
               >
-                <div className="flex items-center justify-between gap-3">
-                  <span>Next / previous</span>
-                  <span className="flex gap-1">
-                    <Kbd>j</Kbd>
-                    <Kbd>k</Kbd>
-                  </span>
+                <Keyboard className="h-4 w-4" aria-hidden="true" />{' '}
+                <span className="sr-only sm:not-sr-only">Keys</span>
+              </button>
+              {showKeys ? (
+                <div
+                  role="note"
+                  className="border-line bg-surface absolute top-full right-0 z-20 mt-1 w-60 space-y-1.5 rounded-md border p-3 text-xs shadow-lg"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Next / previous</span>
+                    <span className="flex gap-1">
+                      <Kbd>j</Kbd>
+                      <Kbd>k</Kbd>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Choose an outcome</span>
+                    <span className="flex gap-1">
+                      <Kbd>1</Kbd>–<Kbd>4</Kbd>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Show these keys</span>
+                    <Kbd>?</Kbd>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span>Choose an outcome</span>
-                  <span className="flex gap-1">
-                    <Kbd>1</Kbd>–<Kbd>4</Kbd>
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span>Show these keys</span>
-                  <Kbd>?</Kbd>
-                </div>
-              </div>
-            ) : null}
+              ) : null}
+            </span>
+            <FlagsBar
+              r={r}
+              onChange={() => {
+                void refetch()
+                // The queue's flag tabs count flags too; without this they lagged until it refetched.
+                void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+              }}
+            />
           </span>
-          <FlagsBar
-            r={r}
-            onChange={() => {
-              void refetch()
-              // The queue's flag tabs count flags too; without this they lagged until it refetched.
-              void qc.invalidateQueries({ queryKey: ['mod-queue'] })
-            }}
-          />
         </div>
         {r.claim && !r.claim.mine ? (
           <Notice tone="warning" className="py-1.5">
@@ -670,7 +672,7 @@ function ReviewScreen() {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(24rem,1fr)]">
         <div className="lg:sticky lg:top-16 lg:h-[calc(100vh-5rem)]">
           <div className="h-[70vh] lg:h-full">
             <Manuscript r={r} />

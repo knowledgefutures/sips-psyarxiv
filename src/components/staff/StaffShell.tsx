@@ -6,7 +6,8 @@
  * width the navigation is a scrolling row above the page.
  */
 import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import { apiGet } from '~/lib/api-client'
@@ -86,7 +87,7 @@ function useIsCurrent() {
     l.end ? pathname === l.to : pathname === l.to || pathname.startsWith(`${l.to}/`)
 }
 
-function StaffNav({ admin }: { admin: boolean }) {
+function StaffNav({ admin, onCollapse }: { admin: boolean; onCollapse: () => void }) {
   const isCurrent = useIsCurrent()
   const { data: counts } = useStaffSummary()
   const groups = GROUPS.filter((g) => admin || !g.admin)
@@ -96,6 +97,15 @@ function StaffNav({ admin }: { admin: boolean }) {
         aria-label="Staff"
         className="sticky top-[57px] hidden max-h-[calc(100vh-57px)] overflow-y-auto px-3 py-6 lg:block"
       >
+        <button
+          type="button"
+          onClick={onCollapse}
+          aria-label="Hide the staff menu"
+          title="Hide the staff menu"
+          className="text-muted hover:bg-brand-50 hover:text-ink float-right -mt-1.5 rounded p-1.5"
+        >
+          <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+        </button>
         <div className="space-y-5">
           {groups.map((g) => (
             <div key={g.heading}>
@@ -170,19 +180,76 @@ function StaffNav({ admin }: { admin: boolean }) {
   )
 }
 
+/** The review screens, where the manuscript wants the width: the menu starts hidden there. */
+const REVIEW = /^\/staff\/(submissions|decisions)\/[^/]+$/
+
+const NAV_KEY = 'psyarxiv:staff-menu'
+
+/** Whether the menu is shown, remembered in this browser apart for review screens and the rest. */
+function useMenuShown(review: boolean): [boolean, (shown: boolean) => void] {
+  const read = (): { review: boolean; other: boolean } => {
+    try {
+      const v = JSON.parse(localStorage.getItem(NAV_KEY) ?? 'null') as {
+        review?: boolean
+        other?: boolean
+      } | null
+      return { review: v?.review ?? false, other: v?.other ?? true }
+    } catch {
+      return { review: false, other: true }
+    }
+  }
+  const [prefs, setPrefs] = useState(read)
+  const set = (shown: boolean) => {
+    const next = { ...prefs, [review ? 'review' : 'other']: shown }
+    setPrefs(next)
+    try {
+      localStorage.setItem(NAV_KEY, JSON.stringify(next))
+    } catch {
+      // Private windows and blocked storage: the choice lasts this visit only.
+    }
+  }
+  return [review ? prefs.review : prefs.other, set]
+}
+
 /**
  * Wraps every /staff page. People without a staff role get the page alone, which is the
- * sign-in or "access restricted" notice from RoleGate.
+ * sign-in or "access restricted" notice from RoleGate. On wide screens the menu can be folded
+ * to a thin rail; it starts folded on the review screens.
  */
 export function StaffShell({ children }: { children: ReactNode }) {
   const { data: ctx } = useAppContext()
+  const { pathname } = useLocation()
+  const [shown, setShown] = useMenuShown(REVIEW.test(pathname))
   if (!ctx?.capabilities.isModerator) return <>{children}</>
   return (
     <StaffAreaContext.Provider value={true}>
       {/* Fills <main>, so the sidebar runs to the footer however short the page. */}
-      <div className="flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div
+        className={`flex-1 lg:grid ${
+          shown ? 'lg:grid-cols-[15rem_minmax(0,1fr)]' : 'lg:grid-cols-[3rem_minmax(0,1fr)]'
+        }`}
+      >
         <aside className="border-line bg-surface lg:border-r">
-          <StaffNav admin={!!ctx.capabilities.isAdmin} />
+          {shown ? (
+            <StaffNav admin={!!ctx.capabilities.isAdmin} onCollapse={() => setShown(false)} />
+          ) : (
+            <>
+              <div className="sticky top-[57px] hidden justify-center py-5 lg:flex">
+                <button
+                  type="button"
+                  onClick={() => setShown(true)}
+                  aria-label="Show the staff menu"
+                  title="Show the staff menu"
+                  className="text-muted hover:bg-brand-50 hover:text-ink rounded p-1.5"
+                >
+                  <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="lg:hidden">
+                <StaffNav admin={!!ctx.capabilities.isAdmin} onCollapse={() => setShown(false)} />
+              </div>
+            </>
+          )}
         </aside>
         <div className="min-w-0">{children}</div>
       </div>
