@@ -1,5 +1,6 @@
 /**
- * Invitations to people an admin adds by hand (beta testers, moderators), sent by KF Auth.
+ * Invitations to people an admin adds by hand (people who can send feedback, moderators), sent
+ * by KF Auth.
  *
  * KF Auth's client invitations (kf-console `conventions/auth.md`, "Client invitations"): this
  * Worker asks, with its own OIDC client credentials, for an invitation to an address, and hands
@@ -8,13 +9,13 @@
  * sends an existing account to ordinary sign-in), then returns them to our `/auth/login` with
  * `login_hint`, and they arrive signed in; the `users` row the admin made is adopted by email.
  *
- * The text is the system template an admin edits under Admin → Message templates. Which
+ * The text is the system template an admin edits under Staff → Message templates. Which
  * templates go through KF, and so carry a link, is fixed here, not in the editor. In the body,
  * `{{invitation_url}}` becomes a link; without it KF adds an "Accept invitation" button. Every
  * other link KF allows must be on this site's origin or `mailto:`, and we add none.
  *
  * Each send is an `email_log` row and an `events` row (entity `user`) with KF's invitation id,
- * so unticking Beta tester can revoke a pending link. Never called from localhost.
+ * so unticking Can submit feedback can revoke a pending link. Never called from localhost.
  */
 import type { Db } from './db'
 import { escapeHtml, recordEmail } from './email'
@@ -25,7 +26,7 @@ import { systemNotice } from './notify'
 /** The templates KF sends, each with where the person lands once they accept. */
 export const INVITATIONS = {
   'sys-beta-tester-added': { returnTo: '/' },
-  'sys-moderator-added': { returnTo: '/moderation' },
+  'sys-moderator-added': { returnTo: '/staff' },
 } as const
 export type InvitationTemplate = keyof typeof INVITATIONS
 
@@ -38,12 +39,12 @@ export interface InvitationResult {
 
 const FALLBACK: Record<InvitationTemplate, { subject: string; body: string }> = {
   'sys-beta-tester-added': {
-    subject: 'You are invited to test the new PsyArXiv',
-    body: 'Dear {{recipientName}},\n\nYou have been invited to test the new PsyArXiv, which is in testing and not yet public.\n\n{{invitation_url}}\n\nOnce you are signed in, use the Beta testing feedback control in the bottom-right corner of each page to send us notes.',
+    subject: 'You are invited to send feedback on PsyArXiv',
+    body: 'Dear {{recipientName}},\n\nYou have been invited to send feedback on PsyArXiv.\n\n{{invitation_url}}\n\nOnce you are signed in, use the Feedback button in the bottom-right corner of each page to send us notes.',
   },
   'sys-moderator-added': {
     subject: 'You have been added as a PsyArXiv moderator',
-    body: 'Dear {{recipientName}},\n\nYou have been added as a moderator of PsyArXiv.\n\n{{invitation_url}}\n\nOnce you are signed in, the moderation queue is under Moderation.',
+    body: 'Dear {{recipientName}},\n\nYou have been added as a moderator of PsyArXiv.\n\n{{invitation_url}}\n\nOnce you are signed in, the moderation queue is under Staff.',
   },
 }
 

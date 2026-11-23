@@ -11,7 +11,7 @@ interface Member {
   url: string | null
 }
 
-/** SIPS's member institutions, kept by admins (Admin, Members). Left out while the list is empty. */
+/** SIPS's member institutions, kept by admins (Staff, Member institutions). Left out while the list is empty. */
 function MemberInstitutions() {
   const { data } = useQuery({
     queryKey: ['members'],

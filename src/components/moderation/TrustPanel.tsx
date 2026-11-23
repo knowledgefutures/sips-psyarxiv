@@ -184,7 +184,7 @@ export function TrustPanel({ r }: { r: Review }) {
             <ul className="mt-0.5 space-y-0.5">
               {t.otherPending.slice(0, 5).map((o) => (
                 <li key={o.id}>
-                  <Link className="link" to={`/moderation/${o.id}`}>
+                  <Link className="link" to={`/staff/submissions/${o.id}`}>
                     {o.title || '(untitled)'}
                   </Link>
                 </li>
@@ -192,7 +192,7 @@ export function TrustPanel({ r }: { r: Review }) {
             </ul>
             <Link
               className="link mt-1 inline-block text-xs"
-              to={`/moderation?submitter=${r.submitter?.id ?? ''}`}
+              to={`/staff/submissions?submitter=${r.submitter?.id ?? ''}`}
             >
               View all from this submitter
             </Link>

@@ -1,5 +1,5 @@
 /**
- * Beta testing updates, read for the testers' page and for Admin, Feedback. Credits are the
+ * Beta testing updates, read for the testers' page and for Staff, Feedback. Credits are the
  * names of the people whose notes an update answers; the notes themselves stay with admins
  * (testers write them assuming other testers won't read them).
  */

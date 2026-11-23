@@ -1,7 +1,7 @@
 /**
  * Bulk data: the whole public catalog as gzipped JSON Lines, one file per first-posted year,
  * in R2 under `dumps/`. For metascientists who want everything rather than pages of an API
- * (crum Q10). Rebuilt by an admin (Admin → Data) after an import; each year is its own
+ * (crum Q10). Rebuilt by an admin (Staff → Bulk data) after an import; each year is its own
  * request so no single Worker invocation holds more than a year of records.
  */
 import type { WorkerEnv } from '../env'

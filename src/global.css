@@ -3,14 +3,12 @@
 /*
  * PsyArXiv design tokens.
  *
- * Every visual decision a designer might tune lives in the `:root` block below as a plain CSS
- * variable, and the Tailwind theme is derived from them. The style tool (src/components/
- * StyleTool.tsx, admins only) overrides these same variables on <html> live, so whatever it
- * produces can be pasted back here unchanged. Colour scales are mixed from one base colour, so
- * changing `--brand` re-tints every shade.
+ * Every visual decision lives in the `:root` block below as a plain CSS variable, and the
+ * Tailwind theme is derived from them. Colour scales are mixed from one base colour, so changing
+ * `--brand` re-tints every shade.
  *
  * Accessibility (crum A1): the defaults meet WCAG AA for body text on paper, muted text on
- * paper, and white on the brand colour; the style tool shows the ratios as you change them.
+ * paper, and white on the brand colour.
  */
 :root {
   /* Colour */
@@ -123,8 +121,8 @@
 }
 
 /*
- * Shared components. Pages use these rather than restating the classes, so the style tool's
- * radius, colour and spacing reach every button and card.
+ * Shared components. Pages use these rather than restating the classes, so the tokens' radius,
+ * colour and spacing reach every button and card.
  */
 @layer components {
   .page {
@@ -229,26 +227,14 @@
   }
 }
 
-/*
- * Layout looks (data-look on <html>, set by the style tool or ?look= — src/lib/look.ts).
- * The home page has its own arrangement per look (HomeLooks.tsx); these rules carry each
- * look's character through the header, navigation, section titles, lists, cards and footer on
- * every other page. Colours and fonts still come from the tokens above.
- */
+/* The header's navigation, search, and sign-in. */
 @layer components {
-  .look-mono {
-    font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  }
-
-  /* Navigation links: a soft tinted pill by default (Classic, Humanist). */
   .nav-link {
     @apply rounded-md px-2.5 py-1.5 text-sm font-medium whitespace-nowrap opacity-80 transition hover:bg-white/10 hover:opacity-100;
   }
   .nav-link.is-active {
     @apply bg-white/15 opacity-100;
   }
-  /* A rounded rectangle on the token radius, not a full pill (the Open science look's pill
-     buttons still make it one). */
   .header-search,
   .header-signin {
     border-radius: calc(var(--radius-button) * 1.5);
@@ -256,140 +242,4 @@
   .site-header {
     border-bottom: 1px solid rgb(0 0 0 / 0.1);
   }
-}
-
-/* Editorial: a masthead with small-caps navigation under a rule; ruled section titles. */
-[data-look='editorial'] .site-header {
-  border-bottom: 0;
-}
-[data-look='editorial'] .nav-link {
-  @apply rounded-none px-0 py-0 text-xs font-semibold tracking-[0.18em] uppercase opacity-70 hover:bg-transparent;
-}
-[data-look='editorial'] .nav-link.is-active {
-  @apply bg-transparent underline decoration-2 underline-offset-8 opacity-100;
-}
-[data-look='editorial'] .header-search,
-[data-look='editorial'] .header-signin {
-  border-radius: 0;
-}
-[data-look='editorial'] .section-title {
-  @apply border-ink border-t-2 pt-3;
-}
-[data-look='editorial'] .section-title h2 {
-  @apply text-sm font-semibold tracking-[0.2em] uppercase;
-  font-family: var(--font-body);
-}
-[data-look='editorial'] .pc h2,
-[data-look='editorial'] .pc h3 {
-  @apply text-xl;
-}
-[data-look='editorial'] .site-footer {
-  @apply text-center;
-}
-[data-look='editorial'] .site-footer > div > div {
-  @apply items-center;
-}
-
-/* Minimal: a thin white bar, underlined active link, small grey section labels, flat. */
-[data-look='minimal'] .site-header {
-  border-bottom: 1px solid var(--line);
-}
-[data-look='minimal'] .nav-link {
-  @apply rounded-none px-2 py-1 opacity-60 hover:bg-transparent;
-}
-[data-look='minimal'] .nav-link.is-active {
-  @apply bg-transparent opacity-100;
-  box-shadow: inset 0 -2px 0 currentColor;
-}
-[data-look='minimal'] .header-search,
-[data-look='minimal'] .header-signin {
-  border-radius: var(--radius-button);
-}
-[data-look='minimal'] .section-title h2 {
-  @apply text-muted text-xs font-semibold tracking-[0.12em] uppercase;
-  font-family: var(--font-body);
-}
-[data-look='minimal'] .pc h2,
-[data-look='minimal'] .pc h3 {
-  @apply text-base font-semibold;
-  font-family: var(--font-body);
-}
-
-/* Open science: white pill on the brand bar, bold section titles with a colour tab, rounded. */
-[data-look='bright'] .site-header {
-  border-bottom: 0;
-}
-[data-look='bright'] .nav-link {
-  @apply rounded-full px-3.5 font-semibold;
-}
-[data-look='bright'] .nav-link.is-active {
-  @apply text-brand-700 bg-white;
-}
-[data-look='bright'] .section-title h2 {
-  @apply text-3xl font-bold;
-}
-[data-look='bright'] .section-title h2::before {
-  content: '';
-  @apply bg-accent-500 mr-3 inline-block h-6 w-2 rounded-full align-[-2px];
-}
-[data-look='bright'] .pc {
-  @apply border-line bg-surface mb-4 border px-5 py-5 last:border;
-  border-radius: var(--radius-card);
-  box-shadow: 0 1px 3px color-mix(in oklab, var(--ink) var(--shadow-strength), transparent);
-}
-[data-look='bright'] .site-footer {
-  @apply bg-brand-50;
-}
-
-/* Humanist: serif italic subtitles, accent underline on the active link. */
-[data-look='humanist'] .nav-link {
-  @apply rounded-none hover:bg-transparent;
-}
-[data-look='humanist'] .nav-link.is-active {
-  @apply bg-transparent;
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-[data-look='humanist'] .section-title h2 {
-  @apply text-3xl font-normal italic;
-}
-
-/* Archive: black bar, monospace uppercase navigation, square, dense, ruled. */
-[data-look='archive'] .site-header {
-  border-bottom: 2px solid var(--ink);
-}
-[data-look='archive'] .nav-link {
-  @apply rounded-none px-1.5 py-1 text-[11px] tracking-wider uppercase hover:bg-white/10;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-}
-[data-look='archive'] .nav-link.is-active {
-  @apply bg-white text-black;
-}
-[data-look='archive'] .header-search,
-[data-look='archive'] .header-signin {
-  border-radius: 0;
-}
-[data-look='archive'] .section-title {
-  @apply border-ink mb-3 border-b pb-1;
-}
-[data-look='archive'] .section-title h2 {
-  @apply text-sm font-semibold tracking-widest uppercase;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-}
-[data-look='archive'] .pc {
-  @apply py-3;
-}
-[data-look='archive'] .pc h2,
-[data-look='archive'] .pc h3 {
-  @apply text-base font-semibold;
-  font-family: var(--font-body);
-}
-[data-look='archive'] .card {
-  border-color: var(--ink);
-}
-[data-look='archive'] .site-footer {
-  @apply border-ink border-t-2;
-}
-[data-look='archive'] .footer-heading {
-  @apply text-xs tracking-widest uppercase;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
 }

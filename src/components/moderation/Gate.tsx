@@ -9,7 +9,7 @@ import { loginUrl, useAppContext } from '~/lib/context'
 
 export function RoleGate({ need, children }: { need: 'moderator' | 'admin'; children: ReactNode }) {
   const { data, isLoading } = useAppContext()
-  const area = need === 'admin' ? 'Admin' : 'Moderation'
+  const area = 'Staff'
   const who = need === 'admin' ? 'admins' : 'moderators'
   if (isLoading || !data) {
     return (
@@ -39,7 +39,7 @@ export function RoleGate({ need, children }: { need: 'moderator' | 'admin'; chil
         <PageHeader
           eyebrow={area}
           title="Access restricted"
-          subtitle={`This area is for PsyArXiv ${who}. An administrator can assign the role under Admin → People.`}
+          subtitle={`This area is for PsyArXiv ${who}. An administrator can assign the role under Staff → People.`}
         />
       </Page>
     )

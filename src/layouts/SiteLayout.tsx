@@ -1,23 +1,18 @@
 /**
- * The one layout: header with navigation, search and the account menu; footer. Moderation and
- * admin pages use it too, with their own sub-navigation inside the page, so the site never
- * feels like two products.
- *
- * The header and footer arrange themselves by layout look (src/lib/look.ts): Editorial is a
- * centred masthead with the navigation under a rule; Archive a black bar with monospace
- * labels; the others one bar, styled in global.css under `[data-look]`.
+ * The one layout: header with navigation, search and the account menu; footer. The staff area
+ * (/staff) uses it too, with the header running the full width over the staff sidebar
+ * (StaffShell), so the site never feels like two products.
  */
-import { LogIn, Menu, Search, X } from 'lucide-react'
+import { LogIn, Menu, Search, ShieldCheck, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 
 import { FeedbackButton } from '~/components/FeedbackButton'
 import { FeedbackLocator } from '~/components/FeedbackLocator'
 import { Logo } from '~/components/Logo'
-import { StyleTool } from '~/components/StyleTool'
+import { StaffShell } from '~/components/staff/StaffShell'
 import { UserMenu } from '~/components/UserMenu'
 import { loginUrl, useAppContext } from '~/lib/context'
-import { useLook } from '~/lib/look'
 
 const NAV = [
   { to: '/search', label: 'Search' },
@@ -79,45 +74,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const { data: ctx } = useAppContext()
   const { pathname } = useLocation()
-  const look = useLook()
-  const isModerator = ctx?.capabilities.isModerator
-  const nav = [
-    ...NAV,
-    ...(isModerator ? [{ to: '/moderation', label: 'Moderation' }] : []),
-    ...(ctx?.capabilities.isAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
-  ]
-
-  const actions = (
-    <div className="flex items-center gap-1.5">
-      <QuickSearch />
-      {/* The style tool is a desktop tool; on phones its brush would crowd the bar. */}
-      {ctx?.capabilities.isAdmin ? (
-        <div className="hidden sm:block">
-          <StyleTool />
-        </div>
-      ) : null}
-      {ctx?.user ? (
-        <UserMenu />
-      ) : ctx ? (
-        <a
-          href={loginUrl(pathname)}
-          className="header-signin inline-flex items-center gap-1.5 border border-current/30 px-3 py-1.5 text-sm font-medium hover:bg-white/10"
-        >
-          <LogIn className="h-4 w-4" /> Sign in
-        </a>
-      ) : null}
-      <button
-        className="rounded-md p-2 hover:bg-white/10 md:hidden"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Toggle menu"
-        aria-expanded={open}
-      >
-        {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-      </button>
-    </div>
-  )
-
-  const masthead = look === 'editorial'
+  const isStaff = !!ctx?.capabilities.isModerator
+  const inStaff = pathname === '/staff' || pathname.startsWith('/staff/')
+  // In the staff area the header spans the window, over the sidebar; elsewhere it keeps to the
+  // site's content width.
+  const bar = inStaff ? 'px-4 sm:px-6' : 'page'
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -131,41 +92,50 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         className="site-header sticky top-0 z-40"
         style={{ background: 'var(--header-bg)', color: 'var(--header-fg)' }}
       >
-        {masthead ? (
-          <>
-            <div className="page grid grid-cols-[1fr_auto_1fr] items-center gap-4 pt-4 pb-3">
-              <div className="text-muted hidden text-xs tracking-widest uppercase md:block">
-                Psychological sciences · since 2016
-              </div>
-              <Link to="/" aria-label="PsyArXiv home" className="justify-self-center">
-                <Logo className="h-12.5 w-auto" />
-              </Link>
-              <div className="justify-self-end">{actions}</div>
-            </div>
-            <div className="border-line border-y">
-              <MainNav items={nav} className="page hidden justify-center gap-7 py-2.5 md:flex" />
-            </div>
-          </>
-        ) : (
-          <div className="page flex items-center justify-between gap-4 py-2.5">
-            <div className="flex items-center gap-8">
-              <Link to="/" className="flex shrink-0 items-center" aria-label="PsyArXiv home">
-                <Logo className={look === 'minimal' ? 'h-7 w-auto' : 'h-9 w-auto'} />
-              </Link>
-              {look === 'minimal' || look === 'archive' ? (
-                <MainNav items={nav} className="hidden items-center gap-1 md:flex" />
-              ) : null}
-            </div>
-            {look === 'minimal' || look === 'archive' ? null : (
-              <MainNav items={nav} className="hidden items-center gap-0.5 md:flex" />
-            )}
-            {actions}
+        <div className={`${bar} flex items-center justify-between gap-4 py-2.5`}>
+          <div className="flex items-center gap-6">
+            <Link to="/" className="flex shrink-0 items-center" aria-label="PsyArXiv home">
+              <Logo className="h-9 w-auto" />
+            </Link>
+            <MainNav items={NAV} className="hidden items-center gap-0.5 md:flex" />
           </div>
-        )}
+          <div className="flex items-center gap-1.5">
+            {isStaff ? (
+              <NavLink
+                to="/staff"
+                className={({ isActive }) =>
+                  `nav-link hidden items-center gap-1.5 md:inline-flex ${isActive ? 'is-active' : ''}`
+                }
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Staff
+              </NavLink>
+            ) : null}
+            <QuickSearch />
+            {ctx?.user ? (
+              <UserMenu />
+            ) : ctx ? (
+              <a
+                href={loginUrl(pathname)}
+                className="header-signin inline-flex items-center gap-1.5 border border-current/30 px-3 py-1.5 text-sm font-medium hover:bg-white/10"
+              >
+                <LogIn className="h-4 w-4" /> Sign in
+              </a>
+            ) : null}
+            <button
+              className="rounded-md p-2 hover:bg-white/10 md:hidden"
+              onClick={() => setOpen((o) => !o)}
+              aria-label="Toggle menu"
+              aria-expanded={open}
+            >
+              {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
 
         {open ? (
           <nav aria-label="Main" className="border-t border-current/15 px-4 py-2 md:hidden">
-            {nav.map((n) => (
+            {[...NAV, ...(isStaff ? [{ to: '/staff', label: 'Staff' }] : [])].map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
@@ -182,7 +152,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       </header>
 
       <main id="main" className="flex-1">
-        {children}
+        {inStaff ? <StaffShell>{children}</StaffShell> : children}
       </main>
       <FeedbackButton />
       <FeedbackLocator />

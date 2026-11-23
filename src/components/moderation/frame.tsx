@@ -10,9 +10,8 @@ import { Link, useNavigate } from 'react-router'
 import { Loading, Page, PageHeader } from '~/components/ui'
 
 import { RoleGate } from './Gate'
-import { ModNav } from './ModNav'
 
-/** Role gate, page container, "Moderation" header and the area's tabs. */
+/** Role gate, page container, and title. The staff sidebar is the navigation. */
 export function ModFrame({
   title,
   subtitle,
@@ -27,8 +26,7 @@ export function ModFrame({
   return (
     <RoleGate need="moderator">
       <Page>
-        <PageHeader eyebrow="Moderation" title={title} subtitle={subtitle} actions={actions} />
-        <ModNav />
+        <PageHeader title={title} subtitle={subtitle} actions={actions} />
         {children}
       </Page>
     </RoleGate>

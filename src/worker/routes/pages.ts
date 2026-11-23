@@ -145,7 +145,7 @@ export const pages = new Hono<AppEnv>()
   .get('/robots.txt', (c) =>
     c.text(
       c.env.INDEXING === 'on'
-        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /moderation\nDisallow: /admin\n`
+        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n`
         : // The prototype must not compete with OSF, which is still where PsyArXiv lives.
           'User-agent: *\nDisallow: /\n',
     ),

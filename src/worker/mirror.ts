@@ -7,7 +7,7 @@
  * Each copy is `osf/<OSF version id>/r<revision>` in the FILES bucket, with the original file
  * name and type. OSF throttles per IP with a bare 429: on one, the job pauses (doubling, up to an
  * hour) and picks up where it stopped. `MIRROR_FILES` is the off switch; admins can also pause it
- * from Admin → OSF import, which sets `manualPause` in the state.
+ * from Staff → OSF migration, which sets `manualPause` in the state.
  *
  * Safe to stop and restart at any point: a file is `done` only after R2 holds it at the length
  * OSF sent, keys are fixed (a repeat copy overwrites the same object), seeding only inserts
@@ -35,7 +35,7 @@ interface MirrorState {
   leaseUntil?: number
   lastRunAt?: string
   lastRunCopied?: number
-  /** Set from Admin → OSF import; the job does nothing until it is cleared. */
+  /** Set from Staff → OSF migration; the job does nothing until it is cleared. */
   manualPause?: boolean
 }
 

@@ -20,6 +20,10 @@ public site, and its data snapshot seeds the catalog here (`tools/import/`).
   submission state machine, the checklist, preprint actions).
 - Everything else under `src/` is the SPA: `routes/**` are pages (filesystem routing,
   `[param]`, `_`-prefixed files are not routes), `components/`, `layouts/`, `lib/`.
+- Moderation and administration are one staff area under `/staff` (`routes/staff/`): a
+  sidebar (`components/staff/StaffShell.tsx`) in groups, moderators seeing Queue and Catalog,
+  admins everything. Old `/moderation` and `/admin` paths redirect (`App.tsx`). Staff pages
+  have titles, not explanatory subtitles: the people using them use them every day.
 
 ## Rules this codebase depends on
 
@@ -46,7 +50,7 @@ pins the order; a plain JOIN let SQLite re-run MATCH per row (10 s vs 10 ms).
 **Styling goes through tokens.** Colours, fonts, spacing and radii are CSS variables in
 `src/global.css` `:root`; use the Tailwind names (`bg-brand-600`, `text-muted`, `border-line`)
 and the component classes (`.page`, `.card`, `.btn .btn-primary`, `.input`, `.label`,
-`.badge`, `.link`, `.prose-body`) so the admin style tool reaches everything. No raw hex.
+`.badge`, `.link`, `.prose-body`) so a change to a token reaches everything. No raw hex.
 
 **Accessibility is a funder requirement (WCAG 2 AA).** Labels on every control, visible focus,
 headings in order, no colour-only meaning, alt text.

@@ -29,7 +29,7 @@ role) replaces it before launch.
 ### Roles
 
 `author` (anyone signed in) < `moderator` < `admin`. `BOOTSTRAP_ADMIN_EMAILS` promotes listed
-addresses on sign-in; everyone else is added by an admin under **Admin → People** by email,
+addresses on sign-in; everyone else is added by an admin under **Staff → People** by email,
 and the row is adopted the first time that person signs in.
 
 ### The public API
@@ -37,7 +37,7 @@ and the row is adopted the first time that person signs in.
 `/api/v1` — read-only, anonymous, CORS-open, documented at `/api` and described by
 `/api/v1/openapi.json`. The site reads the catalog through the same endpoints. Search syntax:
 `/help/search`. Exports: `format=ris|bibtex|csv|jsonl` (≤1,000 per request). Bulk: yearly
-gzipped JSON Lines at `/api/v1/dumps`, rebuilt from **Admin → Data**.
+gzipped JSON Lines at `/api/v1/dumps`, rebuilt from **Staff → Bulk data**.
 
 ## Run locally
 
@@ -67,7 +67,7 @@ wrangler secret put OIDC_CLIENT_SECRET
 ```
 
 Then `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own workspace command). New migrations: `pnpm db:migrate:remote` before deploying code that needs
-them. After an import, rebuild the bulk files from Admin → Data.
+them. After an import, rebuild the bulk files from Staff → Bulk data.
 
 The custom domain `next.psyarxiv.org` is declared in `wrangler.jsonc` (`routes`); the
 `psyarxiv.org` zone is in KF's Cloudflare account. The KF console client `sips_psyarxiv`
@@ -94,5 +94,5 @@ job below while it runs (D1's file import fails alongside its writes) and resume
 re-seeded hourly from the import; each run that does anything writes a `mirror_runs` row.
 Pages, the API and `citation_pdf_url` serve the copies from `/files/osf/<version>/<n>/<name>`;
 the few files OSF refused keep OSF's link. `node tools/osf/mirror-status.mjs` prints the queue, the job's state, recent runs, throughput
-and errors. Pause, resume and retry failures from Admin → OSF import; `MIRROR_FILES`,
+and errors. Pause, resume and retry failures from Staff → OSF migration; `MIRROR_FILES`,
 `MIRROR_BATCH` and `MIRROR_CONCURRENCY` in `wrangler.jsonc` switch it off or set its pace.

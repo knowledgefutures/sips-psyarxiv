@@ -1,5 +1,5 @@
 /**
- * The moderators' checks (`moderation_checks`), kept by admins under Admin, Messages. A failed
+ * The moderators' checks (`moderation_checks`), kept by admins under Staff, Moderation checks. A failed
  * check's `message` goes into the decision message, where the moderator can edit it.
  */
 import type { ModerationCheck } from '~/shared/checks'
