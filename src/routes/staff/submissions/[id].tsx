@@ -582,13 +582,7 @@ function ReviewScreen() {
         className={`mb-3 flex-wrap items-center justify-between gap-3 ${fromOsf ? 'hidden' : 'flex'}`}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2">
-            <Link to="/staff/submissions" className="text-ink-soft hover:text-ink">
-              Submissions
-            </Link>
-            <span aria-hidden="true" className="text-muted">
-              /
-            </span>
+          <nav aria-label="Queue" className="flex items-center">
             <span className="border-line bg-surface inline-flex items-stretch overflow-hidden rounded-md border text-sm">
               <button
                 type="button"
