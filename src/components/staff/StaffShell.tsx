@@ -1,6 +1,6 @@
 /**
  * The staff area: moderation and administration in one place under /staff. A navigation column
- * pinned to the left edge under the site header, in four groups (what is waiting, the catalog,
+ * pinned to the left edge under the site header, in four groups (moderation, the catalog,
  * the settings admins keep, and the running of the site), and the page beside it at the full
  * width of the window. Moderators see the first two groups; admins all four. Below the `lg`
  * width the navigation is a scrolling row above the page.
@@ -41,7 +41,7 @@ interface StaffLink {
 
 const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
   {
-    heading: 'Queue',
+    heading: 'Moderation',
     admin: false,
     links: [
       { to: '/staff', label: 'Overview', end: true },
