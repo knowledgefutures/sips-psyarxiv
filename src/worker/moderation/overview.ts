@@ -109,6 +109,21 @@ interface OsfPeriod {
   activeModerators: number
 }
 
+/**
+ * The last day OSF's weekly history covers (the Sunday ending its last week), or null without
+ * an import. A daily series before then would show OSF's days as empty, so the overview draws
+ * a custom range that reaches back before it by week or month instead.
+ */
+export async function osfHistoryEnds(db: D1Database): Promise<string | null> {
+  const row = await db
+    .prepare(
+      `SELECT date(json_extract(value, '$[#-1].period'), '+6 days') AS until
+       FROM osf_records WHERE key = 'moderation_stats_weekly'`,
+    )
+    .first<{ until: string | null }>()
+  return row?.until ?? null
+}
+
 export async function overviewTrends(db: D1Database, unit: TrendUnit): Promise<TrendRow[]> {
   const key =
     unit === 'week' ? 'moderation_stats_weekly' : unit === 'month' ? 'moderation_stats' : null

@@ -24,6 +24,7 @@ import {
   type TooltipContentProps,
 } from 'recharts'
 
+import { CustomRange, formatRange, type DateRange } from '~/components/staff/CustomRange'
 import { ErrorNote, Loading } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { weightedMedian, type TrendRow, type TrendUnit } from '~/shared/overview'
@@ -110,11 +111,37 @@ function bounds(range: (typeof RANGES)[number]): { from: string; before: string 
   return { from: '0000', before: null }
 }
 
-/** Every period from `from` to the current one, so a week or month with nothing still shows. */
-function periodsFrom(from: string, unit: TrendUnit): string[] {
+/** The period a date falls in. */
+function periodOfDate(date: string, unit: TrendUnit): string {
+  if (unit === 'month') return date.slice(0, 7)
+  if (unit === 'day') return date.slice(0, 10)
+  return mondayOf(new Date(`${date.slice(0, 10)}T00:00:00Z`))
+    .toISOString()
+    .slice(0, 10)
+}
+
+/** The period `n` periods after (or before, negative) this one. */
+function shiftPeriod(period: string, unit: TrendUnit, n: number): string {
+  if (unit === 'month') {
+    const d = new Date(`${period}-01T00:00:00Z`)
+    d.setUTCMonth(d.getUTCMonth() + n)
+    return d.toISOString().slice(0, 7)
+  }
+  const d = new Date(`${period}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n * (unit === 'week' ? 7 : 1))
+  return d.toISOString().slice(0, 10)
+}
+
+const thisPeriod = (unit: TrendUnit) => periodOfDate(new Date().toISOString(), unit)
+
+/**
+ * Every period from `from` to `end` (the current one by default), so a week or month with
+ * nothing still shows.
+ */
+function periodsFrom(from: string, unit: TrendUnit, until?: string): string[] {
   const out: string[] = []
   if (unit === 'week' || unit === 'day') {
-    const end = (unit === 'week' ? mondayOf(new Date()) : new Date()).toISOString().slice(0, 10)
+    const end = until ?? thisPeriod(unit)
     const step = unit === 'week' ? 7 : 1
     const d = new Date(`${from}T00:00:00Z`)
     while (d.toISOString().slice(0, 10) <= end) {
@@ -122,10 +149,7 @@ function periodsFrom(from: string, unit: TrendUnit): string[] {
       d.setUTCDate(d.getUTCDate() + step)
     }
   } else {
-    const now = new Date()
-    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-      .toISOString()
-      .slice(0, 7)
+    const end = until ?? thisPeriod(unit)
     const d = new Date(`${from}-01T00:00:00Z`)
     while (d.toISOString().slice(0, 7) <= end) {
       out.push(d.toISOString().slice(0, 7))
@@ -135,9 +159,9 @@ function periodsFrom(from: string, unit: TrendUnit): string[] {
   return out
 }
 
-function filled(rows: TrendRow[], from: string, unit: TrendUnit): TrendRow[] {
+function filled(rows: TrendRow[], from: string, unit: TrendUnit, until?: string): TrendRow[] {
   const by = new Map(rows.map((r) => [r.period, r]))
-  return periodsFrom(from, unit).map(
+  return periodsFrom(from, unit, until).map(
     (period) =>
       by.get(period) ?? {
         period,
@@ -155,6 +179,50 @@ function filled(rows: TrendRow[], from: string, unit: TrendUnit): TrendRow[] {
 /** Every decision that period, whatever the outcome. */
 function decided(r: TrendRow): number {
   return r.accepted + r.revisions + r.rejected + r.declined
+}
+
+/** What the overview draws: its unit, first and last period, and what it is compared with. */
+interface Spec {
+  unit: TrendUnit
+  /** Null: from the first period there is (Since 2018). */
+  from: string | null
+  /** Null: up to the current period. */
+  until: string | null
+  /** The first period of the window before, of the same length; null for no comparison. */
+  before: string | null
+  compareLabel: string | null
+}
+
+function presetSpec(range: (typeof RANGES)[number]): Spec {
+  const { from, before } = bounds(range)
+  return {
+    unit: range.unit,
+    from: range.key === 'all' ? null : from,
+    until: null,
+    before: range.key === 'all' ? null : before,
+    compareLabel: range.key === 'all' ? null : `previous ${range.label}`,
+  }
+}
+
+/**
+ * A custom range is drawn by day up to 45 days, if it starts after OSF's history ends (OSF has
+ * no daily figures, so a day there would read as empty); by week up to two years; else by month.
+ */
+function customSpec(range: DateRange, osfUntil: string | null | undefined): Spec {
+  const days =
+    (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000 + 1
+  const daily = days <= 45 && osfUntil !== undefined && (osfUntil == null || range.from > osfUntil)
+  const unit: TrendUnit = daily ? 'day' : days <= 731 ? 'week' : 'month'
+  const from = periodOfDate(range.from, unit)
+  const until = periodOfDate(range.to, unit)
+  const n = periodsFrom(from, unit, until).length
+  return {
+    unit,
+    from,
+    until,
+    before: shiftPeriod(from, unit, -n),
+    compareLabel: 'previous period',
+  }
 }
 
 interface Totals {
@@ -341,23 +409,40 @@ function ChartCard({
 }
 
 export function Trends() {
-  const [range, setRange] = useState<RangeKey>('12m')
-  const r = RANGES.find((x) => x.key === range)!
-  const unit: TrendUnit = r.unit
+  const [range, setRange] = useState<RangeKey | 'custom'>('12m')
+  const [custom, setCustom] = useState<DateRange | null>(null)
+  // Where OSF's history ends, from whichever series came back first; it decides whether a
+  // short custom range can be drawn by day.
+  const [osfUntil, setOsfUntil] = useState<string | null | undefined>(undefined)
+  const spec = useMemo(
+    () =>
+      range === 'custom' && custom
+        ? customSpec(custom, osfUntil)
+        : presetSpec(RANGES.find((x) => x.key === range) ?? RANGES[2]),
+    [range, custom, osfUntil],
+  )
+  const unit = spec.unit
   const { data, isLoading, error } = useQuery({
     queryKey: ['staff-trends', unit],
     queryFn: () =>
-      apiGet<{ unit: TrendUnit; rows: TrendRow[] }>(`/api/moderation/trends?unit=${unit}`),
+      apiGet<{ unit: TrendUnit; rows: TrendRow[]; osfUntil: string | null }>(
+        `/api/moderation/trends?unit=${unit}`,
+      ),
     staleTime: 5 * 60_000,
   })
+  // Kept once known (state set while rendering, React's pattern for derived state), so
+  // switching unit doesn't lose it while the next series loads.
+  if (data && osfUntil === undefined) setOsfUntil(data.osfUntil)
 
   const view = useMemo(() => {
     if (!data) return null
-    const { from, before } = bounds(r)
-    const start = r.key === 'all' ? (data.rows[0]?.period ?? from) : from
-    const rows = filled(data.rows, start, unit)
+    const start = spec.from ?? data.rows[0]?.period ?? thisPeriod(unit)
+    const rows = filled(data.rows, start, unit, spec.until ?? undefined)
+    const before = spec.before
     const comparable = before != null && before >= COMPARABLE_FROM[unit]
-    const prior = comparable ? data.rows.filter((x) => x.period >= before && x.period < from) : null
+    const prior = comparable
+      ? data.rows.filter((x) => x.period >= before && x.period < start)
+      : null
     const chart = rows.map((x) => ({
       ...x,
       medianHours:
@@ -372,11 +457,27 @@ export function Trends() {
       ticks: hourTicks(maxHours),
       now: totals(rows),
       prior: prior?.length ? totals(prior) : null,
-      current: rows.at(-1)?.period ?? '',
+      // The period still under way, if the range reaches it: its tooltip says "so far".
+      current: thisPeriod(unit),
     }
-  }, [data, r, unit])
+  }, [data, spec, unit])
 
-  const priorLabel = `previous ${r.label}`
+  const priorLabel = spec.compareLabel ?? ''
+
+  // A custom range drawn by week or month counts whole periods; say which, when that differs
+  // from the dates chosen.
+  const covered =
+    range === 'custom' && custom && spec.from && spec.until && unit !== 'day'
+      ? {
+          from: unit === 'week' ? spec.from : `${spec.from}-01`,
+          to:
+            unit === 'week'
+              ? shiftPeriod(spec.until, 'day', 6)
+              : shiftPeriod(`${shiftPeriod(spec.until, 'month', 1)}-01`, 'day', -1),
+        }
+      : null
+  const rounded =
+    covered && custom && (covered.from !== custom.from || covered.to !== custom.to) ? covered : null
   const tick = (p: string) => periodLabel(p, unit)
 
   return (
@@ -388,7 +489,7 @@ export function Trends() {
         <div
           role="group"
           aria-label="Range"
-          className="border-line bg-surface flex rounded-md border p-0.5"
+          className="border-line bg-surface flex flex-wrap rounded-md border p-0.5"
         >
           {RANGES.map((x) => (
             <button
@@ -403,8 +504,21 @@ export function Trends() {
               {x.label}
             </button>
           ))}
+          <CustomRange
+            value={custom}
+            active={range === 'custom'}
+            onApply={(c) => {
+              setCustom(c)
+              setRange('custom')
+            }}
+          />
         </div>
       </div>
+      {rounded ? (
+        <p className="text-muted -mt-2 text-right text-xs">
+          Counted in whole {unit === 'week' ? 'weeks' : 'months'}: {formatRange(rounded)}
+        </p>
+      ) : null}
 
       {isLoading ? (
         <Loading label="Loading moderation figures" variant="block" />
@@ -417,7 +531,7 @@ export function Trends() {
               label="Submitted"
               value={view.now.submitted.toLocaleString('en')}
               delta={
-                r.key === 'all' ? null : (
+                !spec.compareLabel ? null : (
                   <Delta
                     now={view.now.submitted}
                     before={view.prior?.submitted ?? null}
@@ -432,7 +546,7 @@ export function Trends() {
               label="Decisions"
               value={view.now.decisions.toLocaleString('en')}
               delta={
-                r.key === 'all' ? null : (
+                !spec.compareLabel ? null : (
                   <Delta
                     now={view.now.decisions}
                     before={view.prior?.decisions ?? null}
@@ -462,7 +576,7 @@ export function Trends() {
               label="Median time to decision"
               value={formatDuration(view.now.medianHours)}
               delta={
-                r.key === 'all' ? null : (
+                !spec.compareLabel ? null : (
                   <Delta
                     now={view.now.medianHours}
                     before={view.prior?.medianHours ?? null}

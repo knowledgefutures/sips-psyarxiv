@@ -179,7 +179,8 @@ export function StaffShell({ children }: { children: ReactNode }) {
   if (!ctx?.capabilities.isModerator) return <>{children}</>
   return (
     <StaffAreaContext.Provider value={true}>
-      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      {/* Fills <main>, so the sidebar runs to the footer however short the page. */}
+      <div className="flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className="border-line bg-surface lg:border-r">
           <StaffNav admin={!!ctx.capabilities.isAdmin} />
         </aside>

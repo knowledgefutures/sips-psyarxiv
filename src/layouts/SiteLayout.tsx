@@ -3,7 +3,7 @@
  * (/staff) uses it too, with the header running the full width over the staff sidebar
  * (StaffShell), so the site never feels like two products.
  */
-import { LogIn, Menu, Search, ShieldCheck, X } from 'lucide-react'
+import { LogIn, Menu, Search, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 
@@ -104,10 +104,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
               <NavLink
                 to="/staff"
                 className={({ isActive }) =>
-                  `nav-link hidden items-center gap-1.5 md:inline-flex ${isActive ? 'is-active' : ''}`
+                  `nav-link hidden md:inline-flex ${isActive ? 'is-active' : ''}`
                 }
               >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 Staff
               </NavLink>
             ) : null}
@@ -151,7 +150,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         ) : null}
       </header>
 
-      <main id="main" className="flex-1">
+      <main id="main" className={inStaff ? 'flex flex-1 flex-col' : 'flex-1'}>
         {inStaff ? <StaffShell>{children}</StaffShell> : children}
       </main>
       <FeedbackButton />

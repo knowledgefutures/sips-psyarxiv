@@ -26,7 +26,12 @@ import { requireRole } from '../middleware'
 import { crossrefXml } from '../moderation/crossref'
 import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
-import { overviewModerators, overviewQueue, overviewTrends } from '../moderation/overview'
+import {
+  osfHistoryEnds,
+  overviewModerators,
+  overviewQueue,
+  overviewTrends,
+} from '../moderation/overview'
 import {
   STAFF_PREPRINT_STATUSES,
   staffPreprintCounts,
@@ -304,13 +309,13 @@ export const moderationRoutes = new Hono<AppEnv>()
   .get('/trends', async (c) => {
     const u = c.req.query('unit')
     const unit = u === 'month' || u === 'day' ? u : 'week'
-    const rows = await edgeCachedJson(
-      c,
-      STAFF_FIGURES,
-      `${c.env.APP_URL}/__staff/trends?unit=${unit}`,
-      () => overviewTrends(c.env.DB, unit),
-    )
-    return c.json({ unit, rows: rows ?? [] })
+    const [rows, osfUntil] = await Promise.all([
+      edgeCachedJson(c, STAFF_FIGURES, `${c.env.APP_URL}/__staff/trends?unit=${unit}`, () =>
+        overviewTrends(c.env.DB, unit),
+      ),
+      osfHistoryEnds(c.env.DB),
+    ])
+    return c.json({ unit, rows: rows ?? [], osfUntil })
   })
 
   /** Every preprint, filtered and paged, with counts for the status tabs. */
