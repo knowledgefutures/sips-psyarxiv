@@ -104,7 +104,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
               <NavLink
                 to="/staff"
                 className={({ isActive }) =>
-                  `nav-link hidden md:inline-flex ${isActive ? 'is-active' : ''}`
+                  `header-signin hidden items-center border px-3 py-1.5 text-sm font-medium transition-colors md:inline-flex ${
+                    isActive
+                      ? 'border-current/50 bg-white/15'
+                      : 'border-current/30 hover:bg-white/10'
+                  }`
                 }
               >
                 Staff
