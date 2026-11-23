@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { Badge, BackLink, Panel } from '~/components/moderation/frame'
+import { Badge, Breadcrumb, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
 import { Timeline } from '~/components/moderation/Timeline'
@@ -128,9 +128,11 @@ function PreprintModeration() {
 
   return (
     <Page>
-      <BackLink to="/staff/preprints">Preprints</BackLink>
+      <Breadcrumb to="/staff/preprints" label="Preprints">
+        {p.id}
+      </Breadcrumb>
       <PageHeader
-        eyebrow={`${p.id} · ${p.source === 'osf' ? 'From OSF' : 'Submitted here'}`}
+        eyebrow={p.source === 'osf' ? 'From OSF' : 'Submitted here'}
         title={p.title}
         subtitle={p.authors.map((a) => a.name).join(', ')}
         actions={

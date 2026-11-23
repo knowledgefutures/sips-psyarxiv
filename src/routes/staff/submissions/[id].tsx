@@ -6,7 +6,6 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -31,6 +30,7 @@ import {
 import { FlagsBar } from '~/components/moderation/FlagsBar'
 import {
   Badge,
+  Breadcrumb,
   FieldLabel,
   Kbd,
   MessageBlock,
@@ -551,12 +551,9 @@ function ReviewScreen() {
 
       {fromOsf ? (
         <>
-          <Link
-            to="/staff/decisions"
-            className="text-ink-soft hover:text-ink mb-3 inline-flex items-center gap-1 text-sm"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Decisions
-          </Link>
+          <Breadcrumb to="/staff/decisions" label="Decisions">
+            From OSF
+          </Breadcrumb>
           <Notice
             tone="info"
             className="mb-3"
@@ -585,37 +582,39 @@ function ReviewScreen() {
         className={`mb-3 flex-wrap items-center justify-between gap-3 ${fromOsf ? 'hidden' : 'flex'}`}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <Link
-            to="/staff/submissions"
-            className="text-ink-soft hover:text-ink inline-flex items-center gap-1"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Submissions
-          </Link>
-          <span className="border-line bg-surface inline-flex items-stretch overflow-hidden rounded-md border text-sm">
-            <button
-              type="button"
-              className="text-ink-soft hover:bg-brand-50 hover:text-ink px-2 disabled:opacity-35 disabled:hover:bg-transparent"
-              disabled={!r.queue.prevId}
-              onClick={() => go(r.queue.prevId)}
-              aria-label="Previous submission (k)"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            {r.queue.position ? (
-              <span className="border-line text-muted flex items-center border-x px-2.5 py-1 tabular-nums">
-                {r.queue.position} of {r.queue.total}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="text-ink-soft hover:bg-brand-50 hover:text-ink inline-flex items-center gap-0.5 py-1 pr-1.5 pl-2.5 font-medium disabled:opacity-35 disabled:hover:bg-transparent"
-              disabled={!r.queue.nextId}
-              onClick={() => go(r.queue.nextId)}
-              aria-label="Skip to next submission (j)"
-            >
-              Skip <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </span>
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2">
+            <Link to="/staff/submissions" className="text-ink-soft hover:text-ink">
+              Submissions
+            </Link>
+            <span aria-hidden="true" className="text-muted">
+              /
+            </span>
+            <span className="border-line bg-surface inline-flex items-stretch overflow-hidden rounded-md border text-sm">
+              <button
+                type="button"
+                className="text-ink-soft hover:bg-brand-50 hover:text-ink px-2 disabled:opacity-35 disabled:hover:bg-transparent"
+                disabled={!r.queue.prevId}
+                onClick={() => go(r.queue.prevId)}
+                aria-label="Previous submission (k)"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {r.queue.position ? (
+                <span className="border-line text-muted flex items-center border-x px-2.5 py-1 tabular-nums">
+                  {r.queue.position} of {r.queue.total}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="text-ink-soft hover:bg-brand-50 hover:text-ink px-2 disabled:opacity-35 disabled:hover:bg-transparent"
+                disabled={!r.queue.nextId}
+                onClick={() => go(r.queue.nextId)}
+                aria-label="Next submission (j)"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </span>
+          </nav>
           <span className="ml-auto flex flex-wrap items-center gap-2">
             <span className="relative" ref={keysRef}>
               <button

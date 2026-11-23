@@ -271,6 +271,43 @@ export function ChoiceCard({
 }
 
 /** "← Queue", "← Withdrawal requests": the way back to the list a detail page came from. */
+/**
+ * Where a staff detail page sits: its list, a slash, and this page ("Preprints / c42qt"). The
+ * sidebar already offers the way back to every list, so no arrow.
+ */
+export function Breadcrumb({
+  to,
+  label,
+  children,
+}: {
+  to: string
+  label: string
+  /** This page: a name, or a control such as the review screen's pager. */
+  children?: ReactNode
+}) {
+  return (
+    <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+      <Link to={to} className="text-ink-soft hover:text-ink">
+        {label}
+      </Link>
+      {children ? (
+        <>
+          <span aria-hidden="true" className="text-muted">
+            /
+          </span>
+          {typeof children === 'string' ? (
+            <span aria-current="page" className="text-ink">
+              {children}
+            </span>
+          ) : (
+            children
+          )}
+        </>
+      ) : null}
+    </nav>
+  )
+}
+
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link

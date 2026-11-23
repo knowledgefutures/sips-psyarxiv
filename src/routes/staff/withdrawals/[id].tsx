@@ -8,7 +8,7 @@ import { Quote } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { Badge, BackLink, ChoiceCard, Panel } from '~/components/moderation/frame'
+import { Badge, Breadcrumb, ChoiceCard, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { Timeline } from '~/components/moderation/Timeline'
 import type { TimelineEvent } from '~/components/moderation/types'
@@ -178,9 +178,12 @@ function WithdrawalScreen() {
 
   return (
     <Page>
-      <BackLink to={fromOsf ? '/staff/withdrawals?source=osf' : '/staff/withdrawals'}>
-        Withdrawal requests
-      </BackLink>
+      <Breadcrumb
+        to={fromOsf ? '/staff/withdrawals?source=osf' : '/staff/withdrawals'}
+        label="Withdrawal requests"
+      >
+        {w.preprintId}
+      </Breadcrumb>
       <PageHeader title="Withdrawal request" />
       {fromOsf ? (
         <Notice
