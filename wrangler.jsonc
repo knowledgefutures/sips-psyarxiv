@@ -94,7 +94,7 @@
 
   // Secrets (.dev.vars locally, `wrangler secret put` deployed):
   //   OIDC_CLIENT_SECRET, SESSION_SECRET
-  //   KF_DOILY_URL, KF_DOILY_WEBHOOK_SECRET: kf/doily@1 (kf.project.jsonc); without the first,
+  //   KF_DOILY_URL, KF_DOILY_WEBHOOK_SECRET: kf/doily@1 (README, "DOIs"); without the first,
   //   version DOIs wait. Locally `memory://doily/?prefixes=10.21428` registers at once.
   //
   // Production only. A preview (`pnpm preview`) is a version of this same Worker and shares its

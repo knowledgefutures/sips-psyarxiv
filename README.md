@@ -69,23 +69,51 @@ wrangler secret put OIDC_CLIENT_SECRET
 Then `pnpm run deploy` (not `pnpm deploy`, which is pnpm's own workspace command). New migrations: `pnpm db:migrate:remote` before deploying code that needs
 them. After an import, rebuild the bulk files from Staff → Bulk data.
 
-### Version DOIs
-
-Each version accepted here gets a DOI under KF's prefix `10.21428`, minted and deposited by
-Doily, KF's DOI service, declared as `kf/doily@1` in `kf.project.jsonc` (`src/worker/dois/`).
-The page shows "being registered" until Crossref has it, then the DOI. Doily posts the outcome
-to `/api/doi-events`; a cron sweep every ten minutes resends what never reached Doily, and
-moderators can send a refused one again from the preprint's moderation page. The Worker needs
-`KF_DOILY_URL` and `KF_DOILY_WEBHOOK_SECRET` as secrets; without them DOIs stay pending.
-Imported versions keep OSF's `10.31234` DOIs.
-
 The custom domain `next.psyarxiv.org` is declared in `wrangler.jsonc` (`routes`); the
 `psyarxiv.org` zone is in KF's Cloudflare account. The KF console client `sips_psyarxiv`
 lists `https://next.psyarxiv.org/auth/callback`, `https://www.psyarxiv.org/auth/callback` and
 `http://localhost:4770/auth/callback`.
 
 Before cutover: `APP_URL` → `https://www.psyarxiv.org`, `INDEXING` → `on`, add the www custom
-domain, decide `EMAIL_TRANSPORT=cloudflare`.
+domain, decide `EMAIL_TRANSPORT=cloudflare`, and move Doily to `live` mode (see DOIs).
+
+## DOIs
+
+Each version accepted here gets its own DOI under KF's prefix `10.21428`, minted and deposited
+by Doily, KF's DOI service (`src/worker/dois/`). Imported versions keep OSF's `10.31234` DOIs.
+At accept the Worker asks Doily to mint and submit; Doily deposits with Crossref and the
+version's DOI is then in one of three states:
+
+- **Pending:** pages show "DOI being registered".
+- **Registered:** pages show the DOI.
+- **Refused:** the public sees no DOI line; staff see "Refused" with Doily's reason on the
+  preprint's DOIs panel and under Staff → DOIs, with "Send again".
+
+**Only a live DOI is real.** Each deposit carries Doily's mode: `simulated` (reaches nothing),
+`test` (Crossref's test system; the DOI never resolves) or `live`. Only a DOI registered in
+`live` mode goes into `preprint_versions.doi`, which the citation tags, the API and the exports
+read. A test or simulated DOI stays in `version_dois` and shows on the version page, the
+author's page and the staff panel as "Test DOI, does not resolve", without a link. Once the
+project goes live, an admin can use "Register again" on the preprint's DOIs panel to give a
+version that only has a test DOI a live one; it refuses a version that already has a live DOI.
+
+Two secrets, from the KF Console's `kf/doily@1` service: `KF_DOILY_URL`
+(`https://<instance id>:<secret>@<doily host>/`) and `KF_DOILY_WEBHOOK_SECRET`, which signs the
+events Doily posts to `/api/doi-events`. Without `KF_DOILY_URL`, DOIs stay pending. The webhook
+is optional: the per-minute cron asks Doily about deposits still queued 45 seconds after they
+were sent, and a page showing a pending DOI polls `/api/dois/:id`, which asks Doily about that
+deposit at most every 15 seconds. The ten-minute sweep resends what never reached Doily.
+
+To run locally:
+
+- **In-process fake:** `KF_DOILY_URL=memory://doily/?prefixes=10.21428` in `.dev.vars` (the
+  example's default). It mints at once and registers on submit, in `simulated` mode, so the
+  DOI shows as a test DOI. It forgets its deposits when `wrangler dev` restarts.
+- **A real Doily:** put the project's `KF_DOILY_URL` in `.dev.vars` (never commit it). A
+  project in `test` mode deposits to Crossref's test system. No webhook is needed: the page you
+  are watching polls, or run `wrangler dev --test-scheduled` and open
+  `/cdn-cgi/handler/scheduled` to run the cron by hand. Deposits point at
+  `http://localhost:4770/...`.
 
 ## Moving off OSF: the long-running jobs
 
