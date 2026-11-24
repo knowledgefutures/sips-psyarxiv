@@ -214,10 +214,10 @@ export const pages = new Hono<AppEnv>()
     const url = `${base}${preprintPath(rec.id, n, r)}`
     const title = v.title || rec.title
     const file = sub ?? v
-    // Scholar's full-text link: this file, when it is a PDF and still up.
+    // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable).
     const pdf =
-      rec.state === 'published' &&
-      v.state === 'published' &&
+      rec.state !== 'removed' &&
+      v.state !== 'removed' &&
       file.fileUrl &&
       documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
         ? file.fileUrl

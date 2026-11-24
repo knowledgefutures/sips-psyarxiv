@@ -11,8 +11,8 @@
  * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have
  * their own DOI (crum V1); pre-2025 versions list their replaced files as sub-versions (1.1,
  * 1.2…), which share it.
- * A withdrawn preprint keeps its page, with a banner saying so and the public reason, and no
- * file (beta feedback #82). A removed one (a legal or ethical takedown) is a tombstone: dates,
+ * A withdrawn preprint keeps its whole page, files included, with a banner saying so and the
+ * public reason (beta feedback #82). A removed one (a legal or ethical takedown) is a tombstone: dates,
  * DOI and the reason only. Moderators get a link to its history; the submitter of a posted
  * preprint gets "new version" and "request withdrawal".
  */
@@ -191,8 +191,8 @@ function WithdrawnBanner({ p }: { p: PreprintRecord }) {
         {p.withdrawalReason ?? 'No reason was given.'}
       </p>
       <p className="text-ink-soft mt-2 text-sm">
-        It should not be cited as current work. Its record stays so that citations and its DOI still
-        resolve; the manuscript is no longer available to download.
+        It should not be cited as current work. It stays available, so that citations and its DOI
+        still resolve.
       </p>
     </div>
   )
@@ -509,7 +509,7 @@ function VersionPage({
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
-  const versionGone = v.state === 'withdrawn'
+  const versionGone = v.state === 'removed'
   const viewing = sub ? subViewing(sub) : currentViewing(p)
 
   const moderatorBar = isModerator ? (

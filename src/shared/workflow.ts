@@ -192,7 +192,7 @@ export const PREPRINT_ACTIONS = {
   withdraw: {
     label: 'Withdraw',
     actor: 'admin',
-    hint: 'The page stays, with a banner and the public reason; the title reads "Withdrawn: …" in its metadata. The files are kept; moderators can still read them.',
+    hint: 'The page and files stay, with a banner and the public reason; the title reads "Withdrawn: …" in its metadata and DOI record.',
   },
   remove: {
     label: 'Remove',

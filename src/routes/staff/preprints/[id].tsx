@@ -10,8 +10,8 @@ import { Timeline } from '~/components/moderation/Timeline'
 import type { OsfHistory, TimelineEvent } from '~/components/moderation/types'
 /**
  * A preprint, as staff see it: its history (submissions, versions, requests) and, for admins,
- * the withdraw and remove actions (crum W1, beta feedback #82). Moderators can still read a
- * withdrawn preprint (W6); a removed one's files are for admins.
+ * the withdraw and remove actions (crum W1, beta feedback #82). A removed preprint's files are
+ * for admins.
  */
 import { PublicationDoi } from '~/components/PublicationDoi'
 import {
@@ -153,11 +153,7 @@ function PreprintModeration() {
                   </span>
                   {v.fileUrl ? (
                     <a className="link text-xs" href={v.fileUrl} target="_blank" rel="noreferrer">
-                      {v.state === 'removed'
-                        ? 'Read (admins only)'
-                        : v.state === 'withdrawn'
-                          ? 'Read (moderators only)'
-                          : 'File'}
+                      {v.state === 'removed' ? 'Read (admins only)' : 'File'}
                     </a>
                   ) : null}
                 </li>

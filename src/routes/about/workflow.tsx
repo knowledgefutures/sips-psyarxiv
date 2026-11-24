@@ -219,10 +219,10 @@ export default function Workflow() {
             serious error. Authors request it from the preprint's page; an admin reviews the
             request, and admins can also withdraw a preprint themselves. A withdrawn preprint keeps
             its page, with a banner at the top saying it was withdrawn and why, and its title reads
-            "Withdrawn: …" in its metadata so that citation tools and indexes show it. Nothing is
-            deleted: earlier versions stay listed, and the DOI keeps resolving to the page, but the
-            manuscript can no longer be downloaded. Being published in a journal, or needing a
-            correction, is not a reason to withdraw: post a new version instead.
+            "Withdrawn: …" in its metadata and DOI record so that citation tools and indexes show
+            it. Nothing is deleted: the manuscript and earlier versions stay available, and the DOI
+            keeps resolving to the page. Being published in a journal, or needing a correction, is
+            not a reason to withdraw: post a new version instead.
           </p>
           <h3>Removal</h3>
           <p>

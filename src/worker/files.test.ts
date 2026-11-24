@@ -30,18 +30,11 @@ describe('copyAccess', () => {
     expect(copyAccess(copy(), 'author')).toBe('public')
   })
 
-  it('keeps a withdrawn version to moderators', () => {
-    const row = copy({ versionState: 'withdrawn' })
-    expect(copyAccess(row, undefined)).toBeNull()
-    expect(copyAccess(row, 'author')).toBeNull()
-    expect(copyAccess(row, 'moderator')).toBe('private')
-    expect(copyAccess(row, 'admin')).toBe('private')
-  })
-
-  it('keeps every version of a withdrawn preprint to moderators', () => {
-    const row = copy({ versionState: 'withdrawn', preprintState: 'withdrawn' })
-    expect(copyAccess(row, 'author')).toBeNull()
-    expect(copyAccess(row, 'moderator')).toBe('private')
+  it('lets anyone read a withdrawn version or preprint', () => {
+    expect(copyAccess(copy({ versionState: 'withdrawn' }), undefined)).toBe('public')
+    expect(
+      copyAccess(copy({ versionState: 'withdrawn', preprintState: 'withdrawn' }), 'author'),
+    ).toBe('public')
   })
 
   it('refuses a copy it does not know, to everyone', () => {
@@ -147,11 +140,13 @@ describe('serveOsfCopy', () => {
     expect(res.headers.get('content-security-policy')).toBe('sandbox')
   })
 
-  it('hides a withdrawn version from the public and shows it to moderators, privately', async () => {
+  it('serves a withdrawn version to anyone, and a removed one to admins only', async () => {
     const withdrawn = copy({ versionState: 'withdrawn', preprintState: 'withdrawn' })
-    expect((await app(withdrawn).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
-    expect((await app(withdrawn, 'author').fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
-    const res = await app(withdrawn, 'moderator').fetch('/files/osf/qup53_v1/2/a.pdf')
+    expect((await app(withdrawn).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(200)
+    const removed = copy({ versionState: 'removed', preprintState: 'removed' })
+    expect((await app(removed).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
+    expect((await app(removed, 'moderator').fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
+    const res = await app(removed, 'admin').fetch('/files/osf/qup53_v1/2/a.pdf')
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toMatch(/^private/)
   })

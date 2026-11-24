@@ -717,7 +717,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     source: row.source,
     osfUrl: row.osf_url,
     fileUrl: current?.fileUrl ?? null,
-    viewUrl: current?.state === 'published' ? current.viewUrl : null,
+    viewUrl: current && current.state !== 'removed' ? current.viewUrl : null,
     versions: versionList,
     submitterId: row.submitter_id,
     supplements: row.osf_node_id
@@ -730,20 +730,12 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
 const NO_FILE = { fileUrl: null, viewUrl: null, osfFileUrl: null }
 
 /**
- * A record as the public sees it: a withdrawn version (every version, once the preprint is
- * withdrawn) keeps its metadata and reason but no file links, ours or OSF's. Moderators read
- * `getPreprint` directly and keep them.
+ * A record as the public sees it. Posted and withdrawn preprints are shown whole, files included:
+ * withdrawal changes the metadata, not who can read the files. A removed one keeps only its
+ * dates, DOIs and reason (`removedRecord`).
  */
 export function publicRecord(rec: PreprintRecord): PreprintRecord {
-  if (rec.state === 'removed') return removedRecord(rec)
-  const gone = rec.state === 'withdrawn'
-  const versions = rec.versions.map((v) =>
-    gone || v.state !== 'published'
-      ? { ...v, ...NO_FILE, subVersions: v.subVersions.map((s) => ({ ...s, ...NO_FILE })) }
-      : v,
-  )
-  const hidden = gone || rec.versions.find((v) => v.version === rec.version)?.state !== 'published'
-  return hidden ? { ...rec, fileUrl: null, viewUrl: null, versions } : { ...rec, versions }
+  return rec.state === 'removed' ? removedRecord(rec) : rec
 }
 
 /**

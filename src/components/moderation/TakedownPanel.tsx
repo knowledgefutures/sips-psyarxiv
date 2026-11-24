@@ -3,8 +3,8 @@
  * for admins only; moderators see the state and who to ask. Each form says what will and will
  * not happen before anything is sent.
  *
- *  - Withdraw: the authors' or an admin's retraction. The page stays with a banner, the title
- *    reads "Withdrawn: …" in the metadata, nothing is deleted.
+ *  - Withdraw: the authors' or an admin's retraction. The page and files stay, with a banner;
+ *    the title reads "Withdrawn: …" in the metadata and at Crossref. Nothing is deleted.
  *  - Remove: a legal or ethical takedown. A tombstone, out of every list, files for admins only
  *    until an admin purges removed content.
  */
@@ -54,10 +54,11 @@ function WillWont({ will, wont }: { will: string[]; wont: string[] }) {
 export const WITHDRAW_WILL = [
   'The preprint keeps its page, with a banner at the top saying it was withdrawn and the public reason.',
   'Its title reads "Withdrawn: …" wherever it leaves the site: the page title, citation metadata, the API, and exports.',
-  'Readers can no longer download its files. It drops out of the default search and stays listed under withdrawn preprints.',
+  'Its DOI metadata at Crossref is updated to show the withdrawal, so indexes such as OpenAlex mark it as withdrawn.',
+  'It drops out of the default search and stays listed under withdrawn preprints.',
 ]
 export const WITHDRAW_WONT = [
-  'Nothing is deleted. The files are kept, and moderators can still read them.',
+  'Nothing is deleted. The files stay readable and downloadable.',
   'Earlier versions stay listed on the page, and the DOI keeps resolving to it.',
   'It cannot be undone here.',
 ]
@@ -65,6 +66,7 @@ export const WITHDRAW_WONT = [
 const REMOVE_WILL = [
   'The page becomes a tombstone with only the dates, the DOI, and the public reason. The title, authors, abstract, and files are hidden.',
   'It leaves search, the API, bulk data, and search engines.',
+  'Its DOI metadata at Crossref is updated to mark it as removed.',
   'Its files are readable by admins only, until an admin purges removed preprints, which deletes them for good.',
 ]
 const REMOVE_WONT = [
@@ -72,6 +74,59 @@ const REMOVE_WONT = [
   'The DOI is not deleted: it resolves to the tombstone.',
   'It cannot be undone here.',
 ]
+
+/** Purge this removed preprint now: delete its files and clear its content, after a second click. */
+function PurgeOne({ id, onDone }: { id: string; onDone: (message: string) => void }) {
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const run = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      const res = await apiPost<{ files: number }>(`/api/moderation/preprints/${id}/purge`)
+      onDone(
+        `Purged: ${res.files} file${res.files === 1 ? '' : 's'} deleted and the content cleared.`,
+      )
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-3">
+      {confirming ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs">Delete its files and clear its content for good?</span>
+          <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={run}>
+            {busy ? 'Purging…' : 'Yes, purge'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setConfirming(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setConfirming(true)}
+        >
+          Purge now…
+        </button>
+      )}
+      {err ? (
+        <Notice tone="error" className="mt-2">
+          {err}
+        </Notice>
+      ) : null}
+    </div>
+  )
+}
 
 export function TakedownPanel({
   p,
@@ -139,8 +194,9 @@ export function TakedownPanel({
         <p className="text-ink-soft mt-1">
           {p.purgedAt
             ? `Content purged ${formatDate(p.purgedAt)}.`
-            : 'Files are kept for admins until removed preprints are purged (Staff, Preprints, Removed).'}
+            : 'Files are kept for admins until it is purged, here or with the others under Staff, Preprints, Removed.'}
         </p>
+        {isAdmin && !p.purgedAt ? <PurgeOne id={p.id} onDone={onDone} /> : null}
       </Panel>
     ) : p.state === 'withdrawn' ? (
       <Panel id="pp-withdrawn" title="Withdrawn" className="text-sm">

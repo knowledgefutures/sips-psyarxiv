@@ -1257,7 +1257,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   .post('/removed/purge', async (c) => {
     requireAdmin(c, 'purge removed preprints')
     const body = await readBody(c, Purge)
-    const result = await purgeRemoved(c.env, body.olderThanDays)
+    const result = await purgeRemoved(c.env, { olderThanDays: body.olderThanDays })
     const d = db(c)
     for (const id of result.preprints) {
       await logEvent(d, {
@@ -1270,6 +1270,26 @@ export const moderationRoutes = new Hono<AppEnv>()
       await purge(c.env, catalogPathsFor(id))
     }
     if (result.preprints.length) await markCatalogChanged(c.env.DB)
+    return c.json(result)
+  })
+
+  /** Purge one removed preprint now (#82), from its staff page. */
+  .post('/preprints/:id/purge', async (c) => {
+    requireAdmin(c, 'purge a removed preprint')
+    const id = c.req.param('id')
+    const result = await purgeRemoved(c.env, { id })
+    if (!result.preprints.length) {
+      throw new HttpError(409, 'Only a removed preprint that has not been purged can be purged.')
+    }
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: c.get('user').id,
+      kind: 'purged',
+      data: { one: true },
+    })
+    await purge(c.env, catalogPathsFor(id))
+    await markCatalogChanged(c.env.DB)
     return c.json(result)
   })
 

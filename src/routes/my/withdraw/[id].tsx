@@ -154,13 +154,11 @@ export default function RequestWithdrawal() {
                 Its title reads &ldquo;Withdrawn: &hellip;&rdquo; in its metadata, so citation tools
                 and indexes show that it was withdrawn.
               </li>
-              <li>Readers can no longer download the manuscript.</li>
+              <li>Its DOI metadata is updated to show the withdrawal.</li>
             </ul>
             <p className="mt-2">What does not happen:</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              <li>
-                Nothing is deleted. The files are kept, and the moderators can still read them.
-              </li>
+              <li>Nothing is deleted. The manuscript stays readable and downloadable.</li>
               <li>The DOI is not deleted. It keeps resolving to the preprint&apos;s page.</li>
             </ul>
             <p className="mt-2">

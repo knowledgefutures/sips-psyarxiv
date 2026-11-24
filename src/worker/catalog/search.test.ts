@@ -51,29 +51,9 @@ describe('publicRecord', () => {
     expect(publicRecord(rec)).toEqual(rec)
   })
 
-  it('drops the file links of a withdrawn version, sub-versions included', () => {
-    const out = publicRecord(
-      record('published', [version(2, 'published'), version(1, 'withdrawn')]),
-    )
-    expect(out.fileUrl).toBe(file(2, 2).fileUrl)
-    expect(out.versions[0]!.fileUrl).toBe(file(2, 2).fileUrl)
-    const old = out.versions[1]!
-    expect([old.fileUrl, old.viewUrl, old.osfFileUrl]).toEqual([null, null, null])
-    expect(old.subVersions.every((s) => !s.fileUrl && !s.viewUrl && !s.osfFileUrl)).toBe(true)
-    expect(old.fileName).toBe('m.pdf')
-  })
-
-  it('drops every file link of a withdrawn preprint', () => {
-    const out = publicRecord(
-      record('withdrawn', [version(2, 'withdrawn'), version(1, 'withdrawn')]),
-    )
-    expect(out.fileUrl).toBeNull()
-    expect(out.viewUrl).toBeNull()
-    expect(
-      links(out)
-        .flat()
-        .every((x) => x === null),
-    ).toBe(true)
+  it('keeps the files of withdrawn versions and preprints', () => {
+    const rec = record('withdrawn', [version(2, 'withdrawn'), version(1, 'withdrawn')])
+    expect(publicRecord(rec)).toEqual(rec)
   })
 
   it('keeps only the dates, DOIs and reason of a removed preprint', () => {
