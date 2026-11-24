@@ -73,7 +73,7 @@
             "OIDC_CLIENT_ID": "sips_psyarxiv",
             "EMAIL_TRANSPORT": "log",
             "EMAIL_SEND_TEMPLATES": "",
-            "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org,thomas@knowledgefutures.org",
+            "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org,hello@tefkah.com",
             "BOOTSTRAP_ADMIN_ACCOUNTS": "",
             // Copying OSF's manuscripts goes on until the last import from OSF, then "0".
             "MIRROR_FILES": "1",
