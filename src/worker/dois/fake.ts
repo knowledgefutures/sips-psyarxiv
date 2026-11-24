@@ -7,7 +7,8 @@
  * repeated request with the deposit it made, and a queued deposit refuses changes until it
  * settles. In live mode, a named DOI in `crossref` that it holds no deposit of is refused at
  * create and at submit (`doi_exists_elsewhere`), as Doily refuses a DOI Crossref has from
- * someone else.
+ * someone else. It checks a record's title, `version` and `status` (withdrawn or removed) as
+ * Doily's preprint schema does, and refuses a wrong one (`invalid_input`).
  *
  * Stands in for the SDK's double until a release of it mints (doily.ts).
  */
@@ -52,6 +53,7 @@ export class FakeDoily implements Registrar {
       throw new DoilyError('invalid_body', 'idempotencyKey: 1 to 200 characters', 422)
     }
     if ('doi' in input) throw new DoilyError('invalid_input', 'input.doi: name it in doi', 422)
+    checkInput(input)
     // The request as Doily sees it: a named DOI is the input's.
     const request = canonical({
       input: named === undefined ? input : { ...input, doi: named },
@@ -127,6 +129,7 @@ export class FakeDoily implements Registrar {
   /** A create naming a DOI: an upsert by DOI in the mode the instance runs in now, as Doily's. */
   async update(doi: string, input: PreprintDepositInput): Promise<Deposit> {
     this.trip()
+    checkInput(input)
     return structuredClone(this.upsert(doi, input).deposit)
   }
 
@@ -232,6 +235,38 @@ export class FakeDoily implements Registrar {
   private tick(): string {
     this.clock = Math.max(Date.now(), this.clock + 1)
     return new Date(this.clock).toISOString()
+  }
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** What Doily's `preprintInputSchema` refuses of what PsyArXiv sends (src/deposit/inputs.ts there). */
+function checkInput(input: PreprintDepositInput): void {
+  const refuse = (issue: string) => {
+    throw new DoilyError('invalid_input', issue, 422)
+  }
+  if (typeof input.title !== 'string' || !input.title) refuse('title: required')
+  if (input.version !== undefined && !(input.version.length >= 1 && input.version.length <= 100)) {
+    refuse('version: 1 to 100 characters')
+  }
+  const s = (input as { status?: unknown }).status as Record<string, unknown> | undefined
+  if (s === undefined) return
+  if (s.type !== 'withdrawn' && s.type !== 'removed') refuse('status.type: withdrawn or removed')
+  if (s.date !== undefined && !(typeof s.date === 'string' && ISO_DATE.test(s.date))) {
+    refuse('status.date: a date, as in 2026-11-24')
+  }
+  const texts = Array.isArray(s.description) ? s.description : [s.description]
+  if (s.description === undefined) {
+    refuse(
+      'status.description: A withdrawn or removed preprint needs a description: why it was withdrawn or removed',
+    )
+  }
+  if (
+    !texts.length ||
+    texts.length > 10 ||
+    texts.some((t) => typeof t !== 'string' || !t || t.length > 2000)
+  ) {
+    refuse('status.description: one to ten texts of 1 to 2,000 characters')
   }
 }
 
