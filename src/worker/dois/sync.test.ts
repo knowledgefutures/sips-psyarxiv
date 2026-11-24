@@ -230,17 +230,51 @@ describe('asking Doily when no webhook comes', () => {
     expect(doiRow(p.versionId).status).toBe('pending')
   })
 
-  it('a deposit Doily has lost leaves the poll, with a reason', async () => {
+  it('a deposit Doily has lost is refused, and "Send again" makes it afresh', async () => {
     const p = await accept('s1')
     await syncDois(deps)
+    const lost = doiRow(p.versionId).doi!
     doily.deposits.clear()
     sentAgo(p.versionId, 60)
     await pollDois(deps)
     expect(doiRow(p.versionId)).toMatchObject({
-      status: 'pending',
+      status: 'failed',
+      doi: null,
+      deposit_id: null,
       deposit_status: null,
-      error: 'Doily has no record of this deposit',
+      stale: 0,
     })
+    expect(doiRow(p.versionId).error).toBe(
+      `Doily has no record of the deposit of ${lost}. Send again to register this version afresh.`,
+    )
+    expect(events('doi_failed')).toHaveLength(1)
+    expect(published).toEqual([p.preprintId])
+    expect(await pollDois(deps)).toBe(0)
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', deposit_status: 'queued' })
+    expect(doiRow(p.versionId).doi).not.toBe(lost)
+    expect(doily.createCalls).toHaveLength(2)
+    expect(doily.createCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
+  })
+
+  it('a registered DOI whose update Doily has lost keeps its DOI, and goes again', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const doi = doiRow(p.versionId).doi
+    await markDoisStale(db, p.preprintId)
+    await syncDois(deps)
+    doily.deposits.clear()
+    sentAgo(p.versionId, 60)
+    await pollDois(deps)
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', doi, stale: 0 })
+    expect(events('doi_update_failed')).toHaveLength(1)
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.find(doi!)).toBeDefined()
   })
 })
 

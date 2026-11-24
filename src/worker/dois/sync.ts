@@ -530,19 +530,49 @@ export async function checkDeposit(
   try {
     const d = await deps.registrar.get(row.deposit_id)
     if (d) return await applyDeposit(deps, d)
-    // Out of the poll; staff see it pending and can send it again.
-    await deps.db
-      .prepare(
-        `UPDATE version_dois SET deposit_status = NULL, error = ?, error_code = 'deposit_lost',
-           error_at = ?, updated_at = ?
-         WHERE version_id = ? AND deposit_id = ?`,
-      )
-      .bind('Doily has no record of this deposit', now(), now(), row.version_id, row.deposit_id)
-      .run()
+    await depositLost(deps, row.version_id, row.deposit_id)
   } catch (err) {
     console.error('[dois] check failed', row.version_id, err)
   }
   return null
+}
+
+/**
+ * Doily has no record of a deposit it queued. A DOI never registered is refused, without the
+ * DOI, so "Send again" makes it afresh (FRESH_MINT); a registered one keeps its DOI and is
+ * deposited again as an update. Either way it leaves the poll, listed for staff.
+ */
+async function depositLost(deps: DoiDeps, versionId: string, depositId: string): Promise<void> {
+  const { db } = deps
+  const row = await db
+    .prepare('SELECT * FROM version_dois WHERE version_id = ? AND deposit_id = ?')
+    .bind(versionId, depositId)
+    .first<Row>()
+  if (!row) return
+  const registered = row.status === 'registered'
+  const message = registered
+    ? `Doily has no record of the deposit of ${row.doi}. Send again to deposit it afresh.`
+    : `Doily has no record of the deposit of ${row.doi}. Send again to register this version afresh.`
+  const keep = (col: string) => `${col} = CASE WHEN status = 'registered' THEN ${col} ELSE NULL END`
+  const r = await db
+    .prepare(
+      `UPDATE version_dois SET deposit_status = NULL, deposit_id = NULL, error = ?,
+         error_code = 'deposit_lost', error_at = ?, updated_at = ?,
+         ${keep('doi')}, ${keep('mode')}, ${keep('deposit_at')},
+         stale = CASE WHEN status = 'registered' THEN stale ELSE 0 END,
+         status = CASE WHEN status = 'registered' THEN 'registered' ELSE 'failed' END
+       WHERE version_id = ? AND deposit_id = ?`,
+    )
+    .bind(message, now(), now(), versionId, depositId)
+    .run()
+  if (!r.meta.changes) return
+  await logDoiEvent(db, row, registered ? 'doi_update_failed' : 'doi_failed', {
+    doi: row.doi,
+    depositId,
+    error: message,
+  })
+  // No longer "being registered" on the public page.
+  if (!registered) await deps.published(row.preprint_id)
 }
 
 /**
