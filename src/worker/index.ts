@@ -13,6 +13,7 @@ import { cors } from 'hono/cors'
 
 import { clearSession, completeLogin, devLogin, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
+import { doiStatus } from './dois/status'
 import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
 import { receiveDoiEvent } from './dois/webhook'
 import type { AppEnv } from './env'
@@ -51,7 +52,11 @@ app.get('/auth/logout', (c) => {
 app.use('/api/*', (c, next) =>
   // The public API answers the same for everyone and is edge-cached; resolving the session
   // there would cost a D1 round trip per call for nothing.
-  c.req.path.startsWith('/api/v1') || c.req.path === DOI_EVENTS ? next() : loadUser(c, next),
+  c.req.path.startsWith('/api/v1') ||
+  c.req.path === DOI_EVENTS ||
+  c.req.path.startsWith('/api/dois/')
+    ? next()
+    : loadUser(c, next),
 )
 /**
  * Manuscripts are readable from any origin, like the API, so a tool hosted elsewhere can fetch
@@ -87,6 +92,14 @@ app.post(DOI_EVENTS, async (c) => {
   )
   if (applied?.resend) sendDoisSoon(c.env, c.executionCtx, applied.resend)
   return response
+})
+
+/** A preprint's version DOIs as they stand, for pages waiting on one (dois/status.ts). */
+app.get('/api/dois/:id', async (c) => {
+  const id = c.req.param('id')
+  if (!/^[0-9a-z]{5,12}$/.test(id)) throw new HttpError(404, 'No such preprint')
+  const status = await doiStatus(c.env, doiDeps(c.env), c.executionCtx, id)
+  return c.json(status, 200, { 'Cache-Control': 'no-store' })
 })
 
 /**
@@ -149,7 +162,7 @@ app.notFound(async (c) => {
   // /api/* reaches the Worker first, but /api (the docs) and /api/osf are SPA pages: only the
   // real API prefixes answer JSON.
   if (
-    /^\/api\/(v1|context|me|submissions|moderation|admin|health|usage|doi-events)(\/|$)/.test(
+    /^\/api\/(v1|context|me|submissions|moderation|admin|health|usage|doi-events|dois)(\/|$)/.test(
       c.req.path,
     )
   ) {
@@ -195,9 +208,10 @@ function technicalDetail(err: Error): string {
 
 export default {
   fetch: app.fetch,
-  // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts), and recompute the stored
-  // catalog counts that are due (catalog/aggregates.ts). Every ten: roll up views and
-  // downloads (usage.ts), and send version DOIs that never reached Doily (dois/sync.ts).
+  // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts), recompute the stored
+  // catalog counts that are due (catalog/aggregates.ts), and ask Doily about queued version
+  // DOIs (dois/sync.ts). Every ten: roll up views and downloads (usage.ts), and send version
+  // DOIs that never reached Doily.
   scheduled: (event, env, ctx) => {
     ctx.waitUntil(mirrorBatch(env))
     ctx.waitUntil(refreshCatalogAggregates(env))
