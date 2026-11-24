@@ -144,13 +144,27 @@ export default function RequestWithdrawal() {
       {canRequest ? (
         <section className="mt-6 space-y-4">
           <Notice title="Withdrawal is permanent and public.">
-            <p>
-              The preprint is replaced by a notice giving the title, authors, and a short reason.
-              Its DOI continues to resolve to that notice, and the file is no longer available to
-              readers.
-            </p>
+            <p>If an admin approves your request:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              <li>
+                The preprint keeps its page, with a banner at the top saying it was withdrawn and a
+                short public reason.
+              </li>
+              <li>
+                Its title reads &ldquo;Withdrawn: &hellip;&rdquo; in its metadata, so citation tools
+                and indexes show that it was withdrawn.
+              </li>
+              <li>Readers can no longer download the manuscript.</li>
+            </ul>
+            <p className="mt-2">What does not happen:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              <li>
+                Nothing is deleted. The files are kept, and the moderators can still read them.
+              </li>
+              <li>The DOI is not deleted. It keeps resolving to the preprint&apos;s page.</li>
+            </ul>
             <p className="mt-2">
-              A moderator reviews each request. If only a correction is needed, a{' '}
+              An admin reviews each request. If only a correction is needed, a{' '}
               <Link to={`/submit/new?version=${preprint.id}`} className="link">
                 new version
               </Link>{' '}

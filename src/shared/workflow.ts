@@ -187,11 +187,16 @@ export const PREPRINT_ACTIONS = {
   request_withdrawal: {
     label: 'Request withdrawal',
     actor: 'author',
-    hint: 'A moderator reviews the request. The preprint leaves a public tombstone.',
+    hint: 'An admin reviews the request. If approved, the page stays with a banner saying it was withdrawn and why.',
   },
   withdraw: {
     label: 'Withdraw',
-    actor: 'moderator',
-    hint: 'Replaces the preprint with a tombstone. Moderators can still read it.',
+    actor: 'admin',
+    hint: 'The page stays, with a banner and the public reason; the title reads "Withdrawn: …" in its metadata. The files are kept; moderators can still read them.',
+  },
+  remove: {
+    label: 'Remove',
+    actor: 'admin',
+    hint: 'For legal or ethical takedowns. The page becomes a tombstone and the preprint leaves every list; admins later purge its files.',
   },
 } as const

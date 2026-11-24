@@ -19,7 +19,13 @@ import { HttpError } from '../http'
 /** A filtered total is counted this far and then shown as "5,000+". */
 export const COUNT_CAP = 5000
 
-export const STAFF_PREPRINT_STATUSES = ['all', 'published', 'withdrawn', 'version'] as const
+export const STAFF_PREPRINT_STATUSES = [
+  'all',
+  'published',
+  'withdrawn',
+  'removed',
+  'version',
+] as const
 export type StaffPreprintStatus = (typeof STAFF_PREPRINT_STATUSES)[number]
 
 export interface StaffPreprintParams {
@@ -37,7 +43,7 @@ export interface StaffPreprintParams {
 export interface StaffPreprintRow {
   id: string
   title: string
-  state: 'published' | 'withdrawn'
+  state: 'published' | 'withdrawn' | 'removed'
   version: number
   firstPostedAt: string | null
   versionPostedAt: string | null
@@ -81,7 +87,10 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
   const email = !id && /^[^\s@]+@[^\s@]+$/.test(text) ? text.toLowerCase() : null
   const built = build({
     q: id || email ? undefined : text || undefined,
-    state: p.status === 'published' || p.status === 'withdrawn' ? p.status : 'all',
+    state:
+      p.status === 'published' || p.status === 'withdrawn' || p.status === 'removed'
+        ? p.status
+        : 'all',
     subject: p.subject ? [p.subject] : undefined,
     yearFrom: p.year,
     yearTo: p.year,
@@ -169,15 +178,24 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
  * within the hour after a change, `catalog/aggregates.ts`); waiting versions are counted live.
  */
 export async function staffPreprintCounts(env: WorkerEnv) {
-  const [stats, version] = await Promise.all([
+  const [stats, version, removed] = await Promise.all([
     aggregate(env.DB, 'stats', () => computeStats(env.DB)),
     env.DB.prepare(
       `SELECT count(DISTINCT preprint_id) AS n FROM submissions
        WHERE state = 'pending' AND source = 'native' AND preprint_id IS NOT NULL`,
     ).first<{ n: number }>(),
+    env.DB.prepare(`SELECT count(*) AS n FROM preprints WHERE state = 'removed'`).first<{
+      n: number
+    }>(),
   ])
   const totals = stats.totals as { published?: number; withdrawn?: number } | null
   const published = Number(totals?.published ?? 0)
   const withdrawn = Number(totals?.withdrawn ?? 0)
-  return { all: published + withdrawn, published, withdrawn, version: version?.n ?? 0 }
+  return {
+    all: published + withdrawn,
+    published,
+    withdrawn,
+    removed: removed?.n ?? 0,
+    version: version?.n ?? 0,
+  }
 }

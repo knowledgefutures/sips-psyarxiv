@@ -140,7 +140,12 @@ export const people = sqliteTable(
   (t) => [index('people_orcid_idx').on(t.orcid), index('people_user_idx').on(t.userId)],
 )
 
-export const PREPRINT_STATES = ['published', 'withdrawn'] as const
+/**
+ * `withdrawn`: the authors or an admin took it back; the page stays with a banner and its title
+ * reads "Withdrawn: …" in the metadata. `removed`: a legal or ethical takedown; a tombstone,
+ * out of every list (beta feedback #82).
+ */
+export const PREPRINT_STATES = ['published', 'withdrawn', 'removed'] as const
 export type PreprintState = (typeof PREPRINT_STATES)[number]
 
 export const ASSERTION_STATES = ['available', 'no', 'not_applicable'] as const
@@ -170,6 +175,10 @@ export const preprints = sqliteTable(
     withdrawnAt: text('withdrawn_at'),
     /** Shown on the tombstone. The specific explanation goes to the authors only (W2). */
     withdrawalReason: text('withdrawal_reason'),
+    /** A takedown: when, the public reason on the tombstone, and when an admin purged the content. */
+    removedAt: text('removed_at'),
+    removalReason: text('removal_reason'),
+    purgedAt: text('purged_at'),
     licenseId: text('license_id'),
     /** DOI of the journal article this became, when known. */
     publicationDoi: text('publication_doi'),

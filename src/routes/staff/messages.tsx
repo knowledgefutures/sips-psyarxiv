@@ -38,7 +38,7 @@ const KINDS: { kind: string; label: string; hint: string; publicReason?: boolean
   {
     kind: 'approve_withdrawal',
     label: 'Approve a withdrawal request',
-    hint: 'The preprint becomes a tombstone.',
+    hint: 'The preprint is withdrawn: its page shows a banner with the public reason.',
     publicReason: true,
   },
   {
@@ -112,7 +112,7 @@ function Editor({
       {publicReason ? (
         <div>
           <label htmlFor={`${prefix}-reason`} className="label">
-            Public reason <span className="text-muted font-normal">(on the tombstone)</span>
+            Public reason <span className="text-muted font-normal">(in the withdrawal banner)</span>
           </label>
           <input
             id={`${prefix}-reason`}

@@ -17,6 +17,14 @@ const copy = (over: Partial<CopyRow> = {}): CopyRow => ({
 })
 
 describe('copyAccess', () => {
+  it('keeps a removed preprint to admins', () => {
+    const row = copy({ versionState: 'removed', preprintState: 'removed' })
+    expect(copyAccess(row, undefined)).toBeNull()
+    expect(copyAccess(row, 'author')).toBeNull()
+    expect(copyAccess(row, 'moderator')).toBeNull()
+    expect(copyAccess(row, 'admin')).toBe('private')
+  })
+
   it('lets anyone read a published version of a published preprint', () => {
     expect(copyAccess(copy(), undefined)).toBe('public')
     expect(copyAccess(copy(), 'author')).toBe('public')

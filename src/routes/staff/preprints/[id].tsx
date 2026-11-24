@@ -5,16 +5,13 @@ import { Link, useParams } from 'react-router'
 import { Badge, Breadcrumb, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
+import { TakedownPanel } from '~/components/moderation/TakedownPanel'
 import { Timeline } from '~/components/moderation/Timeline'
 import type { OsfHistory, TimelineEvent } from '~/components/moderation/types'
-import {
-  EMPTY_WITHDRAW,
-  WithdrawFields,
-  type WithdrawDraft,
-} from '~/components/moderation/WithdrawForm'
 /**
- * A published preprint, as moderators see it: its history (submissions, versions, requests)
- * and the withdraw action (crum W1). Moderators can still read a withdrawn preprint (W6).
+ * A preprint, as staff see it: its history (submissions, versions, requests) and, for admins,
+ * the withdraw and remove actions (crum W1, beta feedback #82). Moderators can still read a
+ * withdrawn preprint (W6); a removed one's files are for admins.
  */
 import { PublicationDoi } from '~/components/PublicationDoi'
 import {
@@ -26,20 +23,24 @@ import {
   PageHeader,
   StateBadge,
 } from '~/components/ui'
-import { apiGet, apiPost } from '~/lib/api-client'
+import { apiGet } from '~/lib/api-client'
+import { useAppContext } from '~/lib/context'
 import type { SubmissionState } from '~/shared/workflow'
 
 interface Detail {
   preprint: {
     id: string
     title: string
-    state: 'published' | 'withdrawn'
+    state: 'published' | 'withdrawn' | 'removed'
     version: number
     doi: string | null
     publicationDoi: string | null
     firstPostedAt: string | null
     withdrawnAt: string | null
     withdrawalReason: string | null
+    removedAt: string | null
+    removalReason: string | null
+    purgedAt: string | null
     authors: { id: string; name: string }[]
     source: 'osf' | 'native'
     osfUrl: string | null
@@ -84,10 +85,7 @@ function PreprintModeration() {
     queryKey: ['mod-preprint', id],
     queryFn: () => apiGet<Detail>(`/api/moderation/preprints/${id}`),
   })
-  const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState<WithdrawDraft>(EMPTY_WITHDRAW)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
+  const { data: ctx } = useAppContext()
   const [done, setDone] = useState<string | null>(null)
 
   if (isLoading)
@@ -103,28 +101,6 @@ function PreprintModeration() {
       </Page>
     )
   const p = data.preprint
-
-  const withdraw = async () => {
-    setBusy(true)
-    setErr(null)
-    try {
-      const res = await apiPost<{ notified: number }>(`/api/moderation/preprints/${id}/withdraw`, {
-        publicReason: draft.publicReason,
-        ...(draft.message.trim() ? { message: draft.message.trim() } : {}),
-        ...(draft.privateNote.trim() ? { privateNote: draft.privateNote.trim() } : {}),
-        ...(draft.templateId ? { templateId: draft.templateId } : {}),
-      })
-      setDone(
-        `Withdrawn. ${res.notified ? `${res.notified} author${res.notified === 1 ? '' : 's'} notified.` : 'No author emails on record (imported from OSF).'}`,
-      )
-      setOpen(false)
-      void refetch()
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return (
     <Page>
@@ -159,9 +135,11 @@ function PreprintModeration() {
                   <span>
                     <strong>v{v.version}</strong> · {formatDate(v.postedAt)} ·{' '}
                     <span className="font-mono text-xs">{v.doi}</span>
-                    {v.state === 'withdrawn' ? (
+                    {v.state !== 'published' ? (
                       <span className="ml-2">
-                        <Badge tone="danger">Withdrawn</Badge>
+                        <Badge tone="danger">
+                          {v.state === 'removed' ? 'Removed' : 'Withdrawn'}
+                        </Badge>
                       </span>
                     ) : null}
                     {v.fileRevisions && v.fileRevisions > 1 ? (
@@ -175,7 +153,11 @@ function PreprintModeration() {
                   </span>
                   {v.fileUrl ? (
                     <a className="link text-xs" href={v.fileUrl} target="_blank" rel="noreferrer">
-                      {v.state === 'withdrawn' ? 'Read (moderators only)' : 'File'}
+                      {v.state === 'removed'
+                        ? 'Read (admins only)'
+                        : v.state === 'withdrawn'
+                          ? 'Read (moderators only)'
+                          : 'File'}
                     </a>
                   ) : null}
                 </li>
@@ -284,53 +266,14 @@ function PreprintModeration() {
               </p>
             </Panel>
           ) : null}
-          {p.state === 'withdrawn' ? (
-            <Panel id="pp-withdrawn" title="Withdrawn" className="text-sm">
-              <Badge tone="danger">Withdrawn {formatDate(p.withdrawnAt)}</Badge>
-              <p className="text-ink-soft mt-2">Public reason: {p.withdrawalReason ?? '–'}</p>
-            </Panel>
-          ) : open ? (
-            <Panel id="pp-withdraw" title="Withdraw this preprint">
-              <p className="text-ink-soft mb-3 text-xs">
-                The public page is replaced by a tombstone showing the public reason, and the DOI
-                continues to resolve to it. Moderators retain access to the file.
-              </p>
-              <WithdrawFields
-                kind="withdraw"
-                draft={draft}
-                setDraft={setDraft}
-                vars={{
-                  title: p.title,
-                  authorName: p.authors[0]?.name ?? 'author',
-                  url: `${window.location.origin}/preprint/${p.id}`,
-                }}
-                showPublic
-                messageLabel="Message to the authors"
-              />
-              {err ? (
-                <Notice tone="error" className="mt-3">
-                  {err}
-                </Notice>
-              ) : null}
-              <div className="mt-4 flex gap-2">
-                <button
-                  type="button"
-                  className="btn btn-danger flex-1"
-                  disabled={busy || !draft.publicReason.trim()}
-                  onClick={withdraw}
-                >
-                  {busy ? 'Withdrawing…' : 'Withdraw preprint'}
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
-                  Cancel
-                </button>
-              </div>
-            </Panel>
-          ) : (
-            <button type="button" className="btn btn-danger w-full" onClick={() => setOpen(true)}>
-              Withdraw this preprint…
-            </button>
-          )}
+          <TakedownPanel
+            p={p}
+            isAdmin={!!ctx?.capabilities.isAdmin}
+            onDone={(message) => {
+              setDone(message)
+              void refetch()
+            }}
+          />
         </aside>
       </div>
     </Page>

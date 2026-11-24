@@ -15,7 +15,7 @@ const file = (v: number, rev = 1) => ({
   osfFileUrl: `https://osf.io/download/x${v}/?revision=${rev}`,
 })
 
-const version = (v: number, state: 'published' | 'withdrawn'): PreprintVersion => ({
+const version = (v: number, state: PreprintVersion['state']): PreprintVersion => ({
   version: v,
   title: 't',
   doi: null,
@@ -39,7 +39,7 @@ const version = (v: number, state: 'published' | 'withdrawn'): PreprintVersion =
   })),
 })
 
-const record = (state: 'published' | 'withdrawn', versions: PreprintVersion[]) =>
+const record = (state: PreprintRecord['state'], versions: PreprintVersion[]) =>
   ({ id: 'abcde', state, version: 2, ...file(2, 2), versions }) as unknown as PreprintRecord
 
 const links = (r: PreprintRecord) =>
@@ -69,6 +69,21 @@ describe('publicRecord', () => {
     )
     expect(out.fileUrl).toBeNull()
     expect(out.viewUrl).toBeNull()
+    expect(
+      links(out)
+        .flat()
+        .every((x) => x === null),
+    ).toBe(true)
+  })
+
+  it('keeps only the dates, DOIs and reason of a removed preprint', () => {
+    const rec = record('removed', [version(2, 'removed'), version(1, 'removed')])
+    const out = publicRecord({ ...rec, removalReason: 'Court order', abstract: 'secret' })
+    expect(out.title).toBe('Removed preprint')
+    expect(out.abstract).toBeNull()
+    expect(out.authors).toEqual([])
+    expect(out.removalReason).toBe('Court order')
+    expect(out.versions.map((v) => v.title)).toEqual(['Removed preprint', 'Removed preprint'])
     expect(
       links(out)
         .flat()

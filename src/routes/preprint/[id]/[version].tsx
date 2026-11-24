@@ -11,9 +11,10 @@
  * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have
  * their own DOI (crum V1); pre-2025 versions list their replaced files as sub-versions (1.1,
  * 1.2…), which share it.
- * A withdrawn preprint is a tombstone: title, authors, date and the public reason, no file.
- * Moderators get a link to its history; its submitter gets "new version" and "request
- * withdrawal".
+ * A withdrawn preprint keeps its page, with a banner saying so and the public reason, and no
+ * file (beta feedback #82). A removed one (a legal or ethical takedown) is a tombstone: dates,
+ * DOI and the reason only. Moderators get a link to its history; the submitter of a posted
+ * preprint gets "new version" and "request withdrawal".
  */
 import {
   BookOpen,
@@ -127,6 +128,8 @@ function VersionNotice({
   sub: SubVersion | null
 }) {
   const latest = v.version === p.version && !sub
+  // A withdrawn preprint has its own banner above everything; this one is for a single version.
+  if (p.state === 'withdrawn') return null
   if (latest && v.state !== 'withdrawn') return null
   return (
     <div
@@ -173,45 +176,55 @@ function VersionNotice({
   )
 }
 
-function Tombstone({ p }: { p: PreprintRecord }) {
+/** At the top of a withdrawn preprint's page: when, and the public reason (#82, #132). */
+function WithdrawnBanner({ p }: { p: PreprintRecord }) {
   return (
-    <Page>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_20rem]">
-        <div className="card border-accent-400 p-6">
-          <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
-            <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been withdrawn
-          </div>
-          <h1 className="mt-3 text-2xl">{p.title}</h1>
-          <p className="text-ink-soft mt-2">
-            <AuthorLinks authors={p.authors} total={p.authorCount} max={20} orcid />
-          </p>
-          <div className="border-accent-400 bg-accent-50 mt-5 rounded-md border-l-4 px-4 py-3">
-            <div className="text-accent-700 text-xs font-semibold tracking-wide uppercase">
-              Reason for withdrawal
-            </div>
-            <p className="text-ink mt-1 whitespace-pre-line">
-              {p.withdrawalReason ?? 'No reason was given.'}
-            </p>
-          </div>
-          <dl className="mt-5">
-            <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
-            <MetaRow label="Withdrawn">{formatDate(p.withdrawnAt)}</MetaRow>
-            {p.doi ? (
-              <MetaRow label="DOI">
-                <a className="link" href={doiUrl(p.doi)}>
-                  {p.doi}
-                </a>
-              </MetaRow>
-            ) : null}
-          </dl>
-          <p className="text-muted mt-5 text-sm">
-            The record stays so that citations and DOIs continue to resolve. The manuscript is no
-            longer available.
-          </p>
+    <div
+      role="note"
+      className="border-accent-400 bg-accent-50 mb-6 rounded-md border-l-4 px-4 py-3"
+    >
+      <div className="text-accent-700 flex items-center gap-2 font-semibold">
+        <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint was withdrawn on{' '}
+        {formatDate(p.withdrawnAt)}
+      </div>
+      <p className="text-ink mt-1 whitespace-pre-line">
+        {p.withdrawalReason ?? 'No reason was given.'}
+      </p>
+      <p className="text-ink-soft mt-2 text-sm">
+        It should not be cited as current work. Its record stays so that citations and its DOI still
+        resolve; the manuscript is no longer available to download.
+      </p>
+    </div>
+  )
+}
+
+/** A removed preprint: a takedown, so only the dates, the DOI and the reason (#82). */
+function RemovedTombstone({ p }: { p: PreprintRecord }) {
+  return (
+    <Page width="reading">
+      <div className="card border-accent-400 p-6">
+        <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
+          <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been removed
         </div>
-        <aside className="space-y-4">
-          <VersionHistory p={p} files={false} />
-        </aside>
+        <h1 className="mt-3 text-2xl">Removed preprint</h1>
+        <p className="text-ink mt-3 whitespace-pre-line">
+          {p.removalReason ?? 'It was removed for legal or ethical reasons.'}
+        </p>
+        <dl className="mt-5">
+          <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
+          <MetaRow label="Removed">{formatDate(p.removedAt)}</MetaRow>
+          {p.doi ? (
+            <MetaRow label="DOI">
+              <a className="link" href={doiUrl(p.doi)}>
+                {p.doi}
+              </a>
+            </MetaRow>
+          ) : null}
+        </dl>
+        <p className="text-muted mt-5 text-sm">
+          PsyArXiv removes a preprint only for legal or ethical reasons. This record stays so that
+          its DOI still resolves.
+        </p>
       </div>
     </Page>
   )
@@ -504,19 +517,20 @@ function VersionPage({
       <div className="page flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
         <span className="text-ink-soft">Moderator view</span>
         <Link to={`/staff/preprints/${p.id}`} className="link font-medium">
-          Withdraw or review history
+          Staff page
         </Link>
       </div>
     </div>
   ) : null
 
-  if (work.state === 'withdrawn')
+  if (work.state === 'removed')
     return (
       <>
         {moderatorBar}
-        <Tombstone p={work} />
+        <RemovedTombstone p={work} />
       </>
     )
+  const withdrawn = work.state === 'withdrawn'
 
   return (
     <>
@@ -524,6 +538,7 @@ function VersionPage({
       <Page>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <article className="min-w-0">
+            {withdrawn ? <WithdrawnBanner p={work} /> : null}
             <VersionNotice p={work} v={v} sub={sub} />
             <h1 className="text-3xl leading-tight">{p.title}</h1>
             <p className="text-ink-soft mt-3">
@@ -556,7 +571,7 @@ function VersionPage({
               ) : null}
             </div>
 
-            {isSubmitter ? (
+            {isSubmitter && !withdrawn ? (
               <div className="border-line bg-paper mt-5 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
                 <span className="mr-2 font-medium">You submitted this preprint.</span>
                 <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
