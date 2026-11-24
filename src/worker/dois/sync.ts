@@ -260,6 +260,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   let named: string | null = null
   try {
     let d: Deposit
+    let sent: PreprintDepositInput
     if (!doi) {
       // The first request is kept: a retry after a lost answer sends it again, unchanged, with
       // the same key, and Doily answers the deposit, and DOI, it made then. A change made since
@@ -291,6 +292,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       }
       sentChange = request.changedAt
       if ('doi' in request.target) named = request.target.doi
+      sent = request.input
       d = await registrar.create(request.input, { ...request.target, idempotencyKey: key })
       doi = d.doi
       depositId = d.id
@@ -304,7 +306,8 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     } else {
       const record = await loadVersionRecord(db, row.version_id, mode)
       if (!record) throw new Error('The version, or the submission it came from, is gone')
-      d = await registrar.update(doi, depositInput(record, deps.appUrl))
+      sent = depositInput(record, deps.appUrl)
+      d = await registrar.update(doi, sent)
       depositId = d.id
     }
     // A retried create can answer a deposit already submitted.
@@ -314,10 +317,19 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       .prepare(
         `UPDATE version_dois SET stale = CASE WHEN changed_at IS ? THEN 0 ELSE 1 END,
            claimed_at = NULL, deposit_id = ?, mode = ?, deposit_status = ?, ${NO_ERROR},
-           sent_at = ?, updated_at = ?
+           version_of = ?, sent_at = ?, updated_at = ?
          WHERE version_id = ?`,
       )
-      .bind(sentChange, d.id, d.mode, d.status, now(), now(), row.version_id)
+      .bind(
+        sentChange,
+        d.id,
+        d.mode,
+        d.status,
+        JSON.stringify(versionOf(sent)),
+        now(),
+        now(),
+        row.version_id,
+      )
       .run()
     await logDoiEvent(db, fresh, fresh.doi ? 'doi_update_sent' : 'doi_requested', {
       doi: d.doi,
@@ -358,6 +370,35 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     if (!isDoilyError(err)) console.error('[dois] send failed', row.version_id, err)
     return release(db, row.version_id, code === 'deposit_queued' ? null : { code, message })
   }
+}
+
+/** The earlier versions' DOIs a record names. */
+function versionOf(input: PreprintDepositInput): string[] {
+  return (input.relations ?? [])
+    .filter((r) => r.relationshipType === 'isVersionOf')
+    .map((r) => r.identifier.toLowerCase())
+}
+
+/**
+ * A version registered: each later version of the preprint that has been sent, in the same
+ * mode, without naming this DOI is sent again so its record links back. Returns how many.
+ */
+async function linkLaterVersions(
+  db: D1Database,
+  row: Pick<Row, 'preprint_id' | 'version'>,
+  d: Pick<Deposit, 'doi' | 'mode'>,
+): Promise<number> {
+  const r = await db
+    .prepare(
+      `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ?
+       WHERE preprint_id = ? AND version > ? AND status != 'failed' AND (mode IS NULL OR mode = ?)
+         AND (doi IS NOT NULL OR mint_request IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM json_each(coalesce(version_of, '[]'))
+                         WHERE lower(value) = lower(?))`,
+    )
+    .bind(new Date().toISOString(), now(), row.preprint_id, row.version, d.mode, d.doi)
+    .run()
+  return r.meta.changes ?? 0
 }
 
 /** Leave a claimed row stale for the next sweep, with why it did not go (null: no error). */
@@ -422,6 +463,8 @@ export async function applyDeposit(deps: DoiDeps, d: Deposit): Promise<ApplyResu
     if (row.status !== 'registered') {
       await logDoiEvent(db, row, 'doi_registered', { doi: d.doi, depositId: d.id, mode: d.mode })
       await deps.published(row.preprint_id)
+      // Later versions sent before this DOI was theirs to name: send them again with it.
+      if (await linkLaterVersions(db, row, d)) return { changed: true, resend: row.preprint_id }
     } else {
       await logDoiEvent(db, row, 'doi_updated', { doi: d.doi, depositId: d.id })
     }

@@ -483,6 +483,45 @@ describe('versions and updates', () => {
     ).toEqual([{ version_id: p.versionId }])
   })
 
+  it('a version that registers late is added to the later versions sent without it', async () => {
+    const v1 = await accept('s1')
+    doily.failNext = new DoilyError('invalid_input', 'abstract: too long', 422)
+    await syncDois(deps)
+    expect(doiRow(v1.versionId).status).toBe('failed')
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    const dep2 = doiRow(v2.versionId).deposit_id!
+    expect(doily.inputs.get(dep2)!.relations).toBeUndefined()
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+
+    // v1 is fixed, sent again, and registers: v2 owes an update naming it.
+    await retryDoi(db, v1.versionId)
+    await syncDois(deps)
+    const r = await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    expect(r).toEqual({ changed: true, resend: v1.preprintId })
+    expect(doiRow(v2.versionId).stale).toBe(1)
+    expect(await syncDois(deps, { preprintId: r.resend! })).toEqual({ [v2.versionId]: 'sent' })
+    expect(doily.inputs.get(dep2)!.relations).toEqual([
+      {
+        relationshipType: 'isVersionOf',
+        identifierType: 'doi',
+        identifier: doiRow(v1.versionId).doi,
+      },
+    ])
+  })
+
+  it('a later version that already names the DOI is left alone', async () => {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    expect(await applyDeposit(deps, settle(v1.versionId, 'registered'))).toEqual({
+      changed: true,
+      resend: null,
+    })
+    expect(doiRow(v2.versionId).stale).toBe(0)
+  })
+
   it('an update Doily refuses is listed, stays public, and goes again on "Send again"', async () => {
     doily.o.mode = 'live'
     const p = await accept('s1')
