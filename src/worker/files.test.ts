@@ -62,6 +62,14 @@ describe('disposition', () => {
       `inline; filename="M_ller draft.pdf"; filename*=UTF-8''M%C3%BCller%20%22draft%22.pdf`,
     )
   })
+
+  it('is a valid header for any name OSF gives, line breaks included', () => {
+    const name = 'Eupsychian Theory:\nReclaiming Maslow — 心理学.pdf'
+    expect(
+      () => new Headers({ 'content-disposition': disposition('application/pdf', name) }),
+    ).not.toThrow()
+    expect(() => new Headers({ 'content-disposition': `inline; filename="${name}"` })).toThrow()
+  })
 })
 
 const store = memoryStorage()
