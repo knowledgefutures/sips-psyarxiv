@@ -1,0 +1,19 @@
+# Who can decrypt this repo's secrets files. `kf secrets recipients add|remove`
+# changes it and rewraps the files; `kf link` adds each environment's console key.
+creation_rules:
+  - path_regex: \.env\.local(\.enc)?$
+    age:
+      - age1vfhyk6wmt993dezz5wjf6n3ynkd6xptv2dr0qdl6kmttev9lh5dsfjfs3h # hello@tefkah.com
+      - age1yubikey1qdetc45zkjk33sz9zxpl3tl9kp7qsrp9y36v40m4xkc7cewacr7dudst2nv # kf-break-glass-1
+      - age1yubikey1qf7pngj2vx5dcjmd5wrkaqdzwk32vdmpdkqk2cj86s038kgp3m7wycjzgdx # kf-break-glass-2
+  - path_regex: \.env\.staging(\.enc)?$
+    age:
+      - age1vfhyk6wmt993dezz5wjf6n3ynkd6xptv2dr0qdl6kmttev9lh5dsfjfs3h # hello@tefkah.com
+      - age1fk56g4zz3pchpvucw77utg78kdmlqe3pcjq7axm08yxp7vy05qeqfumz00 # console.knowledgefutures.org staging
+      - age1yubikey1qdetc45zkjk33sz9zxpl3tl9kp7qsrp9y36v40m4xkc7cewacr7dudst2nv # kf-break-glass-1
+      - age1yubikey1qf7pngj2vx5dcjmd5wrkaqdzwk32vdmpdkqk2cj86s038kgp3m7wycjzgdx # kf-break-glass-2
+  - path_regex: \.env\.production(\.enc)?$
+    age:
+      - age1u2ep9hq7ghd423xvcrlux6upj227c6qzad2cvdycexufksj4eprsvlxy0n # console.knowledgefutures.org production
+      - age1yubikey1qdetc45zkjk33sz9zxpl3tl9kp7qsrp9y36v40m4xkc7cewacr7dudst2nv # kf-break-glass-1
+      - age1yubikey1qf7pngj2vx5dcjmd5wrkaqdzwk32vdmpdkqk2cj86s038kgp3m7wycjzgdx # kf-break-glass-2

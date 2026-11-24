@@ -1,15 +1,15 @@
 /**
- * Copies imported manuscripts off OSF into R2, a batch each minute from the Worker's cron
+ * Copies imported manuscripts off OSF into the file store, a batch each minute from the Worker's cron
  * trigger. The queue is `osf_files`: one row per file revision of a public version, seeded
  * from `preprint_versions.file_history` (and re-seeded hourly, so a re-import adds new files).
  * The current file of each version goes first, newest versions first.
  *
- * Each copy is `osf/<OSF version id>/r<revision>` in the FILES bucket, with the original file
+ * Each copy is `osf/<OSF version id>/r<revision>` in the file store (`storage.ts`), with the original file
  * name and type. OSF throttles per IP with a bare 429: on one, the job pauses (doubling, up to an
  * hour) and picks up where it stopped. `MIRROR_FILES` is the off switch; admins can also pause it
  * from Staff → OSF migration, which sets `manualPause` in the state.
  *
- * Safe to stop and restart at any point: a file is `done` only after R2 holds it at the length
+ * Safe to stop and restart at any point: a file is `done` only after the store holds it at the length
  * OSF sent, keys are fixed (a repeat copy overwrites the same object), seeding only inserts
  * missing rows, and an interrupted run leaves its files `pending`. Each run that does anything
  * writes a `mirror_runs` row; `tools/osf/mirror-status.mjs` prints the queue and the log.
@@ -18,6 +18,7 @@
  * Underlay collection is a later step.
  */
 import type { WorkerEnv } from './env'
+import { files } from './storage'
 
 const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
 /** Stop starting new copies after this long, so a run ends well inside the minute. */
@@ -162,29 +163,22 @@ async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
   const key = `osf/${row.osfVersionId}/r${row.revision}`
   const length = Number(res.headers.get('content-length'))
   try {
-    // R2 takes a stream only when its length is known; otherwise read it whole.
-    let body: ReadableStream | ArrayBuffer
-    if (length > 0) {
-      const { readable, writable } = new FixedLengthStream(length)
-      res.body.pipeTo(writable).catch(() => {})
-      body = readable
-    } else {
-      body = await res.arrayBuffer()
-    }
-    const obj = await env.FILES.put(key, body, {
-      httpMetadata: {
-        contentType,
-        ...(name ? { contentDisposition: `inline; filename="${name.replace(/"/g, '')}"` } : {}),
-      },
-      customMetadata: { source: row.url, osfVersion: row.osfVersionId },
+    // Streamed when OSF says how long it is (the store refuses a short or long body);
+    // otherwise read whole first.
+    const body = length > 0 ? res.body : await res.arrayBuffer()
+    const obj = await files(env).put(key, body, {
+      contentType,
+      ...(length > 0 ? { size: length } : {}),
+      ...(name ? { contentDisposition: `inline; filename="${name.replace(/"/g, '')}"` } : {}),
+      metadata: { source: asciiOnly(row.url), 'osf-version': row.osfVersionId },
     })
     await env.DB.prepare(
       `UPDATE osf_files SET status = 'done', r2_key = ?, file_name = ?, content_type = ?, size = ?,
          error = NULL, copied_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
     )
-      .bind(key, name, contentType, obj?.size ?? (length || null), row.id)
+      .bind(key, name, contentType, obj.size, row.id)
       .run()
-    return { kind: 'done', bytes: obj?.size ?? length }
+    return { kind: 'done', bytes: obj.size }
   } catch (err) {
     return setFailed(env.DB, row, `store: ${String(err)}`)
   }
@@ -274,4 +268,9 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   console.log(
     `[mirror] copied ${copied} (${Math.round(bytes / 1e6)} MB), retry ${retried}, gone ${gone}${throttled ? ', throttled' : ''}`,
   )
+}
+
+/** Object metadata is printable ASCII only. */
+function asciiOnly(s: string): string {
+  return s.replace(/[^\x20-\x7e]/gu, encodeURIComponent)
 }

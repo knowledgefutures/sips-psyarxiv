@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the yearly bulk files from the public API and upload them to R2 — the same files
+ * Build the yearly bulk files from the public API and upload them to the file store's bucket — the same files
  * Admin → Data builds, for when no admin session is at hand (after an import, from a terminal).
  *
  *   node tools/import/dumps.mjs [--base https://next.psyarxiv.org]
@@ -17,7 +17,8 @@ import { gzipSync } from 'node:zlib'
 
 const baseArg = process.argv.indexOf('--base')
 const BASE = baseArg > -1 ? process.argv[baseArg + 1] : 'https://next.psyarxiv.org'
-const BUCKET = 'sips-psyarxiv-files'
+// The console's bucket for production (kf/storage@1); PSYARXIV_BUCKET for staging's.
+const BUCKET = process.env.PSYARXIV_BUCKET ?? 'kf-sips-psyarxiv'
 const OUT = resolve(import.meta.dirname, '../../data/dumps')
 const UA = 'psyarxiv-dumps/1'
 

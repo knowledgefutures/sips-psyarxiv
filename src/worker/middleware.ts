@@ -33,6 +33,46 @@ function isBootstrapAdmin(c: AppContext, email: string): boolean {
 }
 
 /**
+ * KF console accounts whose members are admins here (`BOOTSTRAP_ADMIN_ACCOUNTS`, e.g. `kf` on
+ * staging, so KF staff can run it). Read from the sign-in's orgs claim, so it is applied at
+ * sign-in only, and like the email list it only ever raises a role.
+ */
+export function inBootstrapAccounts(
+  env: AppContext['env'],
+  info: Record<string, unknown>,
+): boolean {
+  const wanted = (env.BOOTSTRAP_ADMIN_ACCOUNTS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+  if (!wanted.length) return false
+  const orgs = info['https://knowledgefutures.org/orgs']
+  if (!Array.isArray(orgs)) return false
+  return orgs.some(
+    (o) =>
+      !!o &&
+      typeof (o as { slug?: unknown }).slug === 'string' &&
+      wanted.includes((o as { slug: string }).slug.toLowerCase()),
+  )
+}
+
+/** Raise a signed-in person to admin, once, when their KF account is on the bootstrap list. */
+export async function promoteByAccount(
+  c: AppContext,
+  session: SessionUser,
+  info: Record<string, unknown>,
+): Promise<void> {
+  if (!inBootstrapAccounts(c.env, info)) return
+  const { row } = await findOrCreateUser(c, session)
+  if (atLeast(row.role, 'admin')) return
+  await db(c)
+    .update(schema.users)
+    .set({ role: 'admin' as Role, updatedAt: now() })
+    .where(eq(schema.users.id, row.id))
+  console.log('[auth] admin by KF account', { user: row.id })
+}
+
+/**
  * The `users` row for a signed-in identity, created on first sign-in. Shared by `loadUser` and
  * the sign-in callback (auth.ts), which claims OSF records for the row before the first page.
  *

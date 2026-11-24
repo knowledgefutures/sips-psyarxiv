@@ -1,10 +1,11 @@
 /**
  * Bulk data: the whole public catalog as gzipped JSON Lines, one file per first-posted year,
- * in R2 under `dumps/`. For metascientists who want everything rather than pages of an API
+ * in the file store under `dumps/`. For metascientists who want everything rather than pages of an API
  * (crum Q10). Rebuilt by an admin (Staff → Bulk data) after an import; each year is its own
  * request so no single Worker invocation holds more than a year of records.
  */
 import type { WorkerEnv } from '../env'
+import { files } from '../storage'
 import { search } from './search'
 
 export const DUMP_PREFIX = 'dumps/'
@@ -19,22 +20,28 @@ export interface DumpFile {
 }
 
 /**
- * Dumps built outside the Worker (tools/import/dumps.mjs, uploaded with wrangler, which can't
- * set custom metadata) carry their counts in `dumps/manifest.json` instead.
+ * Each dump's record count and build time, in `dumps/manifest.json`: the store's listing carries
+ * no object metadata, so this file is what the list reads.
  */
 type Manifest = Record<string, { records: number; builtAt: string }>
 
-export async function listDumps(env: WorkerEnv): Promise<DumpFile[]> {
-  const [list, manifestObj] = await Promise.all([
-    env.FILES.list({ prefix: DUMP_PREFIX, include: ['customMetadata'] }),
-    env.FILES.get(`${DUMP_PREFIX}manifest.json`),
-  ])
-  let manifest: Manifest = {}
+const MANIFEST_KEY = `${DUMP_PREFIX}manifest.json`
+
+async function readManifest(env: WorkerEnv): Promise<Manifest> {
+  const obj = await files(env).get(MANIFEST_KEY)
+  if (!obj) return {}
   try {
-    manifest = manifestObj ? ((await manifestObj.json()) as Manifest) : {}
+    return JSON.parse(await obj.text()) as Manifest
   } catch {
-    manifest = {}
+    return {}
   }
+}
+
+export async function listDumps(env: WorkerEnv): Promise<DumpFile[]> {
+  const [list, manifest] = await Promise.all([
+    files(env).list({ prefix: DUMP_PREFIX }),
+    readManifest(env),
+  ])
   return list.objects
     .filter((o) => o.key.endsWith('.jsonl.gz'))
     .map((o) => {
@@ -42,10 +49,10 @@ export async function listDumps(env: WorkerEnv): Promise<DumpFile[]> {
       const m = manifest[name]
       return {
         name,
-        year: Number(o.customMetadata?.year ?? name.match(/(\d{4})/)?.[1] ?? 0),
+        year: Number(name.match(/(\d{4})/)?.[1] ?? 0),
         size: o.size,
-        records: Number(o.customMetadata?.records ?? m?.records ?? 0),
-        builtAt: o.customMetadata?.builtAt ?? m?.builtAt ?? o.uploaded.toISOString(),
+        records: m?.records ?? 0,
+        builtAt: m?.builtAt ?? o.uploaded.toISOString(),
         url: `/api/v1/dumps/${name}`,
       }
     })
@@ -84,10 +91,15 @@ export async function buildDump(env: WorkerEnv, year: number, baseUrl: string): 
   const gz = await new Response(body).arrayBuffer()
   const name = `psyarxiv-${year}.jsonl.gz`
   const builtAt = new Date().toISOString()
-  await env.FILES.put(DUMP_PREFIX + name, gz, {
-    httpMetadata: { contentType: 'application/gzip' },
-    customMetadata: { year: String(year), records: String(lines.length), builtAt },
+  await files(env).put(DUMP_PREFIX + name, gz, {
+    contentType: 'application/gzip',
+    metadata: { year: String(year), records: String(lines.length), 'built-at': builtAt },
   })
+  // Years are rebuilt one request at a time (Staff → Bulk data), so this read-and-write races
+  // with nothing but a second admin rebuilding the same moment.
+  const manifest = await readManifest(env)
+  manifest[name] = { records: lines.length, builtAt }
+  await files(env).put(MANIFEST_KEY, JSON.stringify(manifest), { contentType: 'application/json' })
   return {
     name,
     year,

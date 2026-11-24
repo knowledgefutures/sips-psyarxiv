@@ -34,6 +34,7 @@ import { computeStats } from '../catalog/stats'
 import { readReplica } from '../db'
 import type { AppEnv } from '../env'
 import { HttpError, intParam } from '../http'
+import { files, httpEtag } from '../storage'
 import { usageStats } from '../usage'
 
 /** Parse the shared search query string. Exported for the site's own routes. */
@@ -241,7 +242,7 @@ export const v1 = new Hono<AppEnv>()
   .get('/dumps/:name', async (c) => {
     const name = c.req.param('name')
     if (!/^psyarxiv-\d{4}\.jsonl\.gz$/.test(name)) throw new HttpError(404, 'No such dump')
-    const obj = await c.env.FILES.get(DUMP_PREFIX + name)
+    const obj = await files(c.env).get(DUMP_PREFIX + name)
     if (!obj) throw new HttpError(404, 'No such dump')
     return new Response(obj.body, {
       headers: {
@@ -249,7 +250,7 @@ export const v1 = new Hono<AppEnv>()
         'Content-Length': String(obj.size),
         'Content-Disposition': `attachment; filename="${name}"`,
         'Cache-Control': 'public, max-age=3600',
-        ETag: obj.httpEtag,
+        ETag: httpEtag(obj.etag),
       },
     })
   })

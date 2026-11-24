@@ -5,6 +5,7 @@ import { isAdmin, isModerator } from '~/shared/roles'
 
 import { listChecks } from '../checks'
 import type { AppEnv, WorkerEnv } from '../env'
+import { isReadOnly } from '../hosting'
 
 /**
  * KF's Logins page, asked to connect OSF for this app and come back through a silent sign-in
@@ -62,5 +63,7 @@ export const context = new Hono<AppEnv>()
       /** Turnstile on the submit button (#152), when it is set up. */
       turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
       devLogin,
+      /** Writes are off for maintenance (READ_ONLY=1): the page says so. */
+      readOnly: isReadOnly(c.env),
     })
   })
