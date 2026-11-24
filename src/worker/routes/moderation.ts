@@ -46,13 +46,14 @@ import {
   type StaffPreprintStatus,
 } from '../moderation/preprints'
 import { publishSubmission } from '../moderation/publish'
+import { purgeRemoved, removePreprint } from '../moderation/removal'
 import {
   claimIsLive,
   loadSubmission,
   reviewPayload,
   type SubmissionRow,
 } from '../moderation/review'
-import { notifyAuthors, notifyOne } from '../notify'
+import { notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
   accept: (t) => `Accepted on PsyArXiv: ${t}`,
@@ -89,19 +90,34 @@ const Flag = z.object({
 const WithdrawalDecision = z.object({
   action: z.enum(['approve', 'decline']),
   publicReason: z.string().trim().optional(),
-  message: z.string().trim().min(1, 'Write a message to the requester'),
+  message: z.string().trim().min(1, 'Write a message to the authors'),
   privateNote: z.string().trim().optional(),
   templateId: z.string().optional(),
 })
 
 const Withdraw = z.object({
-  publicReason: z.string().trim().min(3, 'Enter the public reason shown on the tombstone'),
+  publicReason: z.string().trim().min(3, 'Enter the public reason shown with the withdrawal'),
   message: z.string().trim().optional(),
   privateNote: z.string().trim().optional(),
   templateId: z.string().optional(),
 })
 
+const Remove = z.object({
+  publicReason: z.string().trim().min(3, 'Enter the public reason shown on the tombstone'),
+  privateNote: z.string().trim().optional(),
+})
+
+const Purge = z.object({
+  /** Only preprints removed at least this many days ago; null for all of them. */
+  olderThanDays: z.number().int().min(0).max(3650).nullable(),
+})
+
 const nonEmpty = (s: string | undefined) => (s && s.length ? s : null)
+
+/** Withdrawing and removing are for admins only (beta feedback #148, #82). */
+function requireAdmin(c: AppContext, what: string): void {
+  if (!isAdmin(c.get('user').role)) throw new HttpError(403, `Only admins can ${what}.`)
+}
 
 /**
  * Imported OSF history is read-only here: OSF's moderators decide those submissions until
@@ -517,6 +533,64 @@ export const moderationRoutes = new Hono<AppEnv>()
       body.templateId,
     )
     return c.json({ ...result, nextId: await nextPending(c, id) })
+  })
+
+  /**
+   * After a successful appeal (#96): an admin takes a rejected or declined submission back to
+   * the queue for a new decision, flagged as an appeal so it is easy to find. The authors hear
+   * when there is a message for them.
+   */
+  .post('/submissions/:id/reopen', async (c) => {
+    const user = c.get('user')
+    if (!isAdmin(user.role)) throw new HttpError(403, 'Only admins can reopen a submission.')
+    const body = await readBody(
+      c,
+      z.object({
+        note: z.string().trim().max(5000).optional(),
+        message: z.string().trim().max(5000).optional(),
+      }),
+    )
+    const id = c.req.param('id')
+    const sub = await loadSubmission(c.env, id)
+    requireNative(sub)
+    if (!canTake('reopen', sub.state as schema.SubmissionState)) {
+      throw new HttpError(409, 'Only a rejected or declined submission can be reopened.')
+    }
+    const stamp = now()
+    const res = await c.env.DB.prepare(
+      `UPDATE submissions SET state = 'pending', decided_at = NULL, decided_by = NULL,
+         claimed_by = NULL, claimed_at = NULL, updated_at = ? WHERE id = ? AND state = ?`,
+    )
+      .bind(stamp, id, sub.state)
+      .run()
+    if (!res.meta.changes) throw new HttpError(409, 'This submission changed; reload and try again')
+    const d = db(c)
+    await d.insert(schema.submissionFlags).values({
+      submissionId: id,
+      kind: 'appeal',
+      note: nonEmpty(body.note),
+      createdBy: user.id,
+    })
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: id,
+      actorId: user.id,
+      kind: 'reopened',
+      fromState: sub.state,
+      toState: 'pending',
+      publicMessage: nonEmpty(body.message),
+      privateNote: nonEmpty(body.note),
+    })
+    let notified = 0
+    if (body.message) {
+      notified = await notifyAuthors(d, c.env, id, {
+        subject: `Reopened after your appeal: ${sub.title}`,
+        body: body.message,
+        link: `/my/${id}`,
+        templateName: 'decision:reopen',
+      })
+    }
+    return c.json({ state: 'pending', notified })
   })
 
   .post('/submissions/bulk-decision', async (c) => {
@@ -1089,8 +1163,9 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (!w) throw new HttpError(404, 'No such withdrawal request')
     if (w.source === 'osf') throw new HttpError(409, 'This request is on OSF and is decided there')
     if (w.state !== 'pending') throw new HttpError(409, 'This request has already been decided')
+    if (body.action === 'approve') requireAdmin(c, 'approve a withdrawal')
     if (body.action === 'approve' && !body.publicReason) {
-      throw new HttpError(422, 'Enter the public reason shown on the tombstone')
+      throw new HttpError(422, 'Enter the public reason shown with the withdrawal')
     }
     const to = body.action === 'approve' ? 'approved' : 'declined'
     // Take the request first; the state guard makes a second moderator's decision lose cleanly.
@@ -1140,11 +1215,12 @@ export const moderationRoutes = new Hono<AppEnv>()
       })
     }
     await bumpTemplate(c, body.templateId)
-    if (w.requester_email) {
-      await notifyOne(
+    // The decision goes to every author and the requester (#160).
+    {
+      await notifyPreprintAuthors(
         d,
         c.env,
-        w.requester_email,
+        w.preprint_id,
         {
           subject:
             body.action === 'approve'
@@ -1155,6 +1231,7 @@ export const moderationRoutes = new Hono<AppEnv>()
           templateName: `withdrawal:${body.action}`,
         },
         { type: 'withdrawal', id },
+        w.requester_email,
       )
     }
     return c.json({ state: to })
@@ -1261,7 +1338,79 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
   })
 
+  /** A legal or ethical takedown (#82): admins only, from posted or withdrawn. */
+  .post('/preprints/:id/remove', async (c) => {
+    requireAdmin(c, 'remove a preprint')
+    const body = await readBody(c, Remove)
+    const id = c.req.param('id')
+    const user = c.get('user')
+    const from = await removePreprint(c.env, id, body.publicReason, user.id)
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'removed',
+      fromState: from,
+      toState: 'removed',
+      publicMessage: body.publicReason,
+      privateNote: nonEmpty(body.privateNote),
+    })
+    await purge(c.env, catalogPathsFor(id))
+    await markCatalogChanged(c.env.DB)
+    return c.json({ ok: true })
+  })
+
+  /** Delete removed preprints' files and clear their content: all, or removed N+ days ago. */
+  .post('/removed/purge', async (c) => {
+    requireAdmin(c, 'purge removed preprints')
+    const body = await readBody(c, Purge)
+    const result = await purgeRemoved(c.env, { olderThanDays: body.olderThanDays })
+    const d = db(c)
+    for (const id of result.preprints) {
+      await logEvent(d, {
+        entityType: 'preprint',
+        entityId: id,
+        actorId: c.get('user').id,
+        kind: 'purged',
+        data: { olderThanDays: body.olderThanDays },
+      })
+      await purge(c.env, catalogPathsFor(id))
+    }
+    if (result.preprints.length) await markCatalogChanged(c.env.DB)
+    return c.json(result)
+  })
+
+  /** Purge one removed preprint now (#82), from its staff page. */
+  .post('/preprints/:id/purge', async (c) => {
+    requireAdmin(c, 'purge a removed preprint')
+    const id = c.req.param('id')
+    const result = await purgeRemoved(c.env, { id })
+    if (!result.preprints.length) {
+      throw new HttpError(409, 'Only a removed preprint that has not been purged can be purged.')
+    }
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: c.get('user').id,
+      kind: 'purged',
+      data: { one: true },
+    })
+    await purge(c.env, catalogPathsFor(id))
+    await markCatalogChanged(c.env.DB)
+    return c.json(result)
+  })
+
+  /** How many removed preprints are waiting to be purged, and the oldest removal. */
+  .get('/removed', async (c) => {
+    const row = await c.env.DB.prepare(
+      `SELECT count(*) AS waiting, min(removed_at) AS oldest FROM preprints
+       WHERE state = 'removed' AND purged_at IS NULL`,
+    ).first<{ waiting: number; oldest: string | null }>()
+    return c.json({ waiting: row?.waiting ?? 0, oldest: row?.oldest ?? null })
+  })
+
   .post('/preprints/:id/withdraw', async (c) => {
+    requireAdmin(c, 'withdraw a preprint')
     const body = await readBody(c, Withdraw)
     const id = c.req.param('id')
     const user = c.get('user')

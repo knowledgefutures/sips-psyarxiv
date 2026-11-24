@@ -1,6 +1,8 @@
 /**
- * The submission state machine, rendered from src/shared/workflow.ts — the same table the
- * Worker enforces and the buttons are drawn from (crum V7).
+ * How moderation works: the diagram, a legend of the states, how decisions work in plain words,
+ * and what can happen after posting (versions, withdrawal, removal). The full table of actions,
+ * rendered from src/shared/workflow.ts (the same table the Worker enforces, crum V7), folds below
+ * the plain-language section (beta feedback #113, #115, #116, #118).
  */
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight } from 'lucide-react'
@@ -8,13 +10,7 @@ import { Link } from 'react-router'
 
 import { Page, PageHeader, StateBadge } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
-import {
-  ACTIONS,
-  PREPRINT_ACTIONS,
-  STATES,
-  type SubmissionAction,
-  type SubmissionState,
-} from '~/shared/workflow'
+import { ACTIONS, STATES, type SubmissionAction, type SubmissionState } from '~/shared/workflow'
 
 const ORDER: SubmissionState[] = [
   'draft',
@@ -106,13 +102,13 @@ export default function Workflow() {
         <PageHeader
           eyebrow="About"
           title="How moderation works"
-          subtitle="The states a submission can be in, the actions that move it between them, and who may take each action. The site enforces this table."
+          subtitle="What happens to a submission, from draft to decision, and what can happen after it is posted."
         />
 
         <Diagram />
 
         <section className="mt-10">
-          <h2 className="mb-3 text-2xl">States</h2>
+          <h2 className="mb-3 text-2xl">Legend</h2>
           <dl className="card divide-line divide-y">
             {ORDER.map((s) => (
               <div
@@ -131,67 +127,110 @@ export default function Workflow() {
           </dl>
         </section>
 
-        <section className="mt-10">
-          <h2 className="mb-3 text-2xl">Actions</h2>
-          <div className="card overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Actions on a submission</caption>
-              <thead className="border-line bg-paper text-muted border-b text-xs">
-                <tr>
-                  <th scope="col" className="px-4 py-2">
-                    Action
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    Who
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    From
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    To
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {actions.map(([key, a]) => (
-                  <tr key={key} className="border-line border-b align-top last:border-0">
-                    <th scope="row" className="px-4 py-3 font-medium">
-                      {a.label}
-                      <div className="text-muted mt-0.5 text-xs font-normal">{a.hint}</div>
-                    </th>
-                    <td className="px-4 py-3 capitalize">{a.actor}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {a.from.map((s) => (
-                          <StateBadge key={s} state={s} />
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {a.to ? (
-                        <StateBadge state={a.to} />
-                      ) : (
-                        <span className="text-muted">No change</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="mt-10">
-          <h2 className="mb-3 text-2xl">After publication</h2>
-          <ul className="card divide-line divide-y">
-            {Object.values(PREPRINT_ACTIONS).map((a) => (
-              <li key={a.label} className="px-4 py-3 text-sm">
-                <span className="font-medium">{a.label}</span>{' '}
-                <span className="text-muted">({a.actor})</span>
-                <div className="text-ink-soft">{a.hint}</div>
-              </li>
-            ))}
+        <section className="prose-body mt-10">
+          <h2>How decisions work</h2>
+          <ul>
+            <li>
+              <strong>Reject and decline are different.</strong> <em>Reject</em> means "not in this
+              form; you may submit again". <em>Decline</em> means "please do not send this back".
+            </li>
+            <li>
+              <strong>Revisions stay in one submission.</strong> A request for changes goes back to
+              the author in the same submission, with the moderator's notes, rather than starting
+              over.
+            </li>
+            <li>
+              <strong>Cancelling is not withdrawing.</strong> An author can cancel a submission any
+              time before it is decided. Nothing was posted, so nothing is withdrawn.
+            </li>
+            <li>
+              <strong>No decision is preselected.</strong> Accept, request revisions, reject, and
+              decline are equal choices, so nothing is posted by accident.
+            </li>
           </ul>
+        </section>
+        <div className="mt-4">
+          <details className="card">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+              Every action, who may take it, and the states it moves between
+            </summary>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Actions on a submission</caption>
+                <thead className="border-line bg-paper text-muted border-y text-xs">
+                  <tr>
+                    <th scope="col" className="px-4 py-2">
+                      Action
+                    </th>
+                    <th scope="col" className="px-4 py-2">
+                      Who
+                    </th>
+                    <th scope="col" className="px-4 py-2">
+                      From
+                    </th>
+                    <th scope="col" className="px-4 py-2">
+                      To
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {actions.map(([key, a]) => (
+                    <tr key={key} className="border-line border-b align-top last:border-0">
+                      <th scope="row" className="px-4 py-3 font-medium">
+                        {a.label}
+                        <div className="text-muted mt-0.5 text-xs font-normal">{a.hint}</div>
+                      </th>
+                      <td className="px-4 py-3 capitalize">{a.actor}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {a.from.map((s) => (
+                            <StateBadge key={s} state={s} />
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {a.to ? (
+                          <StateBadge state={a.to} />
+                        ) : (
+                          <span className="text-muted">No change</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+
+        <section className="prose-body mt-10">
+          <h2>After a preprint is posted</h2>
+          <h3>New versions</h3>
+          <p>
+            To post a corrected, revised, or final version (for example, the version a journal
+            accepted), submit a new version from the preprint's page. It is moderated like a new
+            submission. Once accepted, it is the version readers see first. Earlier versions stay
+            available, each at its own address and with its own DOI. A journal article DOI can be
+            added at any time without a new version.
+          </p>
+          <h3>Withdrawal</h3>
+          <p>
+            Withdrawal is for work that should no longer be relied on, such as a paper with a
+            serious error. Authors request it from the preprint's page; an admin reviews the
+            request, and admins can also withdraw a preprint themselves. A withdrawn preprint keeps
+            its page, with a banner at the top saying it was withdrawn and why, and its title reads
+            "Withdrawn: …" in its metadata and DOI record so that citation tools and indexes show
+            it. Nothing is deleted: the manuscript and earlier versions stay available, and the DOI
+            keeps resolving to the page. Being published in a journal, or needing a correction, is
+            not a reason to withdraw: post a new version instead.
+          </p>
+          <h3>Removal</h3>
+          <p>
+            PsyArXiv removes a preprint only for legal or ethical reasons, such as a court order, a
+            copyright claim, or personal data that should not be public. A removed preprint's page
+            becomes a short notice with its dates, DOI, and the reason; its title, authors,
+            abstract, and files are no longer shown.
+          </p>
         </section>
 
         <section className="mt-10">
@@ -208,37 +247,10 @@ export default function Workflow() {
         </section>
 
         <section className="prose-body mt-10">
-          <h2>Design decisions</h2>
-          <ul>
-            <li>
-              <strong>Reject and decline are distinct.</strong> <em>Reject</em> means "not in this
-              form; you may submit again". <em>Decline</em> means "please do not send this back",
-              and closes the work to resubmission.
-            </li>
-            <li>
-              <strong>Revisions stay in one submission.</strong> A request for changes goes back to
-              the author in the same submission, with the moderator's notes and checklist, rather
-              than starting over.
-            </li>
-            <li>
-              <strong>Cancelling is not withdrawing.</strong> An author who pulls a submission
-              before it is decided cancels it. Only a public preprint can be withdrawn, so
-              withdrawal figures count only retractions of posted work.
-            </li>
-            <li>
-              <strong>Versions come only from a published preprint.</strong> A new version is
-              moderated like a new submission, numbered next in sequence when it is submitted, one
-              at a time. Nothing can be versioned on top of a rejected submission.
-            </li>
-            <li>
-              <strong>No decision is preselected.</strong> Accept, request revisions, reject, and
-              decline are equal choices; nothing is published by pressing Enter.
-            </li>
-          </ul>
           <p>
             Questions about this workflow may be sent to{' '}
             <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. Authors
-            can start at <Link to="/submit">Submit a preprint</Link>.
+            can start at <Link to="/submit">Publish a preprint</Link>.
           </p>
         </section>
       </div>

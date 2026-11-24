@@ -76,7 +76,42 @@ export async function notifyAuthors(
   return to.length
 }
 
-/** One address (a withdrawal requester, a single user). */
+/**
+ * Every author of a posted preprint, about a withdrawal (beta feedback #160): the authors of the
+ * submission it was last accepted from, and `also` (the requester), each once. A preprint
+ * imported from OSF has no such submission, so only `also` hears.
+ */
+export async function notifyPreprintAuthors(
+  d: Db,
+  env: WorkerEnv,
+  preprintId: string,
+  n: Notice,
+  entity: { type: string; id: string },
+  also: string | null,
+): Promise<number> {
+  const sub = await env.DB.prepare(
+    `SELECT id FROM submissions WHERE preprint_id = ? AND state = 'accepted'
+     ORDER BY decided_at DESC LIMIT 1`,
+  )
+    .bind(preprintId)
+    .first<{ id: string }>()
+  const to = new Set(sub ? await authorAddresses(d, sub.id) : [])
+  if (also) to.add(also.trim().toLowerCase())
+  const html = render(env, n)
+  for (const addr of to) {
+    await sendEmail(d, env, {
+      to: addr,
+      subject: n.subject,
+      html,
+      templateName: n.templateName,
+      entityType: entity.type,
+      entityId: entity.id,
+    })
+  }
+  return to.size
+}
+
+/** One address (a single user). */
 export async function notifyOne(
   d: Db,
   env: WorkerEnv,

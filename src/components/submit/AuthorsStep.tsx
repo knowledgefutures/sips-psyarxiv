@@ -4,6 +4,8 @@
  * feedback #77). Reorder by dragging, by position number, or with the arrow buttons (the
  * keyboard route); insert anywhere; select several to remove; paste a long list; or find people
  * already in the catalog. An ORCID iD fills in the name and affiliation when they are blank.
+ * Affiliations suggest institutions from ROR as they are typed, and pasted or ORCID-filled ones
+ * are matched to ROR where ROR is confident (beta feedback #39).
  */
 import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Trash2, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
@@ -15,6 +17,7 @@ import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import type { AuthorSuggestion, SubmissionAuthor, SubmissionDetail } from '~/shared/submission'
 
+import { AffiliationField, type RorOrg } from './AffiliationField'
 import { StepIntro } from './fields'
 import { FindAuthor, type FoundAuthor } from './FindAuthor'
 
@@ -39,7 +42,9 @@ export function parseAuthorLines(text: string): SubmissionAuthor[] {
       const [name = '', ...rest] = cells
       const email = rest.find((c) => /@/.test(c)) ?? ''
       const orcid = rest.map((c) => normalizeOrcid(c)).find(Boolean) ?? ''
-      const affiliation = rest.find((c) => c && c !== email && !normalizeOrcid(c)) ?? ''
+      // An affiliation often has commas of its own ("Dept. of Psychology, University of X"):
+      // whatever is left after the email and ORCID is the affiliation.
+      const affiliation = rest.filter((c) => c && c !== email && !normalizeOrcid(c)).join(', ')
       return { name, email, orcid, affiliation }
     })
     .filter((a) => a.name)
@@ -112,6 +117,21 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   return next
 }
 
+/** Whether a person picked in the search brings an affiliation other than the row's. */
+export const newAffiliation = (f: FoundAuthor, a: SubmissionAuthor) =>
+  !!f.affiliation && f.affiliation.trim() !== (a.affiliation ?? '').trim()
+
+/**
+ * A person picked in the search: their names, iD, and affiliation; the email stays the row's. A
+ * different affiliation drops the ROR id, which named the old text.
+ */
+export const foundFields = (f: FoundAuthor, a: SubmissionAuthor): SubmissionAuthor => ({
+  ...a,
+  ...(f.familyName ? { givenName: f.givenName ?? '', familyName: f.familyName } : {}),
+  orcid: f.orcid ?? a.orcid,
+  ...(newAffiliation(f, a) ? { affiliation: f.affiliation, affiliationRor: null } : {}),
+})
+
 interface Row {
   /** A stable key, so inputs keep focus and drag works while rows move. */
   k: number
@@ -178,7 +198,8 @@ export function AuthorsStep({
   // A fresh list from the server replaces ours only when we have nothing unsaved.
   if (sub.authors !== seen) {
     setSeen(sub.authors)
-    // The same number of authors keeps each card's key and notes when a save comes back.
+    // The same number of authors keeps each card's key and notes, so the field being typed in
+    // keeps its focus (and the affiliation its ROR suggestions) when a save comes back.
     if (!dirty)
       setRows((cur) =>
         cur.length === sub.authors.length
@@ -210,6 +231,39 @@ export function AuthorsStep({
           : r,
       ),
     )
+  const setAffiliation = (k: number, affiliation: string, ror: string | null) =>
+    update(
+      rows.map((r) => (r.k === k ? { ...r, a: { ...r.a, affiliation, affiliationRor: ror } } : r)),
+    )
+
+  // Pasted and ORCID-filled affiliations get their ROR id where ROR is confident of the match;
+  // the text stays as the author gave it (#39).
+  const matchAffiliations = async (targets: { k: number; affiliation: string | null }[]) => {
+    const unique = [
+      ...new Set(targets.map((t) => (t.affiliation ?? '').trim()).filter((a) => a.length >= 3)),
+    ].slice(0, 100)
+    const found = new Map<string, RorOrg>()
+    for (const a of unique) {
+      try {
+        const r = await apiGet<{ organization: RorOrg | null }>(
+          `/api/submissions/ror/match?affiliation=${encodeURIComponent(a)}`,
+        )
+        if (r.organization) found.set(a, r.organization)
+      } catch {
+        // No match is fine: the affiliation stays as text.
+      }
+    }
+    if (!found.size) return
+    const keys = new Set(targets.map((t) => t.k))
+    edits.current++
+    setRows((cur) =>
+      cur.map((r) => {
+        const o = keys.has(r.k) && !r.a.affiliationRor && found.get((r.a.affiliation ?? '').trim())
+        return o ? { ...r, a: { ...r.a, affiliationRor: o.id } } : r
+      }),
+    )
+    setDirty(true)
+  }
   const move = (from: number, to: number) => update(moveItem(rows, from, to))
   const insertAt = (i: number, authors: SubmissionAuthor[]) => {
     const added = toRows(authors)
@@ -289,15 +343,10 @@ export function AuthorsStep({
       }),
     )
     setDirty(true)
+    if (!filled(row.a.affiliation) && rec.affiliation)
+      void matchAffiliations([{ k, affiliation: rec.affiliation }])
   }
 
-  // A person picked in the search: their names, iD, and affiliation; the email stays the row's.
-  const foundFields = (f: FoundAuthor, a: SubmissionAuthor): SubmissionAuthor => ({
-    ...a,
-    ...(f.familyName ? { givenName: f.givenName ?? '', familyName: f.familyName } : {}),
-    orcid: f.orcid ?? a.orcid,
-    affiliation: f.affiliation ?? a.affiliation,
-  })
   const note = (f: FoundAuthor) =>
     f.source === 'orcid' ? 'Filled in from ORCID.' : 'Filled in from PsyArXiv.'
   // ORCID's search names past and present institutions; the record says which is current.
@@ -308,21 +357,23 @@ export function AuthorsStep({
     } catch {
       return
     }
-    if (!rec.affiliation) return
+    if (!rec.affiliation || rec.affiliation.trim() === (before ?? '').trim()) return
     edits.current++
     setRows((cur) =>
       cur.map((r) =>
         r.k === k && r.a.orcid === orcid && (r.a.affiliation ?? '') === (before ?? '')
-          ? { ...r, a: { ...r.a, affiliation: rec.affiliation } }
+          ? { ...r, a: { ...r.a, affiliation: rec.affiliation, affiliationRor: null } }
           : r,
       ),
     )
     setDirty(true)
+    void matchAffiliations([{ k, affiliation: rec.affiliation }])
   }
   const fillRow = (k: number, f: FoundAuthor) => {
     const row = rows.find((r) => r.k === k)
     if (!row) return
     const a = foundFields(f, row.a)
+    const changed = newAffiliation(f, row.a)
     update(
       rows.map((r) =>
         r.k === k ? { ...r, a, note: note(f), split: f.familyName ? f.split : r.split } : r,
@@ -330,6 +381,7 @@ export function AuthorsStep({
     )
     setFinding(null)
     focusField(k, 'givenName')
+    if (changed) void matchAffiliations([{ k, affiliation: a.affiliation }])
     if (f.source === 'orcid' && f.orcid) void fillAffiliation(k, f.orcid, a.affiliation)
   }
   const addFound = (f: FoundAuthor) => {
@@ -338,6 +390,7 @@ export function AuthorsStep({
     const [added] = toRows([a])
     update([...keep, { ...added!, note: note(f), split: f.split }])
     focusField(added!.k, 'email')
+    if (a.affiliation) void matchAffiliations([{ k: added!.k, affiliation: a.affiliation }])
     if (f.source === 'orcid' && f.orcid) void fillAffiliation(added!.k, f.orcid, a.affiliation)
   }
   const closeFind = () => {
@@ -482,6 +535,8 @@ export function AuthorsStep({
           const a = r.a
           const n = i + 1
           return (
+            // Dragging is the mouse route; the arrow buttons and position box are the keyboard one.
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
             <li
               key={r.k}
               className={`card p-4 ${dragFrom === i ? 'opacity-50' : ''} ${
@@ -617,19 +672,29 @@ export function AuthorsStep({
                           </span>
                         ) : null}
                       </label>
-                      <input
-                        id={id}
-                        className="input"
-                        type={field === 'email' ? 'email' : 'text'}
-                        value={a[field] ?? ''}
-                        placeholder={ph}
-                        disabled={!editable}
-                        required={field === 'familyName' || field === 'email'}
-                        aria-invalid={bad}
-                        aria-describedby={message ? `${id}-hint` : undefined}
-                        onChange={(e) => edit(r.k, field, e.target.value)}
-                        onBlur={field === 'orcid' ? () => void lookUpOrcid(r.k) : undefined}
-                      />
+                      {field === 'affiliation' ? (
+                        <AffiliationField
+                          id={id}
+                          value={a.affiliation ?? ''}
+                          ror={a.affiliationRor}
+                          disabled={!editable}
+                          onChange={(text, ror) => setAffiliation(r.k, text, ror)}
+                        />
+                      ) : (
+                        <input
+                          id={id}
+                          className="input"
+                          type={field === 'email' ? 'email' : 'text'}
+                          value={a[field] ?? ''}
+                          placeholder={ph}
+                          disabled={!editable}
+                          required={field === 'familyName' || field === 'email'}
+                          aria-invalid={bad}
+                          aria-describedby={message ? `${id}-hint` : undefined}
+                          onChange={(e) => edit(r.k, field, e.target.value)}
+                          onBlur={field === 'orcid' ? () => void lookUpOrcid(r.k) : undefined}
+                        />
+                      )}
                       {message ? (
                         <p
                           id={`${id}-hint`}
@@ -798,8 +863,12 @@ export function AuthorsStep({
                   className="btn btn-primary btn-sm"
                   onClick={() => {
                     const keep = rows.filter((r) => !isBlankAuthor(r.a))
-                    update([...keep, ...toRows(preview)])
+                    const added = toRows(preview)
+                    update([...keep, ...added])
                     setBulk(null)
+                    void matchAffiliations(
+                      added.map((r) => ({ k: r.k, affiliation: r.a.affiliation })),
+                    )
                   }}
                 >
                   Add to the list

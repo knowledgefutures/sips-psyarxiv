@@ -53,6 +53,7 @@ const TABS: { key: string; label: string; params: Record<string, string> }[] = [
   { key: 'tricky', label: 'Tricky', params: { flag: 'tricky' } },
   { key: 'language', label: 'Language', params: { flag: 'language' } },
   { key: 'spam', label: 'Possible spam', params: { flag: 'spam' } },
+  { key: 'appeal', label: 'Appeals', params: { flag: 'appeal' } },
   { key: 'versions', label: 'New versions', params: { type: 'version' } },
   { key: 'with_authors', label: 'With authors', params: { state: 'revisions' } },
 ]
@@ -114,7 +115,8 @@ function Row({ r }: { r: QueueRow }) {
           <div className="mt-0.5">
             by {r.submitterName ?? 'unknown'} ·{' '}
             <span className={age.fresh ? 'text-accent-700 font-semibold' : ''}>
-              account {age.text}
+              {age.fresh ? 'new account, ' : 'account '}
+              {age.text}
             </span>
           </div>
           {r.otherPending ? (
@@ -178,7 +180,8 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
               <div
                 className={`text-xs ${age.fresh ? 'text-accent-700 font-semibold' : 'text-muted'}`}
               >
-                account {age.text}
+                {age.fresh ? 'new account, ' : 'account '}
+                {age.text}
               </div>
             </Td>
             <Td nowrap className="text-ink-soft">

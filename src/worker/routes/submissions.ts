@@ -25,7 +25,7 @@ import {
 } from '~/shared/submission'
 import { canTake, type SubmissionAction } from '~/shared/workflow'
 
-import { catalogPathsFor, purge } from '../cache'
+import { catalogPathsFor, edgeCachedJson, POLICIES, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { db, type Db } from '../db'
 import { markDoisStale, sendDoisSoon } from '../dois/sync'
@@ -34,7 +34,13 @@ import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { notifyAuthors, notifyModerators, notifyOne, systemNotice } from '../notify'
+import {
+  notifyAuthors,
+  notifyModerators,
+  notifyPreprintAuthors,
+  systemNotice,
+} from '../notify'
+import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
   lastDecision,
@@ -46,6 +52,7 @@ import {
 import { fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
+import { matchRor, ROR_ID, searchRor } from '../submissions/ror'
 
 const assertion = z.enum(schema.ASSERTION_STATES).nullable()
 const links = z
@@ -86,6 +93,12 @@ const AuthorsBody = z.object({
           .or(z.literal('')),
         orcid: z.string().max(60).nullable().optional(),
         affiliation: z.string().max(300).nullable().optional(),
+        affiliationRor: z
+          .string()
+          .regex(ROR_ID, 'Unknown ROR id')
+          .nullable()
+          .optional()
+          .or(z.literal('')),
       }),
     )
     .min(1, 'List at least one author')
@@ -175,6 +188,12 @@ async function transition(
           : `Before submitting: ${full.missing.map((m) => m.label.toLowerCase()).join('; ')}.`,
         { missing: full.missing, ...(orcid ? { hint: '/account' } : {}) },
       )
+    }
+    if (action === 'submit') {
+      // Bot deterrents (#152): a daily cap per account, and Turnstile when it is set up.
+      await checkDailyLimit(c.env, user)
+      const body = (await c.req.json().catch(() => ({}))) as { turnstileToken?: string }
+      await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
     if (row.preprintId) {
       const [p] = await d
@@ -411,21 +430,23 @@ export const submissionRoutes = new Hono<AppEnv>()
       recipientName: user.name,
       reason: body.reason,
     }
-    await notifyOne(
+    // Every author hears of a request to withdraw their work, not only the one who asked (#160).
+    await notifyPreprintAuthors(
       d,
       c.env,
-      user.email,
+      p.id,
       await systemNotice(
         d,
         'sys-withdrawal-received',
         vars,
         {
           subject: `Withdrawal request received: ${p.title}`,
-          body: `We have received your request to withdraw "${p.title}" from PsyArXiv. You will be notified of the decision by email.`,
+          body: `${user.name} has asked to withdraw "${p.title}" from PsyArXiv. Every author will be notified of the decision by email.`,
         },
         `/preprint/${p.id}`,
       ),
       { type: 'withdrawal', id },
+      user.email,
     )
     await notifyModerators(
       d,
@@ -645,6 +666,31 @@ export const submissionRoutes = new Hono<AppEnv>()
 
   .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))
 
+  // ROR for affiliations (#39): suggestions while typing, and a best match for pasted lists.
+  .get('/ror', async (c) => {
+    const q = (c.req.query('q') ?? '').trim().slice(0, 200)
+    if (q.length < 2) return c.json({ organizations: [] })
+    const orgs = await edgeCachedJson(
+      c,
+      POLICIES.reference,
+      `${c.env.APP_URL}/__ror/search?q=${encodeURIComponent(q.toLowerCase())}`,
+      () => searchRor(q),
+    )
+    return c.json({ organizations: orgs ?? [] })
+  })
+
+  .get('/ror/match', async (c) => {
+    const a = (c.req.query('affiliation') ?? '').trim().slice(0, 300)
+    if (a.length < 3) return c.json({ organization: null })
+    const org = await edgeCachedJson(
+      c,
+      POLICIES.reference,
+      `${c.env.APP_URL}/__ror/match?a=${encodeURIComponent(a.toLowerCase())}`,
+      () => matchRor(a),
+    )
+    return c.json({ organization: org })
+  })
+
   .get('/:id', async (c) => respond(c, db(c), c.req.param('id')))
 
   .get('/:id/timeline', async (c) => {
@@ -733,6 +779,8 @@ export const submissionRoutes = new Hono<AppEnv>()
         email,
         orcid,
         affiliation: a.affiliation?.trim() || null,
+        // A ROR id only goes with an affiliation it names.
+        affiliationRor: a.affiliation?.trim() ? a.affiliationRor || null : null,
         userId: email === user.email.toLowerCase() ? user.id : null,
       }
     })

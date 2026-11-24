@@ -184,6 +184,7 @@ export async function detail(
       email: a.email,
       orcid: a.orcid,
       affiliation: a.affiliation,
+      affiliationRor: a.affiliationRor,
       userId: a.userId,
       personId: a.personId,
     })),

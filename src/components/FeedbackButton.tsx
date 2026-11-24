@@ -281,6 +281,8 @@ export function FeedbackButton() {
     )
 
   return (
+    // A dialog that closes on Escape from anywhere inside it.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={setPanel}
       data-feedback-ui=""

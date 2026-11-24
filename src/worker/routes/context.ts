@@ -59,6 +59,8 @@ export const context = new Hono<AppEnv>()
       },
       accountUrl: c.env.OIDC_ACCOUNT_URL,
       connectOsfUrl: user && !user.osfGuid ? connectOsfUrl(c.env) : null,
+      /** Turnstile on the submit button (#152), when it is set up. */
+      turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
       devLogin,
     })
   })

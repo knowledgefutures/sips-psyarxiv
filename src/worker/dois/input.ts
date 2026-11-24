@@ -20,8 +20,16 @@ export interface PreprintContributor {
   orcid?: string
   /** Only for an ORCID from a sign-in with ORCID, never a typed one. */
   orcidAuthenticated?: true
-  affiliations?: string[]
+  /** A plain name, or a name with its ROR id (Doily's `affiliationSchema`). */
+  affiliations?: (string | PreprintAffiliation)[]
   role: 'author'
+}
+
+export interface PreprintAffiliation {
+  name: string
+  idType: 'ror'
+  /** `https://ror.org/<id>`. */
+  id: string
 }
 
 export interface PreprintRelation {
@@ -63,6 +71,8 @@ export interface VersionRecord {
     orcid: string | null
     orcidVerified: boolean
     affiliation: string | null
+    /** `https://ror.org/<id>`, picked or matched on the Authors step. */
+    affiliationRor: string | null
   }[]
   /**
    * Earlier versions' DOIs, oldest first: the real ones, and those Doily minted in the mode it
@@ -75,6 +85,7 @@ export interface VersionRecord {
 
 const DOI = /^10\.\d{4,9}\/\S+$/
 const ORCID = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/
+const ROR = /^0[a-z0-9]{6}\d{2}$/
 
 export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositInput {
   const postedDate = (r.postedAt ?? new Date().toISOString()).slice(0, 10)
@@ -106,13 +117,20 @@ function contributor(a: VersionRecord['authors'][number]): PreprintContributor {
   const { givenName: given, familyName: family } = nameParts(a)
   const orcid = bareOrcid(a.orcid)
   const affiliation = a.affiliation?.trim()
+  const ror = rorUri(a.affiliationRor)
   return {
     kind: 'person',
     ...(given ? { givenName: given } : {}),
     familyName: family,
     ...(orcid ? { orcid } : {}),
     ...(orcid && a.orcidVerified ? { orcidAuthenticated: true as const } : {}),
-    ...(affiliation ? { affiliations: [affiliation] } : {}),
+    ...(affiliation
+      ? {
+          affiliations: [
+            ror ? { name: affiliation, idType: 'ror' as const, id: ror } : affiliation,
+          ],
+        }
+      : {}),
     role: 'author',
   }
 }
@@ -133,6 +151,12 @@ function bareOrcid(raw: string | null): string | null {
     .replace(/^https?:\/\/orcid\.org\//i, '')
     .toUpperCase()
   return ORCID.test(v) ? v : null
+}
+
+/** A malformed ROR id would get the whole deposit refused, so it is dropped instead. */
+function rorUri(raw: string | null): string | null {
+  const v = (raw ?? '').trim().replace(/^https?:\/\/ror\.org\//i, '')
+  return ROR.test(v) ? `https://ror.org/${v}` : null
 }
 
 function isDoi(v: string | null): v is string {
@@ -242,6 +266,7 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
     db
       .prepare(
         `SELECT a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
+           a.affiliation_ror AS affiliationRor,
            (EXISTS (SELECT 1 FROM users u
                     WHERE u.id = a.user_id AND u.orcid_verified = 1 AND u.orcid = a.orcid)
             OR EXISTS (SELECT 1 FROM people pe
@@ -275,6 +300,7 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
         family_name: string | null
         orcid: string | null
         affiliation: string | null
+        affiliationRor: string | null
         verified: number
       }[]
     ).map((a) => ({
@@ -284,6 +310,7 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
       orcid: a.orcid,
       orcidVerified: !!a.verified,
       affiliation: a.affiliation,
+      affiliationRor: a.affiliationRor,
     })),
     earlierDois: (earlier!.results as { doi: string | null }[])
       .map((r) => r.doi)

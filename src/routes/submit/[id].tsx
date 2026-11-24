@@ -234,9 +234,11 @@ export default function SubmissionEditor() {
                 licenseName={license ? (license.shortName ?? license.name) : null}
                 submitting={write.transition.isPending}
                 error={write.transition.error ? errorMessage(write.transition.error) : null}
-                onSubmit={() =>
+                onSubmit={(turnstileToken) =>
                   write.transition.mutate(
-                    sub.state === 'revisions_requested' ? 'resubmit' : 'submit',
+                    sub.state === 'revisions_requested'
+                      ? 'resubmit'
+                      : { action: 'submit', turnstileToken },
                     {
                       onSuccess: () => navigate(`/my/${sub.id}?submitted=1`),
                     },

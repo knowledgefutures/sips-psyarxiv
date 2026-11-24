@@ -53,9 +53,26 @@ export async function findOrCreateUser(
   const d = db(c)
   const email = session.email.trim().toLowerCase()
   const [byId] = await d.select().from(schema.users).where(eq(schema.users.id, session.sub))
-  const existing =
-    byId ?? (await d.select().from(schema.users).where(eq(schema.users.email, email)))[0]
-  if (existing) return { row: existing, created: false }
+  if (byId) return { row: byId, created: false }
+  const [byEmail] = await d.select().from(schema.users).where(eq(schema.users.email, email))
+  if (byEmail) {
+    // A row nobody has signed into yet (a pre-created moderator or tester, say) goes only to a
+    // person whose KF account has verified that address (#157). A row already in use was
+    // adopted at its first sign-in, and pre-created rows keep their own id, so they arrive here
+    // on every request: checking those again would sign out everyone holding an older cookie.
+    if (byEmail.lastSeenAt == null && !session.emailVerified) {
+      if (session.emailVerified === undefined) {
+        console.warn('[auth] no email_verified claim; refusing to adopt a row by email', {
+          sub: session.sub,
+        })
+      }
+      throw new HttpError(
+        403,
+        'This email address is not verified on your KF account. Verify it there, then sign in again.',
+      )
+    }
+    return { row: byEmail, created: false }
+  }
 
   await d
     .insert(schema.users)
@@ -63,7 +80,7 @@ export async function findOrCreateUser(
       id: session.sub,
       email: session.email,
       name: session.name,
-      role: (isBootstrapAdmin(c, email) ? 'admin' : 'author') as Role,
+      role: (session.emailVerified && isBootstrapAdmin(c, email) ? 'admin' : 'author') as Role,
       lastSeenAt: now(),
     })
     .onConflictDoNothing()
@@ -98,13 +115,14 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.set('user', existing)
     return next()
   }
-  const shouldBeAdmin = isBootstrapAdmin(c, email)
+  const shouldBeAdmin = !!session.emailVerified && isBootstrapAdmin(c, email)
 
   // A new email from KF Auth may already sit on another row (an admin added the new address,
   // as a moderator or beta tester, before the person changed their KF email). Make room first:
   // copying the email over would hit the unique index and fail every request this person makes.
-  let syncEmail = session.email
-  if (existing.email.toLowerCase() !== email) {
+  // An unverified new address is not taken over from another row, nor copied onto this one.
+  let syncEmail = session.emailVerified ? session.email : existing.email
+  if (session.emailVerified && existing.email.toLowerCase() !== email) {
     const claim = await claimEmail(c.env.DB, existing, session.email)
     syncEmail = claim.email
     existing.role = claim.role

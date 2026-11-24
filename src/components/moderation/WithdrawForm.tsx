@@ -1,5 +1,5 @@
 /**
- * Shared form for withdrawal decisions: a vague public reason for the tombstone, and a specific
+ * Shared form for withdrawal decisions: a vague public reason for the banner, and a specific
  * message that goes privately to the authors (crum W2). Canned messages of the given kind fill
  * both.
  */
@@ -95,7 +95,8 @@ export function WithdrawFields({
       {showPublic ? (
         <div>
           <label htmlFor={`${prefix}-public`} className="label">
-            Public reason <span className="text-muted font-normal">(shown on the tombstone)</span>
+            Public reason{' '}
+            <span className="text-muted font-normal">(shown in the banner on its page)</span>
           </label>
           <input
             id={`${prefix}-public`}

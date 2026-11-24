@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { fromFullName, parseAuthorLines } from './AuthorsStep'
+import { foundFields, fromFullName, parseAuthorLines } from './AuthorsStep'
 import { fromCatalog, fromOrcid, mergeFound } from './FindAuthor'
 
 const names = (text: string) =>
@@ -106,5 +106,43 @@ describe('search results', () => {
       ['orcid', 'Bea', 'van der Berg', null],
     ])
     expect(merged[0]!.split).toBeUndefined()
+  })
+})
+
+describe('picking a person for a row', () => {
+  const row = {
+    name: 'A. Smith',
+    givenName: 'A.',
+    familyName: 'Smith',
+    email: 'a@x.org',
+    orcid: null,
+    affiliation: 'University of Amsterdam',
+    affiliationRor: 'https://ror.org/04dkp9463',
+  }
+  const found = (affiliation: string | null) => ({
+    source: 'psyarxiv' as const,
+    givenName: 'Anna',
+    familyName: 'Smith',
+    orcid: '0000-0002-1825-0097',
+    affiliation,
+    institutions: [],
+  })
+
+  it('drops the ROR id when the affiliation changes, and keeps the email', () => {
+    expect(foundFields(found('Leiden University'), row)).toMatchObject({
+      givenName: 'Anna',
+      email: 'a@x.org',
+      affiliation: 'Leiden University',
+      affiliationRor: null,
+    })
+  })
+
+  it('keeps the ROR id when the affiliation stays the same or none comes with the pick', () => {
+    for (const f of [found(' University of Amsterdam '), found(null)]) {
+      expect(foundFields(f, row)).toMatchObject({
+        affiliation: 'University of Amsterdam',
+        affiliationRor: 'https://ror.org/04dkp9463',
+      })
+    }
   })
 })

@@ -22,7 +22,7 @@ import type { SubmissionState, TemplateKind } from '~/db/schema'
 
 export type { SubmissionState }
 
-export type Actor = 'author' | 'moderator'
+export type Actor = 'author' | 'moderator' | 'admin'
 
 export interface StateInfo {
   label: string
@@ -79,6 +79,7 @@ export type SubmissionAction =
   | 'request_revisions'
   | 'reject'
   | 'decline'
+  | 'reopen'
 
 export interface ActionInfo {
   label: string
@@ -152,6 +153,13 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     template: 'decline',
     hint: 'Final. The author cannot resubmit this work.',
   },
+  reopen: {
+    label: 'Reopen after appeal',
+    actor: 'admin',
+    from: ['rejected', 'declined'],
+    to: 'pending',
+    hint: 'After a successful appeal: back to the queue, flagged as an appeal, for a new decision.',
+  },
 }
 
 export const MODERATOR_DECISIONS: SubmissionAction[] = [
@@ -187,11 +195,16 @@ export const PREPRINT_ACTIONS = {
   request_withdrawal: {
     label: 'Request withdrawal',
     actor: 'author',
-    hint: 'A moderator reviews the request. The preprint leaves a public tombstone.',
+    hint: 'An admin reviews the request. If approved, the page stays with a banner saying it was withdrawn and why.',
   },
   withdraw: {
     label: 'Withdraw',
-    actor: 'moderator',
-    hint: 'Replaces the preprint with a tombstone. Moderators can still read it.',
+    actor: 'admin',
+    hint: 'The page and files stay, with a banner and the public reason; the title reads "Withdrawn: …" in its metadata and DOI record.',
+  },
+  remove: {
+    label: 'Remove',
+    actor: 'admin',
+    hint: 'For legal or ethical takedowns. The page becomes a tombstone and the preprint leaves every list; admins later purge its files.',
   },
 } as const

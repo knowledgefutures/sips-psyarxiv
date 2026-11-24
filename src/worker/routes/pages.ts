@@ -145,7 +145,7 @@ export const pages = new Hono<AppEnv>()
   .get('/robots.txt', (c) =>
     c.text(
       c.env.INDEXING === 'on'
-        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n`
+        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n\nSitemap: ${c.env.APP_URL}/sitemap.xml\n`
         : // The prototype must not compete with OSF, which is still where PsyArXiv lives.
           'User-agent: *\nDisallow: /\n',
     ),
@@ -214,17 +214,26 @@ export const pages = new Hono<AppEnv>()
     const url = `${base}${preprintPath(rec.id, n, r)}`
     const title = v.title || rec.title
     const file = sub ?? v
-    // Scholar's full-text link: this file, when it is a PDF and still up.
+    // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable).
     const pdf =
-      rec.state === 'published' &&
-      v.state === 'published' &&
+      rec.state !== 'removed' &&
+      v.state !== 'removed' &&
       file.fileUrl &&
       documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
         ? file.fileUrl
         : null
     const meta: [string, string][] = [
       ['citation_title', title],
-      ...rec.authors.map((a): [string, string] => ['citation_author', a.name]),
+      // Scholar reads an author's ORCID and institution from the tags right after their name (#161).
+      ...rec.authors.flatMap((a): [string, string][] => [
+        ['citation_author', a.name],
+        ...(a.orcid
+          ? [['citation_author_orcid', `https://orcid.org/${a.orcid}`] as [string, string]]
+          : []),
+        ...(a.affiliation
+          ? [['citation_author_institution', a.affiliation] as [string, string]]
+          : []),
+      ]),
       ['citation_publication_date', (rec.firstPostedAt ?? '').slice(0, 10).replace(/-/g, '/')],
       ['citation_online_date', (file.postedAt ?? '').slice(0, 10).replace(/-/g, '/')],
       ['citation_publisher', 'PsyArXiv'],
@@ -243,7 +252,9 @@ export const pages = new Hono<AppEnv>()
       ['og:description', (rec.abstract ?? '').slice(0, 300)],
       ['twitter:card', 'summary'],
     ]
-    const tags = meta
+    // A removed preprint is a tombstone: no citation metadata, and out of search engines (#82).
+    const removed = rec.state === 'removed'
+    const tags = (removed ? [] : meta)
       .filter(([, value]) => value)
       .map(([k, value]) =>
         k.startsWith('og:')
@@ -251,6 +262,7 @@ export const pages = new Hono<AppEnv>()
           : `<meta name="${k}" content="${attr(value)}">`,
       )
     tags.push(`<link rel="canonical" href="${attr(url)}">`)
+    if (removed) tags.push('<meta name="robots" content="noindex">')
     // RFC 5829 version links, so an older version or file points at the latest.
     if (n !== rec.version || sub)
       tags.push(

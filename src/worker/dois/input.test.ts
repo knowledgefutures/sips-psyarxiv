@@ -21,6 +21,7 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
       orcid: '0000-0002-1825-0097',
       orcidVerified: true,
       affiliation: ' Analytical Engine Co ',
+      affiliationRor: null,
     },
     {
       name: 'Plato',
@@ -29,6 +30,7 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
       orcid: 'https://orcid.org/0000-0001-5109-3700',
       orcidVerified: false,
       affiliation: null,
+      affiliationRor: null,
     },
     {
       name: 'Bad Orcid',
@@ -37,6 +39,7 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
       orcid: '1234',
       orcidVerified: true,
       affiliation: '',
+      affiliationRor: null,
     },
   ],
   earlierDois: ['10.31234/osf.io/abc23', '10.21428/k7f2m9qxa3'],
@@ -85,6 +88,37 @@ describe('depositInput', () => {
       { kind: 'person', familyName: 'Plato', orcid: '0000-0001-5109-3700', role: 'author' },
       // A malformed ORCID would get the whole deposit refused: dropped, and with it the flag.
       { kind: 'person', givenName: 'Bad', familyName: 'Orcid', role: 'author' },
+    ])
+  })
+
+  it("sends an affiliation's ROR id with its name (#39)", () => {
+    const author = (affiliation: string | null, affiliationRor: string | null) => ({
+      name: 'Ada Lovelace',
+      givenName: 'Ada',
+      familyName: 'Lovelace',
+      orcid: null,
+      orcidVerified: false,
+      affiliation,
+      affiliationRor,
+    })
+    const withRor = depositInput(
+      record({
+        authors: [
+          author(' Analytical Engine Co ', 'https://ror.org/04dkp9463'),
+          author('Bare Id University', '02mhbdp94'),
+          // A malformed id would get the whole deposit refused: the name goes alone.
+          author('Typo Institute', 'https://ror.org/nope'),
+          // No name to go with it: nothing.
+          author(null, 'https://ror.org/04dkp9463'),
+        ],
+      }),
+      'https://x.org',
+    )
+    expect(withRor.contributors.map((c) => c.affiliations)).toEqual([
+      [{ name: 'Analytical Engine Co', idType: 'ror', id: 'https://ror.org/04dkp9463' }],
+      [{ name: 'Bare Id University', idType: 'ror', id: 'https://ror.org/02mhbdp94' }],
+      ['Typo Institute'],
+      undefined,
     ])
   })
 
@@ -147,6 +181,7 @@ describe('contributor names', () => {
           orcid: null,
           orcidVerified: false,
           affiliation: null,
+          affiliationRor: null,
           ...a,
         })),
       }),
@@ -188,17 +223,19 @@ describe('submissionRecord', () => {
       INSERT INTO submissions (id, submitter_id, state, title, abstract)
         VALUES ('s1', 'u-anna', 'pending', 'A title', 'An abstract.');
       INSERT INTO submission_authors
-        (id, submission_id, position, name, given_name, family_name, email, orcid, user_id)
+        (id, submission_id, position, name, given_name, family_name, email, orcid, user_id,
+         affiliation, affiliation_ror)
       VALUES
-        ('a1', 's1', 0, 'Anna van der Berg', 'Anna', 'van der Berg', 'anna@example.org', '${ORCID}', 'u-anna'),
-        ('a2', 's1', 1, 'Plato', NULL, 'Plato', NULL, NULL, NULL),
-        ('a3', 's1', 2, 'Old Row van Dijk', NULL, NULL, NULL, NULL, NULL),
-        ('a4', 's1', 3, 'Second Anna', 'Second', 'Anna', 'other@example.org', '${ORCID}', NULL);
+        ('a1', 's1', 0, 'Anna van der Berg', 'Anna', 'van der Berg', 'anna@example.org', '${ORCID}', 'u-anna',
+         'University of Amsterdam', 'https://ror.org/04dkp9463'),
+        ('a2', 's1', 1, 'Plato', NULL, 'Plato', NULL, NULL, NULL, NULL, NULL),
+        ('a3', 's1', 2, 'Old Row van Dijk', NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+        ('a4', 's1', 3, 'Second Anna', 'Second', 'Anna', 'other@example.org', '${ORCID}', NULL, NULL, NULL);
     `)
     return d1
   }
 
-  it('reads stored names, splits the old row, and authenticates only the signed-in owner', async () => {
+  it('reads stored names and ROR ids, splits the old row, and authenticates only the signed-in owner', async () => {
     const r = await submissionRecord(setup(), 's1', null)
     const input = depositInput(r!, 'https://x.org')
     expect(input.contributors).toEqual([
@@ -208,6 +245,9 @@ describe('submissionRecord', () => {
         familyName: 'van der Berg',
         orcid: ORCID,
         orcidAuthenticated: true,
+        affiliations: [
+          { name: 'University of Amsterdam', idType: 'ror', id: 'https://ror.org/04dkp9463' },
+        ],
         role: 'author',
       },
       { kind: 'person', familyName: 'Plato', role: 'author' },

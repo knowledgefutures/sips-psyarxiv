@@ -216,7 +216,13 @@ export async function completeLogin(c: AppContext): Promise<Response> {
     typeof picture === 'string' && /^https?:\/\//.test(picture) && picture.length <= 500
       ? picture
       : null
-  const user: SessionUser = { sub: String(info['sub']), email, name, image }
+  const user: SessionUser = {
+    sub: String(info['sub']),
+    email,
+    name,
+    image,
+    emailVerified: info['email_verified'] === true,
+  }
   const payload = JSON.stringify({ v: SESSION_VERSION, ...user })
   if (encodeURIComponent(payload).length > 3000) {
     console.warn(`[auth] session cookie is ${encodeURIComponent(payload).length} bytes encoded`)
@@ -338,7 +344,9 @@ export async function devLogin(c: AppContext): Promise<Response> {
   const email = (c.req.query('email') ?? '').trim().toLowerCase()
   if (!email.includes('@')) return c.text('?email= is required', 400)
   const name = c.req.query('name')?.trim() || email.split('@')[0]!
-  const user: SessionUser = { sub: `dev:${email}`, email, name }
+  // `verified=0` tries an unverified address (the #157 check).
+  const emailVerified = c.req.query('verified') !== '0'
+  const user: SessionUser = { sub: `dev:${email}`, email, name, emailVerified }
   await setSignedCookie(
     c,
     SESSION_COOKIE,
