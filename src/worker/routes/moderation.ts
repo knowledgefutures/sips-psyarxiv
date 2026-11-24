@@ -46,7 +46,7 @@ import {
   reviewPayload,
   type SubmissionRow,
 } from '../moderation/review'
-import { notifyAuthors, notifyOne } from '../notify'
+import { notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
   accept: (t) => `Accepted on PsyArXiv: ${t}`,
@@ -83,7 +83,7 @@ const Flag = z.object({
 const WithdrawalDecision = z.object({
   action: z.enum(['approve', 'decline']),
   publicReason: z.string().trim().optional(),
-  message: z.string().trim().min(1, 'Write a message to the requester'),
+  message: z.string().trim().min(1, 'Write a message to the authors'),
   privateNote: z.string().trim().optional(),
   templateId: z.string().optional(),
 })
@@ -1110,11 +1110,12 @@ export const moderationRoutes = new Hono<AppEnv>()
       })
     }
     await bumpTemplate(c, body.templateId)
-    if (w.requester_email) {
-      await notifyOne(
+    // The decision goes to every author and the requester (#160).
+    {
+      await notifyPreprintAuthors(
         d,
         c.env,
-        w.requester_email,
+        w.preprint_id,
         {
           subject:
             body.action === 'approve'
@@ -1125,6 +1126,7 @@ export const moderationRoutes = new Hono<AppEnv>()
           templateName: `withdrawal:${body.action}`,
         },
         { type: 'withdrawal', id },
+        w.requester_email,
       )
     }
     return c.json({ state: to })

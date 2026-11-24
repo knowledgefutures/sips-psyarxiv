@@ -20,6 +20,9 @@ export type WorkerEnv = Widen<Env> & {
   OIDC_CLIENT_SECRET: string
   /** Signs this app's session cookies and magic-link tokens. */
   SESSION_SECRET: string
+  /** Cloudflare Turnstile on submit (#152): both set, or neither. */
+  TURNSTILE_SITE_KEY?: string
+  TURNSTILE_SECRET_KEY?: string
 }
 
 /**
@@ -32,6 +35,12 @@ export interface SessionUser {
   name: string
   /** Avatar URL from KF's `picture` claim, when the account has one. */
   image?: string | null
+  /**
+   * KF Auth's `email_verified` claim. An ORCID sign-in can bring an address ORCID never
+   * verified, so an existing row is adopted by email, and the bootstrap admin list honoured,
+   * only when this is true (audit 2026-10-20 §Security 1, beta feedback #157).
+   */
+  emailVerified?: boolean
 }
 
 /**

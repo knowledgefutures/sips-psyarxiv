@@ -145,7 +145,7 @@ export const pages = new Hono<AppEnv>()
   .get('/robots.txt', (c) =>
     c.text(
       c.env.INDEXING === 'on'
-        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n`
+        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n\nSitemap: ${c.env.APP_URL}/sitemap.xml\n`
         : // The prototype must not compete with OSF, which is still where PsyArXiv lives.
           'User-agent: *\nDisallow: /\n',
     ),
@@ -224,7 +224,16 @@ export const pages = new Hono<AppEnv>()
         : null
     const meta: [string, string][] = [
       ['citation_title', title],
-      ...rec.authors.map((a): [string, string] => ['citation_author', a.name]),
+      // Scholar reads an author's ORCID and institution from the tags right after their name (#161).
+      ...rec.authors.flatMap((a): [string, string][] => [
+        ['citation_author', a.name],
+        ...(a.orcid
+          ? [['citation_author_orcid', `https://orcid.org/${a.orcid}`] as [string, string]]
+          : []),
+        ...(a.affiliation
+          ? [['citation_author_institution', a.affiliation] as [string, string]]
+          : []),
+      ]),
       ['citation_publication_date', (rec.firstPostedAt ?? '').slice(0, 10).replace(/-/g, '/')],
       ['citation_online_date', (file.postedAt ?? '').slice(0, 10).replace(/-/g, '/')],
       ['citation_publisher', 'PsyArXiv'],

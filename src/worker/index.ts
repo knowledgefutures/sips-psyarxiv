@@ -23,6 +23,7 @@ import { context } from './routes/context'
 import { meRoutes } from './routes/me'
 import { moderationRoutes } from './routes/moderation'
 import { pages } from './routes/pages'
+import { sitemap } from './routes/sitemap'
 import { submissionRoutes } from './routes/submissions'
 import { v1 } from './routes/v1'
 import { recordUsage, refreshUsage } from './usage'
@@ -84,7 +85,12 @@ app.post('/api/usage', async (c) => {
   } | null
   const preprintId = typeof body?.preprint === 'string' ? body.preprint : ''
   const version = typeof body?.version === 'number' ? body.version : 0
-  if (/^[0-9a-z]{5,12}$/.test(preprintId) && Number.isInteger(version) && version >= 1 && version < 1000) {
+  if (
+    /^[0-9a-z]{5,12}$/.test(preprintId) &&
+    Number.isInteger(version) &&
+    version >= 1 &&
+    version < 1000
+  ) {
     recordUsage(c, { preprintId, version, kind: 'view' })
   }
   return c.body(null, 204)
@@ -123,6 +129,7 @@ app.route('/api/admin', adminRoutes)
 
 /** Citation metadata for preprint pages, robots.txt. Falls through to the SPA shell. */
 app.route('/', pages)
+app.route('/', sitemap)
 
 app.notFound(async (c) => {
   // /api/* reaches the Worker first, but /api (the docs) and /api/osf are SPA pages: only the

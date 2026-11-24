@@ -32,7 +32,13 @@ import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { notifyAuthors, notifyModerators, notifyOne, systemNotice } from '../notify'
+import {
+  notifyAuthors,
+  notifyModerators,
+  notifyPreprintAuthors,
+  systemNotice,
+} from '../notify'
+import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
   lastDecision,
@@ -169,6 +175,12 @@ async function transition(
           : `Before submitting: ${full.missing.map((m) => m.label.toLowerCase()).join('; ')}.`,
         { missing: full.missing, ...(orcid ? { hint: '/account' } : {}) },
       )
+    }
+    if (action === 'submit') {
+      // Bot deterrents (#152): a daily cap per account, and Turnstile when it is set up.
+      await checkDailyLimit(c.env, user)
+      const body = (await c.req.json().catch(() => ({}))) as { turnstileToken?: string }
+      await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
     if (row.preprintId) {
       const [p] = await d
@@ -403,21 +415,23 @@ export const submissionRoutes = new Hono<AppEnv>()
       recipientName: user.name,
       reason: body.reason,
     }
-    await notifyOne(
+    // Every author hears of a request to withdraw their work, not only the one who asked (#160).
+    await notifyPreprintAuthors(
       d,
       c.env,
-      user.email,
+      p.id,
       await systemNotice(
         d,
         'sys-withdrawal-received',
         vars,
         {
           subject: `Withdrawal request received: ${p.title}`,
-          body: `We have received your request to withdraw "${p.title}" from PsyArXiv. You will be notified of the decision by email.`,
+          body: `${user.name} has asked to withdraw "${p.title}" from PsyArXiv. Every author will be notified of the decision by email.`,
         },
         `/preprint/${p.id}`,
       ),
       { type: 'withdrawal', id },
+      user.email,
     )
     await notifyModerators(
       d,

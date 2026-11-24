@@ -337,7 +337,7 @@ function WithdrawalScreen() {
                     setDraft={setDraft}
                     vars={vars}
                     showPublic={action === 'approve'}
-                    messageLabel="Message to the requester"
+                    messageLabel="Message to the authors"
                   />
                 </div>
               ) : null}
