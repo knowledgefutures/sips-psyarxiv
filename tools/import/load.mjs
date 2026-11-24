@@ -15,7 +15,8 @@ import { join, resolve } from 'node:path'
 const target = process.argv.includes('--remote') ? '--remote' : '--local'
 // The local database is wrangler.jsonc's; the deployed one is the console's (PSYARXIV_D1 for
 // staging's, `kf-sips-psyarxiv--staging--db`).
-const DB = target === '--remote' ? (process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db') : 'sips-psyarxiv'
+const DB =
+  target === '--remote' ? (process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db') : 'sips-psyarxiv'
 // --dir data/import-osf for the OSF import (tools/osf/build.mjs); data/import by default.
 const dirArg = process.argv.indexOf('--dir')
 const DIR = resolve(

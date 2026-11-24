@@ -171,7 +171,7 @@ function SearchIndex() {
     let total = 0
     try {
       while (from != null) {
-        const r = await apiPost<{ indexed: number; next: number | null }>(
+        const r: { indexed: number; next: number | null } = await apiPost(
           `/api/admin/search-index?from=${from}`,
         )
         total += r.indexed
@@ -190,8 +190,7 @@ function SearchIndex() {
         Search index
       </h2>
       <p className="text-ink-soft mb-3 text-sm">
-        Accepting a preprint indexes it. Rebuild only after the database was loaded from
-        elsewhere.
+        Accepting a preprint indexes it. Rebuild only after the database was loaded from elsewhere.
       </p>
       <button type="button" className="btn btn-secondary" disabled={running} onClick={rebuild}>
         <RefreshCw className={`h-4 w-4 ${running ? 'animate-spin' : ''}`} aria-hidden="true" />

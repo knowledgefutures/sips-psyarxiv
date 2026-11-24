@@ -37,7 +37,10 @@ function isBootstrapAdmin(c: AppContext, email: string): boolean {
  * staging, so KF staff can run it). Read from the sign-in's orgs claim, so it is applied at
  * sign-in only, and like the email list it only ever raises a role.
  */
-export function inBootstrapAccounts(env: AppContext['env'], info: Record<string, unknown>): boolean {
+export function inBootstrapAccounts(
+  env: AppContext['env'],
+  info: Record<string, unknown>,
+): boolean {
   const wanted = (env.BOOTSTRAP_ADMIN_ACCOUNTS ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())

@@ -27,7 +27,9 @@ const flag = (name, fallback) => {
   const i = args.indexOf(name)
   return i > -1 ? args[i + 1] : fallback
 }
-const source = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1]?.startsWith('--') !== true)
+const source = args.find(
+  (a) => !a.startsWith('--') && args[args.indexOf(a) - 1]?.startsWith('--') !== true,
+)
 if (!source) {
   console.error('usage: node tools/staging/sample.mjs prod.db [--size 1000] [--out data/staging]')
   process.exit(1)
@@ -36,7 +38,11 @@ const SIZE = Number(flag('--size', '1000'))
 const OUT = resolve(flag('--out', join(import.meta.dirname, '../../data/staging')))
 
 const db = new DatabaseSync(resolve(source), { readOnly: true })
-const ids = (sql, ...params) => db.prepare(sql).all(...params).map((r) => r.id)
+const ids = (sql, ...params) =>
+  db
+    .prepare(sql)
+    .all(...params)
+    .map((r) => r.id)
 
 // --- The sample ------------------------------------------------------------
 
@@ -45,12 +51,28 @@ const add = (list) => list.forEach((id) => chosen.add(id))
 const PUBLISHED = `state = 'published'`
 
 // The odd cases first, so a small sample still has them.
-add(ids(`SELECT id FROM preprints WHERE current_version >= 4 AND ${PUBLISHED} ORDER BY random() LIMIT 20`))
-add(ids(`SELECT id FROM preprints WHERE current_version >= 2 AND ${PUBLISHED} ORDER BY random() LIMIT 80`))
+add(
+  ids(
+    `SELECT id FROM preprints WHERE current_version >= 4 AND ${PUBLISHED} ORDER BY random() LIMIT 20`,
+  ),
+)
+add(
+  ids(
+    `SELECT id FROM preprints WHERE current_version >= 2 AND ${PUBLISHED} ORDER BY random() LIMIT 80`,
+  ),
+)
 add(ids(`SELECT id FROM preprints WHERE state = 'withdrawn' ORDER BY random() LIMIT 40`))
-add(ids(`SELECT id FROM preprints WHERE state = 'removed' AND purged_at IS NULL ORDER BY random() LIMIT 9`))
+add(
+  ids(
+    `SELECT id FROM preprints WHERE state = 'removed' AND purged_at IS NULL ORDER BY random() LIMIT 9`,
+  ),
+)
 add(ids(`SELECT id FROM preprints WHERE purged_at IS NOT NULL ORDER BY random() LIMIT 1`))
-add(ids(`SELECT id FROM preprints WHERE publication_doi IS NOT NULL AND ${PUBLISHED} ORDER BY random() LIMIT 50`))
+add(
+  ids(
+    `SELECT id FROM preprints WHERE publication_doi IS NOT NULL AND ${PUBLISHED} ORDER BY random() LIMIT 50`,
+  ),
+)
 add(
   ids(`SELECT DISTINCT preprint_id AS id FROM osf_files WHERE status IN ('gone', 'failed')
        ORDER BY random() LIMIT 5`),
@@ -60,11 +82,27 @@ add(
        ORDER BY random() LIMIT 20`),
 )
 add(ids(`SELECT preprint_id AS id FROM osf_metrics ORDER BY downloads DESC LIMIT 10`))
-add(ids(`SELECT id FROM preprints WHERE source = 'native' AND ${PUBLISHED} ORDER BY random() LIMIT 10`))
+add(
+  ids(
+    `SELECT id FROM preprints WHERE source = 'native' AND ${PUBLISHED} ORDER BY random() LIMIT 10`,
+  ),
+)
 // Each version-DOI shape: OSF's `_v<n>`, an unversioned base DOI, none.
-add(ids(`SELECT DISTINCT preprint_id AS id FROM preprint_versions WHERE doi LIKE '%\\_v%' ESCAPE '\\' ORDER BY random() LIMIT 10`))
-add(ids(`SELECT DISTINCT preprint_id AS id FROM preprint_versions WHERE doi IS NOT NULL AND doi NOT LIKE '%\\_v%' ESCAPE '\\' ORDER BY random() LIMIT 10`))
-add(ids(`SELECT DISTINCT preprint_id AS id FROM preprint_versions WHERE doi IS NULL ORDER BY random() LIMIT 10`))
+add(
+  ids(
+    `SELECT DISTINCT preprint_id AS id FROM preprint_versions WHERE doi LIKE '%\\_v%' ESCAPE '\\' ORDER BY random() LIMIT 10`,
+  ),
+)
+add(
+  ids(
+    `SELECT DISTINCT preprint_id AS id FROM preprint_versions WHERE doi IS NOT NULL AND doi NOT LIKE '%\\_v%' ESCAPE '\\' ORDER BY random() LIMIT 10`,
+  ),
+)
+add(
+  ids(
+    `SELECT DISTINCT preprint_id AS id FROM preprint_versions WHERE doi IS NULL ORDER BY random() LIMIT 10`,
+  ),
+)
 // Two for every top-level subject.
 for (const { id: subject } of db.prepare(`SELECT id FROM subjects WHERE depth = 0`).all()) {
   add(
@@ -147,7 +185,10 @@ const lines = [
 ]
 const counts = {}
 for (const { table, where, blank = [] } of TABLES) {
-  const columns = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table).map((c) => c.name)
+  const columns = db
+    .prepare(`SELECT name FROM pragma_table_info(?)`)
+    .all(table)
+    .map((c) => c.name)
   if (!columns.length) throw new Error(`no table ${table} in ${source}`)
   const values = columns
     .map((c) => (blank.includes(c) ? `'NULL'` : `quote("${c}")`))

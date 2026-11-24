@@ -17,7 +17,8 @@ import { execFileSync } from 'node:child_process'
 const target = process.argv.includes('--local') ? '--local' : '--remote'
 // The local database is wrangler.jsonc's; the deployed one is the console's (PSYARXIV_D1 for
 // staging's, `kf-sips-psyarxiv--staging--db`).
-const DB = target === '--remote' ? (process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db') : 'sips-psyarxiv'
+const DB =
+  target === '--remote' ? (process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db') : 'sips-psyarxiv'
 
 function query(sql) {
   const out = execFileSync(

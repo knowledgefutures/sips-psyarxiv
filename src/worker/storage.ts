@@ -33,7 +33,9 @@ export function files(env: WorkerEnv): Storage {
     throw new Error('KF_STORAGE_URL is not set: declare kf/storage@1 for this environment')
   }
   if (!local) {
-    console.warn('[storage] KF_STORAGE_URL unset: files kept in memory (run under `kf dev` to keep them)')
+    console.warn(
+      '[storage] KF_STORAGE_URL unset: files kept in memory (run under `kf dev` to keep them)',
+    )
     local = memoryStorage()
   }
   return local

@@ -12,15 +12,15 @@ and withdrawal.
 
 ## How it fits together
 
-| Piece                                            | Where                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Worker (Hono): API, auth, files, citation meta   | `src/worker/`                                                                  |
-| Catalog + workflow store                         | D1, the console's per environment (`src/db/schema.ts`)                         |
-| Full-text search                                 | FTS5 table `preprints_fts` (`src/db/migrations/0001_fts.sql`)                  |
-| Manuscripts (uploads and OSF copies), bulk dumps | `kf/storage@1`, the console's bucket (`src/worker/storage.ts`)                 |
-| Sign-in                                          | KF console OIDC, client `sips_psyarxiv`                                        |
-| Email                                            | Workers `send_email` from `notify.psyarxiv.org` (logged only, for now)         |
-| Site                                             | React SPA in `src/`, served as static assets                                   |
+| Piece                                            | Where                                                                  |
+| ------------------------------------------------ | ---------------------------------------------------------------------- |
+| Worker (Hono): API, auth, files, citation meta   | `src/worker/`                                                          |
+| Catalog + workflow store                         | D1, the console's per environment (`src/db/schema.ts`)                 |
+| Full-text search                                 | FTS5 table `preprints_fts` (`src/db/migrations/0001_fts.sql`)          |
+| Manuscripts (uploads and OSF copies), bulk dumps | `kf/storage@1`, the console's bucket (`src/worker/storage.ts`)         |
+| Sign-in                                          | KF console OIDC, client `sips_psyarxiv`                                |
+| Email                                            | Workers `send_email` from `notify.psyarxiv.org` (logged only, for now) |
+| Site                                             | React SPA in `src/`, served as static assets                           |
 
 The catalog is seeded from the OSF snapshot the demo used (`tools/import/`): 53,074 preprints
 (accepted and withdrawn; latest version of each), 83,679 contributors, the subject taxonomy.
