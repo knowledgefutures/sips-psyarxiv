@@ -8,7 +8,7 @@
  *   node tools/staging/sample.mjs prod.db [--size 1000] [--out data/staging]
  *
  * `prod.db` is production loaded into SQLite on this machine, from
- * `wrangler d1 export <db> --remote --compatibility sqlite3_cli_only` and `sqlite3 prod.db <
+ * `npx wrangler@latest d1 export <db> --remote --compatibility sqlite3_cli_only` and `sqlite3 prod.db <
  * prod.sql` (§6). It is opened read-only. Writes, in --out:
  *   - staging.sql  data only, each table emptied first (so it can be loaded again):
  *                  `npx wrangler d1 execute kf-sips-psyarxiv--staging--db --remote --file …`,
