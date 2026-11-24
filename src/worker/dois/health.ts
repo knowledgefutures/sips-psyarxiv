@@ -9,6 +9,8 @@
  * answer), and setup (anything else: not approved yet, a wrong key, the daily cap). The last two
  * are retried by the sweep for good.
  */
+import type { DoiMode } from '~/db/schema'
+
 import type { DoiDeps } from './sync'
 
 /** Doily's codes for a record that is wrong in itself: sending it again unchanged would not help. */
@@ -64,7 +66,57 @@ export function isLocalAppUrl(appUrl: string): boolean {
   return ['localhost', '127.0.0.1', '[::1]'].includes(host) || host.endsWith('.localhost')
 }
 
+/** Names that never reach the public internet. */
+const PRIVATE_TLDS = new Set([
+  'localhost',
+  'local',
+  'internal',
+  'test',
+  'example',
+  'invalid',
+  'lan',
+])
+
+const PRIVATE_IPV4 = [
+  /^10\./,
+  /^127\./,
+  /^169\.254\./,
+  /^192\.168\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^0\./,
+]
+
+/** An https address a reader anywhere can open: what a live DOI must resolve to. */
+export function isPublicHttps(appUrl: string): boolean {
+  let u: URL
+  try {
+    u = new URL(appUrl)
+  } catch {
+    return false
+  }
+  const host = u.hostname
+  if (u.protocol !== 'https:' || !host.includes('.') || host.startsWith('[')) return false
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return !PRIVATE_IPV4.some((r) => r.test(host))
+  return !PRIVATE_TLDS.has(host.split('.').pop()!)
+}
+
+/**
+ * What is wrong with `APP_URL` as the address each DOI resolves to, in Doily's mode now: in live
+ * mode, or when the mode is not known, an https address with a public host; in test and
+ * simulated mode, any web address, this machine's included. Null when it will do.
+ */
+export function appUrlProblem(appUrl: string, mode: DoiMode | null): string | null {
+  if (mode === 'test' || mode === 'simulated') {
+    return /^https?:\/\/[^/]/.test(appUrl) ? null : `APP_URL is not a web address: "${appUrl}".`
+  }
+  if (isPublicHttps(appUrl)) return null
+  return mode === 'live'
+    ? `APP_URL is ${appUrl}. In live mode each DOI must resolve to an https address with a public host, so nothing is sent until APP_URL is one.`
+    : `APP_URL is ${appUrl}, not an https address with a public host, and Doily's mode could not be confirmed, so nothing is sent.`
+}
+
 const TITLES: Record<string, string> = {
+  app_url: "The site's address cannot be sent to Crossref",
   not_configured: 'DOI registration is not set up',
   unauthorized: "Doily does not accept this site's credentials",
   mode_not_approved: "Doily's mode for this site waits for approval",
@@ -104,8 +156,14 @@ export interface DoiHealth {
   waiting: number
 }
 
-/** The banner's problem, if any, and how many DOIs wait for it. */
-export async function doiHealth(deps: Pick<DoiDeps, 'db' | 'setup'>): Promise<DoiHealth> {
+/**
+ * The banner's problem, if any, and how many DOIs wait for it. Asks Doily for its mode (kept a
+ * few minutes by the registrar) to check `APP_URL` before anything is sent.
+ */
+export async function doiHealth(
+  deps: Pick<DoiDeps, 'db' | 'setup' | 'registrar' | 'appUrl'>,
+): Promise<DoiHealth> {
+  const mode = deps.registrar ? await deps.registrar.mode() : null
   const [waiting, errors] = await deps.db.batch([
     deps.db.prepare(`SELECT count(*) AS n FROM version_dois WHERE stale = 1 AND ${sendable()}`),
     deps.db.prepare(
@@ -116,6 +174,10 @@ export async function doiHealth(deps: Pick<DoiDeps, 'db' | 'setup'>): Promise<Do
   ])
   const n = (waiting!.results[0] as { n: number } | undefined)?.n ?? 0
   if (deps.setup) return { problem: deps.setup, waiting: n }
+  // Known live with a local address: wrong before any DOI is tried. (An unknown mode shows once
+  // a send holds back for it.)
+  const url = mode === 'live' ? appUrlProblem(deps.appUrl, mode) : null
+  if (url) return { problem: problemFor('app_url', url, null), waiting: n }
   for (const e of errors!.results as {
     code: string | null
     message: string | null

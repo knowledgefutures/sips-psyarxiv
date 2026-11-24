@@ -793,6 +793,22 @@ describe('trouble staff can see', () => {
     expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 1 })
   })
 
+  it('live mode with a local APP_URL: nothing is sent, and the banner says why', async () => {
+    doily.o.mode = 'live'
+    deps.appUrl = 'http://localhost:4770'
+    const p = await accept('s1')
+    expect((await doiHealth(deps)).problem).toMatchObject({ kind: 'setup', code: 'app_url' })
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doily.createCalls).toEqual([])
+    expect(errorOf(p.versionId)).toMatchObject({ error_code: 'app_url' })
+    expect(errorOf(p.versionId).error).toMatch(/http:\/\/localhost:4770/)
+
+    // In test mode a local address is fine.
+    doily.o.mode = 'test'
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.inputs.get(doiRow(p.versionId).deposit_id!)!.url).toMatch(/^http:\/\/localhost/)
+  })
+
   it('the memory:// stand-in counts only in local development', () => {
     const at = (APP_URL: string) =>
       doiDeps({ DB: db, APP_URL, KF_DOILY_URL: 'memory://doily/?prefixes=10.21428' } as WorkerEnv)

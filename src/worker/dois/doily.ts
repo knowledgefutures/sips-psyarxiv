@@ -51,6 +51,9 @@ type DoilyEnv = { KF_DOILY_URL?: string | undefined }
 /** How long the effective mode is trusted before Doily is asked again. */
 const MODE_TTL_MS = 5 * 60_000
 
+/** After Doily could not be asked, how long until it is asked again (unless `fresh`). */
+const MODE_RETRY_MS = 60_000
+
 /** One per isolate, URL and prefix: the SDK checks the prefixes once per client, not per request. */
 const registrars = new Map<string, Registrar>()
 
@@ -94,7 +97,9 @@ function remoteDoily(url: string, prefix: string): Registrar {
         return known.mode
       } catch (err) {
         console.error('[dois] instance() failed', err)
-        return o.fresh ? null : (known?.mode ?? null)
+        // Keep what was known, and ask again in a minute rather than on every call.
+        known = { mode: known?.mode ?? null, at: Date.now() - MODE_TTL_MS + MODE_RETRY_MS }
+        return o.fresh ? null : known.mode
       }
     },
   }

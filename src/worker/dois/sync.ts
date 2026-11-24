@@ -26,6 +26,7 @@ import type { WorkerEnv } from '../env'
 import { now } from '../http'
 import { registrarFor, type Deposit, type Registrar } from './doily'
 import {
+  appUrlProblem,
   isLocalAppUrl,
   OWN_ERROR,
   REFUSED,
@@ -252,6 +253,9 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       .run()
     return 'failed'
   }
+  // Each DOI resolves to a page under APP_URL: a live one must be public.
+  const url = appUrlProblem(deps.appUrl, mode)
+  if (url) return release(db, row.version_id, { code: 'app_url', message: url })
   // The DOI a first create names (`series`), for the record of a refusal.
   let named: string | null = null
   try {
