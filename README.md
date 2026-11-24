@@ -94,6 +94,11 @@ The KF console clients: `sips_psyarxiv` (production) lists
 Before cutover: in production's vars `APP_URL` → `https://www.psyarxiv.org` and `INDEXING` →
 `on`, `www.psyarxiv.org` added to its `domains`, and decide `EMAIL_TRANSPORT=cloudflare`.
 
+`psyarxiv.org` hostnames are attached to the Worker by hand, in the Cloudflare dashboard
+(Worker → Settings → Domains & Routes); the console's token has no rights on that zone. Keep each
+one in production's `domains` as well: the console detaches any custom domain its Worker has
+that `domains` doesn't list.
+
 ## Moving off OSF: the long-running jobs
 
 Both are safe to stop and restart; each picks up where it stopped.
