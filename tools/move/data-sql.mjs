@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path'
 /**
  * Every row of a local copy of a D1 database as INSERTs that D1 accepts, for loading it into
  * another (planning: console-deploy-plan.md §6).
@@ -12,6 +11,7 @@ import { resolve } from 'node:path'
  * tables, `d1_migrations` (the new database has its own) and the search index (`preprints_fts`
  * and its shadow tables), which is rebuilt from Staff → Bulk data.
  */
+import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const source = process.argv[2]
