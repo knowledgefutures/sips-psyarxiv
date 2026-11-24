@@ -80,6 +80,9 @@ builds and with which values. Nothing here runs `wrangler deploy`.
   `PSYARXIV_D1` or `PSYARXIV_BUCKET` for staging's.
 - **After loading a database from elsewhere:** Staff → Bulk data → Rebuild search index, then
   Rebuild all.
+- **Staging's data:** `tools/staging/sample.mjs prod.db` cuts about a thousand preprints from a
+  local copy of production, without accounts, submissions, moderation, email or feedback, and
+  lists the files to copy. Its header says how to load both.
 - **Maintenance:** `READ_ONLY=1` in the environment's vars turns off every write and the cron,
   with a notice on every page.
 
