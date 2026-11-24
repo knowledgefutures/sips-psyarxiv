@@ -18,6 +18,7 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
+import { doiHealth } from '../dois/health'
 import { depositInput, submissionRecord } from '../dois/input'
 import {
   doiDeps,
@@ -306,24 +307,33 @@ export const moderationRoutes = new Hono<AppEnv>()
               (SELECT count(*) FROM version_dois WHERE ${doiTrouble()}) AS dois`,
     ).first<{ pending: number; withdrawals: number; feedback: number; dois: number }>()
     const admin = isAdmin(c.get('user').role)
+    // The banner on Staff → DOIs counts as one more.
+    const { problem } = await doiHealth(doiDeps(c.env))
     return c.json({
       pending: row?.pending ?? 0,
       withdrawals: row?.withdrawals ?? 0,
       feedback: admin ? (row?.feedback ?? 0) : null,
-      dois: row?.dois ?? 0,
+      dois: (row?.dois ?? 0) + (problem ? 1 : 0),
     })
   })
 
-  /** Version DOIs that need a look: refused, or pending for over an hour. */
+  /**
+   * Version DOIs that need a look: refused, waiting after an error, or pending for over an
+   * hour; and what keeps them all from going, when it is the connection or the setup.
+   */
   .get('/dois', async (c) => {
-    const { results } = await c.env.DB.prepare(
-      `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.error,
-         datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title
-       FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
-       WHERE ${doiTrouble('d')}
-       ORDER BY since LIMIT 200`,
-    ).all()
-    return c.json({ dois: results })
+    const [{ results }, health] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.stale,
+           d.error, d.error_code AS errorCode, d.error_at AS errorAt,
+           datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title
+         FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
+         WHERE ${doiTrouble('d')}
+         ORDER BY since LIMIT 200`,
+      ).all(),
+      doiHealth(doiDeps(c.env)),
+    ])
+    return c.json({ dois: results, health })
   })
 
   /**

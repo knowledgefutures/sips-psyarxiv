@@ -19,7 +19,7 @@ export interface StaffSummary {
   withdrawals: number
   /** New feedback notes; null for moderators, who don't see feedback. */
   feedback: number | null
-  /** Version DOIs refused, or pending for over an hour. */
+  /** Version DOIs in trouble (staff/dois.tsx), and one more for a banner there. */
   dois: number
 }
 

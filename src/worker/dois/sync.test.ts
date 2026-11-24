@@ -9,6 +9,7 @@ import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
 import { purgeRemoved, removePreprint } from '../moderation/removal'
 import { FakeDoily } from './fake'
+import { doiHealth } from './health'
 import { DEFAULT_DOI_SETTINGS } from './scheme'
 import {
   applyDeposit,
@@ -20,6 +21,7 @@ import {
   registerAgain,
   retryDoi,
   sendDoisSoon,
+  sweepDois,
   syncDois,
   type DoiDeps,
 } from './sync'
@@ -690,5 +692,91 @@ describe('removed preprints', () => {
     expect(doiRow(waiting.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
     expect(await syncDois(deps)).toEqual({})
     expect(doily.deposits.size).toBe(1)
+  })
+})
+
+describe('trouble staff can see', () => {
+  const trouble = () =>
+    sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
+  const errorOf = (versionId: string) =>
+    sqlite
+      .prepare('SELECT error, error_code, error_at FROM version_dois WHERE version_id = ?')
+      .get(versionId) as {
+      error: string | null
+      error_code: string | null
+      error_at: string | null
+    }
+
+  it('a setup error keeps the DOI waiting, listed at once with its code and time', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('mode_not_approved', 'Mode test waits for approval', 403)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', stale: 1 })
+    expect(errorOf(p.versionId)).toMatchObject({
+      error: 'Mode test waits for approval',
+      error_code: 'mode_not_approved',
+      error_at: expect.any(String),
+    })
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+
+    const health = await doiHealth(deps)
+    expect(health).toMatchObject({
+      waiting: 1,
+      problem: { kind: 'setup', code: 'mode_not_approved', title: expect.any(String) },
+    })
+    expect(health.problem?.detail).toBe('Mode test waits for approval')
+
+    // Sent once it is approved: the error goes, and so does the banner.
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(errorOf(p.versionId)).toEqual({ error: null, error_code: null, error_at: null })
+    expect(trouble()).toEqual([])
+    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0 })
+  })
+
+  it('Doily unreachable: a connection problem, tried again', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('unavailable', 'Doily did not answer: fetch failed')
+    await syncDois(deps)
+    expect((await doiHealth(deps)).problem).toMatchObject({
+      kind: 'connection',
+      title: 'Doily cannot be reached',
+    })
+    expect(doiRow(p.versionId).stale).toBe(1)
+  })
+
+  it('invalid_body will not fix itself: refused', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('invalid_body', 'idempotencyKey: too long', 422)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'failed', stale: 0 })
+    expect(errorOf(p.versionId).error_code).toBe('invalid_body')
+    expect((await doiHealth(deps)).problem).toBeNull()
+  })
+
+  it('a record problem shows on its row, without a banner', async () => {
+    deps.settings = { prefix: '10.21428', scheme: 'child' }
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 1 })
+  })
+
+  it('without KF_DOILY_URL: the banner says so, and the sweep logs it once', async () => {
+    const env = { DB: db, APP_URL: 'https://next.psyarxiv.org' } as unknown as WorkerEnv
+    await accept('s1')
+    const unset = doiDeps(env)
+    expect(unset.registrar).toBeNull()
+    expect(await doiHealth(unset)).toMatchObject({
+      waiting: 1,
+      problem: { kind: 'setup', title: 'DOI registration is not set up' },
+    })
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await sweepDois(env, new Date('2026-11-24T10:04:00Z'))
+    expect(logged).not.toHaveBeenCalled()
+    await sweepDois(env, new Date('2026-11-24T10:05:00Z'))
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(logged.mock.calls[0]![0]).toMatch(/DOI registration is not set up/)
+    logged.mockRestore()
   })
 })
