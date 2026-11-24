@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import { FakeDoily } from './fake'
+import { DEFAULT_DOI_SETTINGS } from './scheme'
 import { doiStatus } from './status'
 import type { DoiDeps } from './sync'
 
@@ -37,7 +38,13 @@ beforeEach(() => {
   let db: D1Database
   ;({ d1: db, sqlite } = createTestD1())
   doily = new FakeDoily({ prefixes: ['10.21428'], mode: 'test' })
-  deps = { db, appUrl: env.APP_URL, registrar: doily, published: async () => {} }
+  deps = {
+    db,
+    appUrl: env.APP_URL,
+    settings: DEFAULT_DOI_SETTINGS,
+    registrar: doily,
+    published: async () => {},
+  }
   waiting = []
   purged.length = 0
   vi.stubGlobal('caches', {
@@ -66,7 +73,7 @@ describe('doiStatus', () => {
   })
 
   it('checks a queued deposit with Doily once per 15 seconds, however many ask', async () => {
-    const d = await doily.mint({ url: 'https://x.org', title: 'T' } as never, {
+    const d = await doily.create({ url: 'https://x.org', title: 'T' } as never, {
       prefix: '10.21428',
       idempotencyKey: 'k',
     })
