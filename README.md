@@ -118,6 +118,9 @@ one of three states:
 - `DOI_PREFIX`, the prefix every new DOI is under: `10.21428` by default, KF's and the only
   one the test Doily project is approved for, or PsyArXiv's own `10.31234`. The environment's
   `kf/doily@1` must declare that prefix and no other (the SDK checks), or nothing is sent.
+  Staging deposits under `10.21428` in test mode. Production sets `10.31234` and declares no
+  `kf/doily@1` until COS hands its credentials over, so its versions' DOIs wait and go out
+  once it does; it never uses `10.21428`.
 - `DOI_SCHEME`, the DOI's shape:
   - `sibling` (the default): Doily mints an opaque `<prefix>/<random>` for each version.
   - `series`: PsyArXiv names it from the preprint's id and version number, continuing OSF's:
