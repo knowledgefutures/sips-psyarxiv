@@ -448,9 +448,9 @@ async function facets(env: WorkerEnv, b: Built): Promise<Facets> {
 export interface PreprintVersion {
   version: number
   title: string
-  /** Only once registered with Crossref. */
+  /** Only once registered with Crossref in live mode: a test DOI never appears here. */
   doi: string | null
-  /** Accepted here and its DOI not registered yet. */
+  /** Accepted here and its DOI on its way; false once registered, or if it was refused. */
   doiPending: boolean
   postedAt: string | null
   state: 'published' | 'withdrawn'
@@ -593,7 +593,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
          v.file_name, fl.mime_type, v.osf_id, v.osf_download_url, v.file_revisions,
          v.file_history, v.withdrawal_reason,
          EXISTS (SELECT 1 FROM version_dois d
-                 WHERE d.version_id = v.id AND d.status != 'registered') AS doi_pending
+                 WHERE d.version_id = v.id AND d.status = 'pending') AS doi_pending
        FROM preprint_versions v LEFT JOIN files fl ON fl.hash = v.file_hash
        WHERE v.preprint_id = ? ORDER BY v.version DESC`,
     ).bind(id),

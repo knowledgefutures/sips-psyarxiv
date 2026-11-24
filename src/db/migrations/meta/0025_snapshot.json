@@ -1906,6 +1906,11 @@
           "name": "preprints_state_posted_idx",
           "columns": ["state", "version_posted_at", "seq"],
           "isUnique": false
+        },
+        "preprints_posted_idx": {
+          "name": "preprints_posted_idx",
+          "columns": ["version_posted_at", "seq"],
+          "isUnique": false
         }
       },
       "foreignKeys": {},
@@ -2842,6 +2847,27 @@
           "notNull": false,
           "autoincrement": false
         },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deposit_status": {
+          "name": "deposit_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -2868,6 +2894,16 @@
         "version_dois_stale_idx": {
           "name": "version_dois_stale_idx",
           "columns": ["stale"],
+          "isUnique": false
+        },
+        "version_dois_status_idx": {
+          "name": "version_dois_status_idx",
+          "columns": ["status"],
+          "isUnique": false
+        },
+        "version_dois_deposit_status_idx": {
+          "name": "version_dois_deposit_status_idx",
+          "columns": ["deposit_status"],
           "isUnique": false
         },
         "version_dois_deposit_idx": {

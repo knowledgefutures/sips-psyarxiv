@@ -3,13 +3,15 @@
  * src/deposit/inputs.ts), which Doily writes as Crossref `posted_content type="preprint"`.
  *
  * Each version is its own record: its own title, abstract, authors and licence from the
- * submission it came from, its own page as the DOI's target, and `isVersionOf` every earlier
- * version's DOI, OSF's `10.31234` ones included. The journal article, when the authors name
- * one, is the work's, so every version carries it. `<id>_v<n>` is its item number.
+ * submission it came from, its own page as the DOI's target, `<id>_v<n>` as its item number,
+ * and `isVersionOf` every earlier version's DOI, OSF's `10.31234` ones included. The journal
+ * article, when the authors name one, is the work's, so every version carries it.
  *
  * `version` is for Crossref's `version_info`, which Doily does not take yet; its schema drops
  * keys it doesn't know, so it is sent now and used once Doily has it.
  */
+import type { DoiMode } from '~/db/schema'
+
 export interface PreprintContributor {
   kind: 'person'
   givenName?: string
@@ -58,7 +60,10 @@ export interface VersionRecord {
     orcidVerified: boolean
     affiliation: string | null
   }[]
-  /** Earlier versions' DOIs, oldest first; minted ones not yet registered included. */
+  /**
+   * Earlier versions' DOIs, oldest first: the real ones, and those Doily minted in the mode it
+   * runs in now (registered or on their way), so a test run links its versions too.
+   */
   earlierDois: string[]
   /** The work's DOI, when versions are minted under one (scheme.ts); null otherwise. */
   workDoi: string | null
@@ -162,11 +167,13 @@ interface Base {
 
 /**
  * A version accepted here, as `depositInput` takes it; null when there is no such version or it
- * came from OSF (no submission to read its authors from).
+ * came from OSF (no submission to read its authors from). `mode` is the one Doily runs in now
+ * (null when unknown): earlier versions' DOIs minted in it are named, other modes' are not.
  */
 export async function loadVersionRecord(
   db: D1Database,
   versionId: string,
+  mode: DoiMode | null,
 ): Promise<VersionRecord | null> {
   const v = await db
     .prepare(
@@ -181,7 +188,7 @@ export async function loadVersionRecord(
     )
     .bind(versionId)
     .first<Base>()
-  return v ? withAuthors(db, v) : null
+  return v ? withAuthors(db, v, mode) : null
 }
 
 /**
@@ -191,6 +198,7 @@ export async function loadVersionRecord(
 export async function submissionRecord(
   db: D1Database,
   submissionId: string,
+  mode: DoiMode | null,
 ): Promise<VersionRecord | null> {
   const s = await db
     .prepare(
@@ -216,20 +224,24 @@ export async function submissionRecord(
       current_version: number | null
     }>()
   if (!s) return null
-  return withAuthors(db, {
-    preprintId: s.preprint_id ?? 'xxxxx',
-    version: s.preprint_id ? (s.version ?? (s.current_version ?? 0) + 1) : 1,
-    title: s.title,
-    abstract: s.abstract,
-    postedAt: s.state === 'accepted' ? s.decided_at : null,
-    submissionId,
-    language: s.language,
-    licenseUrl: s.license_url,
-    publicationDoi: s.publication_doi,
-  })
+  return withAuthors(
+    db,
+    {
+      preprintId: s.preprint_id ?? 'xxxxx',
+      version: s.preprint_id ? (s.version ?? (s.current_version ?? 0) + 1) : 1,
+      title: s.title,
+      abstract: s.abstract,
+      postedAt: s.state === 'accepted' ? s.decided_at : null,
+      submissionId,
+      language: s.language,
+      licenseUrl: s.license_url,
+      publicationDoi: s.publication_doi,
+    },
+    mode,
+  )
 }
 
-async function withAuthors(db: D1Database, v: Base): Promise<VersionRecord> {
+async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promise<VersionRecord> {
   // An ORCID counts as authenticated when the author's account, or their OSF profile, signed in
   // with that very ORCID.
   const [authors, earlier] = await db.batch([
@@ -246,11 +258,12 @@ async function withAuthors(db: D1Database, v: Base): Promise<VersionRecord> {
       .bind(v.submissionId),
     db
       .prepare(
-        `SELECT coalesce(pv.doi, d.doi) AS doi
+        `SELECT coalesce(pv.doi,
+           CASE WHEN d.mode = ? AND d.status != 'failed' THEN d.doi END) AS doi
          FROM preprint_versions pv LEFT JOIN version_dois d ON d.version_id = pv.id
          WHERE pv.preprint_id = ? AND pv.version < ? ORDER BY pv.version`,
       )
-      .bind(v.preprintId, v.version),
+      .bind(mode, v.preprintId, v.version),
   ])
   return {
     preprintId: v.preprintId,

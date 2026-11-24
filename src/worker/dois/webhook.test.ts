@@ -44,8 +44,9 @@ async function post(body: unknown, sign: string | null = SECRET): Promise<Respon
 }
 
 const state = () =>
-  sqlite.prepare('SELECT status FROM version_dois WHERE version_id = ?').get('ver-1') as {
+  sqlite.prepare('SELECT status, mode FROM version_dois WHERE version_id = ?').get('ver-1') as {
     status: string
+    mode: string | null
   }
 const publicDoi = () =>
   (
@@ -72,11 +73,17 @@ beforeEach(() => {
 })
 
 describe('receiveDoiEvent', () => {
-  it('applies a signed event', async () => {
-    const res = await post({ event: 'deposit.registered', deposit: deposit() })
+  it('applies a signed event: a live DOI goes public', async () => {
+    const res = await post({ event: 'deposit.registered', deposit: deposit({ mode: 'live' }) })
     expect(res.status).toBe(204)
-    expect(state().status).toBe('registered')
+    expect(state()).toEqual({ status: 'registered', mode: 'live' })
     expect(publicDoi()).toBe('10.21428/k7f2m9qxa3')
+  })
+
+  it('a test DOI is registered on the row only', async () => {
+    expect((await post({ event: 'deposit.registered', deposit: deposit() })).status).toBe(204)
+    expect(state()).toEqual({ status: 'registered', mode: 'test' })
+    expect(publicDoi()).toBeNull()
   })
 
   it('refuses a missing or wrong signature, and changes nothing', async () => {

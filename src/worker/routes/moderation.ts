@@ -18,8 +18,9 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
+import { registrarFor } from '../dois/doily'
 import { depositInput, submissionRecord } from '../dois/input'
-import { markDoisStale, retryDoi, sendDoisSoon } from '../dois/sync'
+import { doiTrouble, markDoisStale, registerAgain, retryDoi, sendDoisSoon } from '../dois/sync'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
@@ -279,14 +280,28 @@ export const moderationRoutes = new Hono<AppEnv>()
     const row = await c.env.DB.prepare(
       `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
               (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
-              (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback`,
-    ).first<{ pending: number; withdrawals: number; feedback: number }>()
+              (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback,
+              (SELECT count(*) FROM version_dois WHERE ${doiTrouble()}) AS dois`,
+    ).first<{ pending: number; withdrawals: number; feedback: number; dois: number }>()
     const admin = isAdmin(c.get('user').role)
     return c.json({
       pending: row?.pending ?? 0,
       withdrawals: row?.withdrawals ?? 0,
       feedback: admin ? (row?.feedback ?? 0) : null,
+      dois: row?.dois ?? 0,
     })
+  })
+
+  /** Version DOIs that need a look: refused, or pending for over an hour. */
+  .get('/dois', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.error,
+         datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title
+       FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
+       WHERE ${doiTrouble('d')}
+       ORDER BY since LIMIT 200`,
+    ).all()
+    return c.json({ dois: results })
   })
 
   /**
@@ -616,20 +631,54 @@ export const moderationRoutes = new Hono<AppEnv>()
 
   /** What this version would send Doily for its DOI, which Doily mints on acceptance. */
   .get('/submissions/:id/deposit', async (c) => {
-    const record = await submissionRecord(c.env.DB, c.req.param('id'))
+    const mode = (await registrarFor(c.env)?.mode()) ?? null
+    const record = await submissionRecord(c.env.DB, c.req.param('id'), mode)
     if (!record) throw new HttpError(404, 'No such submission')
     return c.json(depositInput(record, c.env.APP_URL))
   })
 
-  /** Each version's DOI from Doily: pending, registered or failed, and why. */
+  /** Each version's DOI from Doily: pending, registered or failed, its mode, and why. */
   .get('/preprints/:id/dois', async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT version, doi, status, stale, error, sent_at AS sentAt, registered_at AS registeredAt
+      `SELECT version, doi, status, mode, stale, error, sent_at AS sentAt,
+         registered_at AS registeredAt, checked_at AS checkedAt
        FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
       .bind(c.req.param('id'))
       .all()
     return c.json({ dois: results })
+  })
+
+  /**
+   * Admins: mint a version's DOI afresh, as when a version that only has a test DOI should get
+   * a real one once the project is live. Refused for a live DOI.
+   */
+  .post('/preprints/:id/dois/:version/register-again', requireRole('admin'), async (c) => {
+    const preprintId = c.req.param('id')
+    const version = Number(c.req.param('version'))
+    const row = await c.env.DB.prepare(
+      'SELECT version_id, doi, mode, status FROM version_dois WHERE preprint_id = ? AND version = ?',
+    )
+      .bind(preprintId, version)
+      .first<{ version_id: string; doi: string | null; mode: string | null; status: string }>()
+    if (!row) throw new HttpError(404, 'This version has no DOI from Doily')
+    const result = await registerAgain(c.env.DB, row.version_id)
+    if (result === 'live') {
+      throw new HttpError(409, 'This version already has a live DOI; it cannot be replaced')
+    }
+    if (result === 'busy') {
+      throw new HttpError(409, 'This DOI is being sent right now. Try again in a few minutes.')
+    }
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: preprintId,
+      actorId: c.get('user').id,
+      kind: 'doi_register_again',
+      data: { version, doi: row.doi, mode: row.mode, status: row.status },
+    })
+    await purge(c.env, catalogPathsFor(preprintId))
+    sendDoisSoon(c.env, c.executionCtx, preprintId)
+    return c.json({ ok: true })
   })
 
   /** Send a version's deposit again, once what Crossref refused is fixed. */

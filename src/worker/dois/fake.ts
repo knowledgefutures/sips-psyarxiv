@@ -34,7 +34,8 @@ export class FakeDoily implements Registrar {
   private readonly keys = new Map<string, { request: string; id: string }>()
   private clock = 0
 
-  constructor(readonly o: { prefixes: string[]; mode: Extract<DoilyMode, 'simulated' | 'test'> }) {}
+  /** `mode` can change, as an instance's does when it goes live. */
+  constructor(readonly o: { prefixes: string[]; mode: DoilyMode }) {}
 
   async mint(input: PreprintDepositInput, options: CreateOptions): Promise<Deposit> {
     const { idempotencyKey: key, ...target } = options
@@ -136,6 +137,9 @@ export class FakeDoily implements Registrar {
     const d = this.deposits.get(id)
     if (!d) throw new DoilyError('unknown_deposit', `no deposit ${id}`, 404)
     if (d.status === 'queued') throw new DoilyError('deposit_queued', `${id} is queued`, 409)
+    if (d.mode !== this.o.mode) {
+      throw new DoilyError('mode_not_approved', `${id} was made in ${d.mode} mode`, 403)
+    }
     const at = this.tick()
     Object.assign(d, { status: 'queued', submittedAt: at, updatedAt: at })
     if (this.o.mode === 'simulated') this.settle(id, 'registered')
@@ -154,6 +158,20 @@ export class FakeDoily implements Registrar {
       updatedAt: at,
     })
     return structuredClone(d)
+  }
+
+  async get(id: string): Promise<Deposit | null> {
+    this.trip()
+    this.getCalls.push(id)
+    const d = this.deposits.get(id)
+    return d ? structuredClone(d) : null
+  }
+
+  /** Every `get`, by deposit id. */
+  readonly getCalls: string[] = []
+
+  async mode(): Promise<DoilyMode | null> {
+    return this.o.mode
   }
 
   find(doi: string): Deposit | undefined {

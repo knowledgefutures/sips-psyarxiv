@@ -3,17 +3,21 @@
  *
  *   accept        publish.ts adds a `version_dois` row (pending, stale) in the publish batch
  *   send          `syncDois`: mint (first time) or update, then submit; stale → 0
- *   outcome       `applyDeposit`, from Doily's webhook or a submit that settled at once:
- *                 registered → the DOI goes into `preprint_versions.doi`, so pages show it;
- *                 failed → kept off the page, the reason on the row
+ *   outcome       `applyDeposit`, from Doily's webhook, a submit that settled at once, or
+ *                 `checkDeposit` asking Doily (the cron's poll, or a reader's status check):
+ *                 registered → the row says so, and a `live` DOI goes into
+ *                 `preprint_versions.doi`, so pages, the API and the exports show it, while a
+ *                 test or simulated one stays on the row; failed → kept off the page, the reason
+ *                 on the row
  *   metadata      `markDoisStale` when a published version's metadata changes; sent again
  *
  * Retrying a registrar's refusal is Doily's job. The sweep (cron, every ten minutes) only resends
- * what never reached Doily, or a change made while the deposit was queued there.
+ * what never reached Doily, or a change made while the deposit was queued there. The poll (cron,
+ * every minute) asks Doily about queued deposits, so nothing depends on the webhook arriving.
  */
 import { isDoilyError } from '@knowledgefutures/sdk/doily'
 
-import type { DoiStatus } from '~/db/schema'
+import type { DepositStatus, DoiMode, DoiStatus } from '~/db/schema'
 
 import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
@@ -28,7 +32,7 @@ export interface DoiDeps {
   appUrl: string
   /** Null when this environment has no Doily: DOIs stay pending. */
   registrar: Registrar | null
-  /** A version's DOI became public: clear what caches the preprint. */
+  /** A version's pending DOI settled: clear what caches the preprint. */
   published(preprintId: string): Promise<void>
 }
 
@@ -44,7 +48,7 @@ export function doiDeps(env: WorkerEnv): DoiDeps {
   }
 }
 
-interface Row {
+export interface Row {
   version_id: string
   preprint_id: string
   version: number
@@ -57,6 +61,12 @@ interface Row {
   mint_key: string | null
   /** JSON: `MintRequest`. */
   mint_request: string | null
+  mode: DoiMode | null
+  deposit_status: DepositStatus | null
+  checked_at: string | null
+  sent_at: string | null
+  registered_at: string | null
+  error: string | null
 }
 
 /** A minting create as first sent, and the metadata change it was read after. */
@@ -69,11 +79,21 @@ interface MintRequest {
 /** A sweep that died mid-send gives the row up after this long. */
 const CLAIM_MINUTES = 5
 
+/** Doily is asked about one deposit at most this often, however many readers are watching. */
+export const CHECK_SECONDS = 15
+
+/** The cron's poll leaves a deposit this long after sending before it asks. */
+const POLL_AFTER_SECONDS = 45
+
+/** Deposits the cron asks Doily about per minute. */
+const POLL_BATCH = 5
+
 /**
  * Doily's codes for a create that is wrong in itself: sending it again unchanged would not
  * help. Anything else waits for the next sweep: Doily down or busy (`unavailable`,
  * `doi_check_unavailable`, `mint_failed`), not set up or approved yet (`no_prefix`,
- * `ambiguous_prefix`, `prefix_not_approved`, …), or a call it doesn't understand yet.
+ * `ambiguous_prefix`, `prefix_not_approved`, `mode_not_approved`, …), or a call it doesn't
+ * understand yet.
  */
 const REFUSED = new Set([
   'invalid_input',
@@ -168,6 +188,25 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   let doi = fresh.doi
   let depositId = fresh.deposit_id
   let sentChange = fresh.changed_at
+  // Asked afresh before a mint, so a project that has just gone live names no test DOIs.
+  const mode = await registrar.mode({ fresh: !doi })
+  if (doi && fresh.mode && fresh.mode !== mode) {
+    // Doily updates by DOI in the mode it runs in now, so this would make a new deposit of the
+    // DOI there. Only "Register again" moves a version to another mode.
+    if (mode === null) return release(db, row.version_id, null)
+    await db
+      .prepare(
+        `UPDATE version_dois SET stale = 0, claimed_at = NULL, error = ?, updated_at = ?
+         WHERE version_id = ?`,
+      )
+      .bind(
+        `Deposited in ${fresh.mode} mode; Doily now runs in ${mode}. Register again for a ${mode} DOI.`,
+        now(),
+        row.version_id,
+      )
+      .run()
+    return 'failed'
+  }
   try {
     let d: Deposit
     if (!doi) {
@@ -177,7 +216,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       let request = fresh.mint_request ? (JSON.parse(fresh.mint_request) as MintRequest) : null
       const key = fresh.mint_key ?? row.version_id
       if (!request) {
-        const record = await loadVersionRecord(db, row.version_id)
+        const record = await loadVersionRecord(db, row.version_id, mode)
         if (!record) throw new Error('The version, or the submission it came from, is gone')
         request = {
           input: depositInput(record, deps.appUrl),
@@ -197,12 +236,13 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       depositId = d.id
       await db
         .prepare(
-          'UPDATE version_dois SET doi = ?, deposit_id = ?, updated_at = ? WHERE version_id = ?',
+          `UPDATE version_dois SET doi = ?, deposit_id = ?, mode = ?, deposit_status = ?,
+             updated_at = ? WHERE version_id = ?`,
         )
-        .bind(doi, depositId, now(), row.version_id)
+        .bind(doi, depositId, d.mode, d.status, now(), row.version_id)
         .run()
     } else {
-      const record = await loadVersionRecord(db, row.version_id)
+      const record = await loadVersionRecord(db, row.version_id, mode)
       if (!record) throw new Error('The version, or the submission it came from, is gone')
       d = await registrar.update(doi, depositInput(record, deps.appUrl))
       depositId = d.id
@@ -213,16 +253,18 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     await db
       .prepare(
         `UPDATE version_dois SET stale = CASE WHEN changed_at IS ? THEN 0 ELSE 1 END,
-           claimed_at = NULL, deposit_id = ?, error = NULL, sent_at = ?, updated_at = ?
+           claimed_at = NULL, deposit_id = ?, mode = ?, deposit_status = ?, error = NULL,
+           sent_at = ?, updated_at = ?
          WHERE version_id = ?`,
       )
-      .bind(sentChange, d.id, now(), now(), row.version_id)
+      .bind(sentChange, d.id, d.mode, d.status, now(), now(), row.version_id)
       .run()
     await logDoiEvent(db, fresh, fresh.doi ? 'doi_update_sent' : 'doi_requested', {
       doi: d.doi,
       depositId: d.id,
       mode: d.mode,
     })
+    // Simulated mode answers registered at once.
     await applyDeposit(deps, d)
     return 'sent'
   } catch (err) {
@@ -252,21 +294,26 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     }
     // Doily unreachable or not set up for this yet, or a queued deposit (sent again once it
     // settles): stays stale for the next sweep.
-    await db
-      .prepare(
-        'UPDATE version_dois SET claimed_at = NULL, error = ?, updated_at = ? WHERE version_id = ?',
-      )
-      .bind(isDoilyError(err, 'deposit_queued') ? null : message, now(), row.version_id)
-      .run()
     if (!isDoilyError(err)) console.error('[dois] send failed', row.version_id, err)
-    return 'waiting'
+    return release(db, row.version_id, isDoilyError(err, 'deposit_queued') ? null : message)
   }
 }
 
+/** Leave a claimed row stale for the next sweep. */
+async function release(db: D1Database, versionId: string, error: string | null) {
+  await db
+    .prepare(
+      'UPDATE version_dois SET claimed_at = NULL, error = ?, updated_at = ? WHERE version_id = ?',
+    )
+    .bind(error, now(), versionId)
+    .run()
+  return 'waiting' as const
+}
+
 /**
- * A deposit's state from Doily, by webhook or as a submit answered it. Idempotent: a state no
- * newer than the last one applied changes nothing. `resend` names the preprint whose metadata
- * changed while this deposit was queued: send it again (`syncDois`).
+ * A deposit's state from Doily: by webhook, as a submit answered it, or asked for. Idempotent:
+ * a state no newer than the last one applied changes nothing. `resend` names the preprint whose
+ * metadata changed while this deposit was queued: send it again (`syncDois`).
  */
 export async function applyDeposit(deps: DoiDeps, d: Deposit): Promise<ApplyResult> {
   const { db } = deps
@@ -282,25 +329,31 @@ export async function applyDeposit(deps: DoiDeps, d: Deposit): Promise<ApplyResu
   // `deposit_at IS ?` makes a concurrent apply of the same event lose cleanly.
   const guard = 'WHERE version_id = ? AND deposit_at IS ?'
   if (d.status === 'registered') {
-    const [r] = await db.batch([
+    const stmts = [
       db
         .prepare(
-          `UPDATE version_dois SET status = 'registered', error = NULL, deposit_at = ?,
-             registered_at = coalesce(registered_at, ?), updated_at = ? ${guard}`,
+          `UPDATE version_dois SET status = 'registered', error = NULL, deposit_at = ?, mode = ?,
+             deposit_status = ?, registered_at = coalesce(registered_at, ?), updated_at = ?
+           ${guard}`,
         )
-        .bind(d.updatedAt, stamp, stamp, row.version_id, row.deposit_at),
-      // The DOI goes public: every page, the API and the exports read this column.
-      db
-        .prepare(
-          `UPDATE preprint_versions SET doi = ?, updated_at = ?
-           WHERE id = ? AND doi IS NOT ? AND EXISTS (
-             SELECT 1 FROM version_dois WHERE version_id = ? AND deposit_at = ?)`,
-        )
-        .bind(d.doi, stamp, row.version_id, d.doi, row.version_id, d.updatedAt),
-    ])
+        .bind(d.updatedAt, d.mode, d.status, stamp, stamp, row.version_id, row.deposit_at),
+    ]
+    // Only a live DOI is real: it goes public, where every page, the API and the exports read it.
+    if (d.mode === 'live') {
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE preprint_versions SET doi = ?, updated_at = ?
+             WHERE id = ? AND doi IS NOT ? AND EXISTS (
+               SELECT 1 FROM version_dois WHERE version_id = ? AND deposit_at = ?)`,
+          )
+          .bind(d.doi, stamp, row.version_id, d.doi, row.version_id, d.updatedAt),
+      )
+    }
+    const [r] = await db.batch(stmts)
     if (!r!.meta.changes) return unchanged
     if (row.status !== 'registered') {
-      await logDoiEvent(db, row, 'doi_registered', { doi: d.doi, depositId: d.id })
+      await logDoiEvent(db, row, 'doi_registered', { doi: d.doi, depositId: d.id, mode: d.mode })
       await deps.published(row.preprint_id)
     } else {
       await logDoiEvent(db, row, 'doi_updated', { doi: d.doi, depositId: d.id })
@@ -308,12 +361,15 @@ export async function applyDeposit(deps: DoiDeps, d: Deposit): Promise<ApplyResu
   } else if (d.status === 'failed') {
     const r = await db
       .prepare(
-        `UPDATE version_dois SET error = ?, deposit_at = ?, updated_at = ?,
+        `UPDATE version_dois SET error = ?, deposit_at = ?, mode = ?, deposit_status = ?,
+           updated_at = ?,
            status = CASE status WHEN 'registered' THEN 'registered' ELSE 'failed' END ${guard}`,
       )
       .bind(
         d.error ?? 'Refused by the registrar',
         d.updatedAt,
+        d.mode,
+        d.status,
         stamp,
         row.version_id,
         row.deposit_at,
@@ -325,16 +381,80 @@ export async function applyDeposit(deps: DoiDeps, d: Deposit): Promise<ApplyResu
       depositId: d.id,
       error: d.error,
     })
+    // No longer "being registered" on the public page.
+    if (row.status === 'pending') await deps.published(row.preprint_id)
   } else {
     // Submitted and waiting: only the clock moves.
     const r = await db
-      .prepare(`UPDATE version_dois SET deposit_at = ?, updated_at = ? ${guard}`)
-      .bind(d.updatedAt, stamp, row.version_id, row.deposit_at)
+      .prepare(
+        `UPDATE version_dois SET deposit_at = ?, mode = ?, deposit_status = ?, updated_at = ?
+         ${guard}`,
+      )
+      .bind(d.updatedAt, d.mode, d.status, stamp, row.version_id, row.deposit_at)
       .run()
     return { changed: !!r.meta.changes, resend: null }
   }
   // Metadata changed while it was queued: the caller sends it, now that Doily takes changes.
   return { changed: true, resend: row.stale ? row.preprint_id : null }
+}
+
+/**
+ * Ask Doily where a queued deposit stands and apply it, as the webhook would. At most once per
+ * `CHECK_SECONDS` per row, the send counting as one, whoever asks; null when it was not asked.
+ */
+export async function checkDeposit(
+  deps: DoiDeps,
+  row: Pick<Row, 'version_id' | 'deposit_id'>,
+): Promise<ApplyResult | null> {
+  if (!deps.registrar || !row.deposit_id) return null
+  const claimed = await deps.db
+    .prepare(
+      `UPDATE version_dois SET checked_at = ?
+       WHERE version_id = ? AND deposit_id = ? AND deposit_status = 'queued'
+         AND coalesce(checked_at, sent_at, '') < datetime('now', ?)`,
+    )
+    .bind(now(), row.version_id, row.deposit_id, `-${CHECK_SECONDS} seconds`)
+    .run()
+  if (!claimed.meta.changes) return null
+  try {
+    const d = await deps.registrar.get(row.deposit_id)
+    if (d) return await applyDeposit(deps, d)
+    // Out of the poll; staff see it pending and can send it again.
+    await deps.db
+      .prepare(
+        `UPDATE version_dois SET deposit_status = NULL, error = ?, updated_at = ?
+         WHERE version_id = ? AND deposit_id = ?`,
+      )
+      .bind('Doily has no record of this deposit', now(), row.version_id, row.deposit_id)
+      .run()
+  } catch (err) {
+    console.error('[dois] check failed', row.version_id, err)
+  }
+  return null
+}
+
+/**
+ * Ask Doily about deposits sent a while ago and still queued, least recently asked first, a few
+ * at a time: what a lost webhook, or none, would leave pending.
+ */
+export async function pollDois(deps: DoiDeps): Promise<number> {
+  if (!deps.registrar) return 0
+  const { results } = await deps.db
+    .prepare(
+      `SELECT version_id, deposit_id FROM version_dois
+       WHERE deposit_status = 'queued' AND deposit_id IS NOT NULL
+         AND sent_at < datetime('now', ?)
+       ORDER BY checked_at IS NOT NULL, checked_at, sent_at LIMIT ?`,
+    )
+    .bind(`-${POLL_AFTER_SECONDS} seconds`, POLL_BATCH)
+    .all<Pick<Row, 'version_id' | 'deposit_id'>>()
+  let asked = 0
+  for (const row of results) {
+    const r = await checkDeposit(deps, row)
+    if (r) asked++
+    if (r?.resend) await syncDois(deps, { preprintId: r.resend })
+  }
+  return asked
 }
 
 /** Moderators asked for a failed DOI to be tried again (after fixing what was wrong). */
@@ -348,6 +468,52 @@ export async function retryDoi(db: D1Database, versionId: string): Promise<boole
     .bind(new Date().toISOString(), now(), Date.now().toString(36), versionId)
     .run()
   return !!r.meta.changes
+}
+
+/** Refused, or pending for over an hour: what the staff area lists under DOIs. `t`: an alias. */
+export function doiTrouble(t = ''): string {
+  const c = (col: string) => (t ? `${t}.${col}` : col)
+  const since = `datetime(coalesce(${c('sent_at')}, ${c('changed_at')}, ${c('created_at')}))`
+  return `(${c('status')} = 'failed'
+    OR (${c('status')} = 'pending' AND ${since} < datetime('now', '-1 hour')))`
+}
+
+/** A live DOI, registered or on its way, which "Register again" must not replace. */
+const LIVE_DOI = `mode IS 'live' AND doi IS NOT NULL AND status != 'failed'`
+
+/**
+ * An admin asked for a version's DOI to be minted again: a test or simulated one once the
+ * project is live, or a refused one. The row starts over under a new idempotency key.
+ */
+export async function registerAgain(
+  db: D1Database,
+  versionId: string,
+): Promise<'reset' | 'live' | 'busy' | 'missing'> {
+  const row = await db
+    .prepare(`SELECT ${LIVE_DOI} AS live FROM version_dois WHERE version_id = ?`)
+    .bind(versionId)
+    .first<{ live: number }>()
+  if (!row) return 'missing'
+  if (row.live) return 'live'
+  const r = await db
+    .prepare(
+      `UPDATE version_dois SET doi = NULL, deposit_id = NULL, mint_request = NULL,
+         mint_key = version_id || ':' || ?, status = 'pending', stale = 1, mode = NULL,
+         deposit_status = NULL, deposit_at = NULL, error = NULL, sent_at = NULL,
+         registered_at = NULL, checked_at = NULL, claimed_at = NULL, changed_at = ?,
+         updated_at = ?
+       WHERE version_id = ? AND NOT (${LIVE_DOI})
+         AND (claimed_at IS NULL OR claimed_at < datetime('now', ?))`,
+    )
+    .bind(
+      Date.now().toString(36),
+      new Date().toISOString(),
+      now(),
+      versionId,
+      `-${CLAIM_MINUTES} minutes`,
+    )
+    .run()
+  return r.meta.changes ? 'reset' : 'busy'
 }
 
 async function logDoiEvent(
@@ -389,11 +555,17 @@ export function sendDoisSoon(
   )
 }
 
-/** The cron's share, every ten minutes: whatever is still owed. */
+/** The cron's share: every minute, ask Doily about queued deposits; every ten, send what is owed. */
 export async function sweepDois(env: WorkerEnv, at = new Date()): Promise<void> {
+  const deps = doiDeps(env)
+  try {
+    await pollDois(deps)
+  } catch (err) {
+    console.error('[dois] poll failed', err)
+  }
   if (at.getUTCMinutes() % 10 !== 5) return
   try {
-    await syncDois(doiDeps(env))
+    await syncDois(deps)
   } catch (err) {
     console.error('[dois] sweep failed', err)
   }

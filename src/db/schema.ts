@@ -263,11 +263,16 @@ export const preprintVersions = sqliteTable(
 
 export const DOI_STATUSES = ['pending', 'registered', 'failed'] as const
 export type DoiStatus = (typeof DOI_STATUSES)[number]
+/** Doily's modes: `test` deposits to Crossref's test system, `simulated` reaches nothing. */
+export const DOI_MODES = ['simulated', 'test', 'live'] as const
+export type DoiMode = (typeof DOI_MODES)[number]
+export type DepositStatus = 'draft' | 'queued' | 'registered' | 'failed'
 
 /**
  * A version's DOI from Doily, KF's DOI service (src/worker/dois/): one row per version accepted
  * here. Doily mints the DOI; it goes into `preprint_versions.doi`, and so onto the public page,
- * only once Crossref has registered it. Imported versions keep OSF's DOIs and have no row.
+ * the API, the exports and the citation tags, only once Crossref has registered it in `live`
+ * mode. A test or simulated DOI stays here. Imported versions keep OSF's DOIs and have no row.
  *
  * `status` is the DOI's own: once registered it stays so, whatever later updates do. `stale`
  * says the metadata changed since it was last sent; the sweep sends it.
@@ -299,11 +304,19 @@ export const versionDois = sqliteTable(
     error: text('error'),
     sentAt: text('sent_at'),
     registeredAt: text('registered_at'),
+    /** The deposit's mode, from Doily; null until minted. Only a `live` DOI resolves. */
+    mode: text('mode').$type<DoiMode>(),
+    /** Doily's status for the deposit as last seen: `queued` while Crossref has it. */
+    depositStatus: text('deposit_status').$type<DepositStatus>(),
+    /** When Doily was last asked for the deposit, by the cron or for a reader. */
+    checkedAt: text('checked_at'),
     ...timestamps,
   },
   (t) => [
     index('version_dois_preprint_idx').on(t.preprintId),
     index('version_dois_stale_idx').on(t.stale),
+    index('version_dois_status_idx').on(t.status),
+    index('version_dois_deposit_status_idx').on(t.depositStatus),
     uniqueIndex('version_dois_deposit_idx').on(t.depositId),
     uniqueIndex('version_dois_doi_idx').on(t.doi),
   ],

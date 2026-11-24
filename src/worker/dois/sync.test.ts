@@ -8,7 +8,16 @@ import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
 import { FakeDoily } from './fake'
-import { applyDeposit, markDoisStale, retryDoi, syncDois, type DoiDeps } from './sync'
+import {
+  applyDeposit,
+  checkDeposit,
+  markDoisStale,
+  pollDois,
+  registerAgain,
+  retryDoi,
+  syncDois,
+  type DoiDeps,
+} from './sync'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -46,6 +55,9 @@ const doiRow = (versionId: string) =>
     status: string
     stale: number
     error: string | null
+    mode: string | null
+    deposit_status: string | null
+    checked_at: string | null
   }
 const publicDoi = (versionId: string) =>
   (
@@ -106,7 +118,8 @@ describe('accepting a version', () => {
 })
 
 describe('outcomes', () => {
-  it('registered: the DOI goes public, once', async () => {
+  it('registered live: the DOI goes public, once', async () => {
+    doily.o.mode = 'live'
     const p = await accept('s1')
     await syncDois(deps)
     const queued = structuredClone(doily.deposits.get(doiRow(p.versionId).deposit_id!)!)
@@ -114,7 +127,7 @@ describe('outcomes', () => {
 
     expect(await applyDeposit(deps, done)).toEqual({ changed: true, resend: null })
     expect(publicDoi(p.versionId)).toBe(done.doi)
-    expect(doiRow(p.versionId).status).toBe('registered')
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'live' })
     expect(published).toEqual([p.preprintId])
 
     // The same event again, and an older one arriving late, change nothing.
@@ -140,12 +153,167 @@ describe('outcomes', () => {
     expect(doily.deposits.size).toBe(1)
   })
 
-  it('simulated: registered as soon as it is submitted', async () => {
+  it('registered in test mode: on the row, never public', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(doiRow(p.versionId)).toMatchObject({ mode: 'test', deposit_status: 'queued' })
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'test' })
+    expect(publicDoi(p.versionId)).toBeNull()
+    // The record's "being registered" is settled, so it is cleared from the cache.
+    expect(published).toEqual([p.preprintId])
+    expect(events('doi_registered')).toHaveLength(1)
+  })
+
+  it('simulated: registered as soon as it is submitted, and not public', async () => {
     deps.registrar = new FakeDoily({ prefixes: ['10.21428'], mode: 'simulated' })
     const p = await accept('s1')
     await syncDois(deps)
-    expect(doiRow(p.versionId).status).toBe('registered')
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'simulated' })
+    expect(publicDoi(p.versionId)).toBeNull()
+  })
+
+  it('a pending DOI that fails clears the cached record', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'failed', 'refused'))
+    expect(published).toEqual([p.preprintId])
+  })
+})
+
+describe('asking Doily when no webhook comes', () => {
+  const sentAgo = (versionId: string, seconds: number) =>
+    sqlite
+      .prepare(
+        `UPDATE version_dois SET sent_at = datetime('now', ?), checked_at = NULL WHERE version_id = ?`,
+      )
+      .run(`-${seconds} seconds`, versionId)
+
+  it('the poll settles a queued deposit sent a while ago', async () => {
+    doily.o.mode = 'live'
+    const p = await accept('s1')
+    await syncDois(deps)
+    doily.settle(doiRow(p.versionId).deposit_id!, 'registered')
+
+    // Just sent: left alone.
+    expect(await pollDois(deps)).toBe(0)
+    sentAgo(p.versionId, 60)
+    expect(await pollDois(deps)).toBe(1)
+    expect(doiRow(p.versionId)).toMatchObject({
+      status: 'registered',
+      deposit_status: 'registered',
+    })
     expect(publicDoi(p.versionId)).toBe(doiRow(p.versionId).doi)
+    // Settled: out of the poll.
+    expect(await pollDois(deps)).toBe(0)
+    expect(doily.getCalls).toHaveLength(1)
+  })
+
+  it('asks about one deposit at most once per 15 seconds', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    const row = { version_id: p.versionId, deposit_id: doiRow(p.versionId).deposit_id }
+    // The send counts as asking.
+    expect(await checkDeposit(deps, row)).toBeNull()
+    sentAgo(p.versionId, 20)
+    expect(await checkDeposit(deps, row)).toEqual({ changed: false, resend: null })
+    expect(await checkDeposit(deps, row)).toBeNull()
+    expect(doily.getCalls).toHaveLength(1)
+    expect(doiRow(p.versionId).status).toBe('pending')
+  })
+
+  it('a deposit Doily has lost leaves the poll, with a reason', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    doily.deposits.clear()
+    sentAgo(p.versionId, 60)
+    await pollDois(deps)
+    expect(doiRow(p.versionId)).toMatchObject({
+      status: 'pending',
+      deposit_status: null,
+      error: 'Doily has no record of this deposit',
+    })
+  })
+})
+
+describe('modes', () => {
+  it('in test mode, a new version names the earlier test DOIs, registered or on their way', async () => {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    const doi1 = doiRow(v1.versionId).doi!
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    expect(doily.inputs.get(doiRow(v2.versionId).deposit_id!)!.relations).toEqual([
+      { relationshipType: 'isVersionOf', identifierType: 'doi', identifier: doi1 },
+    ])
+  })
+
+  it('a new version names earlier DOIs minted in the mode Doily runs in now', async () => {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    const doi1 = doiRow(v1.versionId).doi!
+
+    // Live now: v1's test DOI is not a real one to name.
+    doily.o.mode = 'live'
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    const input = doily.inputs.get(doiRow(v2.versionId).deposit_id!)!
+    expect(input.relations ?? []).not.toContainEqual(expect.objectContaining({ identifier: doi1 }))
+  })
+
+  it('a test deposit is not updated once Doily runs live', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const before = structuredClone(doily.inputs.get(doiRow(p.versionId).deposit_id!))
+
+    doily.o.mode = 'live'
+    await markDoisStale(db, p.preprintId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'test', stale: 0 })
+    expect(doiRow(p.versionId).error).toMatch(/Register again/)
+    expect(doily.inputs.get(doiRow(p.versionId).deposit_id!)).toEqual(before)
+    expect(doily.deposits.size).toBe(1)
+  })
+
+  it('register again: a test DOI gives way to a live one', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const testDoi = doiRow(p.versionId).doi
+
+    doily.o.mode = 'live'
+    expect(await registerAgain(db, p.versionId)).toBe('reset')
+    expect(doiRow(p.versionId)).toMatchObject({
+      doi: null,
+      status: 'pending',
+      stale: 1,
+      mode: null,
+    })
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.mintCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'live' })
+    expect(doiRow(p.versionId).doi).not.toBe(testDoi)
+    expect(publicDoi(p.versionId)).toBe(doiRow(p.versionId).doi)
+
+    // A live DOI stays.
+    expect(await registerAgain(db, p.versionId)).toBe('live')
+  })
+
+  it('register again refuses a live DOI on its way, and a row being sent', async () => {
+    doily.o.mode = 'live'
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(await registerAgain(db, p.versionId)).toBe('live')
+
+    const q = await accept('s2')
+    sqlite
+      .prepare("UPDATE version_dois SET claimed_at = datetime('now') WHERE version_id = ?")
+      .run(q.versionId)
+    expect(await registerAgain(db, q.versionId)).toBe('busy')
+    expect(await registerAgain(db, 'nope')).toBe('missing')
   })
 })
 
@@ -256,6 +424,7 @@ describe('sending', () => {
 
 describe('versions and updates', () => {
   it('a new version names the earlier DOIs; a change while queued is sent once it settles', async () => {
+    doily.o.mode = 'live'
     const v1 = await accept('s1')
     await syncDois(deps)
     await applyDeposit(deps, settle(v1.versionId, 'registered'))
@@ -290,6 +459,7 @@ describe('versions and updates', () => {
   })
 
   it('a refused update leaves the DOI registered', async () => {
+    doily.o.mode = 'live'
     const p = await accept('s1')
     await syncDois(deps)
     await applyDeposit(deps, settle(p.versionId, 'registered'))

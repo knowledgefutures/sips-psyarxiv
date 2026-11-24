@@ -59,9 +59,9 @@ export interface SearchResult {
 export interface PreprintVersion {
   version: number
   title: string
-  /** Only once registered with Crossref. */
+  /** Only once registered with Crossref in live mode. */
   doi: string | null
-  /** Accepted here, its DOI not registered yet. Absent in older cached records. */
+  /** Accepted here, its DOI on its way (`/api/dois/:id` has the rest). Absent in older cached records. */
   doiPending?: boolean
   postedAt: string | null
   state: 'published' | 'withdrawn'

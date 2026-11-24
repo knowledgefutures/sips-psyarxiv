@@ -15,6 +15,7 @@ import {
   type CreateDepositOptions,
   type Deposit as SdkDeposit,
   type DepositInput,
+  type DoilyMode,
 } from '@knowledgefutures/sdk/doily'
 
 import { FakeDoily } from './fake'
@@ -39,10 +40,23 @@ export interface Registrar {
   update(doi: string, input: PreprintDepositInput): Promise<Deposit>
   /** To the registrar: queued (test, live) or registered at once (simulated). */
   submit(depositId: string): Promise<Deposit>
+  /** The deposit as Doily has it now; null when Doily has no such deposit. */
+  get(depositId: string): Promise<Deposit | null>
+  /**
+   * The mode Doily makes deposits in now (`instance()`), kept a few minutes; `fresh` asks again.
+   * Null while the mode waits for approval, or when Doily can't be asked.
+   */
+  mode(o?: { fresh?: boolean }): Promise<DoilyMode | null>
 }
 
 type DoilyEnv = { KF_DOILY_URL?: string | undefined }
 type KfDoi = `${typeof KF_PREFIX}/${string}`
+
+/** How long the effective mode is trusted before Doily is asked again. */
+const MODE_TTL_MS = 5 * 60_000
+
+/** One per isolate and URL: the SDK checks the prefixes once per client, not per request. */
+const registrars = new Map<string, Registrar>()
 
 /**
  * Doily for this environment; null when `KF_DOILY_URL` is not set, and DOIs then wait. A
@@ -51,8 +65,17 @@ type KfDoi = `${typeof KF_PREFIX}/${string}`
 export function registrarFor(env: DoilyEnv): Registrar | null {
   const url = env.KF_DOILY_URL?.trim()
   if (!url) return null
-  if (url.startsWith('memory:')) return localDoily()
+  let r = registrars.get(url)
+  if (!r) {
+    r = url.startsWith('memory:') ? localDoily() : remoteDoily(url)
+    registrars.set(url, r)
+  }
+  return r
+}
+
+function remoteDoily(url: string): Registrar {
   const client = doily({ env: url, prefixes: [KF_PREFIX] })
+  let known: { mode: DoilyMode | null; at: number } | null = null
   return {
     mint: (input, options) =>
       client.createDeposit(
@@ -62,6 +85,18 @@ export function registrarFor(env: DoilyEnv): Registrar | null {
       ),
     update: (doi, input) => client.createDeposit('preprints', { ...input, doi: doi as KfDoi }),
     submit: (id) => client.submitDeposit(id),
+    get: (id) => client.getDeposit(id),
+    async mode(o = {}) {
+      if (!o.fresh && known && Date.now() - known.at < MODE_TTL_MS) return known.mode
+      try {
+        const view = await client.instance()
+        known = { mode: view.mode.effective, at: Date.now() }
+        return known.mode
+      } catch (err) {
+        console.error('[dois] instance() failed', err)
+        return o.fresh ? null : (known?.mode ?? null)
+      }
+    },
   }
 }
 
