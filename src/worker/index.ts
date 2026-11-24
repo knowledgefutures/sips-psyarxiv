@@ -9,6 +9,7 @@
  * Assembly only: auth, session resolution, route mounts and the error handlers. Handlers live
  * under routes/, access rules in middleware.ts.
  */
+import { whistle } from '@knowledgefutures/sdk/whistle'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
@@ -32,6 +33,8 @@ import { recordUsage, refreshUsage } from './usage'
 
 const app = new Hono<AppEnv>()
 
+// Denied requests and admin writes to Whistle (kf/whistle@1); errors reach it from the tail.
+app.use('*', whistle())
 // The console also serves production at its own hostname: pages there move to APP_URL's.
 app.use('*', canonicalRedirect)
 // During a move between databases, nothing is written (READ_ONLY=1).

@@ -27,6 +27,10 @@ export type WorkerEnv = Widen<Env> & {
   KF_STORAGE_URL?: string
   /** From the console (kf/gauge@1): signed server-side events, downloads among them. */
   KF_GAUGE_URL?: string
+  /** From the console (kf/whistle@1): read by `whistle()` in index.ts. */
+  KF_WHISTLE_URL?: string
+  KF_WHISTLE_PROJECT?: string
+  KF_WHISTLE_ENVIRONMENT?: string
 }
 
 /**
