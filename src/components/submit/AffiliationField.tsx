@@ -96,14 +96,14 @@ export function AffiliationField({
         }}
       />
       {orgs.length ? (
-        <ul
+        <div
           id={listId}
           role="listbox"
           aria-label="Institutions from ROR"
           className="border-line bg-surface absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-md border shadow-lg"
         >
           {orgs.map((o, i) => (
-            <li
+            <div
               key={o.id}
               id={`${listId}-${i}`}
               role="option"
@@ -118,9 +118,9 @@ export function AffiliationField({
             >
               <span className="text-ink">{o.name}</span>
               {o.country ? <span className="text-muted"> · {o.country}</span> : null}
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       ) : null}
       {ror ? (
         <p id={`${id}-ror-note`} className="hint text-muted flex items-center gap-1">
