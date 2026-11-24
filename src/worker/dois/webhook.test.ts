@@ -17,6 +17,7 @@ let deps: DoiDeps
 const deposit = (over: Partial<Deposit> = {}): Deposit => ({
   id: 'dep_1',
   doi: '10.21428/k7f2m9qxa3',
+  parentDepositId: null,
   url: 'https://next.psyarxiv.org/preprint/abc23/v1',
   title: 'T',
   kind: 'preprint',

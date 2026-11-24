@@ -1,5 +1,6 @@
 /**
- * Uploaded files: manuscripts, in R2 at `files/<sha256>`, served at `/files/<hash>/<name>`.
+ * Uploaded files: manuscripts, in the file store (`storage.ts`) at `files/<sha256>`, served at
+ * `/files/<hash>/<name>`.
  * Imported OSF manuscripts, copied by `mirror.ts` to `osf/<OSF version id>/r<revision>`, are
  * served at `/files/osf/<version id>/<revision>/<name>` under the same rules.
  *
@@ -10,12 +11,15 @@
  *  - a submission's file: its submitter and moderators.
  * Everyone else gets 404, so a private file's existence isn't confirmed.
  */
+import { isStorageError, parseRange, type ObjectBody } from '@knowledgefutures/sdk/storage'
 import type { Context } from 'hono'
 
 import { isAdmin, isModerator, type Role } from '~/shared/roles'
 
 import type { AppEnv, WorkerEnv } from './env'
+import { sendGaugeEvent } from './gauge'
 import { HttpError } from './http'
+import { files, httpEtag } from './storage'
 import { countsAsFetch, recordUsage, splitOsfVersionId } from './usage'
 
 export const FILE_PREFIX = 'files/'
@@ -53,7 +57,7 @@ export async function putFile(
   const hash = await sha256Hex(bytes)
   const exists = await env.DB.prepare('SELECT 1 FROM files WHERE hash = ?').bind(hash).first()
   if (!exists) {
-    await env.FILES.put(FILE_PREFIX + hash, bytes, { httpMetadata: { contentType: mimeType } })
+    await files(env).put(FILE_PREFIX + hash, bytes, { contentType: mimeType })
     await env.DB.prepare(
       'INSERT OR IGNORE INTO files (hash, size, mime_type, uploaded_by) VALUES (?, ?, ?, ?)',
     )
@@ -109,7 +113,9 @@ async function access(
 /** Count a public file request as a download, or a read when the page's viewer asked. */
 function countFetch(c: Context<AppEnv>, v: PublishedVersion): void {
   if (!countsAsFetch(c.req.method, c.req.header('Range'))) return
-  recordUsage(c, { ...v, kind: c.req.query('read') === '1' ? 'read' : 'download' })
+  const kind = c.req.query('read') === '1' ? 'read' : 'download'
+  recordUsage(c, { ...v, kind })
+  sendGaugeEvent(c, { ...v, kind })
 }
 
 /**
@@ -122,26 +128,39 @@ export function disposition(type: string, name: string): string {
   return `${how}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
 }
 
-/** Stream an R2 object, honouring Range, with the type and caching the caller decides. */
-function respond(
-  obj: R2ObjectBody,
-  ranged: boolean,
-  type: string,
-  name: string,
-  cacheControl: string,
-): Response {
+/**
+ * Read a stored file for a request, honouring a single `Range`. Null when there is no such
+ * object; a 416 Response when the range starts past its end.
+ */
+async function read(c: Context<AppEnv>, key: string): Promise<ObjectBody | Response | null> {
+  const range = parseRange(c.req.header('Range') ?? null)
+  try {
+    return await files(c.env).get(key, range ? { range } : undefined)
+  } catch (err) {
+    if (!isStorageError(err) || err.code !== 'range_not_satisfiable') throw err
+    const head = await files(c.env).head(key)
+    if (!head) return null
+    return new Response(null, {
+      status: 416,
+      headers: { 'Content-Range': `bytes */${head.size}`, 'Accept-Ranges': 'bytes' },
+    })
+  }
+}
+
+/** Stream a stored file, as a 206 when a range was served, with the type and caching given. */
+function respond(obj: ObjectBody, type: string, name: string, cacheControl: string): Response {
   const headers = new Headers({
     'Content-Type': type,
     'Content-Disposition': disposition(type, name),
     'Accept-Ranges': 'bytes',
-    ETag: obj.httpEtag,
+    ETag: httpEtag(obj.etag),
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': cacheControl,
   })
   // A file that isn't shown in place (HTML among them) runs no script even if opened.
   if (!INLINE_TYPES.test(type)) headers.set('Content-Security-Policy', 'sandbox')
-  if (ranged && obj.range) {
-    const r = obj.range as { offset: number; length: number }
+  if (obj.range) {
+    const r = obj.range
     headers.set('Content-Range', `bytes ${r.offset}-${r.offset + r.length - 1}/${obj.size}`)
     headers.set('Content-Length', String(r.length))
     return new Response(obj.body, { status: 206, headers })
@@ -157,15 +176,14 @@ export async function serveFile(c: Context<AppEnv>): Promise<Response> {
   if (!allowed) throw new HttpError(404, 'Not found')
   const who = allowed.who
 
-  const range = c.req.header('Range')
-  const obj = await c.env.FILES.get(FILE_PREFIX + hash, range ? { range: c.req.raw.headers } : {})
+  const obj = await read(c, FILE_PREFIX + hash)
   if (!obj) throw new HttpError(404, 'Not found')
+  if (obj instanceof Response) return obj
   if (allowed.who === 'public') countFetch(c, allowed.version)
 
   return respond(
     obj,
-    !!range,
-    obj.httpMetadata?.contentType ?? 'application/octet-stream',
+    obj.contentType || 'application/octet-stream',
     decodeURIComponent(c.req.param('name') ?? 'manuscript'),
     // Content-addressed: the bytes behind a hash never change, so a public file can be cached
     // for good. A withdrawal stops /files serving it, but copies already cached stay — the
@@ -223,16 +241,15 @@ export async function serveOsfCopy(c: Context<AppEnv>): Promise<Response> {
   const who = copyAccess(row, c.get('user')?.role)
   if (!row || !who) throw new HttpError(404, 'Not found')
 
-  const range = c.req.header('Range')
-  const obj = await c.env.FILES.get(row.r2Key, range ? { range: c.req.raw.headers } : {})
+  const obj = await read(c, row.r2Key)
   if (!obj) throw new HttpError(404, 'Not found')
+  if (obj instanceof Response) return obj
   const v = splitOsfVersionId(version)
   if (who === 'public' && v) countFetch(c, v)
 
   return respond(
     obj,
-    !!range,
-    row.contentType ?? obj.httpMetadata?.contentType ?? 'application/octet-stream',
+    row.contentType ?? (obj.contentType || 'application/octet-stream'),
     row.fileName ?? 'manuscript',
     // A revision's bytes never change, but a withdrawal has to stop public reads and these
     // responses aren't purged when it happens: a day, not for good.

@@ -13,6 +13,7 @@ import { db } from '../db'
 import type { AppEnv, UserRow } from '../env'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
+import { files } from '../storage'
 import { fillOwnOrcid } from '../submissions/orcid'
 import { orcidAuthor } from '../submissions/people'
 
@@ -126,7 +127,7 @@ export const meRoutes = new Hono<AppEnv>()
     if (body.screenshot) {
       const bytes = Uint8Array.from(atob(body.screenshot.split(',')[1]!), (ch) => ch.charCodeAt(0))
       screenshotKey = `feedback/${id}.jpg`
-      await c.env.FILES.put(screenshotKey, bytes, { httpMetadata: { contentType: 'image/jpeg' } })
+      await files(c.env).put(screenshotKey, bytes, { contentType: 'image/jpeg' })
     }
     const [row] = await db(c)
       .insert(schema.feedback)

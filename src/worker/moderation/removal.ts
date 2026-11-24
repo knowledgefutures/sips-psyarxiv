@@ -14,6 +14,7 @@ import { markDoisStale } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { FILE_PREFIX } from '../files'
 import { HttpError, now } from '../http'
+import { files } from '../storage'
 
 const REMOVABLE = ['published', 'withdrawn']
 
@@ -101,7 +102,7 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
     ...(native!.results as { hash: string }[]).map((r) => `${FILE_PREFIX}${r.hash}`),
     ...(copies!.results as { key: string }[]).map((r) => r.key),
   ]
-  if (keys.length) await env.FILES.delete(keys)
+  if (keys.length) await files(env).delete(keys)
   const stamp = now()
   await env.DB.batch([
     env.DB.prepare(

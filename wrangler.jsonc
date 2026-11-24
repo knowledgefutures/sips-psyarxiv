@@ -38,22 +38,24 @@
     },
   ],
 
-  // Manuscripts uploaded through submission (`files/`), the copies of imported OSF manuscripts
-  // (`osf/`, served at /files/osf/…), and the bulk data dumps.
-  "r2_buckets": [
+  // Files (uploads, OSF copies, bulk dumps) are not a binding: kf/storage@1 in
+  // kf.project.jsonc, reached through KF_STORAGE_URL (src/worker/storage.ts).
+
+  // Transactional email. EMAIL_FROM must sit on notify.psyarxiv.org, onboarded for Cloudflare
+  // Email Sending on 2026-10-20 (`wrangler email sending settings notify.psyarxiv.org`). The
+  // console takes the binding only with the sender addresses named.
+  "send_email": [
     {
-      "binding": "FILES",
-      "bucket_name": "sips-psyarxiv-files",
+      "name": "EMAIL",
+      "remote": true,
+      "allowed_sender_addresses": ["noreply@notify.psyarxiv.org"],
     },
   ],
 
-  // Transactional email. EMAIL_FROM must sit on notify.psyarxiv.org, onboarded for Cloudflare
-  // Email Sending on 2026-10-20 (`wrangler email sending settings notify.psyarxiv.org`).
-  "send_email": [{ "name": "EMAIL", "remote": true }],
-
   "vars": {
-    // Production values. Local dev overrides APP_URL, DEV_LOGIN and EMAIL_TRANSPORT in
-    // .dev.vars (see .dev.vars.example).
+    // Defaults. Each environment sets its own in kf.project.jsonc (those win when the console
+    // deploys); local dev overrides APP_URL, DEV_LOGIN and EMAIL_TRANSPORT in .dev.vars (see
+    // .dev.vars.example).
     //
     // next.psyarxiv.org is the prototype's address; www.psyarxiv.org comes at cutover. INDEXING
     // stays off (robots.txt disallows everything) until then, so search engines keep sending
@@ -85,6 +87,12 @@
     // Comma-separated addresses promoted to admin on sign-in (only ever upward). Everyone else
     // is added by an admin under Admin → People.
     "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org",
+    // Comma-separated KF console account slugs whose members are promoted to admin on sign-in
+    // (only ever upward): `kf` on staging, so KF staff can run it.
+    "BOOTSTRAP_ADMIN_ACCOUNTS": "",
+    // "1" while the database is being moved: every write through the API answers 503, the
+    // cron does nothing, and the pages say so (src/worker/hosting.ts).
+    "READ_ONLY": "0",
 
     // Copying OSF manuscripts into R2 (src/worker/mirror.ts): "1" runs a batch each minute from
     // the cron trigger below; anything else stops it. MIRROR_BATCH caps the files a run takes
@@ -103,14 +111,14 @@
 
   "triggers": { "crons": ["* * * * *"] },
 
-  "routes": [{ "pattern": "next.psyarxiv.org", "custom_domain": true }],
+  // Hostnames are the console's: kf.project.jsonc `domains`, not routes here.
 
-  // Secrets (.dev.vars locally, `wrangler secret put` deployed):
-  //   OIDC_CLIENT_SECRET, SESSION_SECRET
-  //   KF_DOILY_URL, KF_DOILY_WEBHOOK_SECRET: kf/doily@1 (README, "DOIs"); without the first,
-  //   version DOIs wait. Locally `memory://doily/?prefixes=10.21428` registers at once.
+  // Secrets (.dev.vars locally, each environment's sops file when the console deploys):
+  //   OIDC_CLIENT_SECRET, SESSION_SECRET, TURNSTILE_SECRET_KEY
+  // The console adds KF_STORAGE_URL, KF_GAUGE_URL and Whistle's values itself, and
+  // KF_DOILY_URL and KF_DOILY_WEBHOOK_SECRET for kf/doily@1 (README, "DOIs"); without the
+  // first, version DOIs wait. Locally `memory://doily/?prefixes=10.21428` registers at once.
   //
-  // Production only. A preview (`pnpm preview`) is a version of this same Worker and shares its
-  // D1 and R2, and sign-in won't complete there because the OIDC redirect URI is fixed to
-  // APP_URL. Use previews for looking, not for testing writes.
+  // Deployed by the KF Console, never by `wrangler deploy`: staging on a push to main, production
+  // on a `v*` tag (kf.project.jsonc). Staging replaces previews.
 }

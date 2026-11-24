@@ -2,13 +2,15 @@
 import type { DatabaseSync } from 'node:sqlite'
 
 import { DoilyError } from '@knowledgefutures/sdk/doily'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { memoryStorage } from '@knowledgefutures/sdk/storage/testing'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
 import { purgeRemoved, removePreprint } from '../moderation/removal'
 import { withdrawPreprint } from '../moderation/withdrawal'
+import { setStorageForTests } from '../storage'
 import { FakeDoily } from './fake'
 import { doiHealth } from './health'
 import { DEFAULT_DOI_SETTINGS } from './scheme'
@@ -826,7 +828,9 @@ describe('withdrawn preprints', () => {
 })
 
 describe('removed preprints', () => {
-  const env = () => ({ DB: db, FILES: { delete: async () => {} } }) as unknown as WorkerEnv
+  const env = () => ({ DB: db }) as unknown as WorkerEnv
+  setStorageForTests(memoryStorage())
+  afterAll(() => setStorageForTests(undefined))
   const trouble = () =>
     sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
 

@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+
+import { createTestD1 } from '../../test/d1-sqlite'
+import type { WorkerEnv } from '../env'
+import { FTS_CHUNK, rebuildSearchIndex } from './fts'
+
+function catalog() {
+  const { d1, sqlite } = createTestD1()
+  sqlite.exec(`
+    INSERT INTO people (id, name) VALUES ('p1', 'Anna van der Berg'), ('p2', 'Ben Okafor');
+    INSERT INTO subjects (id, name) VALUES ('s1', 'Cognitive Psychology'), ('s2', 'Memory');
+    INSERT INTO preprints (id, seq, title, abstract, tags, state)
+      VALUES ('aaaaa', 1, 'Working memory', 'An abstract', '["span","load"]', 'published'),
+             ('bbbbb', 2, 'Withdrawn study', NULL, '[]', 'withdrawn'),
+             ('ccccc', 3, 'Removed preprint', NULL, '[]', 'removed'),
+             ('ddddd', ${FTS_CHUNK + 5}, 'Far away', NULL, '[]', 'published');
+    INSERT INTO preprint_authors (preprint_id, person_id, position)
+      VALUES ('aaaaa', 'p2', 1), ('aaaaa', 'p1', 0);
+    INSERT INTO preprint_subjects (preprint_id, subject_id) VALUES ('aaaaa', 's1'), ('aaaaa', 's2');
+    -- A stale row the rebuild must replace.
+    INSERT INTO preprints_fts (rowid, title) VALUES (1, 'stale');
+  `)
+  return { env: { DB: d1 } as unknown as WorkerEnv, sqlite }
+}
+
+describe('rebuildSearchIndex', () => {
+  it('indexes what publishing indexes, in author order, and skips removed preprints', async () => {
+    const { env, sqlite } = catalog()
+    const first = await rebuildSearchIndex(env, 0)
+    expect(first).toEqual({ indexed: 2, next: FTS_CHUNK + 5 })
+    const row = sqlite
+      .prepare('SELECT title, abstract, author, tag, subject FROM preprints_fts WHERE rowid = 1')
+      .get()
+    expect(row).toEqual({
+      title: 'Working memory',
+      abstract: 'An abstract',
+      author: 'Anna van der Berg; Ben Okafor',
+      tag: 'span; load',
+      subject: 'Cognitive Psychology; Memory',
+    })
+    expect(sqlite.prepare('SELECT rowid FROM preprints_fts WHERE rowid = 3').get()).toBeUndefined()
+
+    const second = await rebuildSearchIndex(env, first.next!)
+    expect(second).toEqual({ indexed: 1, next: null })
+    const hits = sqlite
+      .prepare(`SELECT rowid FROM preprints_fts WHERE preprints_fts MATCH 'berg' ORDER BY rowid`)
+      .all()
+    expect(hits).toEqual([{ rowid: 1 }])
+  })
+
+  it('can run again without doubling rows', async () => {
+    const { env, sqlite } = catalog()
+    await rebuildSearchIndex(env, 0)
+    await rebuildSearchIndex(env, 0)
+    expect(sqlite.prepare('SELECT count(*) AS n FROM preprints_fts').get()).toEqual({ n: 2 })
+  })
+})
