@@ -21,7 +21,12 @@ export interface CrossrefInput {
   title: string
   abstract: string | null
   postedAt: Date
-  authors: { name: string; orcid: string | null; affiliation: string | null }[]
+  authors: {
+    name: string
+    orcid: string | null
+    affiliation: string | null
+    affiliationRor?: string | null
+  }[]
   licenseUrl: string | null
   previousDoi: string | null
   publicationDoi: string | null
@@ -45,7 +50,11 @@ export function crossrefXml(i: CrossrefInput): string {
         given ? `          <given_name>${x(given)}</given_name>` : null,
         `          <surname>${x(surname)}</surname>`,
         a.affiliation
-          ? `          <affiliations><institution><institution_name>${x(a.affiliation)}</institution_name></institution></affiliations>`
+          ? `          <affiliations><institution><institution_name>${x(a.affiliation)}</institution_name>${
+              a.affiliationRor
+                ? `<institution_id type="ror">${x(a.affiliationRor)}</institution_id>`
+                : ''
+            }</institution></affiliations>`
           : null,
         a.orcid
           ? `          <ORCID authenticated="false">https://orcid.org/${x(a.orcid)}</ORCID>`

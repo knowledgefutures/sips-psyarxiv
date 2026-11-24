@@ -633,10 +633,16 @@ export const moderationRoutes = new Hono<AppEnv>()
     const id = c.req.param('id')
     const sub = await loadSubmission(c.env, id)
     const { results: authors } = await c.env.DB.prepare(
-      'SELECT name, orcid, affiliation FROM submission_authors WHERE submission_id = ? ORDER BY position',
+      `SELECT name, orcid, affiliation, affiliation_ror AS affiliationRor FROM submission_authors
+       WHERE submission_id = ? ORDER BY position`,
     )
       .bind(id)
-      .all<{ name: string; orcid: string | null; affiliation: string | null }>()
+      .all<{
+        name: string
+        orcid: string | null
+        affiliation: string | null
+        affiliationRor: string | null
+      }>()
     const license = await c.env.DB.prepare('SELECT url FROM licenses WHERE id = ?')
       .bind(sub.license_id ?? '')
       .first<{ url: string | null }>()

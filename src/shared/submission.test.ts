@@ -80,6 +80,13 @@ describe('missingRequirements', () => {
 })
 
 describe('parseAuthorLines', () => {
+  it('keeps an affiliation that has commas in it whole (#39)', () => {
+    const [a] = parseAuthorLines(
+      'Ada Test, ada@example.com, Department of Psychology, University of Amsterdam',
+    )
+    expect(a!.affiliation).toBe('Department of Psychology, University of Amsterdam')
+  })
+
   it('reads comma and tab lines in any column order after the name, skipping a header', () => {
     const out = parseAuthorLines(
       [

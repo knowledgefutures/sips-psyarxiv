@@ -87,6 +87,7 @@ export function useSubmissionWrite(id: string) {
             email: a.email || null,
             orcid: a.orcid || null,
             affiliation: a.affiliation || null,
+            affiliationRor: a.affiliationRor || null,
           })),
         },
       }),

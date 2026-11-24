@@ -392,6 +392,8 @@ export const submissionAuthors = sqliteTable(
     email: text('email'),
     orcid: text('orcid'),
     affiliation: text('affiliation'),
+    /** The affiliation's ROR id (`https://ror.org/…`), when picked or matched (#39). */
+    affiliationRor: text('affiliation_ror'),
     /** The account this author is, when known (the submitter always is). */
     userId: text('user_id'),
     /** The catalog person, once accepted. */

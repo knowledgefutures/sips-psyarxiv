@@ -11,7 +11,12 @@ describe('crossrefXml', () => {
     abstract: 'First paragraph.\n\nSecond.',
     postedAt: new Date('2026-10-16T12:00:00Z'),
     authors: [
-      { name: 'Ada Lovelace', orcid: '0000-0002-1825-0097', affiliation: 'Analytical Engine Co' },
+      {
+        name: 'Ada Lovelace',
+        orcid: '0000-0002-1825-0097',
+        affiliation: 'Analytical Engine Co',
+        affiliationRor: 'https://ror.org/04dkp9463',
+      },
       { name: 'Plato', orcid: null, affiliation: null },
     ],
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
@@ -32,6 +37,12 @@ describe('crossrefXml', () => {
     expect(xml).toContain('<given_name>Ada</given_name>')
     expect(xml).toContain('<surname>Plato</surname>')
     expect(xml).toContain('https://orcid.org/0000-0002-1825-0097')
+  })
+
+  it("sends an affiliation's ROR id with its name (#39)", () => {
+    expect(xml).toContain(
+      '<institution_name>Analytical Engine Co</institution_name><institution_id type="ror">https://ror.org/04dkp9463</institution_id>',
+    )
   })
 
   it('writes the abstract as JATS paragraphs and the licence', () => {
