@@ -15,9 +15,10 @@ import {
   Users,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { BulkDecision } from '~/components/moderation/BulkDecision'
+import { DecisionNotice, type DecisionResult } from '~/components/moderation/DecisionNotice'
 import { FLAG_STYLE } from '~/components/moderation/flags'
 import {
   Badge,
@@ -209,6 +210,9 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
 function QueuePage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  // The last decision, when it emptied the queue (the review screen sends it here).
+  const state = useLocation().state as DecisionResult | null
+  const result = state?.notice ? state : null
   const tabKey = params.get('tab') ?? 'all'
   const tab = TABS.find((t) => t.key === tabKey) ?? TABS[0]!
   const [text, setText] = useState(params.get('q') ?? '')
@@ -344,6 +348,7 @@ function QueuePage() {
         </FilterBar>
       </form>
 
+      {result ? <DecisionNotice result={result} className="mb-4" /> : null}
       {submitterFilter ? (
         <Notice
           tone="warning"

@@ -1,23 +1,30 @@
 /**
  * Each version's DOI from Doily, for moderators: registered, being registered, or refused with
- * Crossref's reason and a way to send it again once fixed. Imported versions keep OSF's DOIs and
- * are not listed.
+ * Crossref's reason and a way to send it again once fixed. A DOI registered in test or simulated
+ * mode is labelled as one; admins can register such a version again for a live DOI. Imported
+ * versions keep OSF's DOIs and are not listed. Updates itself while a DOI is on its way.
  */
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Badge, Panel } from '~/components/moderation/frame'
 import { ErrorNote, formatDate } from '~/components/ui'
+import type { DoiMode } from '~/db/schema'
 import { apiGet, apiPost } from '~/lib/api-client'
+import { doiUrl } from '~/lib/catalog'
+import { useAppContext } from '~/lib/context'
+import { useDoiStatus } from '~/lib/dois'
 
 interface DoiRow {
   version: number
   doi: string | null
   status: 'pending' | 'registered' | 'failed'
+  mode: DoiMode | null
   stale: number
   error: string | null
   sentAt: string | null
   registeredAt: string | null
+  checkedAt: string | null
 }
 
 const STATUS = {
@@ -26,21 +33,42 @@ const STATUS = {
   failed: { tone: 'danger', label: 'Refused' },
 } as const
 
+const MODE: Record<DoiMode, string> = {
+  live: 'Live',
+  test: 'Test mode',
+  simulated: 'Simulated',
+}
+
+/** A live DOI, registered or on its way, stays; anything else can be minted again. */
+const canRegisterAgain = (d: DoiRow) => !(d.mode === 'live' && d.doi && d.status !== 'failed')
+
 export function DoiPanel({ preprintId }: { preprintId: string }) {
+  const { data: ctx } = useAppContext()
+  const isAdmin = !!ctx?.capabilities.isAdmin
   const { data, error, refetch } = useQuery({
     queryKey: ['mod-preprint-dois', preprintId],
     queryFn: () => apiGet<{ dois: DoiRow[] }>(`/api/moderation/preprints/${preprintId}/dois`),
   })
+  // The public status polls (and nudges Doily) while a DOI is on its way; follow its changes.
+  const live = useDoiStatus(preprintId, !!data?.dois.length)
+  const signature = JSON.stringify(live.data?.versions ?? null)
+  useEffect(() => {
+    if (signature !== 'null') void refetch()
+  }, [signature, refetch])
+
   const [busy, setBusy] = useState<number | null>(null)
+  const [confirming, setConfirming] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   if (!data?.dois.length && !error) return null
 
-  const retry = async (version: number) => {
+  const act = async (version: number, action: 'retry' | 'register-again') => {
     setBusy(version)
     setErr(null)
     try {
-      await apiPost(`/api/moderation/preprints/${preprintId}/dois/${version}/retry`)
-      void refetch()
+      await apiPost(`/api/moderation/preprints/${preprintId}/dois/${version}/${action}`)
+      setConfirming(null)
+      await refetch()
+      void live.refetch()
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -52,34 +80,96 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
     <Panel id="pp-dois" title="DOIs">
       {error ? <ErrorNote error={error} /> : null}
       <ul className="divide-line divide-y text-sm">
-        {data?.dois.map((d) => (
-          <li key={d.version} className="py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                <strong>v{d.version}</strong> ·{' '}
-                <span className="font-mono text-xs">{d.doi ?? 'not minted yet'}</span>{' '}
-                <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>
-                {d.stale && d.status !== 'failed' ? (
-                  <span className="text-muted ml-2 text-xs">changes not yet sent</span>
-                ) : null}
-              </span>
-              {d.status === 'failed' ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={busy === d.version}
-                  onClick={() => void retry(d.version)}
-                >
-                  Send again
-                </button>
+        {data?.dois.map((d) => {
+          const registered = d.status === 'registered' && !!d.doi
+          const real = registered && d.mode === 'live'
+          return (
+            <li key={d.version} className="py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>v{d.version}</strong> ·{' '}
+                  {real ? (
+                    <a
+                      href={doiUrl(d.doi!)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="link font-mono text-xs"
+                    >
+                      {d.doi}
+                    </a>
+                  ) : (
+                    <span className="font-mono text-xs">{d.doi ?? 'not minted yet'}</span>
+                  )}{' '}
+                  <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>{' '}
+                  {registered && !real ? (
+                    <Badge tone="neutral">Test DOI, does not resolve</Badge>
+                  ) : d.mode && d.mode !== 'live' ? (
+                    <Badge tone="neutral">{MODE[d.mode]}</Badge>
+                  ) : null}
+                  {d.stale && d.status !== 'failed' ? (
+                    <span className="text-muted ml-2 text-xs">changes not yet sent</span>
+                  ) : null}
+                </span>
+                <span className="flex flex-wrap gap-2">
+                  {d.status === 'failed' ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy === d.version}
+                      onClick={() => void act(d.version, 'retry')}
+                    >
+                      Send again
+                    </button>
+                  ) : null}
+                  {isAdmin && canRegisterAgain(d) && confirming !== d.version ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={busy === d.version}
+                      onClick={() => setConfirming(d.version)}
+                    >
+                      Register again
+                    </button>
+                  ) : null}
+                </span>
+              </div>
+              {confirming === d.version ? (
+                <div className="bg-brand-50 mt-2 rounded px-3 py-2 text-xs">
+                  <p className="text-ink">
+                    Mint a new DOI for v{d.version} in the mode Doily runs in now?
+                    {d.doi ? ` ${d.doi} will no longer be shown.` : ''}
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={busy === d.version}
+                      onClick={() => void act(d.version, 'register-again')}
+                    >
+                      Register again
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setConfirming(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               ) : null}
-            </div>
-            {d.registeredAt ? (
-              <div className="text-muted text-xs">Registered {formatDate(d.registeredAt)}</div>
-            ) : null}
-            {d.error ? <div className="text-accent-700 mt-1 text-xs">{d.error}</div> : null}
-          </li>
-        ))}
+              {d.registeredAt ? (
+                <div className="text-muted text-xs">Registered {formatDate(d.registeredAt)}</div>
+              ) : d.status === 'pending' && d.sentAt ? (
+                <div className="text-muted text-xs">
+                  Sent {formatDate(d.sentAt, true)}
+                  {d.checkedAt ? `, last checked ${formatDate(d.checkedAt, true)}` : ''}
+                </div>
+              ) : null}
+              {d.error ? <div className="text-accent-700 mt-1 text-xs">{d.error}</div> : null}
+            </li>
+          )
+        })}
       </ul>
       {err ? <ErrorNote error={err} /> : null}
     </Panel>

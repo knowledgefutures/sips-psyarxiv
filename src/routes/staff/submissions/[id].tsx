@@ -22,6 +22,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { DocumentPreview } from '~/components/DocumentPreview'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
 import { useActiveChecks } from '~/components/moderation/checks'
+import { DecisionNotice, type DecisionResult } from '~/components/moderation/DecisionNotice'
 import {
   DecisionPanel,
   startDraft,
@@ -392,7 +393,9 @@ function ReviewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const qc = useQueryClient()
-  const notice = (location.state as { notice?: string } | null)?.notice ?? null
+  const result = (location.state as DecisionResult | null)?.notice
+    ? (location.state as DecisionResult)
+    : null
 
   const {
     data: r,
@@ -518,14 +521,20 @@ function ReviewScreen() {
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
       })
       const label = STATES[res.state as SubmissionState]?.label ?? res.state
-      const msg = `“${s.title}”: ${label}${res.published ? ` as ${res.published.preprintId} v${res.published.version}, DOI being registered` : ''}. Authors notified.`
+      const msg = `“${s.title}”: ${label}. Authors notified.`
+      const published = res.published
       void qc.invalidateQueries({ queryKey: ['mod-queue'] })
       void qc.invalidateQueries({ queryKey: ['mod-summary'] })
       // Prefetched neighbours carry queue positions from before this decision: shown at once,
       // then refreshed.
       void qc.invalidateQueries({ queryKey: ['review'] })
-      if (res.nextId) navigate(`/staff/submissions/${res.nextId}`, { state: { notice: msg } })
-      else navigate('/staff/submissions', { state: { notice: `${msg} The queue is clear.` } })
+      if (res.nextId) {
+        navigate(`/staff/submissions/${res.nextId}`, { state: { notice: msg, published } })
+      } else {
+        navigate('/staff/submissions', {
+          state: { notice: `${msg} The queue is clear.`, published },
+        })
+      }
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -537,11 +546,7 @@ function ReviewScreen() {
 
   return (
     <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
-      {notice ? (
-        <Notice tone="success" className="mb-3">
-          {notice}
-        </Notice>
-      ) : null}
+      {result ? <DecisionNotice result={result} className="mb-3" /> : null}
 
       {fromOsf ? (
         <>
