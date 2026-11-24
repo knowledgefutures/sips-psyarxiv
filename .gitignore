@@ -13,6 +13,9 @@ worker-configuration.d.ts
 planning/
 # The catalog import's working files (tools/import): the OSF snapshot and the SQL it emits.
 /data/
+# Databases loaded or exported by hand (tools/move, tools/staging): production's data.
+/*.db
+/*.sql
 
 # kf dev writes the local secrets into wrangler's .dev.vars while it runs.
 .dev.vars
