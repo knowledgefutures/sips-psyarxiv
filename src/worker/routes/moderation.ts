@@ -730,8 +730,9 @@ export const moderationRoutes = new Hono<AppEnv>()
   /** Each version's DOI from Doily: pending, registered or failed, its mode, and why. */
   .get('/preprints/:id/dois', async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT version, doi, status, mode, stale, error, sent_at AS sentAt,
-         registered_at AS registeredAt, checked_at AS checkedAt
+      `SELECT version, doi, status, mode, stale, error, error_code AS errorCode,
+         error_at AS errorAt, sent_at AS sentAt, registered_at AS registeredAt,
+         checked_at AS checkedAt
        FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
       .bind(c.req.param('id'))

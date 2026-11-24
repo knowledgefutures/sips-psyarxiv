@@ -477,6 +477,30 @@ describe('versions and updates', () => {
     expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', error: 'bad relation' })
     expect(publicDoi(p.versionId)).not.toBeNull()
     expect(events('doi_update_failed')).toHaveLength(1)
+    // Crossref keeps the old record: staff see it.
+    expect(
+      sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all(),
+    ).toEqual([{ version_id: p.versionId }])
+  })
+
+  it('an update Doily refuses is listed, stays public, and goes again on "Send again"', async () => {
+    doily.o.mode = 'live'
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const doi = publicDoi(p.versionId)
+    await markDoisStale(db, p.preprintId)
+    doily.failNext = new DoilyError('invalid_input', 'relations[0]: not a DOI', 422)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', stale: 0 })
+    expect(publicDoi(p.versionId)).toBe(doi)
+    const listed = () =>
+      sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
+    expect(listed()).toEqual([{ version_id: p.versionId }])
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(listed()).toEqual([])
   })
 })
 

@@ -520,14 +520,15 @@ export async function retryDoi(db: D1Database, versionId: string): Promise<boole
 }
 
 /**
- * What the staff area lists under DOIs: refused, waiting to be sent again after an error (shown
- * at once, with the reason), or pending for over an hour. `t`: an alias.
+ * What the staff area lists under DOIs: refused (a registered DOI whose update was refused too:
+ * Crossref keeps the old record), waiting to be sent again after an error (shown at once, with
+ * the reason), or pending for over an hour. `t`: an alias.
  */
 export function doiTrouble(t = ''): string {
   const c = (col: string) => (t ? `${t}.${col}` : col)
   const since = `datetime(coalesce(${c('sent_at')}, ${c('changed_at')}, ${c('created_at')}))`
   return `((${c('status')} = 'failed'
-    OR (${c('stale')} = 1 AND ${c('error_at')} IS NOT NULL)
+    OR ${c('error_at')} IS NOT NULL
     OR (${c('status')} = 'pending' AND ${since} < datetime('now', '-1 hour')))
     AND ${sendable(t || 'version_dois')})`
 }

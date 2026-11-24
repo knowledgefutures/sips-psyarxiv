@@ -38,16 +38,19 @@ interface Health {
   waiting: number
 }
 
-type Trouble = 'refused' | 'waiting' | 'slow'
+type Trouble = 'refused' | 'update_refused' | 'waiting' | 'slow'
 
 function troubleOf(r: Row): Trouble {
   if (r.status === 'failed') return 'refused'
-  if (r.errorAt) return r.stale ? 'waiting' : 'refused'
+  if (r.errorAt && r.stale) return 'waiting'
+  // Registered, but the new metadata was not taken: Crossref keeps the record as it was.
+  if (r.errorAt) return r.status === 'registered' ? 'update_refused' : 'refused'
   return 'slow'
 }
 
 const TROUBLE: Record<Trouble, { tone: 'danger' | 'warning'; label: string }> = {
   refused: { tone: 'danger', label: 'Refused' },
+  update_refused: { tone: 'danger', label: 'Update refused' },
   waiting: { tone: 'warning', label: 'Waiting to be sent' },
   slow: { tone: 'warning', label: 'Still pending' },
 }
@@ -148,6 +151,11 @@ export default function DoiProblems() {
                     {r.error || r.errorCode ? (
                       <p className="text-accent-700 mt-1 text-sm">
                         {r.error ?? `Doily answered ${r.errorCode}`}
+                      </p>
+                    ) : null}
+                    {trouble === 'update_refused' ? (
+                      <p className="text-muted mt-1 text-xs">
+                        The DOI stays registered, with the metadata sent before.
                       </p>
                     ) : null}
                   </div>

@@ -1,8 +1,9 @@
 /**
  * Each version's DOI from Doily, for moderators: registered, being registered, or refused with
- * Crossref's reason and a way to send it again once fixed. A DOI registered in test or simulated
- * mode is labelled as one; admins can register such a version again for a live DOI. Imported
- * versions keep OSF's DOIs and are not listed. Updates itself while a DOI is on its way.
+ * Crossref's reason and a way to send it again once fixed; a registered DOI whose update was
+ * refused says so too, since Crossref then keeps the old record. A DOI registered in test or
+ * simulated mode is labelled as one; admins can register such a version again for a live DOI.
+ * Imported versions keep OSF's DOIs and are not listed. Updates itself while a DOI is on its way.
  */
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -22,6 +23,8 @@ interface DoiRow {
   mode: DoiMode | null
   stale: number
   error: string | null
+  errorCode: string | null
+  errorAt: string | null
   sentAt: string | null
   registeredAt: string | null
   checkedAt: string | null
@@ -41,6 +44,9 @@ const MODE: Record<DoiMode, string> = {
 
 /** A live DOI, registered or on its way, stays; anything else can be minted again. */
 const canRegisterAgain = (d: DoiRow) => !(d.mode === 'live' && d.doi && d.status !== 'failed')
+
+/** Registered, and the last update was not taken: nothing will send it again by itself. */
+const updateRefused = (d: DoiRow) => d.status === 'registered' && !!d.errorAt && !d.stale
 
 export function DoiPanel({ preprintId }: { preprintId: string }) {
   const { data: ctx } = useAppContext()
@@ -101,6 +107,11 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
                     <span className="font-mono text-xs">{d.doi ?? 'not minted yet'}</span>
                   )}{' '}
                   <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>{' '}
+                  {updateRefused(d) ? (
+                    <>
+                      <Badge tone="danger">Update refused</Badge>{' '}
+                    </>
+                  ) : null}
                   {registered && !real ? (
                     <Badge tone="neutral">Test DOI, does not resolve</Badge>
                   ) : d.mode && d.mode !== 'live' ? (
@@ -111,7 +122,7 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
                   ) : null}
                 </span>
                 <span className="flex flex-wrap gap-2">
-                  {d.status === 'failed' ? (
+                  {d.status === 'failed' || updateRefused(d) ? (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
