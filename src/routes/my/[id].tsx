@@ -16,18 +16,19 @@ import { useDoiStatus } from '~/lib/dois'
 import { shownDoi } from '~/shared/dois'
 import { authorActions, STATES } from '~/shared/workflow'
 
-/** The accepted version's DOI: being registered, then the DOI (a test one labelled so). */
+/**
+ * The accepted version's DOI: being registered, then the DOI (a test one labelled so). One that
+ * was refused is "not registered yet": staff see why and send it again.
+ */
 function VersionDoi({ preprintId, version }: { preprintId: string; version: number }) {
   const { data } = useDoiStatus(preprintId)
-  const shown = shownDoi(
-    { doi: null },
-    data?.versions.find((v) => v.version === version),
-  )
-  if (!shown) return null
+  const live = data?.versions.find((v) => v.version === version)
+  const shown = shownDoi({ doi: null }, live)
+  if (!shown && live?.state !== 'failed') return null
   return (
     <p className="mt-2 text-sm" aria-live="polite">
       <span className="text-muted">DOI: </span>
-      <DoiValue shown={shown} />
+      {shown ? <DoiValue shown={shown} /> : <span className="text-muted">Not registered yet</span>}
     </p>
   )
 }
