@@ -3,6 +3,7 @@
  * on a public ORCID record, and people already in the catalog. Neither gives an email address:
  * ORCID shows one only when its owner made it public, which is rare, so we don't ask.
  */
+import type { NameParts } from '~/shared/names'
 import type { AuthorSuggestion } from '~/shared/submission'
 
 const API = 'https://pub.orcid.org/v3.0'
@@ -27,10 +28,10 @@ export interface EmploymentsResponse {
   }[]
 }
 
-async function getJson<T>(url: string): Promise<T | null> {
+async function getJson<T>(url: string, timeoutMs = 6000): Promise<T | null> {
   const res = await fetch(url, {
     headers: { Accept: 'application/json', 'User-Agent': 'PsyArXiv submissions (psyarxiv.org)' },
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!res.ok) return null
   return (await res.json()) as T
@@ -44,6 +45,17 @@ export function orcidName(p: PersonResponse | null): string | null {
   return [n?.['given-names']?.value, n?.['family-name']?.value].filter(Boolean).join(' ') || null
 }
 
+/** ORCID's given and family names; given names alone are a single name, kept as a family name. */
+export function orcidNameParts(
+  given: string | null | undefined,
+  family: string | null | undefined,
+): NameParts | null {
+  const g = given?.trim() || null
+  const f = family?.trim() || null
+  if (f) return { givenName: g, familyName: f }
+  return g ? { givenName: null, familyName: g } : null
+}
+
 /** The current employer: the most recent employment with no end date, else the most recent. */
 export function orcidAffiliation(e: EmploymentsResponse | null): string | null {
   const all = (e?.['affiliation-group'] ?? [])
@@ -55,20 +67,26 @@ export function orcidAffiliation(e: EmploymentsResponse | null): string | null {
 }
 
 /** The ORCID record as an author, kept for a day in the colo's cache. */
-export async function orcidAuthor(orcid: string): Promise<AuthorSuggestion> {
-  const key = new Request(`https://cache.psyarxiv.internal/orcid-author/${orcid}`)
+export async function orcidAuthor(orcid: string, timeoutMs = 6000): Promise<AuthorSuggestion> {
+  const key = new Request(`https://cache.psyarxiv.internal/orcid-author/v2/${orcid}`)
   const cache =
     typeof caches === 'undefined' ? null : (caches as unknown as { default: Cache }).default
   const hit = await cache?.match(key)
   if (hit) return (await hit.json()) as AuthorSuggestion
 
   const [person, jobs] = await Promise.all([
-    getJson<PersonResponse>(`${API}/${orcid}/person`).catch(() => null),
-    getJson<EmploymentsResponse>(`${API}/${orcid}/employments`).catch(() => null),
+    getJson<PersonResponse>(`${API}/${orcid}/person`, timeoutMs).catch(() => null),
+    getJson<EmploymentsResponse>(`${API}/${orcid}/employments`, timeoutMs).catch(() => null),
   ])
+  const parts = orcidNameParts(
+    person?.name?.['given-names']?.value,
+    person?.name?.['family-name']?.value,
+  )
   const out: AuthorSuggestion = {
     orcid,
     name: orcidName(person),
+    givenName: parts?.givenName ?? null,
+    familyName: parts?.familyName ?? null,
     affiliation: orcidAffiliation(jobs),
   }
   // Only a record that answered is kept, so a slow ORCID doesn't stick for a day.
@@ -105,8 +123,8 @@ export async function searchPeople(
   if (/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(q)) {
     const r = await db
       .prepare(
-        `SELECT name, orcid, affiliation FROM people WHERE orcid = ?
-         GROUP BY name, coalesce(affiliation, '') LIMIT 5`,
+        `SELECT name, given_name AS givenName, family_name AS familyName, orcid, affiliation
+         FROM people WHERE orcid = ? GROUP BY name, coalesce(affiliation, '') LIMIT 5`,
       )
       .bind(q.toUpperCase())
       .all<AuthorSuggestion>()
@@ -116,8 +134,8 @@ export async function searchPeople(
   if (!words.length || q.length < 3) return []
   const r = await db
     .prepare(
-      `SELECT name, orcid, affiliation FROM people
-       WHERE ${words.map(() => 'name LIKE ?').join(' AND ')}
+      `SELECT name, given_name AS givenName, family_name AS familyName, orcid, affiliation
+       FROM people WHERE ${words.map(() => 'name LIKE ?').join(' AND ')}
        GROUP BY name, coalesce(orcid, ''), coalesce(affiliation, '')
        ORDER BY orcid IS NULL, length(name), name
        LIMIT 8`,

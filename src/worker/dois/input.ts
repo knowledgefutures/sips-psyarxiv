@@ -11,6 +11,7 @@
  * keys it doesn't know, so it is sent now and used once Doily has it.
  */
 import type { DoiMode } from '~/db/schema'
+import { nameParts } from '~/shared/names'
 
 export interface PreprintContributor {
   kind: 'person'
@@ -56,6 +57,9 @@ export interface VersionRecord {
   publicationDoi: string | null
   authors: {
     name: string
+    /** As the author gave them; null on rows saved before the form asked, which are split. */
+    givenName: string | null
+    familyName: string | null
     orcid: string | null
     orcidVerified: boolean
     affiliation: string | null
@@ -99,7 +103,7 @@ export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositI
 }
 
 function contributor(a: VersionRecord['authors'][number]): PreprintContributor {
-  const { given, family } = splitName(a.name)
+  const { givenName: given, familyName: family } = nameParts(a)
   const orcid = bareOrcid(a.orcid)
   const affiliation = a.affiliation?.trim()
   return {
@@ -111,16 +115,6 @@ function contributor(a: VersionRecord['authors'][number]): PreprintContributor {
     ...(affiliation ? { affiliations: [affiliation] } : {}),
     role: 'author',
   }
-}
-
-/**
- * "Jane Q. Smith" → given "Jane Q.", family "Smith". Authors give one name, and Crossref needs a
- * family name; particles ("van der Berg") come out wrong.
- */
-export function splitName(name: string): { given: string | null; family: string } {
-  const parts = name.trim().split(/\s+/)
-  const family = parts.pop() ?? name
-  return { given: parts.length ? parts.join(' ') : null, family }
 }
 
 /** Paragraphs separated by one blank line, as Doily reads them; null when there is no text. */
@@ -247,7 +241,7 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
   const [authors, earlier] = await db.batch([
     db
       .prepare(
-        `SELECT a.name, a.orcid, a.affiliation,
+        `SELECT a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
            (EXISTS (SELECT 1 FROM users u
                     WHERE u.id = a.user_id AND u.orcid_verified = 1 AND u.orcid = a.orcid)
             OR EXISTS (SELECT 1 FROM people pe
@@ -277,12 +271,16 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
     authors: (
       authors!.results as {
         name: string
+        given_name: string | null
+        family_name: string | null
         orcid: string | null
         affiliation: string | null
         verified: number
       }[]
     ).map((a) => ({
       name: a.name,
+      givenName: a.given_name,
+      familyName: a.family_name,
       orcid: a.orcid,
       orcidVerified: !!a.verified,
       affiliation: a.affiliation,

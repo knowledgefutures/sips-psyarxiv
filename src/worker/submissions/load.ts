@@ -5,6 +5,7 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 
 import * as schema from '~/db/schema'
+import { splitFullName } from '~/shared/names'
 import {
   missingRequirements,
   type PublicDecision,
@@ -179,6 +180,7 @@ export async function detail(
         : null,
     authors: authors.map((a) => ({
       name: a.name,
+      ...nameFields(a),
       email: a.email,
       orcid: a.orcid,
       affiliation: a.affiliation,
@@ -192,6 +194,17 @@ export async function detail(
     decidedAt: row.decidedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  }
+}
+
+/** Stored parts, or for a row saved before the form asked, the split for the author to check. */
+function nameFields(a: { name: string; givenName: string | null; familyName: string | null }) {
+  if (a.familyName) return { givenName: a.givenName, familyName: a.familyName, splitFrom: null }
+  const s = splitFullName(a.name)
+  return {
+    givenName: s?.givenName ?? null,
+    familyName: s?.familyName ?? a.name,
+    splitFrom: s?.guessed ? a.name : null,
   }
 }
 

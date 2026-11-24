@@ -5,10 +5,14 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiGet } from '~/lib/api-client'
+import { nameParts } from '~/shared/names'
 
 export interface AuthorRef {
   id: string
   name: string
+  /** Null where only the full name is known (many imported authors). */
+  givenName?: string | null
+  familyName?: string | null
   orcid: string | null
   /** OSF verified the ORCID (the person signed in with it). */
   orcidVerified: boolean
@@ -386,13 +390,15 @@ export const doiUrl = (doi: string) => `https://doi.org/${doi}`
 
 /** "Smith, J., Lee, K., & Park, S." — APA-ish author list for the cite box. */
 export function apaAuthors(authors: AuthorRef[]): string {
-  const fmt = (name: string) => {
-    const parts = name.trim().split(/\s+/)
-    if (parts.length < 2) return name.trim()
-    const last = parts.pop()!
-    return `${last}, ${parts.map((p) => `${p[0]}.`).join(' ')}`
+  const fmt = (a: AuthorRef) => {
+    const { givenName, familyName } = nameParts(a)
+    if (!givenName) return familyName
+    return `${familyName}, ${givenName
+      .split(/\s+/)
+      .map((p) => `${p[0]}.`)
+      .join(' ')}`
   }
-  const list = authors.map((a) => fmt(a.name))
+  const list = authors.map(fmt)
   if (list.length <= 1) return list[0] ?? ''
   if (list.length > 20) return `${list.slice(0, 19).join(', ')}, … ${list[list.length - 1]}`
   return `${list.slice(0, -1).join(', ')}, & ${list[list.length - 1]}`

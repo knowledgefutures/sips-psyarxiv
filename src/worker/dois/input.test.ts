@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
-import { depositInput, splitName, type VersionRecord } from './input'
+import { createTestD1 } from '../../test/d1-sqlite'
+import { depositInput, submissionRecord, type VersionRecord } from './input'
 
 const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
   preprintId: 'abc23',
@@ -15,17 +16,28 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
   authors: [
     {
       name: 'Ada King Lovelace',
+      givenName: 'Ada King',
+      familyName: 'Lovelace',
       orcid: '0000-0002-1825-0097',
       orcidVerified: true,
       affiliation: ' Analytical Engine Co ',
     },
     {
       name: 'Plato',
+      givenName: null,
+      familyName: 'Plato',
       orcid: 'https://orcid.org/0000-0001-5109-3700',
       orcidVerified: false,
       affiliation: null,
     },
-    { name: 'Bad Orcid', orcid: '1234', orcidVerified: true, affiliation: '' },
+    {
+      name: 'Bad Orcid',
+      givenName: 'Bad',
+      familyName: 'Orcid',
+      orcid: '1234',
+      orcidVerified: true,
+      affiliation: '',
+    },
   ],
   earlierDois: ['10.31234/osf.io/abc23', '10.21428/k7f2m9qxa3'],
   workDoi: null,
@@ -59,7 +71,7 @@ describe('depositInput', () => {
     expect(input.abstract).toBe('First paragraph,\nstill first.\n\nSecond.')
   })
 
-  it('splits names and keeps ORCIDs, authenticated only when signed in with', () => {
+  it('sends names as given and keeps ORCIDs, authenticated only when signed in with', () => {
     expect(input.contributors).toEqual([
       {
         kind: 'person',
@@ -124,9 +136,84 @@ describe('depositInput', () => {
   })
 })
 
-describe('splitName', () => {
-  it('takes the last word as the family name', () => {
-    expect(splitName('Jane Q. Smith')).toEqual({ given: 'Jane Q.', family: 'Smith' })
-    expect(splitName(' Plato ')).toEqual({ given: null, family: 'Plato' })
+describe('contributor names', () => {
+  const names = (authors: Partial<VersionRecord['authors'][number]>[]) =>
+    depositInput(
+      record({
+        authors: authors.map((a) => ({
+          name: '',
+          givenName: null,
+          familyName: null,
+          orcid: null,
+          orcidVerified: false,
+          affiliation: null,
+          ...a,
+        })),
+      }),
+      'https://x.org',
+    ).contributors.map((c) => [c.givenName ?? null, c.familyName])
+
+  it('sends stored names without splitting them', () => {
+    expect(
+      names([
+        { name: 'Anna van der Berg', givenName: 'Anna', familyName: 'van der Berg' },
+        { name: 'Wei Wang', givenName: 'Wei', familyName: 'Wang' },
+        { name: 'Plato', familyName: 'Plato' },
+      ]),
+    ).toEqual([
+      ['Anna', 'van der Berg'],
+      ['Wei', 'Wang'],
+      [null, 'Plato'],
+    ])
+  })
+
+  it('splits a row saved with only a full name, keeping particles and suffixes', () => {
+    expect(
+      names([{ name: 'Anna van der Berg' }, { name: 'Martin Luther King Jr.' }, { name: 'Plato' }]),
+    ).toEqual([
+      ['Anna', 'van der Berg'],
+      ['Martin Luther', 'King Jr.'],
+      [null, 'Plato'],
+    ])
+  })
+})
+
+describe('submissionRecord', () => {
+  const ORCID = '0000-0002-1825-0097'
+  const setup = () => {
+    const { d1, sqlite } = createTestD1()
+    sqlite.exec(`
+      INSERT INTO users (id, email, name, orcid, orcid_verified)
+        VALUES ('u-anna', 'anna@example.org', 'Anna vd Berg', '${ORCID}', 1);
+      INSERT INTO submissions (id, submitter_id, state, title, abstract)
+        VALUES ('s1', 'u-anna', 'pending', 'A title', 'An abstract.');
+      INSERT INTO submission_authors
+        (id, submission_id, position, name, given_name, family_name, email, orcid, user_id)
+      VALUES
+        ('a1', 's1', 0, 'Anna van der Berg', 'Anna', 'van der Berg', 'anna@example.org', '${ORCID}', 'u-anna'),
+        ('a2', 's1', 1, 'Plato', NULL, 'Plato', NULL, NULL, NULL),
+        ('a3', 's1', 2, 'Old Row van Dijk', NULL, NULL, NULL, NULL, NULL),
+        ('a4', 's1', 3, 'Second Anna', 'Second', 'Anna', 'other@example.org', '${ORCID}', NULL);
+    `)
+    return d1
+  }
+
+  it('reads stored names, splits the old row, and authenticates only the signed-in owner', async () => {
+    const r = await submissionRecord(setup(), 's1', null)
+    const input = depositInput(r!, 'https://x.org')
+    expect(input.contributors).toEqual([
+      {
+        kind: 'person',
+        givenName: 'Anna',
+        familyName: 'van der Berg',
+        orcid: ORCID,
+        orcidAuthenticated: true,
+        role: 'author',
+      },
+      { kind: 'person', familyName: 'Plato', role: 'author' },
+      { kind: 'person', givenName: 'Old Row', familyName: 'van Dijk', role: 'author' },
+      // The submitter's iD picked from a search for another row is not that row's to authenticate.
+      { kind: 'person', givenName: 'Second', familyName: 'Anna', orcid: ORCID, role: 'author' },
+    ])
   })
 })

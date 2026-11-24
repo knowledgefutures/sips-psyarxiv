@@ -109,18 +109,25 @@ describe('parseAuthorLines', () => {
 })
 
 describe('authorProblems', () => {
-  const a = (name: string, email = '', orcid = '') => ({ name, email, orcid, affiliation: '' })
+  const a = (familyName: string, email = '', orcid = '') => ({
+    name: '',
+    givenName: '',
+    familyName,
+    email,
+    orcid,
+    affiliation: '',
+  })
 
   it('ignores empty rows and a missing email, which the Review step asks for', () => {
-    expect(authorProblems([a('Jane Smith'), a('')])).toEqual([])
+    expect(authorProblems([a('Smith'), a('')])).toEqual([])
   })
 
   it('names the author and what each needs', () => {
     expect(
-      authorProblems([a('Jane Smith', 'jane@'), a('', 'raj@inst.org'), a('Lee', '', '1234')]),
+      authorProblems([a('Smith', 'jane@'), a('', 'raj@inst.org'), a('Lee', '', '1234')]),
     ).toEqual([
       'Author 1 needs a valid email address.',
-      'Author 2 needs a name.',
+      'Author 2 needs a family name.',
       'Author 3 needs a valid ORCID iD.',
     ])
   })

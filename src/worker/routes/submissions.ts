@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
 import {
@@ -43,6 +44,7 @@ import {
   type SubmissionRow,
 } from '../submissions/load'
 import { fillOwnOrcid } from '../submissions/orcid'
+import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
 
 const assertion = z.enum(schema.ASSERTION_STATES).nullable()
@@ -72,7 +74,10 @@ const AuthorsBody = z.object({
   authors: z
     .array(
       z.object({
-        name: z.string().trim().min(1, 'Each author needs a name').max(300),
+        givenName: z.string().trim().max(200, 'Shorten the given names').nullable().optional(),
+        familyName: z.string().trim().max(200, 'Shorten the family name').nullable().optional(),
+        // Sent alone by a page loaded before the form asked for the two names.
+        name: z.string().trim().max(300).optional(),
         email: z
           .email('Check the email addresses')
           .max(300)
@@ -555,6 +560,8 @@ export const submissionRoutes = new Hono<AppEnv>()
         .select({
           personId: schema.people.id,
           name: schema.people.name,
+          givenName: schema.people.givenName,
+          familyName: schema.people.familyName,
           orcid: schema.people.orcid,
           userId: schema.people.userId,
           position: schema.preprintAuthors.position,
@@ -569,6 +576,8 @@ export const submissionRoutes = new Hono<AppEnv>()
           submissionId: id,
           position: i,
           name: a.name,
+          givenName: a.familyName ? a.givenName : null,
+          familyName: a.familyName,
           email: isMe ? user.email : null,
           orcid: a.orcid ?? (isMe ? user.orcid : null),
           affiliation: isMe ? user.affiliation : null,
@@ -595,10 +604,14 @@ export const submissionRoutes = new Hono<AppEnv>()
       })
     } else {
       await d.insert(schema.submissions).values({ id, submitterId: user.id })
+      // The submitter's names come from their ORCID record when ORCID answers in time.
+      const own = user.orcid ? await orcidAuthor(user.orcid, 2500) : null
       await d.insert(schema.submissionAuthors).values({
         submissionId: id,
         position: 0,
-        name: user.name,
+        name: own?.familyName ? joinName(own.givenName, own.familyName) : user.name,
+        givenName: own?.familyName ? (own.givenName ?? null) : null,
+        familyName: own?.familyName ?? null,
         email: user.email,
         orcid: user.orcid,
         affiliation: user.affiliation,
@@ -618,6 +631,12 @@ export const submissionRoutes = new Hono<AppEnv>()
 
   // Author lookups for the Authors step: an ORCID record's name and affiliation, and people
   // already in the catalog. Declared before `/:id` so the paths aren't read as ids.
+  .get('/orcid', async (c) => {
+    const people = await searchOrcid((c.req.query('q') ?? '').slice(0, 300))
+    if (!people) throw new HttpError(502, 'ORCID is not answering. Type the author in instead.')
+    return c.json({ people })
+  })
+
   .get('/orcid/:orcid', async (c) => {
     const orcid = normalizeOrcid(c.req.param('orcid'))
     if (!orcid) throw new HttpError(422, 'That ORCID iD is not valid.')
@@ -695,16 +714,22 @@ export const submissionRoutes = new Hono<AppEnv>()
     const body = await readBody(c, AuthorsBody)
 
     const rows = body.authors.map((a, i) => {
+      const familyName = a.familyName || null
+      const givenName = familyName ? a.givenName || null : null
+      const name = familyName ? joinName(givenName, familyName) : a.name || ''
+      if (!name) throw new HttpError(422, 'Each author needs a family name.')
       let orcid: string | null = null
       if (a.orcid?.trim()) {
         orcid = normalizeOrcid(a.orcid)
-        if (!orcid) throw new HttpError(422, `The ORCID iD for ${a.name} is not valid.`)
+        if (!orcid) throw new HttpError(422, `The ORCID iD for ${name} is not valid.`)
       }
       const email = a.email ? a.email.trim().toLowerCase() : null
       return {
         submissionId: row.id,
         position: i,
-        name: a.name.trim(),
+        name,
+        givenName,
+        familyName,
         email,
         orcid,
         affiliation: a.affiliation?.trim() || null,

@@ -79,7 +79,19 @@ const searchParameters = [
 
 const Author = {
   type: 'object',
-  properties: { id: str, name: str, orcid: strN },
+  properties: {
+    id: str,
+    name: { ...str, description: 'As the site shows it.' },
+    givenName: {
+      ...strN,
+      description: 'Given name(s) as the author gave them; null when only the full name is known.',
+    },
+    familyName: {
+      ...strN,
+      description: 'Family name as the author gave it; null when only the full name is known.',
+    },
+    orcid: strN,
+  },
 }
 
 const PreprintSummary = {

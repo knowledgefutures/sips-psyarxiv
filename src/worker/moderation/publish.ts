@@ -55,6 +55,8 @@ interface AuthorRow {
   id: string
   position: number
   name: string
+  given_name: string | null
+  family_name: string | null
   email: string | null
   orcid: string | null
   user_id: string | null
@@ -94,20 +96,21 @@ async function resolvePeople(
     if (!id) {
       id = crypto.randomUUID()
       inserts.push(
-        env.DB.prepare('INSERT INTO people (id, name, orcid, user_id) VALUES (?, ?, ?, ?)').bind(
-          id,
-          a.name,
-          a.orcid,
-          a.user_id,
-        ),
+        env.DB.prepare(
+          'INSERT INTO people (id, name, given_name, family_name, orcid, user_id) VALUES (?, ?, ?, ?, ?, ?)',
+        ).bind(id, a.name, a.given_name, a.family_name, a.orcid, a.user_id),
       )
     } else {
       // The same person (by ORCID or account): take the name as they gave it on this
       // submission, and fill in identifiers we didn't have — never replace one we did.
       inserts.push(
         env.DB.prepare(
-          'UPDATE people SET name = ?, user_id = coalesce(user_id, ?), orcid = coalesce(orcid, ?) WHERE id = ?',
-        ).bind(a.name, a.user_id, a.orcid, id),
+          `UPDATE people SET name = ?1, -- a row without parts keeps the person's if the name is the same
+             given_name = CASE WHEN ?2 IS NOT NULL THEN ?3 WHEN name = ?1 THEN given_name END,
+             family_name = CASE WHEN ?2 IS NOT NULL THEN ?2 WHEN name = ?1 THEN family_name END,
+             user_id = coalesce(user_id, ?4), orcid = coalesce(orcid, ?5)
+           WHERE id = ?6`,
+        ).bind(a.name, a.family_name, a.given_name, a.user_id, a.orcid, id),
       )
     }
     inserts.push(

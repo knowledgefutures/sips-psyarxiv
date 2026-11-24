@@ -147,7 +147,12 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
 // --- Shapes the author API returns (src/worker/routes/submissions.ts) -------------------
 
 export interface SubmissionAuthor {
+  /** Written from the two parts when saved; the only name on rows saved before them. */
   name: string
+  givenName?: string | null
+  familyName?: string | null
+  /** The full name the parts were split from, when the author has not given them yet. */
+  splitFrom?: string | null
   email: string | null
   orcid: string | null
   affiliation: string | null
@@ -158,8 +163,21 @@ export interface SubmissionAuthor {
 /** A person to add as an author: from an ORCID record or from the catalog. Never an email. */
 export interface AuthorSuggestion {
   name: string | null
+  /** Stored or published parts; null where only the full name is known. */
+  givenName?: string | null
+  familyName?: string | null
   orcid: string | null
   affiliation: string | null
+}
+
+/** A person from ORCID's public search. Never authenticated: nobody signed in to confirm it. */
+export interface OrcidPerson {
+  orcid: string
+  givenName: string | null
+  /** Null when the record keeps its name private. */
+  familyName: string | null
+  /** Institutions the record names, current or past, for telling namesakes apart. */
+  institutions: string[]
 }
 
 export interface SubmissionFile {

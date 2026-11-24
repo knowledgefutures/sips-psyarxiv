@@ -4,21 +4,41 @@
  * without it, so moderators saw two ORCIDs for one person (beta feedback #24). An entry that
  * is theirs and has no ORCID takes the account's.
  */
-export function fillOwnOrcid(
+import { joinName, type NameParts } from '~/shared/names'
+
+export async function fillOwnOrcid(
   db: D1Database,
   userId: string,
   orcid: string,
   submissionId?: string,
-): Promise<D1Result> {
-  return db
-    .prepare(
-      `UPDATE submission_authors SET orcid = ?
-       WHERE user_id = ? AND orcid IS NULL
-         AND submission_id IN (
+  /** The ORCID record's names, for an entry of theirs whose names the author has not given. */
+  names?: NameParts | null,
+): Promise<void> {
+  const open = `submission_id IN (
            SELECT id FROM submissions
            WHERE submitter_id = ? AND state IN ('draft', 'revisions_requested')
-             ${submissionId ? 'AND id = ?' : ''})`,
+             ${submissionId ? 'AND id = ?' : ''})`
+  const scope = [userId, ...(submissionId ? [submissionId] : [])]
+  await db
+    .prepare(
+      `UPDATE submission_authors SET orcid = ?
+       WHERE user_id = ? AND orcid IS NULL AND ${open}`,
     )
-    .bind(orcid, userId, userId, ...(submissionId ? [submissionId] : []))
+    .bind(orcid, userId, ...scope)
+    .run()
+  if (!names) return
+  await db
+    .prepare(
+      `UPDATE submission_authors SET name = ?, given_name = ?, family_name = ?
+       WHERE user_id = ? AND orcid = ? AND family_name IS NULL AND ${open}`,
+    )
+    .bind(
+      joinName(names.givenName, names.familyName),
+      names.givenName,
+      names.familyName,
+      userId,
+      orcid,
+      ...scope,
+    )
     .run()
 }

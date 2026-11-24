@@ -54,6 +54,9 @@ export interface SearchParams {
 export interface AuthorRef {
   id: string
   name: string
+  /** Stored parts: from the author's own submission, or OSF's names for its users. */
+  givenName: string | null
+  familyName: string | null
   orcid: string | null
   /** OSF verified the ORCID (the user signed in with it). */
   orcidVerified: boolean
@@ -274,18 +277,22 @@ async function hydrate(env: WorkerEnv, rows: PreprintRow[]): Promise<PreprintSum
     preprint_id: string
     id: string
     name: string
+    given_name: string | null
+    family_name: string | null
     orcid: string | null
     orcid_verified: number
     affiliation: string | null
   }>([
     env.DB.prepare(
-      `SELECT pa.preprint_id, pe.id, pe.name, pe.orcid, pe.orcid_verified, pe.affiliation
+      `SELECT pa.preprint_id, pe.id, pe.name, pe.given_name, pe.family_name, pe.orcid,
+         pe.orcid_verified, pe.affiliation
        FROM preprint_authors pa
        JOIN people pe ON pe.id = pa.person_id
        WHERE pa.preprint_id IN (SELECT value FROM json_each(?)) ORDER BY pa.preprint_id, pa.position`,
     ).bind(ids),
     env.DB.prepare(
-      `SELECT ps.preprint_id, s.id, s.name, NULL AS orcid, 0 AS orcid_verified, NULL AS affiliation
+      `SELECT ps.preprint_id, s.id, s.name, NULL AS given_name, NULL AS family_name, NULL AS orcid,
+         0 AS orcid_verified, NULL AS affiliation
        FROM preprint_subjects ps
        JOIN subjects s ON s.id = ps.subject_id
        WHERE ps.preprint_id IN (SELECT value FROM json_each(?)) ORDER BY s.depth, s.name`,
@@ -305,12 +312,16 @@ async function hydrate(env: WorkerEnv, rows: PreprintRow[]): Promise<PreprintSum
     (r: {
       id: string
       name: string
+      given_name: string | null
+      family_name: string | null
       orcid: string | null
       orcid_verified: number
       affiliation: string | null
     }) => ({
       id: r.id,
       name: r.name,
+      givenName: r.given_name,
+      familyName: r.family_name,
       orcid: r.orcid,
       orcidVerified: !!r.orcid_verified,
       affiliation: r.affiliation,
@@ -735,6 +746,8 @@ export function publicRecord(rec: PreprintRecord): PreprintRecord {
 export interface AuthorRecord {
   id: string
   name: string
+  givenName: string | null
+  familyName: string | null
   orcid: string | null
   orcidVerified: boolean
   affiliation: string | null
@@ -750,12 +763,15 @@ export interface AuthorRecord {
 
 export async function getAuthor(env: WorkerEnv, id: string): Promise<AuthorRecord | null> {
   const person = await env.DB.prepare(
-    'SELECT id, name, orcid, orcid_verified, affiliation, profile FROM people WHERE id = ?',
+    `SELECT id, name, given_name, family_name, orcid, orcid_verified, affiliation, profile
+     FROM people WHERE id = ?`,
   )
     .bind(id)
     .first<{
       id: string
       name: string
+      given_name: string | null
+      family_name: string | null
       orcid: string | null
       orcid_verified: number
       affiliation: string | null
@@ -790,6 +806,8 @@ export async function getAuthor(env: WorkerEnv, id: string): Promise<AuthorRecor
   return {
     id: person.id,
     name: person.name,
+    givenName: person.given_name,
+    familyName: person.family_name,
     orcid: person.orcid,
     orcidVerified: !!person.orcid_verified,
     affiliation: person.affiliation,
