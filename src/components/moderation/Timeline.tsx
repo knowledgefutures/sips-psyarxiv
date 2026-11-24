@@ -40,6 +40,15 @@ const LABELS: Record<string, string> = {
   version_published: 'New version published',
   author_reply: 'Author replied',
   publication_doi_changed: 'Changed the journal article DOI',
+  // Version DOIs (src/worker/dois/)
+  doi_requested: 'Version DOI sent to Doily',
+  doi_registered: 'Version DOI registered',
+  doi_failed: 'Version DOI refused',
+  doi_update_sent: 'Version DOI metadata sent again',
+  doi_updated: 'Version DOI metadata updated',
+  doi_update_failed: 'Version DOI update refused',
+  doi_retry: 'Sent the version DOI again',
+  doi_register_again: 'Registered the version DOI again',
   // OSF's review history (tools/osf/build.mjs)
   osf_submit: 'Submitted',
   osf_accept: 'Accepted',
