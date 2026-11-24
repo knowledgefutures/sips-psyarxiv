@@ -154,6 +154,11 @@ export interface DoiHealth {
   problem: DoiProblem | null
   /** DOIs owed to Doily: new, changed, or tried and waiting. */
   waiting: number
+  /**
+   * A public site whose Doily project is not live: the DOIs it makes are test DOIs. On purpose
+   * before a cutover (next.psyarxiv.org), so a note, not a problem.
+   */
+  testMode: 'test' | 'simulated' | null
 }
 
 /**
@@ -164,6 +169,8 @@ export async function doiHealth(
   deps: Pick<DoiDeps, 'db' | 'setup' | 'registrar' | 'appUrl'>,
 ): Promise<DoiHealth> {
   const mode = deps.registrar ? await deps.registrar.mode() : null
+  const testMode = mode && mode !== 'live' && isPublicHttps(deps.appUrl) ? mode : null
+  const health = (problem: DoiProblem | null, waiting: number) => ({ problem, waiting, testMode })
   const [waiting, errors] = await deps.db.batch([
     deps.db.prepare(`SELECT count(*) AS n FROM version_dois WHERE stale = 1 AND ${sendable()}`),
     deps.db.prepare(
@@ -173,18 +180,18 @@ export async function doiHealth(
     ),
   ])
   const n = (waiting!.results[0] as { n: number } | undefined)?.n ?? 0
-  if (deps.setup) return { problem: deps.setup, waiting: n }
+  if (deps.setup) return health(deps.setup, n)
   // Known live with a local address: wrong before any DOI is tried. (An unknown mode shows once
   // a send holds back for it.)
   const url = mode === 'live' ? appUrlProblem(deps.appUrl, mode) : null
-  if (url) return { problem: problemFor('app_url', url, null), waiting: n }
+  if (url) return health(problemFor('app_url', url, null), n)
   for (const e of errors!.results as {
     code: string | null
     message: string | null
     at: string
   }[]) {
     const problem = e.code ? problemFor(e.code, e.message, e.at) : null
-    if (problem) return { problem, waiting: n }
+    if (problem) return health(problem, n)
   }
-  return { problem: null, waiting: n }
+  return health(null, n)
 }

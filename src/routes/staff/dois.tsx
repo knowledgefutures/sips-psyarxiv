@@ -36,7 +36,14 @@ interface Health {
     at: string | null
   } | null
   waiting: number
+  testMode: 'test' | 'simulated' | null
 }
+
+const TEST_MODE = {
+  test: "Doily runs this site in test mode: the DOIs made here go to Crossref's test system and do not resolve.",
+  simulated:
+    'Doily runs this site in simulated mode: the DOIs made here reach no registrar and do not resolve.',
+} as const
 
 type Trouble = 'refused' | 'update_refused' | 'waiting' | 'slow'
 
@@ -105,6 +112,9 @@ export default function DoiProblems() {
       subtitle="Version DOIs refused by Crossref or Doily, waiting to be sent again, or still pending an hour after they were sent."
     >
       {data ? <ProblemBanner health={data.health} /> : null}
+      {data?.health.testMode ? (
+        <p className="text-ink-soft mb-4 text-sm">{TEST_MODE[data.health.testMode]}</p>
+      ) : null}
       {err ? <ErrorNote error={err} /> : null}
       {isLoading ? (
         <Loading label="Loading DOIs" rows={3} />

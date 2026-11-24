@@ -762,7 +762,7 @@ describe('trouble staff can see', () => {
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
     expect(errorOf(p.versionId)).toEqual({ error: null, error_code: null, error_at: null })
     expect(trouble()).toEqual([])
-    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0 })
+    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0, testMode: 'test' })
   })
 
   it('Doily unreachable: a connection problem, tried again', async () => {
@@ -790,7 +790,18 @@ describe('trouble staff can see', () => {
     const p = await accept('s1')
     await syncDois(deps)
     expect(trouble()).toEqual([{ version_id: p.versionId }])
-    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 1 })
+    expect(await doiHealth(deps)).toMatchObject({ problem: null, waiting: 1 })
+  })
+
+  it('a public site whose Doily project is not live makes test DOIs, and says so plainly', async () => {
+    expect((await doiHealth(deps)).testMode).toBe('test')
+    doily.o.mode = 'simulated'
+    expect((await doiHealth(deps)).testMode).toBe('simulated')
+    doily.o.mode = 'live'
+    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0, testMode: null })
+    // A local copy is expected to make test DOIs.
+    doily.o.mode = 'test'
+    expect((await doiHealth({ ...deps, appUrl: 'http://localhost:4772' })).testMode).toBeNull()
   })
 
   it('live mode with a local APP_URL: nothing is sent, and the banner says why', async () => {
