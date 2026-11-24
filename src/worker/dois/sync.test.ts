@@ -497,23 +497,31 @@ describe('the settings', () => {
     expect(doiRow(p.versionId).error).toMatch(/needs the work DOI first/)
   })
 
-  it('a wrong setting stops DOIs, and never fails the request that accepted the version', async () => {
-    const env = { DB: db, APP_URL: 'https://next.psyarxiv.org', KF_DOILY_URL: 'memory://' }
-    expect(() => doiDeps({ ...env, DOI_SCHEME: 'serie' } as WorkerEnv)).toThrow(/DOI_SCHEME/)
-    expect(() => doiDeps({ ...env, DOI_PREFIX: '10.31234/' } as WorkerEnv)).toThrow(/DOI_PREFIX/)
+  it('a wrong setting stops DOIs, names the setting, and never fails a request', async () => {
+    const env = { DB: db, APP_URL: 'http://localhost:4770', KF_DOILY_URL: 'memory://' }
+    for (const [wrong, setting] of [
+      [{ DOI_SCHEME: 'serie' }, /DOI_SCHEME/],
+      [{ DOI_PREFIX: '10.31234/' }, /DOI_PREFIX/],
+    ] as const) {
+      const d = doiDeps({ ...env, ...wrong } as WorkerEnv)
+      expect(d).toMatchObject({ registrar: null, settings: null })
+      expect(d.setup).toMatchObject({ kind: 'setup', code: 'bad_setting' })
+      expect(d.setup!.detail).toMatch(setting)
+    }
 
     const p = await accept('s1')
     const waiting: Promise<unknown>[] = []
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     sendDoisSoon(
       { ...env, DOI_SCHEME: 'serie' } as WorkerEnv,
       { waitUntil: (w) => waiting.push(w) },
       p.preprintId,
     )
     await Promise.all(waiting)
-    expect(logged).toHaveBeenCalledWith('[dois] sync failed', p.preprintId, expect.any(Error))
-    logged.mockRestore()
     expect(doiRow(p.versionId)).toMatchObject({ doi: null, stale: 1, status: 'pending' })
+    expect(await doiHealth(doiDeps({ ...env, DOI_SCHEME: 'serie' } as WorkerEnv))).toMatchObject({
+      waiting: 1,
+      problem: { title: 'A DOI setting is wrong' },
+    })
   })
 })
 

@@ -32,9 +32,9 @@ import { cameFromOsf, doiSettings, doiTarget, type DoiSettings, type DoiTarget }
 export interface DoiDeps {
   db: D1Database
   appUrl: string
-  /** `DOI_PREFIX` and `DOI_SCHEME`: what a version's first create asks for. */
-  settings: DoiSettings
-  /** Null when this environment has no Doily: DOIs stay pending. */
+  /** `DOI_PREFIX` and `DOI_SCHEME`: what a version's first create asks for; null when wrong. */
+  settings: DoiSettings | null
+  /** Null when this environment has no Doily, or a setting is wrong: DOIs stay pending. */
   registrar: Registrar | null
   /** Why nothing can be sent from here, when this environment's setup is wrong (health.ts). */
   setup?: DoiProblem | null
@@ -42,22 +42,40 @@ export interface DoiDeps {
   published(preprintId: string): Promise<void>
 }
 
-/** Throws when `DOI_PREFIX` or `DOI_SCHEME` is wrong, so nothing is sent until it is fixed. */
+/**
+ * Never throws. A wrong `DOI_PREFIX` or `DOI_SCHEME`, or no Doily, leaves `registrar` null and
+ * says why in `setup`: nothing is sent until it is fixed, while Doily's events and the status
+ * endpoint still work from the rows.
+ */
 export function doiDeps(env: WorkerEnv): DoiDeps {
-  const settings = doiSettings(env)
-  const registrar = registrarFor(env, settings.prefix)
+  let settings: DoiSettings | null = null
+  let setup: DoiProblem | null = null
+  try {
+    settings = doiSettings(env)
+  } catch (err) {
+    setup = setupProblem('bad_setting', 'A DOI setting is wrong', (err as Error).message)
+  }
+  if (!setup && !env.KF_DOILY_URL?.trim()) {
+    setup = setupProblem(
+      'not_set_up',
+      'DOI registration is not set up',
+      'KF_DOILY_URL is not set in this environment, so no DOI is sent.',
+    )
+  }
+  let registrar: Registrar | null = null
+  if (!setup && settings) {
+    try {
+      registrar = registrarFor(env, settings.prefix)
+    } catch (err) {
+      setup = setupProblem('bad_setting', 'KF_DOILY_URL is wrong', (err as Error).message)
+    }
+  }
   return {
     db: env.DB,
     appUrl: env.APP_URL,
     settings,
     registrar,
-    setup: registrar
-      ? null
-      : setupProblem(
-          'not_set_up',
-          'DOI registration is not set up',
-          'KF_DOILY_URL is not set in this environment, so no DOI is sent.',
-        ),
+    setup,
     published: async (preprintId) => {
       await purge(env, catalogPathsFor(preprintId))
       await markCatalogChanged(env.DB)
@@ -232,6 +250,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
         const record = await loadVersionRecord(db, row.version_id, mode)
         if (!record) throw new Error('The version, or the submission it came from, is gone')
         const { settings } = deps
+        if (!settings) throw new Error('DOI_PREFIX or DOI_SCHEME is wrong')
         const fromOsf = settings.scheme === 'series' && (await cameFromOsf(db, row.preprint_id))
         request = {
           input: depositInput(record, deps.appUrl),
@@ -594,13 +613,7 @@ export function sendDoisSoon(
 /** The cron's share: every minute, ask Doily about queued deposits; every ten, send what is owed. */
 export async function sweepDois(env: WorkerEnv, at = new Date()): Promise<void> {
   const sweep = at.getUTCMinutes() % 10 === 5
-  let deps: DoiDeps
-  try {
-    deps = doiDeps(env)
-  } catch (err) {
-    console.error('[dois] nothing sent', err)
-    return
-  }
+  const deps = doiDeps(env)
   if (deps.setup) {
     // Once per sweep, not every minute.
     if (sweep) console.error(`[dois] nothing sent: ${deps.setup.title}.`, deps.setup.detail)
