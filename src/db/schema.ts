@@ -314,6 +314,11 @@ export const versionDois = sqliteTable(
     depositAt: text('deposit_at'),
     /** Why the last attempt did not go through: Doily's message. */
     error: text('error'),
+    /** Doily's code for that error (or ours), and when it happened; null once something goes. */
+    errorCode: text('error_code'),
+    errorAt: text('error_at'),
+    /** JSON: the earlier versions' DOIs the last record sent named as `isVersionOf`. */
+    versionOf: text('version_of'),
     sentAt: text('sent_at'),
     registeredAt: text('registered_at'),
     /** The deposit's mode, from Doily; null until minted. Only a `live` DOI resolves. */
