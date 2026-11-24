@@ -3,8 +3,8 @@
  * reaches nothing. It answers as Doily's project API does for what PsyArXiv calls (kf-doily#28,
  * the SDK's double in kf-console#127): a create without a DOI mints `<prefix>/<ten Crockford
  * base32 characters>` or `<mintUnder>/<…>`, an idempotency key answers a repeated request with
- * the deposit it made, a create with a DOI updates that deposit, and a queued deposit refuses
- * changes until it settles.
+ * the deposit it made, a create with a DOI updates that DOI's deposit in the current mode (or
+ * makes one), and a queued deposit refuses changes until it settles.
  *
  * Stands in for the SDK's double until a release of it mints (doily.ts).
  */
@@ -121,10 +121,34 @@ export class FakeDoily implements Registrar {
     throw new DoilyError('mint_failed', `every DOI drawn under ${stem} was taken`, 503)
   }
 
+  /** A create naming a DOI: an upsert by DOI in the mode the instance runs in now, as Doily's. */
   async update(doi: string, input: PreprintDepositInput): Promise<Deposit> {
     this.trip()
-    const d = this.find(doi)
-    if (!d) throw new DoilyError('unknown_deposit', `no deposit for ${doi}`, 404)
+    const lower = doi.toLowerCase()
+    let d = [...this.deposits.values()].find((x) => x.doi === lower && x.mode === this.o.mode)
+    if (!d) {
+      if (!this.o.prefixes.includes(lower.split('/')[0]!)) {
+        throw new DoilyError('prefix_not_declared', `${doi} is under no declared prefix`, 403)
+      }
+      const at = this.tick()
+      d = {
+        id: `dep_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
+        doi: lower,
+        doiMinted: false,
+        url: input.url,
+        title: input.title,
+        kind: 'preprint',
+        registrar: 'crossref',
+        mode: this.o.mode,
+        status: 'draft',
+        error: null,
+        submittedAt: null,
+        registeredAt: null,
+        createdAt: at,
+        updatedAt: at,
+      }
+      this.deposits.set(d.id, d)
+    }
     if (d.status === 'queued') throw new DoilyError('deposit_queued', `${d.id} is queued`, 409)
     Object.assign(d, { url: input.url, title: input.title, status: 'draft', error: null })
     d.updatedAt = this.tick()
