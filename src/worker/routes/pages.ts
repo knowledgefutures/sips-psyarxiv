@@ -32,6 +32,7 @@ import {
 
 import type { PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
+import { onCanonicalHost } from '../hosting'
 import { HttpError } from '../http'
 import { v1 } from './v1'
 
@@ -144,7 +145,8 @@ function legacyRedirect(c: Context<AppEnv>, raw: string): Response {
 export const pages = new Hono<AppEnv>()
   .get('/robots.txt', (c) =>
     c.text(
-      c.env.INDEXING === 'on'
+      // Only APP_URL's host is for search engines; the console's own hostname for it is not.
+      c.env.INDEXING === 'on' && onCanonicalHost(c.env, c.req.url)
         ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n\nSitemap: ${c.env.APP_URL}/sitemap.xml\n`
         : // The prototype must not compete with OSF, which is still where PsyArXiv lives.
           'User-agent: *\nDisallow: /\n',

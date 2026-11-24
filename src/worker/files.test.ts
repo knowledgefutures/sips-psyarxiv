@@ -1,11 +1,13 @@
+import { memoryStorage } from '@knowledgefutures/sdk/storage/testing'
 import { Hono } from 'hono'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~/shared/roles'
 
 import type { AppEnv } from './env'
 import { copyAccess, disposition, osfCopyUrl, serveOsfCopy, type CopyRow } from './files'
 import { HttpError } from './http'
+import { setStorageForTests } from './storage'
 
 const copy = (over: Partial<CopyRow> = {}): CopyRow => ({
   r2Key: 'osf/qup53_v1/r2',
@@ -60,14 +62,26 @@ describe('disposition', () => {
       `inline; filename="M_ller draft.pdf"; filename*=UTF-8''M%C3%BCller%20%22draft%22.pdf`,
     )
   })
+
+  it('is a valid header for any name OSF gives, line breaks included', () => {
+    const name = 'Eupsychian Theory:\nReclaiming Maslow — 心理学.pdf'
+    expect(
+      () => new Headers({ 'content-disposition': disposition('application/pdf', name) }),
+    ).not.toThrow()
+    expect(() => new Headers({ 'content-disposition': `inline; filename="${name}"` })).toThrow()
+  })
 })
 
-/** The route with a stand-in D1 (one row, or none) and R2 bucket, as a given role. */
+const store = memoryStorage()
+beforeAll(async () => {
+  await store.put('osf/qup53_v1/r2', '%PDF-1.7 hello', { contentType: 'application/pdf' })
+  await store.put('osf/u3saf_v1/r1', '<script>alert(1)</script>', { contentType: 'text/html' })
+  setStorageForTests(store)
+})
+afterAll(() => setStorageForTests(undefined))
+
+/** The route with a stand-in D1 (one row, or none) and the in-memory store, as a given role. */
 function app(row: CopyRow | null, role?: Role) {
-  const bodies: Record<string, string> = {
-    'osf/qup53_v1/r2': '%PDF-1.7 hello',
-    'osf/u3saf_v1/r1': '<script>alert(1)</script>',
-  }
   const asked: { sql: string; binds: unknown[] }[] = []
   const env = {
     DB: {
@@ -79,22 +93,6 @@ function app(row: CopyRow | null, role?: Role) {
           },
         }),
       }),
-    },
-    FILES: {
-      get: async (key: string, opts: { range?: Headers }) => {
-        const text = bodies[key]
-        if (text == null) return null
-        const all = new TextEncoder().encode(text)
-        const m = /bytes=(\d+)-(\d+)/.exec(opts.range?.get('range') ?? '')
-        const [offset, end] = m ? [Number(m[1]), Number(m[2])] : [0, all.length - 1]
-        return {
-          body: new Blob([all.slice(offset, end + 1)]).stream(),
-          size: all.length,
-          httpEtag: '"etag"',
-          httpMetadata: {},
-          ...(m ? { range: { offset, length: end - offset + 1 } } : {}),
-        }
-      },
     },
   }
   const a = new Hono<AppEnv>()
@@ -129,6 +127,18 @@ describe('serveOsfCopy', () => {
     expect(await res.text()).toBe('%PDF')
   })
 
+  it('answers a range past the end with 416 and the size', async () => {
+    const { fetch } = app(copy())
+    const res = await fetch('/files/osf/qup53_v1/2/a.pdf', { headers: { Range: 'bytes=99-' } })
+    expect(res.status).toBe(416)
+    expect(res.headers.get('content-range')).toBe('bytes */14')
+  })
+
+  it('sends a quoted ETag', async () => {
+    const res = await app(copy()).fetch('/files/osf/qup53_v1/2/a.pdf')
+    expect(res.headers.get('etag')).toMatch(/^"[^"]+"$/)
+  })
+
   it('sends an HTML copy as a download, unsniffed and sandboxed', async () => {
     const { fetch } = app(
       copy({ r2Key: 'osf/u3saf_v1/r1', fileName: 'Flanker.nb.html', contentType: 'text/html' }),
@@ -151,7 +161,7 @@ describe('serveOsfCopy', () => {
     expect(res.headers.get('cache-control')).toMatch(/^private/)
   })
 
-  it('answers 404 for an unknown copy or a malformed path, without asking R2', async () => {
+  it('answers 404 for an unknown copy or a malformed path, without asking the store', async () => {
     expect((await app(null).fetch('/files/osf/zzzzz_v1/1/a.pdf')).status).toBe(404)
     const bad = app(copy())
     expect((await bad.fetch('/files/osf/qup53/2/a.pdf')).status).toBe(404)
