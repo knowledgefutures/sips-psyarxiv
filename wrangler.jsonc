@@ -100,6 +100,13 @@
     "MIRROR_FILES": "1",
     "MIRROR_BATCH": "90",
     "MIRROR_CONCURRENCY": "3",
+
+    // Version DOIs (src/worker/dois/scheme.ts, README "DOIs"). DOI_PREFIX is the prefix they are
+    // under: 10.21428, KF's, is the only one the test Doily project is approved for. DOI_SCHEME
+    // is their shape: `sibling` (Doily mints an opaque DOI per version), `series` (PsyArXiv
+    // names it, continuing OSF's `<prefix>/osf.io/<id>_v<n>`) or `child` (not built).
+    "DOI_PREFIX": "10.21428",
+    "DOI_SCHEME": "sibling",
   },
 
   "triggers": { "crons": ["* * * * *"] },
@@ -108,7 +115,9 @@
 
   // Secrets (.dev.vars locally, each environment's sops file when the console deploys):
   //   OIDC_CLIENT_SECRET, SESSION_SECRET, TURNSTILE_SECRET_KEY
-  // The console adds KF_STORAGE_URL, KF_GAUGE_URL and Whistle's values itself.
+  // The console adds KF_STORAGE_URL, KF_GAUGE_URL and Whistle's values itself, and
+  // KF_DOILY_URL and KF_DOILY_WEBHOOK_SECRET for kf/doily@1 (README, "DOIs"); without the
+  // first, version DOIs wait. Locally `memory://doily/?prefixes=10.21428` registers at once.
   //
   // Deployed by the KF Console, never by `wrangler deploy`: staging on a push to main, production
   // on a `v*` tag (kf.project.jsonc). Staging replaces previews.

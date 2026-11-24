@@ -19,6 +19,8 @@ export interface StaffSummary {
   withdrawals: number
   /** New feedback notes; null for moderators, who don't see feedback. */
   feedback: number | null
+  /** Version DOIs refused, or pending for over an hour. */
+  dois: number
 }
 
 /** What is waiting, for the sidebar's counts. Refreshed every minute while staff are here. */
@@ -49,6 +51,7 @@ const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
       { to: '/staff/withdrawals', label: 'Withdrawal requests', count: 'withdrawals' },
       { to: '/staff/decisions', label: 'Decisions' },
       { to: '/staff/preprints', label: 'Preprints' },
+      { to: '/staff/dois', label: 'DOIs', count: 'dois' },
     ],
   },
   {

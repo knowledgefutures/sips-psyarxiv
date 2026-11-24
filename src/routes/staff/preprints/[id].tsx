@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { DoiPanel } from '~/components/moderation/DoiPanel'
 import { Badge, Breadcrumb, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
@@ -133,8 +134,13 @@ function PreprintModeration() {
                   className="flex flex-wrap items-center justify-between gap-2 py-2"
                 >
                   <span>
-                    <strong>v{v.version}</strong> · {formatDate(v.postedAt)} ·{' '}
-                    <span className="font-mono text-xs">{v.doi}</span>
+                    <strong>v{v.version}</strong> · {formatDate(v.postedAt)}
+                    {v.doi ? (
+                      <>
+                        {' · '}
+                        <span className="font-mono text-xs">{v.doi}</span>
+                      </>
+                    ) : null}
                     {v.state !== 'published' ? (
                       <span className="ml-2">
                         <Badge tone="danger">
@@ -160,6 +166,7 @@ function PreprintModeration() {
               ))}
             </ul>
           </Panel>
+          <DoiPanel preprintId={p.id} />
           <Panel id="pp-journal" title="Journal article">
             <PublicationDoi
               preprintId={p.id}

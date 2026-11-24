@@ -222,7 +222,8 @@ function WithdrawalScreen() {
                   {p.authors.map((a) => a.name).join(', ')}
                 </p>
                 <p className="text-muted mt-1 text-xs">
-                  Version {p.version} · posted {formatDate(p.firstPostedAt)} · {p.doi}
+                  Version {p.version} · posted {formatDate(p.firstPostedAt)}
+                  {p.doi ? ` · ${p.doi}` : ''}
                   {p.state === 'withdrawn' ? ` · withdrawn: ${p.withdrawalReason ?? ''}` : ''}
                 </p>
                 {p.fileUrl ? (

@@ -101,7 +101,10 @@ const PreprintSummary = {
         'removed: taken down for legal or ethical reasons; the record keeps only its dates, DOIs and the public reason.',
     },
     version: int,
-    doi: { ...strN, description: "The current version's DOI." },
+    doi: {
+      ...strN,
+      description: "The current version's DOI, once registered with Crossref (until then null).",
+    },
     publicationDoi: { ...strN, description: 'DOI of the published journal article, if known.' },
     firstPostedAt: { ...strN, description: 'When version 1 went public (UTC).' },
     versionPostedAt: { ...strN, description: 'When the current version went public (UTC).' },

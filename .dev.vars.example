@@ -11,6 +11,15 @@ SESSION_SECRET=
 # OAuth client secret for sips_psyarxiv in the KF console. Not needed with DEV_LOGIN=1.
 OIDC_CLIENT_SECRET=
 
+# Version DOIs (src/worker/dois/). memory:// is a stand-in Doily in the process: it mints and
+# registers at once and reaches nothing, and takes DOIs under its prefixes only. Empty: DOIs
+# stay pending.
+KF_DOILY_URL=memory://doily/?prefixes=10.21428
+KF_DOILY_WEBHOOK_SECRET=
+# What version DOIs look like (README "DOIs"); wrangler.jsonc has the defaults.
+# DOI_PREFIX=10.21428
+# DOI_SCHEME=sibling
+
 # Turnstile on submit: Cloudflare's published test keys, which always pass. The production site
 # key in wrangler.jsonc is refused on localhost.
 TURNSTILE_SITE_KEY=1x00000000000000000000AA

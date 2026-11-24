@@ -19,6 +19,7 @@ const version = (v: number, state: PreprintVersion['state']): PreprintVersion =>
   version: v,
   title: 't',
   doi: null,
+  doiPending: false,
   postedAt: null,
   state,
   withdrawnAt: null,

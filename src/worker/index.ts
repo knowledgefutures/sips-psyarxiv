@@ -15,6 +15,9 @@ import { cors } from 'hono/cors'
 
 import { clearSession, completeLogin, devLogin, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
+import { doiStatus } from './dois/status'
+import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
+import { receiveDoiEvent } from './dois/webhook'
 import type { AppEnv } from './env'
 import { serveFile, serveOsfCopy } from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
@@ -32,6 +35,9 @@ import { v1 } from './routes/v1'
 import { recordUsage, refreshUsage } from './usage'
 
 const app = new Hono<AppEnv>()
+
+/** Where Doily posts deposit events: `webhook` under kf/doily@1 in kf.project.jsonc. */
+const DOI_EVENTS = '/api/doi-events'
 
 // Denied requests and admin writes to Whistle (kf/whistle@1); errors reach it from the tail.
 app.use('*', whistle())
@@ -57,7 +63,11 @@ app.get('/auth/logout', (c) => {
 app.use('/api/*', (c, next) =>
   // The public API answers the same for everyone and is edge-cached; resolving the session
   // there would cost a D1 round trip per call for nothing.
-  c.req.path.startsWith('/api/v1') ? next() : loadUser(c, next),
+  c.req.path.startsWith('/api/v1') ||
+  c.req.path === DOI_EVENTS ||
+  c.req.path.startsWith('/api/dois/')
+    ? next()
+    : loadUser(c, next),
 )
 /**
  * Manuscripts are readable from any origin, like the API, so a tool hosted elsewhere can fetch
@@ -83,6 +93,25 @@ app.use(
 app.use('/files/*', loadUser)
 
 app.get('/api/health', (c) => c.json({ ok: true }))
+
+/** Doily's deposit events: a version's DOI registered or refused (dois/webhook.ts). */
+app.post(DOI_EVENTS, async (c) => {
+  const { response, applied } = await receiveDoiEvent(
+    c.req.raw,
+    c.env.KF_DOILY_WEBHOOK_SECRET,
+    doiDeps(c.env),
+  )
+  if (applied?.resend) sendDoisSoon(c.env, c.executionCtx, applied.resend)
+  return response
+})
+
+/** A preprint's version DOIs as they stand, for pages waiting on one (dois/status.ts). */
+app.get('/api/dois/:id', async (c) => {
+  const id = c.req.param('id')
+  if (!/^[0-9a-z]{5,12}$/.test(id)) throw new HttpError(404, 'No such preprint')
+  const status = await doiStatus(c.env, doiDeps(c.env), c.executionCtx, id)
+  return c.json(status, 200, { 'Cache-Control': 'no-store' })
+})
 
 /**
  * A preprint page was shown: `{ preprint, version }`, sent by the page once it renders
@@ -144,7 +173,11 @@ app.route('/', sitemap)
 app.notFound(async (c) => {
   // /api/* reaches the Worker first, but /api (the docs) and /api/osf are SPA pages: only the
   // real API prefixes answer JSON.
-  if (/^\/api\/(v1|context|me|submissions|moderation|admin|health|usage)(\/|$)/.test(c.req.path)) {
+  if (
+    /^\/api\/(v1|context|me|submissions|moderation|admin|health|usage|doi-events|dois)(\/|$)/.test(
+      c.req.path,
+    )
+  ) {
     return c.json(
       { error: `No such API route: ${c.req.method} ${c.req.path}`, statusCode: 404 },
       404,
@@ -187,13 +220,15 @@ function technicalDetail(err: Error): string {
 
 export default {
   fetch: app.fetch,
-  // Each minute: copy a batch of OSF manuscripts into the file store (mirror.ts), and recompute
-  // the stored catalog counts that are due (catalog/aggregates.ts). Every ten: roll up views and
-  // downloads (usage.ts). Nothing while the site is read-only.
+  // Each minute: copy a batch of OSF manuscripts into the file store (mirror.ts), recompute
+  // the stored catalog counts that are due (catalog/aggregates.ts), and ask Doily about
+  // queued version DOIs (dois/sync.ts). Every ten: roll up views and downloads (usage.ts),
+  // and send version DOIs that never reached Doily. Nothing while the site is read-only.
   scheduled: (event, env, ctx) => {
     if (isReadOnly(env)) return
     ctx.waitUntil(mirrorBatch(env))
     ctx.waitUntil(refreshCatalogAggregates(env))
     ctx.waitUntil(refreshUsage(env, new Date(event.scheduledTime)))
+    ctx.waitUntil(sweepDois(env, new Date(event.scheduledTime)))
   },
 } satisfies ExportedHandler<Env>

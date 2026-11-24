@@ -92,12 +92,75 @@ The KF console clients: `sips_psyarxiv` (production) lists
 `https://staging-sips-psyarxiv.kfutures.org/auth/callback`.
 
 Before cutover: in production's vars `APP_URL` → `https://www.psyarxiv.org` and `INDEXING` →
-`on`, `www.psyarxiv.org` added to its `domains`, and decide `EMAIL_TRANSPORT=cloudflare`.
+`on`, `www.psyarxiv.org` added to its `domains`, decide `EMAIL_TRANSPORT=cloudflare`, and move
+Doily to `live` mode (see DOIs).
 
 `psyarxiv.org` hostnames are attached to the Worker by hand, in the Cloudflare dashboard
 (Worker → Settings → Domains & Routes); the console's token has no rights on that zone. Keep each
 one in production's `domains` as well: the console detaches any custom domain its Worker has
 that `domains` doesn't list.
+
+## DOIs
+
+Each version accepted here gets its own DOI, deposited by Doily, KF's DOI service
+(`src/worker/dois/`). Imported versions keep OSF's `10.31234` DOIs. At accept the Worker asks
+Doily for the DOI and submits it; Doily deposits with Crossref and the version's DOI is then in
+one of three states:
+
+- **Pending:** pages show "DOI being registered".
+- **Registered:** pages show the DOI.
+- **Refused:** the public sees no DOI line; staff see "Refused" with Doily's reason on the
+  preprint's DOIs panel and under Staff → DOIs, with "Send again".
+
+**What the DOI looks like** is two settings in `wrangler.jsonc` `vars` (override them in
+`.dev.vars`), since SIPS has not settled it (`src/worker/dois/scheme.ts`):
+
+- `DOI_PREFIX`, the prefix every new DOI is under: `10.21428` by default, KF's and the only
+  one the test Doily project is approved for, or PsyArXiv's own `10.31234`. The environment's
+  `kf/doily@1` must declare that prefix and no other (the SDK checks), or nothing is sent.
+  Staging deposits under `10.21428` in test mode. Production sets `10.31234` and declares no
+  `kf/doily@1` until COS hands its credentials over, so its versions' DOIs wait and go out
+  once it does; it never uses `10.21428`.
+- `DOI_SCHEME`, the DOI's shape:
+  - `sibling` (the default): Doily mints an opaque `<prefix>/<random>` for each version.
+  - `series`: PsyArXiv names it from the preprint's id and version number, continuing OSF's:
+    `<prefix>/osf.io/<id>_v<n>` for a preprint from OSF, and `<prefix>/<id>_v<n>` for one begun
+    here (`seriesDoi`). In live mode Doily refuses a name Crossref already has from someone
+    else, and the version's DOI is then refused like any other.
+  - `child`: each version under a DOI for the whole preprint. Not built: DOIs wait.
+
+Each version lists every earlier version's DOI as `isVersionOf`, whatever the scheme. A change
+of setting applies to versions not yet sent; a DOI already made keeps its form. A value that is
+not a prefix, or not one of the three schemes, sends nothing until it is fixed; the logs and the
+DOI endpoints name the setting.
+
+**Only a live DOI is real.** Each deposit carries Doily's mode: `simulated` (reaches nothing),
+`test` (Crossref's test system; the DOI never resolves) or `live`. Only a DOI registered in
+`live` mode goes into `preprint_versions.doi`, which the citation tags, the API and the exports
+read. A test or simulated DOI stays in `version_dois` and shows on the version page, the
+author's page and the staff panel as "Test DOI, does not resolve", without a link. Once the
+project goes live, an admin can use "Register again" on the preprint's DOIs panel to give a
+version that only has a test DOI a live one; it refuses a version that already has a live DOI.
+
+Two secrets, from the KF Console's `kf/doily@1` service: `KF_DOILY_URL`
+(`https://<instance id>:<secret>@<doily host>/`) and `KF_DOILY_WEBHOOK_SECRET`, which signs the
+events Doily posts to `/api/doi-events`. Without `KF_DOILY_URL`, DOIs stay pending. The webhook
+is optional: the per-minute cron asks Doily about deposits still queued 45 seconds after they
+were sent, and a page showing a pending DOI polls `/api/dois/:id`, which asks Doily about that
+deposit at most every 15 seconds. The ten-minute sweep resends what never reached Doily.
+
+To run locally:
+
+- **In-process fake:** `KF_DOILY_URL=memory://doily/?prefixes=10.21428` in `.dev.vars` (the
+  example's default). It mints at once and registers on submit, in `simulated` mode, so the
+  DOI shows as a test DOI. It takes DOIs under the URL's prefixes only (under `DOI_PREFIX` for
+  a bare `memory://`), as Doily takes those the manifest declares. It forgets its deposits when
+  `wrangler dev` restarts.
+- **A real Doily:** put the project's `KF_DOILY_URL` in `.dev.vars` (never commit it). A
+  project in `test` mode deposits to Crossref's test system. No webhook is needed: the page you
+  are watching polls, or run `wrangler dev --test-scheduled` and open
+  `/cdn-cgi/handler/scheduled` to run the cron by hand. Deposits point at
+  `http://localhost:4770/...`.
 
 ## Moving off OSF: the long-running jobs
 

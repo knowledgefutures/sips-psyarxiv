@@ -456,7 +456,10 @@ async function facets(env: WorkerEnv, b: Built): Promise<Facets> {
 export interface PreprintVersion {
   version: number
   title: string
+  /** Only once registered with Crossref in live mode: a test DOI never appears here. */
   doi: string | null
+  /** Accepted here and its DOI on its way; false once registered, or if it was refused. */
+  doiPending: boolean
   postedAt: string | null
   state: PreprintState
   withdrawnAt: string | null
@@ -605,7 +608,9 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     env.DB.prepare(
       `SELECT v.version, v.title, v.doi, v.posted_at, v.state, v.withdrawn_at, v.file_hash,
          v.file_name, fl.mime_type, v.osf_id, v.osf_download_url, v.file_revisions,
-         v.file_history, v.withdrawal_reason
+         v.file_history, v.withdrawal_reason,
+         EXISTS (SELECT 1 FROM version_dois d
+                 WHERE d.version_id = v.id AND d.status = 'pending') AS doi_pending
        FROM preprint_versions v LEFT JOIN files fl ON fl.hash = v.file_hash
        WHERE v.preprint_id = ? ORDER BY v.version DESC`,
     ).bind(id),
@@ -649,6 +654,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       file_revisions: number | null
       file_history: string | null
       withdrawal_reason: string | null
+      doi_pending: number
     }[]
   ).map((v) => {
     const history = parseFileHistory(v.file_history)
@@ -664,6 +670,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       version: v.version,
       title: displayTitle(v.title, v.state),
       doi: v.doi,
+      doiPending: !v.doi && !!v.doi_pending,
       postedAt: v.posted_at,
       state: v.state,
       withdrawnAt: v.withdrawn_at,

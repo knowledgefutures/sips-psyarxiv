@@ -10,7 +10,6 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
-import { preprintPath } from '~/shared/preprint-urls'
 import { isAdmin } from '~/shared/roles'
 import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
@@ -19,11 +18,19 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
+import { depositInput, submissionRecord } from '../dois/input'
+import {
+  doiDeps,
+  doiTrouble,
+  markDoisStale,
+  registerAgain,
+  retryDoi,
+  sendDoisSoon,
+} from '../dois/sync'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
-import { crossrefXml } from '../moderation/crossref'
 import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
 import {
@@ -38,7 +45,7 @@ import {
   staffPreprints,
   type StaffPreprintStatus,
 } from '../moderation/preprints'
-import { publishSubmission, versionDoi } from '../moderation/publish'
+import { publishSubmission } from '../moderation/publish'
 import { purgeRemoved, removePreprint } from '../moderation/removal'
 import {
   claimIsLive,
@@ -219,9 +226,7 @@ async function decide(
     data: {
       checklist,
       ...(templateId ? { templateId } : {}),
-      ...(published
-        ? { preprintId: published.preprintId, version: published.version, doi: published.doi }
-        : {}),
+      ...(published ? { preprintId: published.preprintId, version: published.version } : {}),
       ...extra,
     },
   })
@@ -232,10 +237,13 @@ async function decide(
       actorId: user.id,
       kind: published.isNew ? 'published' : 'version_published',
       toState: 'published',
-      data: { version: published.version, doi: published.doi, submissionId: id },
+      data: { version: published.version, submissionId: id },
     })
     await purge(c.env, catalogPathsFor(published.preprintId))
     await markCatalogChanged(c.env.DB)
+    // The new version's DOI; the earlier ones' too when this version names a journal article.
+    if (published.journalDoiChanged) await markDoisStale(c.env.DB, published.preprintId)
+    sendDoisSoon(c.env, c.executionCtx, published.preprintId)
   }
   await bumpTemplate(c, templateId)
   await notifyAuthors(d, c.env, id, {
@@ -294,14 +302,28 @@ export const moderationRoutes = new Hono<AppEnv>()
     const row = await c.env.DB.prepare(
       `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
               (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
-              (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback`,
-    ).first<{ pending: number; withdrawals: number; feedback: number }>()
+              (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback,
+              (SELECT count(*) FROM version_dois WHERE ${doiTrouble()}) AS dois`,
+    ).first<{ pending: number; withdrawals: number; feedback: number; dois: number }>()
     const admin = isAdmin(c.get('user').role)
     return c.json({
       pending: row?.pending ?? 0,
       withdrawals: row?.withdrawals ?? 0,
       feedback: admin ? (row?.feedback ?? 0) : null,
+      dois: row?.dois ?? 0,
     })
+  })
+
+  /** Version DOIs that need a look: refused, or pending for over an hour. */
+  .get('/dois', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.error,
+         datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title
+       FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
+       WHERE ${doiTrouble('d')}
+       ORDER BY since LIMIT 200`,
+    ).all()
+    return c.json({ dois: results })
   })
 
   /**
@@ -687,59 +709,78 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  .get('/submissions/:id/crossref', async (c) => {
-    const id = c.req.param('id')
-    const sub = await loadSubmission(c.env, id)
-    const { results: authors } = await c.env.DB.prepare(
-      `SELECT name, orcid, affiliation, affiliation_ror AS affiliationRor FROM submission_authors
-       WHERE submission_id = ? ORDER BY position`,
+  /** What this version would send Doily for its DOI, which is registered on acceptance. */
+  .get('/submissions/:id/deposit', async (c) => {
+    const mode = (await doiDeps(c.env).registrar?.mode()) ?? null
+    const record = await submissionRecord(c.env.DB, c.req.param('id'), mode)
+    if (!record) throw new HttpError(404, 'No such submission')
+    return c.json(depositInput(record, c.env.APP_URL))
+  })
+
+  /** Each version's DOI from Doily: pending, registered or failed, its mode, and why. */
+  .get('/preprints/:id/dois', async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT version, doi, status, mode, stale, error, sent_at AS sentAt,
+         registered_at AS registeredAt, checked_at AS checkedAt
+       FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
-      .bind(id)
-      .all<{
-        name: string
-        orcid: string | null
-        affiliation: string | null
-        affiliationRor: string | null
-      }>()
-    const license = await c.env.DB.prepare('SELECT url FROM licenses WHERE id = ?')
-      .bind(sub.license_id ?? '')
-      .first<{ url: string | null }>()
-    let preprintId = sub.preprint_id
-    let version = sub.version
-    if (!preprintId) {
-      preprintId = 'xxxxx'
-      version = 1
-    } else if (!version) {
-      const p = await c.env.DB.prepare('SELECT current_version FROM preprints WHERE id = ?')
-        .bind(preprintId)
-        .first<{ current_version: number }>()
-      version = (p?.current_version ?? 0) + 1
+      .bind(c.req.param('id'))
+      .all()
+    return c.json({ dois: results })
+  })
+
+  /**
+   * Admins: mint a version's DOI afresh, as when a version that only has a test DOI should get
+   * a real one once the project is live. Refused for a live DOI.
+   */
+  .post('/preprints/:id/dois/:version/register-again', requireRole('admin'), async (c) => {
+    const preprintId = c.req.param('id')
+    const version = Number(c.req.param('version'))
+    const row = await c.env.DB.prepare(
+      'SELECT version_id, doi, mode, status FROM version_dois WHERE preprint_id = ? AND version = ?',
+    )
+      .bind(preprintId, version)
+      .first<{ version_id: string; doi: string | null; mode: string | null; status: string }>()
+    if (!row) throw new HttpError(404, 'This version has no DOI from Doily')
+    const result = await registerAgain(c.env.DB, row.version_id)
+    if (result === 'live') {
+      throw new HttpError(409, 'This version already has a live DOI; it cannot be replaced')
     }
-    const previous =
-      sub.preprint_id && version > 1
-        ? await c.env.DB.prepare(
-            'SELECT doi FROM preprint_versions WHERE preprint_id = ? AND version < ? ORDER BY version DESC LIMIT 1',
-          )
-            .bind(sub.preprint_id, version)
-            .first<{ doi: string | null }>()
-        : null
-    const xml = crossrefXml({
-      doi: versionDoi(preprintId, version),
-      // The DOI names one version, so it resolves to that version's page.
-      url: `${c.env.APP_URL}${preprintPath(preprintId, version)}`,
-      title: sub.title,
-      abstract: sub.abstract || null,
-      postedAt:
-        sub.decided_at && sub.state === 'accepted'
-          ? new Date(sub.decided_at.replace(' ', 'T') + 'Z')
-          : new Date(),
-      authors,
-      licenseUrl: license?.url ?? null,
-      previousDoi: previous?.doi ?? null,
-      publicationDoi: sub.publication_doi,
-      batchId: `psyarxiv-${id}`,
+    if (result === 'busy') {
+      throw new HttpError(409, 'This DOI is being sent right now. Try again in a few minutes.')
+    }
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: preprintId,
+      actorId: c.get('user').id,
+      kind: 'doi_register_again',
+      data: { version, doi: row.doi, mode: row.mode, status: row.status },
     })
-    return c.text(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' })
+    await purge(c.env, catalogPathsFor(preprintId))
+    sendDoisSoon(c.env, c.executionCtx, preprintId)
+    return c.json({ ok: true })
+  })
+
+  /** Send a version's deposit again, once what Crossref refused is fixed. */
+  .post('/preprints/:id/dois/:version/retry', async (c) => {
+    const preprintId = c.req.param('id')
+    const version = Number(c.req.param('version'))
+    const row = await c.env.DB.prepare(
+      'SELECT version_id, status FROM version_dois WHERE preprint_id = ? AND version = ?',
+    )
+      .bind(preprintId, version)
+      .first<{ version_id: string; status: string }>()
+    if (!row) throw new HttpError(404, 'This version has no DOI from Doily')
+    await retryDoi(c.env.DB, row.version_id)
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: preprintId,
+      actorId: c.get('user').id,
+      kind: 'doi_retry',
+      data: { version, status: row.status },
+    })
+    sendDoisSoon(c.env, c.executionCtx, preprintId)
+    return c.json({ ok: true })
   })
 
   /** The checks, inactive ones too, so old decisions can show what they recorded. */

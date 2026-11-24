@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
+import { DoiValue } from '~/components/DoiValue'
 import { BackLink, PageLoading, StatusPage } from '~/components/public/states'
 import {
   errorMessage,
@@ -11,7 +12,25 @@ import {
 } from '~/components/submit/api'
 import { Timeline } from '~/components/submit/Timeline'
 import { formatDate, Loading, Notice, Page, StateBadge } from '~/components/ui'
+import { useDoiStatus } from '~/lib/dois'
+import { shownDoi } from '~/shared/dois'
 import { authorActions, STATES } from '~/shared/workflow'
+
+/** The accepted version's DOI: being registered, then the DOI (a test one labelled so). */
+function VersionDoi({ preprintId, version }: { preprintId: string; version: number }) {
+  const { data } = useDoiStatus(preprintId)
+  const shown = shownDoi(
+    { doi: null },
+    data?.versions.find((v) => v.version === version),
+  )
+  if (!shown) return null
+  return (
+    <p className="mt-2 text-sm" aria-live="polite">
+      <span className="text-muted">DOI: </span>
+      <DoiValue shown={shown} />
+    </p>
+  )
+}
 
 export default function MySubmission() {
   const { id = '' } = useParams()
@@ -56,6 +75,9 @@ export default function MySubmission() {
         {sub.submittedAt ? <span>Submitted {formatDate(sub.submittedAt)}</span> : null}
         {sub.decidedAt ? <span>Decided {formatDate(sub.decidedAt)}</span> : null}
       </div>
+      {sub.state === 'accepted' && sub.preprintId && sub.version ? (
+        <VersionDoi preprintId={sub.preprintId} version={sub.version} />
+      ) : null}
       <p className="text-ink-soft mt-3">{STATES[sub.state].description}</p>
 
       <div className="mt-4 flex flex-wrap gap-2">

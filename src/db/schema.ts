@@ -235,7 +235,10 @@ export const preprintVersions = sqliteTable(
     version: integer('version').notNull(),
     title: text('title').notNull(),
     abstract: text('abstract'),
-    /** The version DOI, `10.31234/osf.io/<id>_v<n>`. Registered with Crossref at launch. */
+    /**
+     * The registered DOI, the one pages show: OSF's `10.31234/osf.io/<id>_v<n>` for imported
+     * versions; Doily's for new ones, once registered (`version_dois`).
+     */
     doi: text('doi'),
     postedAt: text('posted_at'),
     state: text('state').notNull().$type<PreprintState>().default('published'),
@@ -264,6 +267,67 @@ export const preprintVersions = sqliteTable(
     index('preprint_versions_preprint_idx').on(t.preprintId, t.version),
     // `/files/<hash>`: is this file part of a published version?
     index('preprint_versions_file_idx').on(t.fileHash),
+  ],
+)
+
+export const DOI_STATUSES = ['pending', 'registered', 'failed'] as const
+export type DoiStatus = (typeof DOI_STATUSES)[number]
+/** Doily's modes: `test` deposits to Crossref's test system, `simulated` reaches nothing. */
+export const DOI_MODES = ['simulated', 'test', 'live'] as const
+export type DoiMode = (typeof DOI_MODES)[number]
+export type DepositStatus = 'draft' | 'queued' | 'registered' | 'failed'
+
+/**
+ * A version's DOI from Doily, KF's DOI service (src/worker/dois/): one row per version accepted
+ * here. Doily mints the DOI; it goes into `preprint_versions.doi`, and so onto the public page,
+ * the API, the exports and the citation tags, only once Crossref has registered it in `live`
+ * mode. A test or simulated DOI stays here. Imported versions keep OSF's DOIs and have no row.
+ *
+ * `status` is the DOI's own: once registered it stays so, whatever later updates do. `stale`
+ * says the metadata changed since it was last sent; the sweep sends it.
+ */
+export const versionDois = sqliteTable(
+  'version_dois',
+  {
+    versionId: text('version_id').primaryKey(),
+    preprintId: text('preprint_id').notNull(),
+    version: integer('version').notNull(),
+    /** Null until Doily mints it. */
+    doi: text('doi'),
+    depositId: text('deposit_id'),
+    /**
+     * The minting create, kept until it is answered: a retry sends the same request with the
+     * same idempotency key, so Doily answers the DOI it already minted instead of another.
+     */
+    mintKey: text('mint_key'),
+    mintRequest: text('mint_request', { mode: 'json' }).$type<Record<string, unknown>>(),
+    status: text('status').notNull().$type<DoiStatus>().default('pending'),
+    stale: integer('stale', { mode: 'boolean' }).notNull().default(true),
+    /** When the metadata last changed: a send that read an older one leaves it stale. */
+    changedAt: text('changed_at'),
+    /** A sweep is sending it; another leaves it alone for a few minutes. */
+    claimedAt: text('claimed_at'),
+    /** Doily's `updatedAt` on the last deposit state applied, so a late or repeated event is a no-op. */
+    depositAt: text('deposit_at'),
+    /** Why the last attempt did not go through: Doily's message. */
+    error: text('error'),
+    sentAt: text('sent_at'),
+    registeredAt: text('registered_at'),
+    /** The deposit's mode, from Doily; null until minted. Only a `live` DOI resolves. */
+    mode: text('mode').$type<DoiMode>(),
+    /** Doily's status for the deposit as last seen: `queued` while Crossref has it. */
+    depositStatus: text('deposit_status').$type<DepositStatus>(),
+    /** When Doily was last asked for the deposit, by the cron or for a reader. */
+    checkedAt: text('checked_at'),
+    ...timestamps,
+  },
+  (t) => [
+    index('version_dois_preprint_idx').on(t.preprintId),
+    index('version_dois_stale_idx').on(t.stale),
+    index('version_dois_status_idx').on(t.status),
+    index('version_dois_deposit_status_idx').on(t.depositStatus),
+    uniqueIndex('version_dois_deposit_idx').on(t.depositId),
+    uniqueIndex('version_dois_doi_idx').on(t.doi),
   ],
 )
 

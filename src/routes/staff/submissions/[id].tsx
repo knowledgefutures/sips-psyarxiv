@@ -22,6 +22,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { DocumentPreview } from '~/components/DocumentPreview'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
 import { useActiveChecks } from '~/components/moderation/checks'
+import { DecisionNotice, type DecisionResult } from '~/components/moderation/DecisionNotice'
 import {
   DecisionPanel,
   startDraft,
@@ -303,12 +304,6 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
               <dd className="text-ink">{s.publicationDoi}</dd>
             </>
           ) : null}
-          {r.plannedDoi ? (
-            <>
-              <dt className="text-muted">Version DOI</dt>
-              <dd className="text-ink font-mono text-xs">{r.plannedDoi}</dd>
-            </>
-          ) : null}
         </dl>
       </div>
     </Panel>
@@ -361,11 +356,11 @@ function Crossref({ id }: { id: string }) {
   const { data, error, isLoading } = useQuery({
     queryKey: ['crossref', id],
     queryFn: async () => {
-      const res = await fetch(`/api/moderation/submissions/${id}/crossref`, {
+      const res = await fetch(`/api/moderation/submissions/${id}/deposit`, {
         credentials: 'include',
       })
       if (!res.ok) throw new Error(`The deposit could not be built (HTTP ${res.status}).`)
-      return res.text()
+      return JSON.stringify(await res.json(), null, 2)
     },
     enabled: open,
   })
@@ -375,8 +370,8 @@ function Crossref({ id }: { id: string }) {
         What Crossref will receive
       </summary>
       <p className="text-muted mt-2 text-xs">
-        The deposit this version would send when its DOI is registered. This is a preview:
-        PsyArXiv's own Crossref deposits begin at launch.
+        The record this version sends to Doily, KF's DOI service, which writes it for Crossref. Its
+        DOI is assigned when it is accepted.
       </p>
       {isLoading ? (
         <div className="mt-2">
@@ -400,7 +395,9 @@ function ReviewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const qc = useQueryClient()
-  const notice = (location.state as { notice?: string } | null)?.notice ?? null
+  const result = (location.state as DecisionResult | null)?.notice
+    ? (location.state as DecisionResult)
+    : null
 
   const {
     data: r,
@@ -518,7 +515,7 @@ function ReviewScreen() {
       const res = await apiPost<{
         state: string
         nextId: string | null
-        published: { preprintId: string; doi: string } | null
+        published: { preprintId: string; version: number } | null
       }>(`/api/moderation/submissions/${id}/decision`, {
         action: draft.action,
         message: draft.message,
@@ -527,14 +524,20 @@ function ReviewScreen() {
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
       })
       const label = STATES[res.state as SubmissionState]?.label ?? res.state
-      const msg = `“${s.title}”: ${label}${res.published ? ` as ${res.published.doi}` : ''}. Authors notified.`
+      const msg = `“${s.title}”: ${label}. Authors notified.`
+      const published = res.published
       void qc.invalidateQueries({ queryKey: ['mod-queue'] })
       void qc.invalidateQueries({ queryKey: ['mod-summary'] })
       // Prefetched neighbours carry queue positions from before this decision: shown at once,
       // then refreshed.
       void qc.invalidateQueries({ queryKey: ['review'] })
-      if (res.nextId) navigate(`/staff/submissions/${res.nextId}`, { state: { notice: msg } })
-      else navigate('/staff/submissions', { state: { notice: `${msg} The queue is clear.` } })
+      if (res.nextId) {
+        navigate(`/staff/submissions/${res.nextId}`, { state: { notice: msg, published } })
+      } else {
+        navigate('/staff/submissions', {
+          state: { notice: `${msg} The queue is clear.`, published },
+        })
+      }
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -546,11 +549,7 @@ function ReviewScreen() {
 
   return (
     <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
-      {notice ? (
-        <Notice tone="success" className="mb-3">
-          {notice}
-        </Notice>
-      ) : null}
+      {result ? <DecisionNotice result={result} className="mb-3" /> : null}
 
       {fromOsf ? (
         <>

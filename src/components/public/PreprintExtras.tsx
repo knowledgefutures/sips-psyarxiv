@@ -7,9 +7,11 @@ import { Download, ExternalLink, FolderOpen, Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { DoiValue } from '~/components/DoiValue'
 import { formatDate } from '~/components/ui'
-import { doiUrl, type PreprintRecord, type PreprintVersion, type SubVersion } from '~/lib/catalog'
+import { type PreprintRecord, type PreprintVersion, type SubVersion } from '~/lib/catalog'
 import { documentKind } from '~/shared/documents'
+import { shownDoi, type VersionDoiState } from '~/shared/dois'
 import { preprintPath } from '~/shared/preprint-urls'
 
 import { OrcidBadge, SideSection } from './bits'
@@ -115,13 +117,16 @@ function VersionItem({
   v,
   shown,
   files,
+  live,
 }: {
   p: PreprintRecord
   v: PreprintVersion
   shown: Shown | undefined
   files: boolean
+  live: VersionDoiState | undefined
 }) {
   const withdrawn = v.state === 'withdrawn'
+  const doi = shownDoi(v, live)
   const subs = v.subVersions ?? []
   const last = subs.at(-1)
   const thisVersion = shown?.version === v.version
@@ -143,16 +148,9 @@ function VersionItem({
         </span>
         <span className="text-muted text-xs">{formatDate(v.postedAt)}</span>
       </div>
-      {v.doi ? (
-        <div className="mt-0.5">
-          <a
-            href={doiUrl(v.doi)}
-            className="link text-xs break-all"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {v.doi}
-          </a>
+      {doi ? (
+        <div className="mt-0.5 text-xs">
+          <DoiValue shown={doi} pending="DOI being registered" />
         </div>
       ) : null}
       {files && !withdrawn && v.metrics && p.versions.length > 1 ? (
@@ -235,16 +233,28 @@ export function VersionHistory({
   p,
   shown,
   files = true,
+  dois,
 }: {
   p: PreprintRecord
   /** The address on screen; the others link to theirs. Omitted, nothing links. */
   shown?: Shown | undefined
   files?: boolean
+  /** The version DOIs as they stand now (`useDoiStatus`), over the record's. */
+  dois?: Map<number, VersionDoiState> | undefined
 }) {
   const subCount = p.versions.reduce((n, v) => n + (v.subVersions?.length ?? 0), 0)
   const items: ReactNode[] = []
   p.versions.forEach((v, i) => {
-    items.push(<VersionItem key={v.version} p={p} v={v} shown={shown} files={files} />)
+    items.push(
+      <VersionItem
+        key={v.version}
+        p={p}
+        v={v}
+        shown={shown}
+        files={files}
+        live={dois?.get(v.version)}
+      />,
+    )
     const below = p.versions[i + 1]?.version ?? 0
     if (v.version - below > 1) {
       items.push(
