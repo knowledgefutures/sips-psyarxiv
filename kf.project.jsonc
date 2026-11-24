@@ -5,6 +5,15 @@
   "name": "PsyArXiv",
   "account": "sips",
 
-  // No environments yet: the console registers the project and deploys
-  // nothing. Add "environments" (with at least "production") to deploy.
+  "environments": {
+    // Deployed by hand with wrangler (README "Deploying"); the console hosts nothing.
+    "production": {
+      // Gauge counts views only from these hosts: add www.psyarxiv.org at cutover.
+      "elsewhere": { "hosts": ["next.psyarxiv.org"] },
+      "services": {
+        // Page counts on readers' pages (src/lib/gauge.ts).
+        "kf/gauge@1": {},
+      },
+    },
+  },
 }

@@ -7,12 +7,13 @@
  * demand: the signed-in areas (submission, the staff area) with their forms and tables, and
  * the secondary public pages (stats and its chart library, API docs, about, blog, help).
  */
-import { lazy, Suspense, useEffect, useLayoutEffect, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 
 import { Loading } from '~/components/ui'
 import { SiteLayout } from '~/layouts/SiteLayout'
 import { useAppContext } from '~/lib/context'
+import { gaugeCounter } from '~/lib/gauge'
 import { buildRoutes } from '~/route-gen'
 import NotFound from '~/routes/_not-found'
 
@@ -94,6 +95,16 @@ function usePrefetchAreas() {
   }, [signedIn, moderator])
 }
 
+/** Gauge counts readers' pages: the first when its script loads, then one view per route change. */
+function useGauge() {
+  const src = useAppContext().data?.gaugeScript ?? null
+  const { pathname } = useLocation()
+  const count = useMemo(() => (src ? gaugeCounter(src) : null), [src])
+  useEffect(() => {
+    count?.(pathname)
+  }, [count, pathname])
+}
+
 /**
  * Moderation and Admin became one staff area under /staff. Links in sent emails and bookmarks
  * still point at the old paths, so each maps to its new home.
@@ -131,6 +142,7 @@ function PageFallback() {
 
 export default function App() {
   usePrefetchAreas()
+  useGauge()
   return (
     <SiteLayout>
       <Suspense fallback={<PageFallback />}>

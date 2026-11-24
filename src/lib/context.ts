@@ -26,6 +26,8 @@ export interface AppContext {
   connectOsfUrl?: string | null
   /** Turnstile on the submit button, when the site has it set up (#152). */
   turnstileSiteKey?: string | null
+  /** Gauge's page script for readers' pages (src/lib/gauge.ts); null when off. */
+  gaugeScript?: string | null
   /** True on localhost with DEV_LOGIN=1: the sign-in page offers a no-OIDC sign-in. */
   devLogin: boolean
 }
