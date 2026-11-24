@@ -157,30 +157,49 @@ export default function Data() {
   )
 }
 
-/** Rebuild `preprints_fts` from the catalog, slice by slice, after a database was loaded. */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Waits before each try of a refused slice: D1 turns a busy database away for a few seconds. */
+const RETRY_WAITS = [2_000, 5_000, 10_000, 20_000, 30_000]
+
+/**
+ * Rebuild `preprints_fts` from the catalog, slice by slice, after a database was loaded. A pause
+ * between slices keeps D1 from refusing the database as overloaded; a refused slice is tried again,
+ * and a rebuild that stops anyway resumes from where it stopped.
+ */
 function SearchIndex() {
   const [running, setRunning] = useState(false)
   const [indexed, setIndexed] = useState<number | null>(null)
+  const [resumeFrom, setResumeFrom] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   const rebuild = async () => {
     setErr(null)
-    setIndexed(0)
     setRunning(true)
-    let from: number | null = 0
-    let total = 0
-    try {
-      while (from != null) {
-        const r: { indexed: number; next: number | null } = await apiPost(
-          `/api/admin/search-index?from=${from}`,
-        )
-        total += r.indexed
-        setIndexed(total)
-        from = r.next
+    let from: number | null = resumeFrom ?? 0
+    let total = resumeFrom == null ? 0 : (indexed ?? 0)
+    setIndexed(total)
+    while (from != null) {
+      let r: { indexed: number; next: number | null } | null = null
+      for (let attempt = 0; r == null; attempt++) {
+        try {
+          r = await apiPost(`/api/admin/search-index?from=${from}`)
+        } catch (e) {
+          if (attempt >= RETRY_WAITS.length) {
+            setErr(e instanceof Error ? e.message : String(e))
+            setResumeFrom(from)
+            setRunning(false)
+            return
+          }
+          await sleep(RETRY_WAITS[attempt]!)
+        }
       }
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
+      total += r.indexed
+      setIndexed(total)
+      from = r.next
+      if (from != null) await sleep(500)
     }
+    setResumeFrom(null)
     setRunning(false)
   }
 
@@ -194,7 +213,11 @@ function SearchIndex() {
       </p>
       <button type="button" className="btn btn-secondary" disabled={running} onClick={rebuild}>
         <RefreshCw className={`h-4 w-4 ${running ? 'animate-spin' : ''}`} aria-hidden="true" />
-        {running ? 'Rebuilding…' : 'Rebuild search index'}
+        {running
+          ? 'Rebuilding…'
+          : resumeFrom != null
+            ? 'Resume rebuilding'
+            : 'Rebuild search index'}
       </button>
       {indexed != null ? (
         <p className="text-ink-soft mt-2 text-sm" role="status">
