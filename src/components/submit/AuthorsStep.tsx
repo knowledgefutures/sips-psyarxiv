@@ -428,6 +428,8 @@ export function AuthorsStep({
           const a = r.a
           const n = i + 1
           return (
+            // Dragging is the mouse route; the arrow buttons and position box are the keyboard one.
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
             <li
               key={r.k}
               className={`card p-4 ${dragFrom === i ? 'opacity-50' : ''} ${

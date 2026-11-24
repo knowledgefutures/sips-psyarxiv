@@ -74,6 +74,8 @@ export function UserMenu() {
   const { user, capabilities } = data
 
   return (
+    // Escape anywhere in the menu closes it; the menu's own button and links take focus.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={root}
       className="relative"

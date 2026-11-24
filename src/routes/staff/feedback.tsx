@@ -983,6 +983,9 @@ function FeedbackList() {
     anchored.add(f.id)
     return (
       <li key={f.id} id={anchor} className="scroll-mt-20 text-sm">
+        {/* A click anywhere on the row is a mouse shortcut; the row's own expand button is the
+            keyboard route (aria-expanded). */}
+        {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
         <div
           className={`${ROW_GRID} group cursor-pointer px-3 py-2`}
           onClick={(e) => {

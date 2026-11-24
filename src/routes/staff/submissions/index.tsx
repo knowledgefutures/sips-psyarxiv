@@ -114,7 +114,8 @@ function Row({ r }: { r: QueueRow }) {
           <div className="mt-0.5">
             by {r.submitterName ?? 'unknown'} ·{' '}
             <span className={age.fresh ? 'text-accent-700 font-semibold' : ''}>
-              account {age.text}
+              {age.fresh ? 'new account, ' : 'account '}
+              {age.text}
             </span>
           </div>
           {r.otherPending ? (
@@ -178,7 +179,8 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
               <div
                 className={`text-xs ${age.fresh ? 'text-accent-700 font-semibold' : 'text-muted'}`}
               >
-                account {age.text}
+                {age.fresh ? 'new account, ' : 'account '}
+                {age.text}
               </div>
             </Td>
             <Td nowrap className="text-ink-soft">

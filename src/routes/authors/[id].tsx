@@ -34,11 +34,11 @@ function ordered(list: ProfileEntry[]): ProfileEntry[] {
 function History({
   title,
   entries,
-  role,
+  field,
 }: {
   title: string
   entries: ProfileEntry[]
-  role: 'title' | 'degree'
+  field: 'title' | 'degree'
 }) {
   const list = ordered(entries)
   if (!list.length) return null
@@ -49,7 +49,7 @@ function History({
           <li key={`${e.institution}-${i}`}>
             <div className="text-ink font-medium">{e.institution}</div>
             <div className="text-muted text-xs">
-              {[e[role], e.department, years(e)].filter(Boolean).join(' · ')}
+              {[e[field], e.department, years(e)].filter(Boolean).join(' · ')}
             </div>
           </li>
         ))}
@@ -112,8 +112,8 @@ export default function AuthorPage() {
           <PreprintList filter={{ author: a.id }} emptyText="No public preprints." />
         </div>
         <aside className="space-y-4 lg:pt-16">
-          <History title="Employment" entries={a.employment} role="title" />
-          <History title="Education" entries={a.education} role="degree" />
+          <History title="Employment" entries={a.employment} field="title" />
+          <History title="Education" entries={a.education} field="degree" />
           {!hasProfile && a.osfProfileUrl ? (
             <p className="text-muted text-xs">
               This author's OSF profile lists no employment or education.

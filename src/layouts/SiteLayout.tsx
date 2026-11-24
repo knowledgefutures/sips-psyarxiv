@@ -198,6 +198,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                   ['/my', 'My preprints'],
                   ['/about/workflow', 'How moderation works'],
                   ['/about', 'About PsyArXiv'],
+                  ['/about/accessibility', 'Accessibility'],
                 ]}
               />
               <FooterList
