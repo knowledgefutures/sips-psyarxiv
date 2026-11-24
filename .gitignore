@@ -18,3 +18,8 @@ planning/
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
+
+# Secrets: the plaintext stays on your machine, the encrypted files are committed.
+.env*
+!.env.*.enc
+!.env.schema
