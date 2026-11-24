@@ -18,9 +18,15 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
-import { registrarFor } from '../dois/doily'
 import { depositInput, submissionRecord } from '../dois/input'
-import { doiTrouble, markDoisStale, registerAgain, retryDoi, sendDoisSoon } from '../dois/sync'
+import {
+  doiDeps,
+  doiTrouble,
+  markDoisStale,
+  registerAgain,
+  retryDoi,
+  sendDoisSoon,
+} from '../dois/sync'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
@@ -629,9 +635,9 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  /** What this version would send Doily for its DOI, which Doily mints on acceptance. */
+  /** What this version would send Doily for its DOI, which is registered on acceptance. */
   .get('/submissions/:id/deposit', async (c) => {
-    const mode = (await registrarFor(c.env)?.mode()) ?? null
+    const mode = (await doiDeps(c.env).registrar?.mode()) ?? null
     const record = await submissionRecord(c.env.DB, c.req.param('id'), mode)
     if (!record) throw new HttpError(404, 'No such submission')
     return c.json(depositInput(record, c.env.APP_URL))

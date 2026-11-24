@@ -3,8 +3,9 @@
  * Everything else goes through `Registrar`, so a change of client is a change here.
  *
  * Doily mints: a create without a DOI gets `<prefix>/<ten random characters>`, or
- * `<mintUnder>/<…>` under a DOI the project may change. An `idempotencyKey` makes a retry of
- * the same create answer the deposit, and DOI, the first one made.
+ * `<mintUnder>/<…>` under a DOI the project may change. A create naming a DOI makes its deposit,
+ * or updates the one the project holds. An `idempotencyKey` makes a retry of the same create
+ * answer the deposit, and DOI, the first one made.
  *
  * The types below are those of the SDK with minting (kf-console#127). The published SDK
  * (0.2.2) doesn't have them yet; its HTTP client sends the options it is given as they are, so
@@ -15,27 +16,23 @@ import {
   type CreateDepositOptions,
   type Deposit as SdkDeposit,
   type DepositInput,
+  type Doi,
   type DoilyMode,
 } from '@knowledgefutures/sdk/doily'
 
 import { FakeDoily } from './fake'
 import type { PreprintDepositInput } from './input'
-
-/** KF's Crossref prefix: every DOI minted here is under it. */
-export const KF_PREFIX = '10.21428'
+import type { DoiTarget } from './scheme'
 
 /** A deposit, with whether Doily minted its DOI (kf-console#127). */
 export type Deposit = SdkDeposit & { doiMinted?: boolean }
 
-/** Where a new DOI is minted: under a prefix, or under a DOI we own (a child of it). */
-export type MintTarget = { prefix: string } | { mintUnder: string }
-
-/** What a minting create sends besides its input. */
-export type MintOptions = MintTarget & { idempotencyKey: string }
+/** What a first create sends besides its input: the DOI it asks for, and its key. */
+export type CreateOptions = DoiTarget & { idempotencyKey: string }
 
 export interface Registrar {
-  /** A new draft deposit; Doily mints its DOI. The same key and request answer the same one. */
-  mint(input: PreprintDepositInput, options: MintOptions): Promise<Deposit>
+  /** A draft deposit of a minted or named DOI; the same key and request answer the same one. */
+  create(input: PreprintDepositInput, options: CreateOptions): Promise<Deposit>
   /** New metadata for the deposit of `doi`: a draft again until submitted. */
   update(doi: string, input: PreprintDepositInput): Promise<Deposit>
   /** To the registrar: queued (test, live) or registered at once (simulated). */
@@ -50,40 +47,43 @@ export interface Registrar {
 }
 
 type DoilyEnv = { KF_DOILY_URL?: string | undefined }
-type KfDoi = `${typeof KF_PREFIX}/${string}`
 
 /** How long the effective mode is trusted before Doily is asked again. */
 const MODE_TTL_MS = 5 * 60_000
 
-/** One per isolate and URL: the SDK checks the prefixes once per client, not per request. */
+/** One per isolate, URL and prefix: the SDK checks the prefixes once per client, not per request. */
 const registrars = new Map<string, Registrar>()
 
-/**
- * Doily for this environment; null when `KF_DOILY_URL` is not set, and DOIs then wait. A
- * `memory://` URL (local dev) is an in-process stand-in that registers on submit.
- */
-export function registrarFor(env: DoilyEnv): Registrar | null {
+/** Doily under `prefix`; null without `KF_DOILY_URL` (DOIs wait). `memory://` is a local stand-in. */
+export function registrarFor(env: DoilyEnv, prefix: string): Registrar | null {
   const url = env.KF_DOILY_URL?.trim()
   if (!url) return null
-  let r = registrars.get(url)
+  const key = `${prefix} ${url}`
+  let r = registrars.get(key)
   if (!r) {
-    r = url.startsWith('memory:') ? localDoily() : remoteDoily(url)
-    registrars.set(url, r)
+    r = url.startsWith('memory:') ? localDoily(url, prefix) : remoteDoily(url, prefix)
+    registrars.set(key, r)
   }
   return r
 }
 
-function remoteDoily(url: string): Registrar {
-  const client = doily({ env: url, prefixes: [KF_PREFIX] })
+function remoteDoily(url: string, prefix: string): Registrar {
+  const client = doily({ env: url, prefixes: [prefix] })
   let known: { mode: DoilyMode | null; at: number } | null = null
   return {
-    mint: (input, options) =>
-      client.createDeposit(
+    create(input, { idempotencyKey, ...target }) {
+      // A named DOI goes in the input, as Doily takes any DOI; `prefix` or `mintUnder` mints one.
+      const call =
+        'doi' in target
+          ? { input: { ...input, doi: target.doi }, options: { idempotencyKey } }
+          : { input, options: { ...target, idempotencyKey } }
+      return client.createDeposit(
         'preprints',
-        input as unknown as DepositInput<KfDoi>,
-        options as CreateDepositOptions,
-      ),
-    update: (doi, input) => client.createDeposit('preprints', { ...input, doi: doi as KfDoi }),
+        call.input as unknown as DepositInput<Doi>,
+        call.options as CreateDepositOptions,
+      )
+    },
+    update: (doi, input) => client.createDeposit('preprints', { ...input, doi: doi as Doi }),
     submit: (id) => client.submitDeposit(id),
     get: (id) => client.getDeposit(id),
     async mode(o = {}) {
@@ -100,9 +100,16 @@ function remoteDoily(url: string): Registrar {
   }
 }
 
-/** One per isolate, so a deposit made in one request is there in the next. */
-function localDoily(): Registrar {
-  const g = globalThis as { __psyarxivDoily?: FakeDoily }
-  g.__psyarxivDoily ??= new FakeDoily({ prefixes: [KF_PREFIX], mode: 'simulated' })
-  return g.__psyarxivDoily
+/** One per isolate and key; its prefixes are the URL's (as `kf dev` writes it), else `prefix`. */
+function localDoily(url: string, prefix: string): Registrar {
+  const g = globalThis as { __psyarxivDoily?: Map<string, FakeDoily> }
+  g.__psyarxivDoily ??= new Map()
+  const key = `${prefix} ${url}`
+  let fake = g.__psyarxivDoily.get(key)
+  if (!fake) {
+    const listed = new URL(url).searchParams.get('prefixes')?.split(',').filter(Boolean)
+    fake = new FakeDoily({ prefixes: listed?.length ? listed : [prefix], mode: 'simulated' })
+    g.__psyarxivDoily.set(key, fake)
+  }
+  return fake
 }

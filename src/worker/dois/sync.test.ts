@@ -2,19 +2,23 @@
 import type { DatabaseSync } from 'node:sqlite'
 
 import { DoilyError } from '@knowledgefutures/sdk/doily'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
 import { FakeDoily } from './fake'
+import { DEFAULT_DOI_SETTINGS } from './scheme'
 import {
   applyDeposit,
   checkDeposit,
+  doiDeps,
+  doiTrouble,
   markDoisStale,
   pollDois,
   registerAgain,
   retryDoi,
+  sendDoisSoon,
   syncDois,
   type DoiDeps,
 } from './sync'
@@ -89,6 +93,7 @@ beforeEach(() => {
   deps = {
     db,
     appUrl: 'https://next.psyarxiv.org',
+    settings: DEFAULT_DOI_SETTINGS,
     registrar: doily,
     published: async (id) => void published.push(id),
   }
@@ -292,7 +297,7 @@ describe('modes', () => {
       mode: null,
     })
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
-    expect(doily.mintCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
+    expect(doily.createCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
     await applyDeposit(deps, settle(p.versionId, 'registered'))
     expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'live' })
     expect(doiRow(p.versionId).doi).not.toBe(testDoi)
@@ -331,9 +336,9 @@ describe('sending', () => {
   it('submit lost after minting: the retry updates the minted deposit', async () => {
     const p = await accept('s1')
     // Mint answers, submit does not.
-    const mint = doily.mint.bind(doily)
-    doily.mint = async (...a) => {
-      const d = await mint(...a)
+    const create = doily.create.bind(doily)
+    doily.create = async (...a) => {
+      const d = await create(...a)
       doily.failNext = new DoilyError('unavailable', 'gone')
       return d
     }
@@ -356,7 +361,7 @@ describe('sending', () => {
     sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
     await markDoisStale(db, p.preprintId)
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
-    expect(doily.mintCalls).toEqual([p.versionId, p.versionId])
+    expect(doily.createCalls).toEqual([p.versionId, p.versionId])
     expect(doily.deposits.size).toBe(1)
     expect(doiRow(p.versionId)).toMatchObject({ doi: minted.doi, stale: 1 })
 
@@ -385,8 +390,8 @@ describe('sending', () => {
     await syncDois(deps)
     await retryDoi(db, p.versionId)
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
-    expect(doily.mintCalls[0]).toBe(p.versionId)
-    expect(doily.mintCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
+    expect(doily.createCalls[0]).toBe(p.versionId)
+    expect(doily.createCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
   })
 
   it('a change made while sending is sent again', async () => {
@@ -469,5 +474,186 @@ describe('versions and updates', () => {
     expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', error: 'bad relation' })
     expect(publicDoi(p.versionId)).not.toBeNull()
     expect(events('doi_update_failed')).toHaveLength(1)
+  })
+})
+
+describe('the settings', () => {
+  it('sibling under another prefix: Doily mints under DOI_PREFIX', async () => {
+    deps.settings = { prefix: '10.31234', scheme: 'sibling' }
+    deps.registrar = doily = new FakeDoily({ prefixes: ['10.31234'], mode: 'test' })
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(doiRow(p.versionId).doi).toMatch(/^10\.31234\/[0-9a-hjkmnp-tv-z]{10}$/)
+  })
+
+  it('child: waits, with the reason, until the work deposit is built', async () => {
+    deps.settings = { prefix: '10.21428', scheme: 'child' }
+    const p = await accept('s1')
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', stale: 1 })
+    expect(doiRow(p.versionId).error).toMatch(/needs the work DOI first/)
+  })
+
+  it('a wrong setting stops DOIs, and never fails the request that accepted the version', async () => {
+    const env = { DB: db, APP_URL: 'https://next.psyarxiv.org', KF_DOILY_URL: 'memory://' }
+    expect(() => doiDeps({ ...env, DOI_SCHEME: 'serie' } as WorkerEnv)).toThrow(/DOI_SCHEME/)
+    expect(() => doiDeps({ ...env, DOI_PREFIX: '10.31234/' } as WorkerEnv)).toThrow(/DOI_PREFIX/)
+
+    const p = await accept('s1')
+    const waiting: Promise<unknown>[] = []
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    sendDoisSoon(
+      { ...env, DOI_SCHEME: 'serie' } as WorkerEnv,
+      { waitUntil: (w) => waiting.push(w) },
+      p.preprintId,
+    )
+    await Promise.all(waiting)
+    expect(logged).toHaveBeenCalledWith('[dois] sync failed', p.preprintId, expect.any(Error))
+    logged.mockRestore()
+    expect(doiRow(p.versionId)).toMatchObject({ doi: null, stale: 1, status: 'pending' })
+  })
+})
+
+describe('series: PsyArXiv names the DOI', () => {
+  beforeEach(() => {
+    deps.settings = { prefix: '10.31234', scheme: 'series' }
+    deps.registrar = doily = new FakeDoily({ prefixes: ['10.31234'], mode: 'test' })
+  })
+
+  /** An imported OSF preprint: v1 from before OSF had versions, then v2. */
+  function osfPreprint() {
+    sqlite
+      .prepare(
+        `INSERT INTO preprints (id, seq, title, state, current_version, source)
+         VALUES ('abcde', 900, 'From OSF', 'published', 2, 'osf')`,
+      )
+      .run()
+    sqlite
+      .prepare(
+        `INSERT INTO preprint_versions (id, preprint_id, version, title, doi, osf_id) VALUES
+           ('osf-1', 'abcde', 1, 'From OSF', '10.31234/osf.io/abcde', 'abcde_v1'),
+           ('osf-2', 'abcde', 2, 'From OSF', '10.31234/osf.io/abcde_v2', 'abcde_v2')`,
+      )
+      .run()
+  }
+
+  const versionOf = (identifier: string) => ({
+    relationshipType: 'isVersionOf',
+    identifierType: 'doi',
+    identifier,
+  })
+
+  it("a preprint from OSF continues OSF's series, naming every earlier version", async () => {
+    osfPreprint()
+    const p = await accept('s3', { preprintId: 'abcde', version: 3 })
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    const row = doiRow(p.versionId)
+    expect(row).toMatchObject({ doi: '10.31234/osf.io/abcde_v3', status: 'pending', stale: 0 })
+    expect(doily.deposits.get(row.deposit_id!)).toMatchObject({ doiMinted: false })
+    expect(doily.inputs.get(row.deposit_id!)!.relations).toEqual([
+      versionOf('10.31234/osf.io/abcde'),
+      versionOf('10.31234/osf.io/abcde_v2'),
+    ])
+  })
+
+  it('a preprint begun here is <prefix>/<id>_v<n>, each version naming the ones before', async () => {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    expect(doiRow(v1.versionId).doi).toBe(`10.31234/${v1.preprintId}_v1`)
+
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    expect(doiRow(v2.versionId).doi).toBe(`10.31234/${v1.preprintId}_v2`)
+    expect(doily.inputs.get(doiRow(v2.versionId).deposit_id!)!.relations).toEqual([
+      versionOf(`10.31234/${v1.preprintId}_v1`),
+    ])
+  })
+
+  it('answer lost: the retry sends the same request and key, and gets the same deposit', async () => {
+    const p = await accept('s1')
+    doily.loseNextAnswer = true
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doiRow(p.versionId).doi).toBeNull()
+    const made = [...doily.deposits.values()][0]!
+
+    // A change before the retry goes after it, as an update: the kept request is resent as it was.
+    sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
+    await markDoisStale(db, p.preprintId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.createCalls).toEqual([p.versionId, p.versionId])
+    expect(doily.deposits.size).toBe(1)
+    expect(doiRow(p.versionId)).toMatchObject({ doi: made.doi, deposit_id: made.id, stale: 1 })
+  })
+
+  it('a create under a new key finds the deposit Doily holds, and makes no second', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const first = doiRow(p.versionId)
+
+    expect(await registerAgain(db, p.versionId)).toBe('reset')
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.createCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
+    expect(doiRow(p.versionId)).toMatchObject({ doi: first.doi, deposit_id: first.deposit_id })
+    expect(doily.deposits.size).toBe(1)
+  })
+
+  it('refused when Crossref has the DOI from someone else: listed, not retried', async () => {
+    doily.o.mode = 'live'
+    osfPreprint()
+    doily.crossref.add('10.31234/osf.io/abcde_v3')
+    const p = await accept('s3', { preprintId: 'abcde', version: 3 })
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ doi: null, status: 'failed', stale: 0 })
+    expect(doiRow(p.versionId).error).toMatch(/already registered with Crossref/)
+    expect(JSON.parse((events('doi_failed')[0] as { data: string }).data)).toMatchObject({
+      doi: '10.31234/osf.io/abcde_v3',
+    })
+    expect(doily.deposits.size).toBe(0)
+    // Under Staff → DOIs, and left alone by the sweep.
+    const trouble = sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`)
+    expect(trouble.all()).toEqual([{ version_id: p.versionId }])
+    expect(await syncDois(deps)).toEqual({})
+
+    // Sent again once Doily may take it (KF imported the DOI into Doily, say).
+    doily.crossref.clear()
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doiRow(p.versionId)).toMatchObject({
+      doi: '10.31234/osf.io/abcde_v3',
+      status: 'pending',
+    })
+  })
+
+  it('refused at submit: failed with its draft, and sent again as an update of it', async () => {
+    doily.o.mode = 'live'
+    const p = await accept('s1')
+    const named = `10.31234/${p.preprintId}_v1`
+    // Crossref gains the DOI between the draft and the submit.
+    const create = doily.create.bind(doily)
+    doily.create = async (...a) => {
+      const d = await create(...a)
+      doily.crossref.add(named)
+      return d
+    }
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ doi: named, status: 'failed', stale: 0 })
+    expect(doiRow(p.versionId).error).toMatch(/already registered with Crossref/)
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    doily.crossref.clear()
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doiRow(p.versionId)).toMatchObject({ doi: named, status: 'pending', stale: 0 })
+    expect(doily.deposits.size).toBe(1)
+  })
+
+  it('a named DOI under a prefix Doily is not set up for waits, as minting there does', async () => {
+    deps.registrar = doily = new FakeDoily({ prefixes: ['10.21428'], mode: 'test' })
+    const p = await accept('s1')
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doiRow(p.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
+    expect(doiRow(p.versionId).error).toMatch(/under no declared prefix/)
   })
 })

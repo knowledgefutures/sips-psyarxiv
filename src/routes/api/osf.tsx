@@ -157,7 +157,7 @@ export default function OsfGuide() {
             [
               'links.preprint_doi of each version',
               'versions[].doi',
-              '10.31234/osf.io/<id> or …/<id>_v<n>, unchanged; new versions 10.21428/…, null until registered',
+              '10.31234/osf.io/<id> or …/<id>_v<n>, unchanged; new versions their own DOI, null until registered',
             ],
             ['doi', 'publicationDoi', 'DOI of the journal article, when known'],
             ['tags', 'tags', ''],

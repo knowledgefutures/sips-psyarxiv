@@ -2,7 +2,8 @@
  * Version DOIs through Doily: what is owed, sending it, and what comes back.
  *
  *   accept        publish.ts adds a `version_dois` row (pending, stale) in the publish batch
- *   send          `syncDois`: mint (first time) or update, then submit; stale → 0
+ *   send          `syncDois`: create (first time: Doily mints the DOI, or takes the one
+ *                 `DOI_SCHEME` names) or update, then submit; stale → 0
  *   outcome       `applyDeposit`, from Doily's webhook, a submit that settled at once, or
  *                 `checkDeposit` asking Doily (the cron's poll, or a reader's status check):
  *                 registered → the row says so, and a `live` DOI goes into
@@ -23,24 +24,29 @@ import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import type { WorkerEnv } from '../env'
 import { now } from '../http'
-import { registrarFor, type Deposit, type MintTarget, type Registrar } from './doily'
+import { registrarFor, type Deposit, type Registrar } from './doily'
 import { depositInput, loadVersionRecord, type PreprintDepositInput } from './input'
-import { mintTarget, VERSION_DOIS } from './scheme'
+import { cameFromOsf, doiSettings, doiTarget, type DoiSettings, type DoiTarget } from './scheme'
 
 export interface DoiDeps {
   db: D1Database
   appUrl: string
+  /** `DOI_PREFIX` and `DOI_SCHEME`: what a version's first create asks for. */
+  settings: DoiSettings
   /** Null when this environment has no Doily: DOIs stay pending. */
   registrar: Registrar | null
   /** A version's pending DOI settled: clear what caches the preprint. */
   published(preprintId: string): Promise<void>
 }
 
+/** Throws when `DOI_PREFIX` or `DOI_SCHEME` is wrong, so nothing is sent until it is fixed. */
 export function doiDeps(env: WorkerEnv): DoiDeps {
+  const settings = doiSettings(env)
   return {
     db: env.DB,
     appUrl: env.APP_URL,
-    registrar: registrarFor(env),
+    settings,
+    registrar: registrarFor(env, settings.prefix),
     published: async (preprintId) => {
       await purge(env, catalogPathsFor(preprintId))
       await markCatalogChanged(env.DB)
@@ -59,7 +65,7 @@ export interface Row {
   deposit_at: string | null
   changed_at: string | null
   mint_key: string | null
-  /** JSON: `MintRequest`. */
+  /** JSON: `FirstCreate`. */
   mint_request: string | null
   mode: DoiMode | null
   deposit_status: DepositStatus | null
@@ -69,10 +75,10 @@ export interface Row {
   error: string | null
 }
 
-/** A minting create as first sent, and the metadata change it was read after. */
-interface MintRequest {
+/** A version's first create as sent, and the metadata change it was read after. */
+interface FirstCreate {
   input: PreprintDepositInput
-  target: MintTarget
+  target: DoiTarget
   changedAt: string | null
 }
 
@@ -105,9 +111,9 @@ const REFUSED = new Set([
 ])
 
 /**
- * A refused mint made nothing at Doily, so once the metadata changes or a moderator retries,
- * it is built afresh under a new idempotency key. Old row values throughout (SQLite evaluates
- * SET against the row as it was).
+ * A refused first create made nothing at Doily, so once the metadata changes or a moderator
+ * retries, it is built afresh under a new idempotency key. Old row values throughout (SQLite
+ * evaluates SET against the row as it was).
  */
 const FRESH_MINT = `
   mint_request = CASE WHEN doi IS NULL AND status = 'failed' THEN NULL ELSE mint_request END,
@@ -207,20 +213,29 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       .run()
     return 'failed'
   }
+  // The DOI a first create names (`series`), for the record of a refusal.
+  let named: string | null = null
   try {
     let d: Deposit
     if (!doi) {
       // The first request is kept: a retry after a lost answer sends it again, unchanged, with
-      // the same key, and Doily answers the DOI it minted then. A change made since goes as an
-      // update once the DOI is known (it leaves the row stale).
-      let request = fresh.mint_request ? (JSON.parse(fresh.mint_request) as MintRequest) : null
+      // the same key, and Doily answers the deposit, and DOI, it made then. A change made since
+      // goes as an update once the DOI is known (it leaves the row stale).
+      let request = fresh.mint_request ? (JSON.parse(fresh.mint_request) as FirstCreate) : null
       const key = fresh.mint_key ?? row.version_id
       if (!request) {
         const record = await loadVersionRecord(db, row.version_id, mode)
         if (!record) throw new Error('The version, or the submission it came from, is gone')
+        const { settings } = deps
+        const fromOsf = settings.scheme === 'series' && (await cameFromOsf(db, row.preprint_id))
         request = {
           input: depositInput(record, deps.appUrl),
-          target: mintTarget(VERSION_DOIS, record.workDoi),
+          target: doiTarget(settings, {
+            preprintId: row.preprint_id,
+            version: row.version,
+            fromOsf,
+            workDoi: record.workDoi,
+          }),
           changedAt: fresh.changed_at,
         }
         await db
@@ -231,7 +246,8 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
           .run()
       }
       sentChange = request.changedAt
-      d = await registrar.mint(request.input, { ...request.target, idempotencyKey: key })
+      if ('doi' in request.target) named = request.target.doi
+      d = await registrar.create(request.input, { ...request.target, idempotencyKey: key })
       doi = d.doi
       depositId = d.id
       await db
@@ -247,7 +263,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       d = await registrar.update(doi, depositInput(record, deps.appUrl))
       depositId = d.id
     }
-    // A retried mint can answer a deposit already submitted.
+    // A retried create can answer a deposit already submitted.
     if (d.status === 'draft') d = await registrar.submit(d.id)
     // Still stale if the metadata changed after what was sent was read.
     await db
@@ -271,7 +287,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     const message = (err as Error).message
     const refused = isDoilyError(err) && REFUSED.has(err.code)
     if (refused) {
-      // Wrong in itself: failed until its metadata changes. A registered DOI stays registered.
+      // Wrong in itself, or a name Crossref has from elsewhere: failed; registered stays registered.
       await db
         .prepare(
           `UPDATE version_dois SET stale = 0, claimed_at = NULL, error = ?, updated_at = ?,
@@ -285,7 +301,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
         fresh,
         fresh.status === 'registered' ? 'doi_update_failed' : 'doi_failed',
         {
-          doi,
+          doi: doi ?? named,
           depositId,
           error: message,
         },
@@ -548,16 +564,23 @@ export function sendDoisSoon(
   ctx: { waitUntil(p: Promise<unknown>): void },
   preprintId: string,
 ): void {
+  // `doiDeps` inside the promise: a wrong setting must not fail the request that asked.
   ctx.waitUntil(
-    syncDois(doiDeps(env), { preprintId }).catch((err) =>
-      console.error('[dois] sync failed', preprintId, err),
-    ),
+    Promise.resolve()
+      .then(() => syncDois(doiDeps(env), { preprintId }))
+      .catch((err) => console.error('[dois] sync failed', preprintId, err)),
   )
 }
 
 /** The cron's share: every minute, ask Doily about queued deposits; every ten, send what is owed. */
 export async function sweepDois(env: WorkerEnv, at = new Date()): Promise<void> {
-  const deps = doiDeps(env)
+  let deps: DoiDeps
+  try {
+    deps = doiDeps(env)
+  } catch (err) {
+    console.error('[dois] nothing sent', err)
+    return
+  }
   try {
     await pollDois(deps)
   } catch (err) {

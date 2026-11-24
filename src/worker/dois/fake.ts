@@ -2,9 +2,12 @@
  * A Doily that mints, in memory: for tests, and for local dev (`KF_DOILY_URL=memory://…`). It
  * reaches nothing. It answers as Doily's project API does for what PsyArXiv calls (kf-doily#28,
  * the SDK's double in kf-console#127): a create without a DOI mints `<prefix>/<ten Crockford
- * base32 characters>` or `<mintUnder>/<…>`, an idempotency key answers a repeated request with
- * the deposit it made, a create with a DOI updates that DOI's deposit in the current mode (or
- * makes one), and a queued deposit refuses changes until it settles.
+ * base32 characters>` or `<mintUnder>/<…>`, a create naming a DOI under a declared prefix
+ * updates that DOI's deposit in the current mode (or makes one), an idempotency key answers a
+ * repeated request with the deposit it made, and a queued deposit refuses changes until it
+ * settles. In live mode, a named DOI in `crossref` that it holds no deposit of is refused at
+ * create and at submit (`doi_exists_elsewhere`), as Doily refuses a DOI Crossref has from
+ * someone else.
  *
  * Stands in for the SDK's double until a release of it mints (doily.ts).
  */
@@ -15,11 +18,13 @@ import type { PreprintDepositInput } from './input'
 
 const SUFFIX_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'
 const DOI_PREFIX = /^10\.\d{4,9}$/
+const DOI = /^10\.\d{4,9}\/\S+$/
 
 /** As a create may send them, valid or not: the fake checks them as Doily does. */
 interface CreateOptions {
   prefix?: string
   mintUnder?: string
+  doi?: string
   idempotencyKey?: string
 }
 
@@ -27,24 +32,31 @@ export class FakeDoily implements Registrar {
   readonly deposits = new Map<string, Deposit>()
   /** The input each deposit was last given, by deposit id. */
   readonly inputs = new Map<string, PreprintDepositInput>()
+  /** DOIs Crossref has from someone else: refused when named in live mode. */
+  readonly crossref = new Set<string>()
   /** Thrown by the next call instead of answering, once. */
   failNext: DoilyError | null = null
-  /** Every create that minted, answered or not: a retry shows up here as a repeat. */
-  readonly mintCalls: string[] = []
+  /** Every first create's key, answered or not: a retry shows up here as a repeat. */
+  readonly createCalls: string[] = []
   private readonly keys = new Map<string, { request: string; id: string }>()
   private clock = 0
 
   /** `mode` can change, as an instance's does when it goes live. */
   constructor(readonly o: { prefixes: string[]; mode: DoilyMode }) {}
 
-  async mint(input: PreprintDepositInput, options: CreateOptions): Promise<Deposit> {
-    const { idempotencyKey: key, ...target } = options
-    this.mintCalls.push(key ?? '')
+  async create(input: PreprintDepositInput, options: CreateOptions): Promise<Deposit> {
+    const { idempotencyKey: key, doi: named, ...target } = options
+    this.createCalls.push(key ?? '')
     this.trip()
     if (key !== undefined && (!key || key.length > 200)) {
       throw new DoilyError('invalid_body', 'idempotencyKey: 1 to 200 characters', 422)
     }
-    const request = canonical({ input, ...target })
+    if ('doi' in input) throw new DoilyError('invalid_input', 'input.doi: name it in doi', 422)
+    // The request as Doily sees it: a named DOI is the input's.
+    const request = canonical({
+      input: named === undefined ? input : { ...input, doi: named },
+      ...target,
+    })
     const earlier = key === undefined ? undefined : this.keys.get(key)
     if (earlier) {
       if (earlier.request !== request) {
@@ -56,27 +68,18 @@ export class FakeDoily implements Registrar {
       }
       return structuredClone(this.deposits.get(earlier.id)!)
     }
-    if ('doi' in input) throw new DoilyError('invalid_input', 'input.doi: minted, not given', 422)
-    const at = this.tick()
-    const deposit: Deposit = {
-      id: `dep_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
-      doi: this.draw(target),
-      doiMinted: true,
-      url: input.url,
-      title: input.title,
-      kind: 'preprint',
-      registrar: 'crossref',
-      mode: this.o.mode,
-      status: 'draft',
-      error: null,
-      submittedAt: null,
-      registeredAt: null,
-      createdAt: at,
-      updatedAt: at,
+    let deposit: Deposit
+    let made = true
+    if (named !== undefined) {
+      if (target.prefix !== undefined || target.mintUnder !== undefined) {
+        throw new DoilyError('invalid_body', 'prefix, mintUnder: only for a DOI Doily mints', 422)
+      }
+      ;({ deposit, made } = this.upsert(named, input))
+    } else {
+      deposit = this.add(this.draw(target), input, true)
     }
-    this.deposits.set(deposit.id, deposit)
-    this.inputs.set(deposit.id, input)
-    if (key !== undefined) this.keys.set(key, { request, id: deposit.id })
+    // As Doily: only a create that made a deposit keeps its key.
+    if (made && key !== undefined) this.keys.set(key, { request, id: deposit.id })
     if (this.loseNextAnswer) {
       this.loseNextAnswer = false
       throw new DoilyError('unavailable', 'Doily did not answer')
@@ -84,11 +87,11 @@ export class FakeDoily implements Registrar {
     return structuredClone(deposit)
   }
 
-  /** The next mint is made at Doily but its answer never arrives. */
+  /** The next create is made at Doily but its answer never arrives. */
   loseNextAnswer = false
 
   /** As Doily draws a DOI: under `mintUnder`, under `prefix`, or under the one prefix declared. */
-  private draw(o: Omit<CreateOptions, 'idempotencyKey'>): string {
+  private draw(o: Pick<CreateOptions, 'prefix' | 'mintUnder'>): string {
     if (o.prefix !== undefined && o.mintUnder !== undefined) {
       throw new DoilyError('invalid_body', 'prefix: mintUnder names the prefix; leave one out', 422)
     }
@@ -124,36 +127,49 @@ export class FakeDoily implements Registrar {
   /** A create naming a DOI: an upsert by DOI in the mode the instance runs in now, as Doily's. */
   async update(doi: string, input: PreprintDepositInput): Promise<Deposit> {
     this.trip()
+    return structuredClone(this.upsert(doi, input).deposit)
+  }
+
+  private upsert(doi: string, input: PreprintDepositInput): { deposit: Deposit; made: boolean } {
     const lower = doi.toLowerCase()
-    let d = [...this.deposits.values()].find((x) => x.doi === lower && x.mode === this.o.mode)
-    if (!d) {
-      if (!this.o.prefixes.includes(lower.split('/')[0]!)) {
-        throw new DoilyError('prefix_not_declared', `${doi} is under no declared prefix`, 403)
-      }
-      const at = this.tick()
-      d = {
-        id: `dep_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
-        doi: lower,
-        doiMinted: false,
-        url: input.url,
-        title: input.title,
-        kind: 'preprint',
-        registrar: 'crossref',
-        mode: this.o.mode,
-        status: 'draft',
-        error: null,
-        submittedAt: null,
-        registeredAt: null,
-        createdAt: at,
-        updatedAt: at,
-      }
-      this.deposits.set(d.id, d)
+    if (!DOI.test(lower)) throw new DoilyError('invalid_input', `doi: not a DOI: ${doi}`, 422)
+    if (!this.o.prefixes.includes(lower.split('/')[0]!)) {
+      throw new DoilyError('prefix_not_declared', `${doi} is under no declared prefix`, 403)
     }
-    if (d.status === 'queued') throw new DoilyError('deposit_queued', `${d.id} is queued`, 409)
-    Object.assign(d, { url: input.url, title: input.title, status: 'draft', error: null })
-    d.updatedAt = this.tick()
+    const held = [...this.deposits.values()].find((x) => x.doi === lower && x.mode === this.o.mode)
+    if (!held) {
+      if (this.o.mode === 'live' && this.crossref.has(lower)) throw existsElsewhere(lower)
+      return { deposit: this.add(lower, input, false), made: true }
+    }
+    if (held.status === 'queued')
+      throw new DoilyError('deposit_queued', `${held.id} is queued`, 409)
+    Object.assign(held, { url: input.url, title: input.title, status: 'draft', error: null })
+    held.updatedAt = this.tick()
+    this.inputs.set(held.id, input)
+    return { deposit: held, made: false }
+  }
+
+  private add(doi: string, input: PreprintDepositInput, minted: boolean): Deposit {
+    const at = this.tick()
+    const d: Deposit = {
+      id: `dep_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
+      doi,
+      doiMinted: minted,
+      url: input.url,
+      title: input.title,
+      kind: 'preprint',
+      registrar: 'crossref',
+      mode: this.o.mode,
+      status: 'draft',
+      error: null,
+      submittedAt: null,
+      registeredAt: null,
+      createdAt: at,
+      updatedAt: at,
+    }
+    this.deposits.set(d.id, d)
     this.inputs.set(d.id, input)
-    return structuredClone(d)
+    return d
   }
 
   async submit(id: string): Promise<Deposit> {
@@ -163,6 +179,10 @@ export class FakeDoily implements Registrar {
     if (d.status === 'queued') throw new DoilyError('deposit_queued', `${id} is queued`, 409)
     if (d.mode !== this.o.mode) {
       throw new DoilyError('mode_not_approved', `${id} was made in ${d.mode} mode`, 403)
+    }
+    // Doily asks Crossref again at each live submit of a named DOI until it has registered it.
+    if (d.mode === 'live' && !d.doiMinted && !d.registeredAt && this.crossref.has(d.doi)) {
+      throw existsElsewhere(d.doi)
     }
     const at = this.tick()
     Object.assign(d, { status: 'queued', submittedAt: at, updatedAt: at })
@@ -214,6 +234,13 @@ export class FakeDoily implements Registrar {
     return new Date(this.clock).toISOString()
   }
 }
+
+const existsElsewhere = (doi: string) =>
+  new DoilyError(
+    'doi_exists_elsewhere',
+    `${doi} is already registered with Crossref, and Doily holds no deposit of it that this caller may change`,
+    409,
+  )
 
 function suffix(): string {
   return Array.from(

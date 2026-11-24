@@ -12,6 +12,10 @@ SESSION_SECRET=
 OIDC_CLIENT_SECRET=
 
 # Version DOIs (src/worker/dois/). memory:// is a stand-in Doily in the process: it mints and
-# registers at once and reaches nothing. Empty: DOIs stay pending.
+# registers at once and reaches nothing, and takes DOIs under its prefixes only. Empty: DOIs
+# stay pending.
 KF_DOILY_URL=memory://doily/?prefixes=10.21428
 KF_DOILY_WEBHOOK_SECRET=
+# What version DOIs look like (README "DOIs"); wrangler.jsonc has the defaults.
+# DOI_PREFIX=10.21428
+# DOI_SCHEME=sibling

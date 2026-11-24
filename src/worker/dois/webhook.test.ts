@@ -6,6 +6,7 @@ import { signWebhook } from '@knowledgefutures/sdk/doily/testing'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
+import { DEFAULT_DOI_SETTINGS } from './scheme'
 import type { DoiDeps } from './sync'
 import { receiveDoiEvent } from './webhook'
 
@@ -69,7 +70,13 @@ beforeEach(() => {
        VALUES ('ver-1', 'abc23', 1, '10.21428/k7f2m9qxa3', 'dep_1', 0)`,
     )
     .run()
-  deps = { db, appUrl: 'https://next.psyarxiv.org', registrar: null, published: async () => {} }
+  deps = {
+    db,
+    appUrl: 'https://next.psyarxiv.org',
+    settings: DEFAULT_DOI_SETTINGS,
+    registrar: null,
+    published: async () => {},
+  }
 })
 
 describe('receiveDoiEvent', () => {
