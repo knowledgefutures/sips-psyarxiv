@@ -335,6 +335,8 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       doi: d.doi,
       depositId: d.id,
       mode: d.mode,
+      // Marked withdrawn or removed at Crossref.
+      ...(sent.status ? { status: sent.status.type } : {}),
     })
     // Simulated mode answers registered at once.
     await applyDeposit(deps, d)

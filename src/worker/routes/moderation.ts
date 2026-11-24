@@ -54,6 +54,7 @@ import {
   reviewPayload,
   type SubmissionRow,
 } from '../moderation/review'
+import { withdrawPreprint as withdrawInDb } from '../moderation/withdrawal'
 import { notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -261,20 +262,11 @@ async function withdrawPreprint(
   preprintId: string,
   publicReason: string,
 ): Promise<void> {
-  const stamp = now()
-  const res = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `UPDATE preprints SET state = 'withdrawn', withdrawn_at = ?, withdrawal_reason = ?,
-         modified_at = ?, updated_at = ? WHERE id = ? AND state = 'published'`,
-    ).bind(stamp, publicReason, stamp, stamp, preprintId),
-    c.env.DB.prepare(
-      `UPDATE preprint_versions SET state = 'withdrawn', withdrawn_at = ?, updated_at = ?
-       WHERE preprint_id = ? AND state = 'published'`,
-    ).bind(stamp, stamp, preprintId),
-  ])
-  if (!res[0]!.meta.changes) throw new HttpError(409, 'This preprint is not published')
+  await withdrawInDb(c.env.DB, preprintId, publicReason)
   await purge(c.env, catalogPathsFor(preprintId))
   await markCatalogChanged(c.env.DB)
+  // Each version's DOI record, marked withdrawn; the sweep sends it if Doily is down now.
+  sendDoisSoon(c.env, c.executionCtx, preprintId)
 }
 
 /** The submission an accepted preprint came from, for telling all of its authors. */

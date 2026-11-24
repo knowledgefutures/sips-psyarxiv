@@ -8,6 +8,7 @@ import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
 import { purgeRemoved, removePreprint } from '../moderation/removal'
+import { withdrawPreprint } from '../moderation/withdrawal'
 import { FakeDoily } from './fake'
 import { doiHealth } from './health'
 import { DEFAULT_DOI_SETTINGS } from './scheme'
@@ -120,7 +121,7 @@ describe('accepting a version', () => {
 
     const input = doily.inputs.get(row.deposit_id!)!
     expect(input.url).toBe(`https://next.psyarxiv.org/preprint/${p.preprintId}/v1`)
-    expect(input.contributors.map((c) => c.orcidAuthenticated)).toEqual([true, undefined])
+    expect(input.contributors!.map((c) => c.orcidAuthenticated)).toEqual([true, undefined])
     expect(input.license?.url).toBe('https://creativecommons.org/licenses/by/4.0/')
   })
 })
@@ -763,6 +764,64 @@ describe('series: PsyArXiv names the DOI', () => {
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
     expect(doiRow(p.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
     expect(doiRow(p.versionId).error).toMatch(/under no declared prefix/)
+  })
+})
+
+describe('withdrawn preprints', () => {
+  /** Two versions, both registered. */
+  async function twoVersions() {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+    return [v1, v2] as const
+  }
+  const inputOf = (versionId: string) => doily.inputs.get(doiRow(versionId).deposit_id!)!
+
+  it('every version is sent again, marked withdrawn, with the reason and the date', async () => {
+    const [v1, v2] = await twoVersions()
+    await withdrawPreprint(db, v1.preprintId, 'The authors found an error in the analysis.')
+    expect(doiRow(v1.versionId).stale).toBe(1)
+    expect(await syncDois(deps)).toEqual({ [v1.versionId]: 'sent', [v2.versionId]: 'sent' })
+    for (const [v, n] of [
+      [v1, 1],
+      [v2, 2],
+    ] as const) {
+      const input = inputOf(v.versionId)
+      expect(input.title).toBe(`Withdrawn: Title s${n}`)
+      expect(input.version).toBe(String(n))
+      expect(input.status).toEqual({
+        type: 'withdrawn',
+        date: new Date().toISOString().slice(0, 10),
+        description: 'The authors found an error in the analysis.',
+      })
+      // The rest of the record stays as it was.
+      expect(input.contributors).toHaveLength(2)
+      expect(input.abstract).toBe('An abstract.')
+    }
+    expect(events('doi_update_sent').map((e) => JSON.parse((e as { data: string }).data))).toEqual([
+      expect.objectContaining({ version: 1, status: 'withdrawn' }),
+      expect.objectContaining({ version: 2, status: 'withdrawn' }),
+    ])
+    // Still registered, and public, while Crossref takes the update.
+    expect(doiRow(v1.versionId).status).toBe('registered')
+  })
+
+  it('a withdrawal made while Doily is down goes once it is back', async () => {
+    const [v1, v2] = await twoVersions()
+    await withdrawPreprint(db, v1.preprintId, 'Withdrawn by the authors.')
+    doily.failNext = new DoilyError('unavailable', 'Doily did not answer: fetch failed')
+    expect(await syncDois(deps)).toMatchObject({ [v1.versionId]: 'waiting' })
+    expect(doiRow(v1.versionId)).toMatchObject({ stale: 1, status: 'registered' })
+    expect(inputOf(v1.versionId).status).toBeUndefined()
+
+    // The next sweep, Doily back.
+    expect(await syncDois(deps)).toEqual({ [v1.versionId]: 'sent' })
+    expect(inputOf(v1.versionId).status).toMatchObject({ type: 'withdrawn' })
+    expect(inputOf(v2.versionId).status).toMatchObject({ type: 'withdrawn' })
+    expect(doiRow(v1.versionId).stale).toBe(0)
   })
 })
 
