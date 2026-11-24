@@ -155,6 +155,7 @@ export class FakeDoily implements Registrar {
       id: `dep_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`,
       doi,
       doiMinted: minted,
+      parentDepositId: null,
       url: input.url,
       title: input.title,
       kind: 'preprint',

@@ -18,7 +18,7 @@
 import { getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
 
 import type { AppContext, SessionUser } from './env'
-import { findOrCreateUser } from './middleware'
+import { findOrCreateUser, promoteByAccount } from './middleware'
 import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
 
 const SESSION_COOKIE = 'px_session'
@@ -229,6 +229,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   }
 
   await claimAtSignIn(c, user, info)
+  await promoteByAccount(c, user, info).catch((e) => console.error('[auth] promote failed', e))
 
   // Access token is used once for userinfo, then discarded — never stored.
   await setSignedCookie(c, SESSION_COOKIE, payload, sessionSecret(c), {

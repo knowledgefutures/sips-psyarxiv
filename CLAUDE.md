@@ -1,7 +1,8 @@
 # PsyArXiv — working notes
 
 The new PsyArXiv: public catalog, search, API, submission, moderation and withdrawal, as one
-Cloudflare Worker. Built on the vanderbilt/ameriquests setup (Hono + D1 + R2 + KF sign-in).
+Cloudflare Worker, deployed by the KF Console (`kf.project.jsonc`: staging on `main`, production on
+`v*` tags). Hono + D1 + `kf/storage@1` + KF sign-in.
 Plan and status: `_meta/planning/sips/psyarxiv/_open.md`. **Read `README.md` first.**
 
 The earlier static demo is `sips/demo-psyarxiv`; its pages are the visual reference for the
@@ -57,6 +58,13 @@ headings in order, no colour-only meaning, alt text.
 
 **Errors:** throw `HttpError(status, message)`; `onError` renders `{ error, statusCode }`.
 Bodies are validated with zod via `readBody`.
+
+**Files go through `files(env)`** (`src/worker/storage.ts`, the storage SDK), never an R2
+binding: the console refuses `r2_buckets`. Keys: `files/<sha256>`, `osf/<version>/r<n>`,
+`dumps/`, `feedback/`.
+
+**Never `wrangler deploy` or `--remote` migrations.** The console deploys and applies migrations;
+per-environment values live in `kf.project.jsonc`, defaults in `wrangler.jsonc`.
 
 **Email** goes through `sendEmail` (`src/worker/email/`) and is always logged. Production
 uses `EMAIL_TRANSPORT=log` until the team agrees to real sends.

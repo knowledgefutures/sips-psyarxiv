@@ -14,6 +14,7 @@ import { listBetaUpdates } from '../beta-updates'
 import { purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
+import { rebuildSearchIndex } from '../catalog/fts'
 import { listChecks } from '../checks'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
@@ -27,6 +28,7 @@ import {
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
+import { files } from '../storage'
 
 const LabelBody = z.object({
   name: z.string().trim().min(1).max(40),
@@ -718,7 +720,9 @@ export const adminRoutes = new Hono<AppEnv>()
 
   /** The screenshot taken with a note. Admin only, like the rest of these routes. */
   .get('/feedback/:id/screenshot', async (c) => {
-    const obj = await c.env.FILES.get(`feedback/${c.req.param('id')}.jpg`)
+    const id = c.req.param('id')
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'No screenshot for this feedback')
+    const obj = await files(c.env).get(`feedback/${id}.jpg`)
     if (!obj) throw new HttpError(404, 'No screenshot for this feedback')
     return new Response(obj.body, {
       headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' },
@@ -1073,6 +1077,15 @@ export const adminRoutes = new Hono<AppEnv>()
     if (!Number.isInteger(year) || year < 2000 || year > 2100)
       throw new HttpError(400, 'Invalid year')
     return c.json(await buildDump(c.env, year, c.env.APP_URL))
+  })
+
+  /** One slice of the search index rebuilt from `?from=<seq>`; `next` is where to go on. */
+  .post('/search-index', async (c) => {
+    const from = Number(c.req.query('from') ?? 0)
+    if (!Number.isInteger(from) || from < 0) throw new HttpError(400, 'Invalid from')
+    const result = await rebuildSearchIndex(c.env, from)
+    if (result.next == null) await markCatalogChanged(c.env.DB)
+    return c.json(result)
   })
 
   // --- Numbers (M15) ---------------------------------------------------------
