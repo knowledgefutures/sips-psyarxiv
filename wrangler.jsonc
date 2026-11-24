@@ -68,6 +68,10 @@
     "OIDC_CLIENT_ID": "sips_psyarxiv",
     "DEV_LOGIN": "0",
 
+    // Cloudflare Turnstile on the Submit button (#152): widget "PsyArXiv submit", for next., www.
+    // and the bare psyarxiv.org. The matching TURNSTILE_SECRET_KEY is a Worker secret.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGQ6LpL1aQ_YOWwB",
+
     // `cloudflare` uses the binding; `log` writes to the email log and sends nothing. The
     // prototype logs: reviewers will type real colleagues' addresses as co-authors.
     "EMAIL_TRANSPORT": "log",
