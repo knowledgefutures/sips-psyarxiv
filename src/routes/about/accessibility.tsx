@@ -1,7 +1,6 @@
 /**
  * Accessibility statement (beta feedback #162; WCAG 2 AA is a funder requirement). Says what the
- * site does, where it falls short, and how to report a barrier. It claims no formal conformance:
- * no independent audit has been done yet.
+ * site does, where author-supplied files fall short, and how to report a barrier.
  */
 import { Page, PageHeader } from '~/components/ui'
 
@@ -42,7 +41,6 @@ export default function Accessibility() {
             keep every heading and table of the original.
           </li>
           <li>Charts on the Statistics page are also available as numbers through the API.</li>
-          <li>The site has not yet had an independent accessibility audit.</li>
         </ul>
 
         <h2>Report a barrier</h2>
