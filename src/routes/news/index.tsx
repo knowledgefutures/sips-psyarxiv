@@ -1,5 +1,5 @@
 /**
- * The PsyArXiv blog, carried over from blog.psyarxiv.com into the same site. A dated list in
+ * PsyArXiv news, the old blog carried over from blog.psyarxiv.com into the same site. A dated list in
  * year groups divided by rules, deliberately not cards: cards are how the site shows preprints.
  */
 import { Link } from 'react-router'
@@ -45,7 +45,7 @@ export default function BlogIndex() {
                     <div>
                       <h3 className="text-xl leading-snug">
                         <Link
-                          to={`/blog/${post.slug}`}
+                          to={`/news/${post.slug}`}
                           className="text-ink hover:text-brand-700 hover:underline"
                         >
                           {stripHtml(post.title)}

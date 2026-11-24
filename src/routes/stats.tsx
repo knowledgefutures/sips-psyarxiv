@@ -106,8 +106,8 @@ function Usage({ u }: { u: UsageStats | undefined }) {
       <ul className="text-ink-soft mt-3 space-y-1 text-sm">
         {u.osf ? (
           <li>
-            On OSF, counted to {formatDate(u.osf.capturedAt)}: {formatNumber(u.osf.views)} views
-            and {formatNumber(u.osf.downloads)} downloads.
+            On OSF, counted to {formatDate(u.osf.capturedAt)}: {formatNumber(u.osf.views)} views and{' '}
+            {formatNumber(u.osf.downloads)} downloads.
             {partial
               ? ` Collected so far for ${formatNumber(u.osf.countedVersions)} of ${formatNumber(u.osf.importedVersions)} versions, newest first.`
               : ''}
@@ -116,8 +116,8 @@ function Usage({ u }: { u: UsageStats | undefined }) {
         {u.site.since ? (
           <li>
             On this site, since {formatDate(u.site.since)}: {formatNumber(u.site.views)} views and{' '}
-            {formatNumber(u.site.downloads + u.site.reads)} downloads (
-            {formatNumber(u.site.reads)} of them read in the page).
+            {formatNumber(u.site.downloads + u.site.reads)} downloads ({formatNumber(u.site.reads)}{' '}
+            of them read in the page).
           </li>
         ) : null}
       </ul>
@@ -199,7 +199,7 @@ export default function StatsPage() {
         <Tile
           value={formatNumber(t.withPublicationDoi)}
           label="Later published in a journal"
-          hint="With a publication DOI"
+          hint="With a journal article DOI"
         />
         <Tile value={formatNumber(t.withdrawn)} label="Withdrawn" hint="Records retained" />
       </div>

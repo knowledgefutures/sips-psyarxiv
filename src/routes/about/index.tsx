@@ -47,10 +47,7 @@ function MemberInstitutions() {
 export default function About() {
   return (
     <Page width="reading">
-      <PageHeader
-        title="PsyArXiv"
-        subtitle="A free, moderated preprint service for the psychological sciences."
-      />
+      <PageHeader title="PsyArXiv" subtitle="A free, moderated preprint service for psychology." />
 
       <Notice className="mb-8" title="This is a prototype of the new platform.">
         PsyArXiv's live service is still at{' '}
@@ -71,8 +68,8 @@ export default function About() {
         </p>
         <p>
           Moderation is a check of fit and completeness, not peer review: moderators confirm that a
-          submission is scholarly work in the psychological sciences, that its metadata matches the
-          manuscript, and that it meets the posting guidelines.{' '}
+          submission is scholarly work in psychology, that its metadata matches the manuscript, and
+          that it meets the posting guidelines.{' '}
           <Link to="/about/workflow">How moderation works</Link> lists the states a submission can
           be in and who may change them.
         </p>

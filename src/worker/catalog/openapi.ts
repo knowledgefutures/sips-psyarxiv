@@ -42,7 +42,12 @@ const searchParameters = [
     description: 'true: only preprints with preregistration links; false: only those without.',
     schema: bool,
   },
-  { name: 'author', in: 'query', description: 'An author id from /authors.', schema: str },
+  {
+    name: 'author',
+    in: 'query',
+    description: 'An author: an id from /authors (osf:ph9rr), an ORCID iD, or an OSF user id.',
+    schema: str,
+  },
   { name: 'language', in: 'query', description: 'ISO 639-1 code.', schema: str },
   {
     name: 'state',

@@ -44,7 +44,7 @@ const PARAMS: [string, string][] = [
   ['year_from, year_to', 'First-posted year range, inclusive.'],
   ['from, to', 'First-posted date range, YYYY-MM-DD, inclusive.'],
   ['has_data, has_prereg', 'true to keep only preprints with open data or a preregistration.'],
-  ['author', 'Author id.'],
+  ['author', 'Author: an id from /authors (osf:ph9rr), an ORCID iD, or an OSF user id.'],
   ['language', 'ISO 639-1 code, e.g. de.'],
   ['state', 'published (default), withdrawn, or all.'],
   ['sort', 'relevance (default with q), newest (default without), oldest, title.'],

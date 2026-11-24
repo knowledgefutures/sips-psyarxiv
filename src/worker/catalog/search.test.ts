@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { HttpError } from '../http'
-import { build, publicRecord, type PreprintRecord, type PreprintVersion } from './search'
+import {
+  authorFilter,
+  build,
+  publicRecord,
+  type PreprintRecord,
+  type PreprintVersion,
+} from './search'
 
 const file = (v: number, rev = 1) => ({
   fileUrl: `/files/osf/abcde_v${v}/${rev}/m.pdf`,
@@ -81,5 +87,20 @@ describe('build', () => {
 
   it('answers a malformed query with 400', () => {
     expect(() => build({ q: 'title:(' })).toThrow(HttpError)
+  })
+})
+
+describe('authorFilter', () => {
+  it('reads ORCIDs, bare OSF ids, and braces from the docs', () => {
+    expect(authorFilter('0000-0002-7971-1678')).toEqual({ orcid: '0000-0002-7971-1678' })
+    expect(authorFilter('{0000-0002-7971-1678}')).toEqual({ orcid: '0000-0002-7971-1678' })
+    expect(authorFilter('https://orcid.org/0000-0002-7971-1678')).toEqual({
+      orcid: '0000-0002-7971-1678',
+    })
+    expect(authorFilter('{ph9rr}')).toEqual({ personId: 'osf:ph9rr' })
+    expect(authorFilter('{osf:ph9rr}')).toEqual({ personId: 'osf:ph9rr' })
+    expect(authorFilter('osf:ph9rr')).toEqual({ personId: 'osf:ph9rr' })
+    const uuid = '3f2b8c1e-9a4d-4e2f-8b1a-2c3d4e5f6a7b'
+    expect(authorFilter(uuid)).toEqual({ personId: uuid })
   })
 })

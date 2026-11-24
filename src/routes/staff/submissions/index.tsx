@@ -17,6 +17,7 @@ import {
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
+import { BulkDecision } from '~/components/moderation/BulkDecision'
 import { FLAG_STYLE } from '~/components/moderation/flags'
 import {
   Badge,
@@ -359,6 +360,13 @@ function QueuePage() {
         >
           Showing only submissions from <strong>{submitterName ?? 'one submitter'}</strong>.
         </Notice>
+      ) : null}
+      {submitterFilter && tab.key !== 'with_authors' && data ? (
+        <BulkDecision
+          key={submitterFilter}
+          rows={data.results.filter((r) => r.submitterId === submitterFilter)}
+          submitterName={submitterName ?? 'this submitter'}
+        />
       ) : null}
 
       {isLoading ? (

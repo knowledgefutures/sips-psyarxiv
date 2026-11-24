@@ -1,5 +1,5 @@
 /**
- * One blog post. The HTML is the WordPress export, sanitized at scrape time. A header band
+ * One news post (from the old blog). The HTML is the WordPress export, sanitized at scrape time. A header band
  * carries the title and the post's details; after the text, the newer and older posts.
  */
 import { ArrowLeft, ArrowRight } from 'lucide-react'
@@ -20,7 +20,7 @@ function Adjacent({ post, dir }: { post: BlogPost | undefined; dir: 'newer' | 'o
   if (!post) return <div className="hidden sm:block" />
   return (
     <Link
-      to={`/blog/${post.slug}`}
+      to={`/news/${post.slug}`}
       className={`group block py-5 ${dir === 'older' ? 'sm:text-right' : ''}`}
     >
       <span className="text-muted inline-flex items-center gap-1 text-xs font-semibold tracking-wide uppercase">
@@ -58,13 +58,14 @@ export default function BlogPostPage() {
       <StatusPage
         title="Post not found"
         actions={
-          <Link to="/blog" className="btn btn-primary">
+          <Link to="/news" className="btn btn-primary">
             All posts
           </Link>
         }
       >
         <p>
-          No post exists at this address. It may have been renamed when the blog moved to this site.
+          No post exists at this address. It may have been renamed when the PsyArXiv blog moved to
+          this site.
         </p>
       </StatusPage>
     )
@@ -81,7 +82,7 @@ export default function BlogPostPage() {
         <div className="page py-10 sm:py-14">
           <div className="max-w-3xl">
             <Link
-              to="/blog"
+              to="/news"
               className="text-accent-600 hover:text-accent-700 text-xs font-semibold tracking-wide uppercase hover:underline"
             >
               News and updates
@@ -130,7 +131,7 @@ export default function BlogPostPage() {
             <Adjacent post={older} dir="older" />
           </div>
           <div className="border-line border-t pt-5">
-            <Link to="/blog" className="btn-link">
+            <Link to="/news" className="btn-link">
               All posts
             </Link>
           </div>

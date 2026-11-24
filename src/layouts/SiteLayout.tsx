@@ -19,7 +19,7 @@ const NAV = [
   { to: '/subjects', label: 'Subjects' },
   { to: '/submit', label: 'Submit' },
   { to: '/api', label: 'API & data' },
-  { to: '/blog', label: 'Blog' },
+  { to: '/news', label: 'News' },
   { to: '/about', label: 'About' },
 ]
 
@@ -161,7 +161,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             <div className="max-w-sm">
               <Logo className="text-ink h-8 w-auto" />
               <p className="mt-3 leading-relaxed">
-                A free preprint service for the psychological sciences, operated by the{' '}
+                A free preprint service for psychology, operated by the{' '}
                 <a
                   className="link"
                   href="https://improvingpsych.org/"
@@ -188,13 +188,13 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                   ['/search', 'Search'],
                   ['/subjects', 'Subjects'],
                   ['/stats', 'Statistics'],
-                  ['/blog', 'Blog'],
+                  ['/news', 'News'],
                 ]}
               />
               <FooterList
                 title="Authors"
                 links={[
-                  ['/submit', 'Submit a preprint'],
+                  ['/submit', 'Publish a preprint'],
                   ['/my', 'My preprints'],
                   ['/about/workflow', 'How moderation works'],
                   ['/about', 'About PsyArXiv'],

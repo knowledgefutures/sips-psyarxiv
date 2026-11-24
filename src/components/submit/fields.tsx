@@ -2,8 +2,10 @@
  * Form fields for the submission editor. Each keeps its own draft value and saves on blur
  * when it changed, so typing never waits on the network and nothing is lost by moving on.
  */
-import { Plus, X } from 'lucide-react'
+import { Plus, TriangleAlert, X } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
+
+import { isStableLink } from '~/shared/links'
 
 export function TextField({
   label,
@@ -232,7 +234,7 @@ export function LinksField({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={add}
-            className="btn btn-secondary"
+            className="btn btn-secondary shrink-0 whitespace-nowrap"
           >
             <Plus className="h-4 w-4" /> {links.length ? 'Add another' : 'Add'}
           </button>
@@ -241,6 +243,17 @@ export function LinksField({
       {error ? (
         <p id={`${id}-err`} role="alert" className="hint text-accent-700">
           {error}
+        </p>
+      ) : null}
+      {!disabled && links.some((l) => !isStableLink(l)) ? (
+        <p className="hint text-ink-soft flex items-start gap-1.5">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {links.filter((l) => !isStableLink(l)).length === 1
+              ? 'One link is not a DOI or a repository such as OSF, Zenodo, or Dataverse.'
+              : 'Some links are not DOIs or repositories such as OSF, Zenodo, or Dataverse.'}{' '}
+            Pages elsewhere can move or disappear; a DOI keeps working. You can still submit.
+          </span>
         </p>
       ) : null}
     </div>

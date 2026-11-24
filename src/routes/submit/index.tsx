@@ -46,6 +46,10 @@ const NEEDS: { title: string; body: ReactNode }[] = [
       </>
     ),
   },
+  {
+    title: 'Open science statements',
+    body: 'Whether the data are available, whether the study was preregistered, and whether the materials or code are available, with links to each where they are; and any conflicts of interest.',
+  },
 ]
 
 export default function SubmitLanding() {
@@ -105,10 +109,20 @@ export default function SubmitLanding() {
             <h2 className="text-2xl">What PsyArXiv accepts</h2>
             <ul className="text-ink-soft mt-3 list-disc space-y-2 pl-5">
               {[
-                'Research in the psychological sciences, broadly defined, including psychology, cognitive neuroscience, methods, and metascience.',
+                'Research in psychology, broadly defined, including cognitive neuroscience, methods, and metascience.',
                 'Preprints before peer review, author-accepted versions or postprints of accepted articles (where the journal allows), and registered reports at all stages.',
                 'Manuscripts in any language. Please state the language. We will try to find a moderator who reads it; otherwise, moderators use translation tools.',
-                'Not accepted: work outside the field, papers without a scholarly structure, analysis of primary or secondary data without a responsible institutional review board, or material you do not have the right to share (such as publisher typeset versions of manuscripts).',
+              ].map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+            <h3 className="mt-6 text-lg">Not accepted</h3>
+            <ul className="text-ink-soft mt-2 list-disc space-y-2 pl-5">
+              {[
+                'Work outside the field.',
+                'Papers without a scholarly structure.',
+                'Analysis of primary or secondary data without a responsible institutional review board.',
+                'Material you do not have the right to share, such as publisher typeset versions of manuscripts.',
               ].map((t) => (
                 <li key={t}>{t}</li>
               ))}

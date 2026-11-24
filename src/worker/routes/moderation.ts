@@ -70,6 +70,7 @@ const Bulk = z.object({
   action: z.enum(['reject', 'decline']),
   message: z.string().trim().min(1, 'Write a message to the authors'),
   privateNote: z.string().trim().optional(),
+  templateId: z.string().optional(),
 })
 
 const Flag = z.object({
@@ -502,7 +503,18 @@ export const moderationRoutes = new Hono<AppEnv>()
     const failed: { id: string; error: string }[] = []
     for (const id of body.ids) {
       try {
-        await decide(c, id, body.action, body.message, nonEmpty(body.privateNote), {}, undefined, {
+        // One message for the batch; each submission's title and first author go in here,
+        // where the review screen fills them in the browser.
+        const sub = await loadSubmission(c.env, id)
+        const first = await c.env.DB.prepare(
+          'SELECT name FROM submission_authors WHERE submission_id = ? ORDER BY position LIMIT 1',
+        )
+          .bind(id)
+          .first<{ name: string }>()
+        const message = body.message
+          .replace(/\{\{\s*title\s*\}\}/g, sub.title)
+          .replace(/\{\{\s*authorName\s*\}\}/g, first?.name ?? 'author')
+        await decide(c, id, body.action, message, nonEmpty(body.privateNote), {}, body.templateId, {
           bulk: body.ids.length,
         })
         done.push(id)

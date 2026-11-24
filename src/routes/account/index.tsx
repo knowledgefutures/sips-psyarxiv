@@ -227,7 +227,10 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         {atLeast(user.role, 'moderator') ? (
           <fieldset>
             <legend className="label">Languages you read</legend>
-            <p className="hint mb-2">Submissions in these languages are routed to you.</p>
+            <p className="hint mb-2">
+              When a submission is flagged for its language, the flag names the moderators who read
+              it, so others can hand it to you.
+            </p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
               {LANGUAGES.map((l) => (
                 <label key={l.code} className="text-ink-soft flex items-center gap-2 text-sm">

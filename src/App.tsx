@@ -115,6 +115,12 @@ function OldStaffPath() {
   return <Navigate replace to={`${staffPathFor(pathname.replace(/\/$/, ''))}${search}${hash}`} />
 }
 
+/** The blog became News (beta feedback #111); old /blog links keep working. */
+function OldBlogPath() {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate replace to={`${pathname.replace(/^\/blog/, '/news')}${search}${hash}`} />
+}
+
 function PageFallback() {
   return (
     <div className="page py-10">
@@ -137,6 +143,7 @@ export default function App() {
           <Route path="/moderation/*" element={<OldStaffPath />} />
           <Route path="/admin/*" element={<OldStaffPath />} />
           <Route path="/beta/updates" element={<Navigate replace to="/feedback/updates" />} />
+          <Route path="/blog/*" element={<OldBlogPath />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>

@@ -15,6 +15,7 @@ import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
 import {
   LANGUAGE_CODES,
+  licenseAllowedAfter,
   MAX_SUBJECTS,
   type MyPreprintRow,
   type MySubmissionRow,
@@ -648,6 +649,18 @@ export const submissionRoutes = new Hono<AppEnv>()
           .from(schema.licenses)
           .where(eq(schema.licenses.id, body.licenseId))
         if (!l || !l.selectable) throw new HttpError(422, 'Choose CC BY 4.0 or CC0 1.0.')
+        if (row.preprintId) {
+          const [p] = await d
+            .select({ licenseId: schema.preprints.licenseId })
+            .from(schema.preprints)
+            .where(eq(schema.preprints.id, row.preprintId))
+          if (!licenseAllowedAfter(p?.licenseId, body.licenseId)) {
+            throw new HttpError(
+              422,
+              'Earlier versions are CC0, so new versions stay CC0: a license can only become more permissive.',
+            )
+          }
+        }
       }
       patch.licenseId = body.licenseId
     }

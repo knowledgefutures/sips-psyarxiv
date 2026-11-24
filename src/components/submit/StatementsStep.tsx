@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { apiGet } from '~/lib/api-client'
-import type { SubmissionDetail } from '~/shared/submission'
+import { licenseAllowedAfter, type SubmissionDetail } from '~/shared/submission'
 
 import { Choice, LinksField, StepIntro, TextField } from './fields'
 
@@ -46,7 +46,10 @@ export function StatementsStep({
     queryFn: () => apiGet('/api/v1/licenses'),
     staleTime: 10 * 60_000,
   })
-  const licenses = (data?.licenses ?? []).filter((l) => l.selectable)
+  // A new version may move to a more permissive license, never back (#151).
+  const selectable = (data?.licenses ?? []).filter((l) => l.selectable)
+  const licenses = selectable.filter((l) => licenseAllowedAfter(sub.preprint?.licenseId, l.id))
+  const narrowed = licenses.length < selectable.length
 
   return (
     <div className="space-y-8">
@@ -136,7 +139,11 @@ export function StatementsStep({
       <section>
         <Choice
           legend="License"
-          hint="The license under which readers may reuse the preprint."
+          hint={
+            narrowed
+              ? 'The license under which readers may reuse the preprint. Earlier versions are CC0, and a license can only become more permissive, so new versions stay CC0.'
+              : 'The license under which readers may reuse the preprint.'
+          }
           value={sub.licenseId}
           options={licenses.map((l) => ({
             value: l.id,

@@ -1,6 +1,6 @@
 /**
  * The home page: a dark band with search and the catalog numbers, then the newest preprints,
- * top subjects, the blog, and ways in for authors and data users.
+ * top subjects, news, and ways in for authors and data users.
  */
 import { Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -76,7 +76,7 @@ function BlogTeaser({
   post: { slug: string; title: string; date: string; excerpt: string | null; html: string }
 }) {
   return (
-    <Link to={`/blog/${post.slug}`} className="group block">
+    <Link to={`/news/${post.slug}`} className="group block">
       <div className="text-muted text-xs">{formatDate(post.date)}</div>
       <div className="group-hover:text-brand-700 text-ink mt-1 font-serif text-lg leading-snug">
         {stripHtml(post.title)}
@@ -109,9 +109,9 @@ function ClassicHome() {
               openly shared.
             </h1>
             <p className="text-brand-100 mt-4 max-w-2xl text-lg">
-              PsyArXiv is a free preprint service for the psychological sciences, operated by the
-              Society for the Improvement of Psychological Science. All submissions are reviewed by
-              a volunteer moderator before they are posted.
+              PsyArXiv is a free preprint service for psychology, operated by the Society for the
+              Improvement of Psychological Science. All submissions are reviewed by a volunteer
+              moderator before they are posted.
             </p>
             <SearchForm
               id="home-q"
@@ -147,8 +147,8 @@ function ClassicHome() {
           <section>
             <SectionTitle
               title="News and updates"
-              subtitle="From the PsyArXiv blog"
-              action={<MoreLink to="/blog">All posts</MoreLink>}
+              subtitle="From the PsyArXiv team"
+              action={<MoreLink to="/news">All posts</MoreLink>}
             />
             <div className="grid gap-5 md:grid-cols-3">
               {blog.slice(0, 3).map((post) => (
@@ -168,11 +168,9 @@ function SubmitCard() {
   return (
     <div className="card p-5">
       <h2 className="text-xl">For authors</h2>
-      <p className="text-ink-soft mt-1 text-sm">
-        Submit a document. Moderation usually happens within 72 hours.
-      </p>
+      <p className="text-ink-soft mt-1 text-sm">Moderation usually happens within 72 hours.</p>
       <Link to="/submit" className="btn btn-accent mt-4 w-full">
-        Submit a preprint
+        Publish a preprint
       </Link>
     </div>
   )
@@ -183,8 +181,8 @@ function DataCard() {
     <div className="card p-5">
       <h2 className="text-xl">Data and statistics</h2>
       <p className="text-ink-soft mt-1 text-sm">
-        Charts of what is posted on PsyArXiv, and the full catalog through an open API with Boolean
-        search and exports, or as yearly bulk downloads. No key is required.
+        Learn more about what is posted on PsyArXiv, and search the full PsyArXiv catalog through an
+        open API. No key is required.
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Link to="/stats" className="btn btn-secondary btn-sm">
