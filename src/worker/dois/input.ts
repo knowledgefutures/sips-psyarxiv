@@ -5,10 +5,10 @@
  * Each version is its own record: its own title, abstract, authors and licence from the
  * submission it came from, its own page as the DOI's target, and `isVersionOf` every earlier
  * version's DOI, OSF's `10.31234` ones included. The journal article, when the authors name
- * one, is the work's, so every version carries it.
+ * one, is the work's, so every version carries it. `<id>_v<n>` is its item number.
  *
- * `orcidAuthenticated` and `license.startDate` are new in Doily; until it has them they are
- * dropped there, not refused.
+ * `version` is for Crossref's `version_info`, which Doily does not take yet; its schema drops
+ * keys it doesn't know, so it is sent now and used once Doily has it.
  */
 export interface PreprintContributor {
   kind: 'person'
@@ -37,6 +37,8 @@ export interface PreprintDepositInput {
   relations?: PreprintRelation[]
   postedDate: string
   groupTitle: string
+  itemNumber: string
+  version: string
 }
 
 /** What a version's deposit is built from (`loadVersionRecord`). */
@@ -86,6 +88,8 @@ export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositI
     ...(relations.length ? { relations } : {}),
     postedDate,
     groupTitle: 'PsyArXiv',
+    itemNumber: `${r.preprintId}_v${r.version}`,
+    version: String(r.version),
   }
 }
 

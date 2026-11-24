@@ -43,6 +43,11 @@ describe('depositInput', () => {
     expect('doi' in input).toBe(false)
   })
 
+  it('numbers the item as OSF did, and sends the version for version_info', () => {
+    expect(input.itemNumber).toBe('abc23_v3')
+    expect(input.version).toBe('3')
+  })
+
   it('has the title, the posted date and PsyArXiv as the group', () => {
     expect(input.title).toBe('Fear & loathing in labs')
     expect(input.postedDate).toBe('2026-11-19')
