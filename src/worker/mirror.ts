@@ -18,6 +18,7 @@
  * Underlay collection is a later step.
  */
 import type { WorkerEnv } from './env'
+import { disposition } from './files'
 import { files } from './storage'
 
 const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
@@ -169,7 +170,8 @@ async function copyOne(env: WorkerEnv, row: QueueRow): Promise<Outcome> {
     const obj = await files(env).put(key, body, {
       contentType,
       ...(length > 0 ? { size: length } : {}),
-      ...(name ? { contentDisposition: `inline; filename="${name.replace(/"/g, '')}"` } : {}),
+      // A header: OSF's names can hold line breaks and any script, which S3 refuses.
+      ...(name ? { contentDisposition: disposition(contentType, name) } : {}),
       metadata: { source: asciiOnly(row.url), 'osf-version': row.osfVersionId },
     })
     await env.DB.prepare(
