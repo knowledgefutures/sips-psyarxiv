@@ -1,13 +1,15 @@
 /**
  * PsyArXiv — Worker entry point.
  *
- * D1 holds the catalog and the workflow, R2 the uploaded manuscripts and bulk dumps. The React
+ * D1 holds the catalog and the workflow, the file store (kf/storage@1) the manuscripts and bulk
+ * dumps. The React
  * SPA is served from Workers Static Assets; only the paths in `run_worker_first` reach this
  * Worker (see wrangler.jsonc).
  *
  * Assembly only: auth, session resolution, route mounts and the error handlers. Handlers live
  * under routes/, access rules in middleware.ts.
  */
+import { whistle } from '@knowledgefutures/sdk/whistle'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
@@ -15,6 +17,7 @@ import { clearSession, completeLogin, devLogin, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
 import type { AppEnv } from './env'
 import { serveFile, serveOsfCopy } from './files'
+import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
 import { HttpError } from './http'
 import { loadUser } from './middleware'
 import { mirrorBatch } from './mirror'
@@ -29,6 +32,13 @@ import { v1 } from './routes/v1'
 import { recordUsage, refreshUsage } from './usage'
 
 const app = new Hono<AppEnv>()
+
+// Denied requests and admin writes to Whistle (kf/whistle@1); errors reach it from the tail.
+app.use('*', whistle())
+// The console also serves production at its own hostname: pages there move to APP_URL's.
+app.use('*', canonicalRedirect)
+// During a move between databases, nothing is written (READ_ONLY=1).
+app.use('/api/*', readOnlyGuard)
 
 // --- Auth ---
 
@@ -177,10 +187,11 @@ function technicalDetail(err: Error): string {
 
 export default {
   fetch: app.fetch,
-  // Each minute: copy a batch of OSF manuscripts into R2 (mirror.ts), and recompute the stored
-  // catalog counts that are due (catalog/aggregates.ts). Every ten: roll up views and
-  // downloads (usage.ts).
+  // Each minute: copy a batch of OSF manuscripts into the file store (mirror.ts), and recompute
+  // the stored catalog counts that are due (catalog/aggregates.ts). Every ten: roll up views and
+  // downloads (usage.ts). Nothing while the site is read-only.
   scheduled: (event, env, ctx) => {
+    if (isReadOnly(env)) return
     ctx.waitUntil(mirrorBatch(env))
     ctx.waitUntil(refreshCatalogAggregates(env))
     ctx.waitUntil(refreshUsage(env, new Date(event.scheduledTime)))

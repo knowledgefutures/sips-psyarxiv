@@ -5,14 +5,90 @@
   "name": "PsyArXiv",
   "account": "sips",
 
+  "defaults": {
+    "services": {
+      // wrangler.jsonc says what the Worker is (code, assets, D1 with its migrations, the
+      // email binding, the cron); this says how it builds and with which values. The console
+      // makes its own D1 database per environment and applies pending migrations before the
+      // new code goes up, so nothing here runs `wrangler deploy` or `d1 migrations apply`.
+      "kf/workers@1": {
+        "build": {
+          "install": "pnpm i --frozen-lockfile",
+          "run": ["pnpm build"],
+          "wrangler": "wrangler.jsonc",
+        },
+      },
+      // Manuscripts, OSF copies, bulk dumps and feedback screenshots (src/worker/storage.ts).
+      "kf/storage@1": {},
+      // Whistle tails the Worker: uncaught and logged errors, CPU and memory limits, the cron.
+      "kf/whistle@1": {},
+      // Page views from the script tag; downloads and in-page reads from the server
+      // (src/worker/gauge.ts). The site's own counts stay the public ones.
+      "kf/gauge@1": {},
+    },
+  },
+
   "environments": {
-    // Deployed by hand with wrangler (README "Deploying"); the console hosts nothing.
-    "production": {
-      // Gauge counts views only from these hosts: add www.psyarxiv.org at cutover.
-      "elsewhere": { "hosts": ["next.psyarxiv.org"] },
+    // A push to main deploys staging, at staging-sips-psyarxiv.kfutures.org: a sample of the
+    // catalog without personal data, never indexed, email logged and never sent, KF staff as
+    // admins.
+    "staging": {
+      "ref": "heads/main",
+      "secrets": [".env.staging.enc"],
       "services": {
-        // Page counts on readers' pages (src/lib/gauge.ts).
-        "kf/gauge@1": {},
+        "kf/workers@1": {
+          "vars": {
+            "APP_URL": "https://staging-sips-psyarxiv.kfutures.org",
+            "INDEXING": "off",
+            // A client of its own on production KF Auth, with this host's callback.
+            "OIDC_CLIENT_ID": "sips_psyarxiv_staging",
+            "EMAIL_TRANSPORT": "log",
+            "EMAIL_SEND_TEMPLATES": "",
+            "BOOTSTRAP_ADMIN_EMAILS": "",
+            // Members of KF's own console account are admins here.
+            "BOOTSTRAP_ADMIN_ACCOUNTS": "kf",
+            "MIRROR_FILES": "0",
+            "READ_ONLY": "0",
+          },
+          "secrets": {
+            "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
+            "SESSION_SECRET": "secret://SESSION_SECRET",
+            "TURNSTILE_SECRET_KEY": "secret://TURNSTILE_SECRET_KEY",
+          },
+        },
+      },
+    },
+
+    // A `v*` tag deploys production. next.psyarxiv.org until the OSF cutover, then
+    // www.psyarxiv.org (APP_URL, INDEXING and domains change together then). It also answers
+    // at sips-psyarxiv.kfutures.org, whose pages move to APP_URL (src/worker/hosting.ts).
+    "production": {
+      "ref": "tags/v*",
+      "secrets": [".env.production.enc"],
+      "services": {
+        "kf/workers@1": {
+          "vars": {
+            "APP_URL": "https://next.psyarxiv.org",
+            "INDEXING": "off",
+            "OIDC_CLIENT_ID": "sips_psyarxiv",
+            "EMAIL_TRANSPORT": "log",
+            "EMAIL_SEND_TEMPLATES": "",
+            "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org,hello@tefkah.com",
+            "BOOTSTRAP_ADMIN_ACCOUNTS": "",
+            // Copying OSF's manuscripts goes on until the last import from OSF, then "0".
+            "MIRROR_FILES": "1",
+            // "1" while the database is moved (console-deploy-plan.md §6).
+            "READ_ONLY": "0",
+          },
+          "secrets": {
+            "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
+            "SESSION_SECRET": "secret://SESSION_SECRET",
+            "TURNSTILE_SECRET_KEY": "secret://TURNSTILE_SECRET_KEY",
+          },
+          // Attached once it is detached from the Worker deployed by hand (sips-psyarxiv);
+          // until then the console reports it as drift and skips it.
+          "domains": ["next.psyarxiv.org"],
+        },
       },
     },
   },

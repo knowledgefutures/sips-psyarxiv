@@ -4,22 +4,26 @@
  * files done, the job's state (paused, throttled, leased), recent runs, throughput and errors.
  * Read-only.
  *
- *   node tools/osf/mirror-status.mjs            # production
+ *   node tools/osf/mirror-status.mjs            # production (PSYARXIV_D1 for another database)
  *   node tools/osf/mirror-status.mjs --local    # the local dev database
  *
- * The job resumes by itself: files stay `pending` until R2 holds them, so after any stop it
+ * The job resumes by itself: files stay `pending` until the file store holds them, so after any stop it
  * carries on from the queue. To act on what this shows:
  *   - pause or resume, retry failed or not-found files: Admin → OSF import, Manuscript copies
- *   - stop for good: set MIRROR_FILES to "0" in wrangler.jsonc and deploy
+ *   - stop for good: set MIRROR_FILES to "0" in kf.project.jsonc and deploy
  */
 import { execFileSync } from 'node:child_process'
 
 const target = process.argv.includes('--local') ? '--local' : '--remote'
+// The local database is wrangler.jsonc's; the deployed one is the console's (PSYARXIV_D1 for
+// staging's, `kf-sips-psyarxiv--staging--db`).
+const DB =
+  target === '--remote' ? (process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db') : 'sips-psyarxiv'
 
 function query(sql) {
   const out = execFileSync(
     'npx',
-    ['wrangler', 'd1', 'execute', 'sips-psyarxiv', target, '--json', '--command', sql],
+    ['wrangler', 'd1', 'execute', DB, target, '--json', '--command', sql],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
   )
   return JSON.parse(out)[0]?.results ?? []
