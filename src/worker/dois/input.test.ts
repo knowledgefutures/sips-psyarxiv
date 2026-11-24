@@ -210,6 +210,42 @@ describe('a withdrawn version', () => {
   })
 })
 
+describe('a removed version', () => {
+  it('sends only what the tombstone shows, whatever the record holds', () => {
+    const input = depositInput(
+      record({
+        takedown: {
+          type: 'removed',
+          at: '2026-11-25 08:00:00',
+          reason: 'Removed for legal reasons',
+        },
+      }),
+      'https://next.psyarxiv.org',
+    )
+    expect(input).toEqual({
+      url: 'https://next.psyarxiv.org/preprint/abc23/v3',
+      title: 'Removed preprint',
+      relations: [
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: '10.31234/osf.io/abc23',
+        },
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: '10.21428/k7f2m9qxa3',
+        },
+      ],
+      postedDate: '2026-11-19',
+      groupTitle: 'PsyArXiv',
+      itemNumber: 'abc23_v3',
+      version: '3',
+      status: { type: 'removed', date: '2026-11-25', description: 'Removed for legal reasons' },
+    })
+  })
+})
+
 describe('contributor names', () => {
   const names = (authors: Partial<VersionRecord['authors'][number]>[]) =>
     depositInput(

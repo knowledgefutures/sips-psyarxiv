@@ -5,7 +5,12 @@
  * R2 and the title, abstract, authors and links cleared (the DOI rows' copy of the first deposit
  * too), keeping the id, DOIs, dates, the reason and the event history, so the DOI still resolves
  * to the tombstone.
+ *
+ * At removal each registered DOI is owed one more record, marked removed, with only what the
+ * tombstone shows (dois/input.ts). It needs nothing a purge clears: a purge sends nothing itself,
+ * and a record still owed (Doily was down) goes after it.
  */
+import { markDoisStale } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { FILE_PREFIX } from '../files'
 import { HttpError, now } from '../http'
@@ -40,6 +45,7 @@ export async function removePreprint(
     ).bind(actorId, stamp, stamp, preprintId),
   ])
   if (!res[0]!.meta.changes) throw new HttpError(409, 'This preprint changed; reload and try again')
+  await markDoisStale(env.DB, preprintId)
   return row.state
 }
 

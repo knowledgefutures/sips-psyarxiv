@@ -143,11 +143,14 @@ function problemFor(code: string, message: string | null, at: string | null): Do
 }
 
 /**
- * Who may be sent: everything of a preprint that is up. Of a removed preprint, nothing at all:
- * its old metadata must never go again. `t`: an alias for `version_dois`.
+ * Who may be sent: every version of a preprint that is up or withdrawn. Of a removed preprint,
+ * only a DOI Crossref has, or is about to have, and then only the reduced record its tombstone
+ * allows (input.ts): its old metadata never goes again, and a DOI it never registered is not
+ * made now. `t`: an alias for `version_dois`.
  */
 export function sendable(t = 'version_dois'): string {
-  return `NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = ${t}.preprint_id AND rp.state = 'removed')`
+  return `(NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = ${t}.preprint_id AND rp.state = 'removed')
+    OR (${t}.doi IS NOT NULL AND (${t}.status = 'registered' OR ${t}.deposit_status = 'queued')))`
 }
 
 export interface DoiHealth {

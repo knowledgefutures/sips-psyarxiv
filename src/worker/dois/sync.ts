@@ -214,10 +214,11 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   const { db } = deps
   const registrar = deps.registrar!
   const stamp = now()
+  // Sendable checked again here: a preprint removed since the list was read sends no first create.
   const claimed = await db
     .prepare(
       `UPDATE version_dois SET claimed_at = ?
-       WHERE version_id = ? AND stale = 1
+       WHERE version_id = ? AND stale = 1 AND ${sendable()}
          AND (claimed_at IS NULL OR claimed_at < datetime('now', ?))`,
     )
     .bind(stamp, row.version_id, `-${CLAIM_MINUTES} minutes`)
@@ -601,13 +602,16 @@ export async function pollDois(deps: DoiDeps): Promise<number> {
   return asked
 }
 
-/** Moderators asked for a failed DOI to be tried again (after fixing what was wrong). */
+/**
+ * Moderators asked for a DOI to be sent again (after fixing what was wrong). False when there is
+ * nothing it may send: a removed preprint's DOI that was never registered (`sendable`).
+ */
 export async function retryDoi(db: D1Database, versionId: string): Promise<boolean> {
   const r = await db
     .prepare(
       `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ?, ${FRESH_MINT},
          status = CASE status WHEN 'failed' THEN 'pending' ELSE status END
-       WHERE version_id = ?`,
+       WHERE version_id = ? AND ${sendable()}`,
     )
     .bind(new Date().toISOString(), now(), Date.now().toString(36), versionId)
     .run()
@@ -633,17 +637,24 @@ const LIVE_DOI = `mode IS 'live' AND doi IS NOT NULL AND status != 'failed'`
 
 /**
  * An admin asked for a version's DOI to be minted again: a test or simulated one once the
- * project is live, or a refused one. The row starts over under a new idempotency key.
+ * project is live, or a refused one. The row starts over under a new idempotency key. A removed
+ * preprint gets no new DOI.
  */
 export async function registerAgain(
   db: D1Database,
   versionId: string,
-): Promise<'reset' | 'live' | 'busy' | 'missing'> {
+): Promise<'reset' | 'live' | 'removed' | 'busy' | 'missing'> {
   const row = await db
-    .prepare(`SELECT ${LIVE_DOI} AS live FROM version_dois WHERE version_id = ?`)
+    .prepare(
+      `SELECT ${LIVE_DOI} AS live,
+         EXISTS (SELECT 1 FROM preprints p
+                 WHERE p.id = version_dois.preprint_id AND p.state = 'removed') AS removed
+       FROM version_dois WHERE version_id = ?`,
+    )
     .bind(versionId)
-    .first<{ live: number }>()
+    .first<{ live: number; removed: number }>()
   if (!row) return 'missing'
+  if (row.removed) return 'removed'
   if (row.live) return 'live'
   const r = await db
     .prepare(

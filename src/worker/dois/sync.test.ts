@@ -830,32 +830,103 @@ describe('removed preprints', () => {
   const trouble = () =>
     sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
 
-  it('send nothing more, leave the staff list, and keep their DOI rows through a purge', async () => {
-    const registered = await accept('s1')
+  const inputOf = (versionId: string) => doily.inputs.get(doiRow(versionId).deposit_id!)!
+
+  it('a registered DOI is sent once more, with only what the tombstone shows', async () => {
+    const v1 = await accept('s1')
     await syncDois(deps)
-    await applyDeposit(deps, settle(registered.versionId, 'registered'))
-    const waiting = await accept('s2')
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+    expect(inputOf(v2.versionId).contributors).toHaveLength(2)
+
+    await removePreprint(env(), v1.preprintId, 'Removed for legal reasons', 'u-ada')
+    expect(await syncDois(deps)).toEqual({ [v1.versionId]: 'sent', [v2.versionId]: 'sent' })
+    const today = new Date().toISOString().slice(0, 10)
+    expect(inputOf(v2.versionId)).toEqual({
+      url: `https://next.psyarxiv.org/preprint/${v1.preprintId}/v2`,
+      title: 'Removed preprint',
+      relations: [
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: doiRow(v1.versionId).doi,
+        },
+      ],
+      postedDate: today,
+      groupTitle: 'PsyArXiv',
+      itemNumber: `${v1.preprintId}_v2`,
+      version: '2',
+      status: { type: 'removed', date: today, description: 'Removed for legal reasons' },
+    })
+    expect(inputOf(v1.versionId)).toMatchObject({ title: 'Removed preprint', version: '1' })
+    expect(inputOf(v1.versionId)).not.toHaveProperty('contributors')
+    expect(events('doi_update_sent').at(-1)).toMatchObject({
+      data: expect.stringContaining('"status":"removed"'),
+    })
+
+    // Once: the sweep sends nothing more of it.
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+    expect(await syncDois(deps)).toEqual({})
+    expect(trouble()).toEqual([])
+  })
+
+  it('a DOI never registered gets nothing, and "Send again" says so', async () => {
+    const p = await accept('s1')
     sqlite
       .prepare(
         "UPDATE version_dois SET created_at = datetime('now', '-2 hours') WHERE version_id = ?",
       )
-      .run(waiting.versionId)
-    expect(trouble()).toEqual([{ version_id: waiting.versionId }])
-
-    for (const p of [registered, waiting]) {
-      await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
-    }
-    await markDoisStale(db, registered.preprintId)
+      .run(p.versionId)
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
     expect(await syncDois(deps)).toEqual({})
+    expect(doily.createCalls).toEqual([])
     expect(trouble()).toEqual([])
-
-    for (const p of [registered, waiting]) {
-      expect((await purgeRemoved(env(), { id: p.preprintId })).preprints).toEqual([p.preprintId])
-    }
-    expect(doiRow(registered.versionId)).toMatchObject({ status: 'registered', stale: 1 })
-    expect(doiRow(waiting.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
+    expect(await retryDoi(db, p.versionId)).toBe(false)
+    expect(await registerAgain(db, p.versionId)).toBe('removed')
     expect(await syncDois(deps)).toEqual({})
-    expect(doily.deposits.size).toBe(1)
+  })
+
+  it('a deposit queued at removal gets the reduced record once it settles', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', deposit_status: 'queued' })
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    const r = await applyDeposit(deps, settle(p.versionId, 'registered'))
+    expect(r.resend).toBe(p.preprintId)
+    expect(await syncDois(deps, { preprintId: p.preprintId })).toEqual({ [p.versionId]: 'sent' })
+    expect(inputOf(p.versionId)).toMatchObject({
+      title: 'Removed preprint',
+      status: { type: 'removed' },
+    })
+  })
+
+  it('a purge sends nothing; "Send again" after it sends the reduced record', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const sends = doily.inputs.size
+
+    expect((await purgeRemoved(env(), { id: p.preprintId })).preprints).toEqual([p.preprintId])
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', stale: 0 })
+    expect(await syncDois(deps)).toEqual({})
+
+    expect(await retryDoi(db, p.versionId)).toBe(true)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.inputs.size).toBe(sends)
+    expect(inputOf(p.versionId)).toMatchObject({
+      title: 'Removed preprint',
+      status: { type: 'removed', description: 'A legal takedown' },
+    })
+    expect(inputOf(p.versionId)).not.toHaveProperty('abstract')
   })
 
   it('a purge clears the copy of the first deposit and the error text', async () => {

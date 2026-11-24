@@ -749,6 +749,9 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (result === 'live') {
       throw new HttpError(409, 'This version already has a live DOI; it cannot be replaced')
     }
+    if (result === 'removed') {
+      throw new HttpError(409, 'This preprint was removed, so it gets no new DOI.')
+    }
     if (result === 'busy') {
       throw new HttpError(409, 'This DOI is being sent right now. Try again in a few minutes.')
     }
@@ -764,7 +767,10 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  /** Send a version's deposit again, once what Crossref refused is fixed. */
+  /**
+   * Send a version's deposit again, once what Crossref refused is fixed. A removed preprint's
+   * goes as the tombstone's record; one never registered has nothing to send.
+   */
   .post('/preprints/:id/dois/:version/retry', async (c) => {
     const preprintId = c.req.param('id')
     const version = Number(c.req.param('version'))
@@ -774,7 +780,12 @@ export const moderationRoutes = new Hono<AppEnv>()
       .bind(preprintId, version)
       .first<{ version_id: string; status: string }>()
     if (!row) throw new HttpError(404, 'This version has no DOI from Doily')
-    await retryDoi(c.env.DB, row.version_id)
+    if (!(await retryDoi(c.env.DB, row.version_id))) {
+      throw new HttpError(
+        409,
+        'This preprint was removed before its DOI was registered, so there is nothing to send to Crossref.',
+      )
+    }
     await logEvent(db(c), {
       entityType: 'preprint',
       entityId: preprintId,
@@ -1360,6 +1371,8 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
     await purge(c.env, catalogPathsFor(id))
     await markCatalogChanged(c.env.DB)
+    // Each registered DOI once more, as the tombstone's record, marked removed.
+    sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ ok: true })
   })
 
