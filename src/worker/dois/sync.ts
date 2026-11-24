@@ -10,7 +10,8 @@
  *                 `preprint_versions.doi`, so pages, the API and the exports show it, while a
  *                 test or simulated one stays on the row; failed → kept off the page, the reason
  *                 on the row
- *   metadata      `markDoisStale` when a published version's metadata changes; sent again
+ *   metadata      `markDoisStale` when a published version's metadata changes, or the preprint is
+ *                 withdrawn or removed (input.ts says what then goes); sent again
  *
  * Retrying a registrar's refusal is Doily's job. The sweep (cron, every ten minutes) only resends
  * what never reached Doily, or a change made while the deposit was queued there. The poll (cron,

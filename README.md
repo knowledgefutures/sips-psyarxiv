@@ -86,8 +86,25 @@ one of three states:
 
 - **Pending:** pages show "DOI being registered".
 - **Registered:** pages show the DOI.
-- **Refused:** the public sees no DOI line; staff see "Refused" with Doily's reason on the
-  preprint's DOIs panel and under Staff → DOIs, with "Send again".
+- **Refused:** the public sees no DOI line and the author's page says "Not registered yet";
+  staff see "Refused" with Doily's reason on the preprint's DOIs panel and under Staff → DOIs,
+  with "Send again". A deposit Doily no longer has is refused too, and "Send again" makes it
+  afresh.
+
+A registered DOI stays registered whatever later updates do. An update Crossref or Doily
+refuses is listed under Staff → DOIs as "Update refused", since Crossref keeps the old record.
+A DOI that could not be sent (Doily down, not approved yet, the daily cap) is tried again every
+ten minutes and listed at once with the last error and when it happened; when the cause is the
+connection or the setup rather than one record, a banner at the top of Staff → DOIs says what it
+is and how many DOIs are waiting, and the sidebar counts it.
+
+**Withdrawn and removed.** Withdrawing a preprint sends each version's record again with
+Crossref's `status` withdrawn, the date and the public reason, and the title as it reads off the
+site ("Withdrawn: …"); nothing else changes. Removing one sends each registered DOI one more
+record with `status` removed, the date, the reason and only what the tombstone shows: the title
+"Removed preprint" (Crossref requires one), no authors, abstract, licence or journal article.
+A DOI the removed preprint never registered gets nothing. Both go through the sweep, so a Doily
+outage only delays them, and neither needs what a purge clears. A withdrawal cannot be undone.
 
 **What the DOI looks like** is two settings in `wrangler.jsonc` `vars` (override them in
 `.dev.vars`), since SIPS has not settled it (`src/worker/dois/scheme.ts`):
@@ -105,8 +122,14 @@ one of three states:
 
 Each version lists every earlier version's DOI as `isVersionOf`, whatever the scheme. A change
 of setting applies to versions not yet sent; a DOI already made keeps its form. A value that is
-not a prefix, or not one of the three schemes, sends nothing until it is fixed; the logs and the
-DOI endpoints name the setting.
+not a prefix, or not one of the three schemes, sends nothing until it is fixed; the logs and a
+banner on Staff → DOIs name the setting, while Doily's events and `/api/dois/:id` keep working.
+
+Each DOI resolves to its version's page under `APP_URL`. In live mode (or while Doily's mode
+cannot be confirmed) nothing is sent unless `APP_URL` is an https address with a public host;
+in test and simulated mode a local one is fine. A public site whose Doily project is not live
+says on Staff → DOIs that the DOIs it makes are test DOIs, as next.psyarxiv.org does before the
+cutover.
 
 **Only a live DOI is real.** Each deposit carries Doily's mode: `simulated` (reaches nothing),
 `test` (Crossref's test system; the DOI never resolves) or `live`. Only a DOI registered in
@@ -118,7 +141,8 @@ version that only has a test DOI a live one; it refuses a version that already h
 
 Two secrets, from the KF Console's `kf/doily@1` service: `KF_DOILY_URL`
 (`https://<instance id>:<secret>@<doily host>/`) and `KF_DOILY_WEBHOOK_SECRET`, which signs the
-events Doily posts to `/api/doi-events`. Without `KF_DOILY_URL`, DOIs stay pending. The webhook
+events Doily posts to `/api/doi-events`. Without `KF_DOILY_URL`, DOIs stay pending, the sweep
+logs it, and Staff → DOIs says DOI registration is not set up. The webhook
 is optional: the per-minute cron asks Doily about deposits still queued 45 seconds after they
 were sent, and a page showing a pending DOI polls `/api/dois/:id`, which asks Doily about that
 deposit at most every 15 seconds. The ten-minute sweep resends what never reached Doily.
