@@ -108,6 +108,7 @@ export function AffiliationField({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
+              tabIndex={-1}
               className={`cursor-pointer px-3 py-2 text-sm ${i === active ? 'bg-brand-50' : ''}`}
               // mousedown, so the input's blur doesn't close the list before the pick
               onMouseDown={(e) => {
