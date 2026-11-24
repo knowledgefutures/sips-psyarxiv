@@ -513,6 +513,64 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json({ ...result, nextId: await nextPending(c, id) })
   })
 
+  /**
+   * After a successful appeal (#96): an admin takes a rejected or declined submission back to
+   * the queue for a new decision, flagged as an appeal so it is easy to find. The authors hear
+   * when there is a message for them.
+   */
+  .post('/submissions/:id/reopen', async (c) => {
+    const user = c.get('user')
+    if (!isAdmin(user.role)) throw new HttpError(403, 'Only admins can reopen a submission.')
+    const body = await readBody(
+      c,
+      z.object({
+        note: z.string().trim().max(5000).optional(),
+        message: z.string().trim().max(5000).optional(),
+      }),
+    )
+    const id = c.req.param('id')
+    const sub = await loadSubmission(c.env, id)
+    requireNative(sub)
+    if (!canTake('reopen', sub.state as schema.SubmissionState)) {
+      throw new HttpError(409, 'Only a rejected or declined submission can be reopened.')
+    }
+    const stamp = now()
+    const res = await c.env.DB.prepare(
+      `UPDATE submissions SET state = 'pending', decided_at = NULL, decided_by = NULL,
+         claimed_by = NULL, claimed_at = NULL, updated_at = ? WHERE id = ? AND state = ?`,
+    )
+      .bind(stamp, id, sub.state)
+      .run()
+    if (!res.meta.changes) throw new HttpError(409, 'This submission changed; reload and try again')
+    const d = db(c)
+    await d.insert(schema.submissionFlags).values({
+      submissionId: id,
+      kind: 'appeal',
+      note: nonEmpty(body.note),
+      createdBy: user.id,
+    })
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: id,
+      actorId: user.id,
+      kind: 'reopened',
+      fromState: sub.state,
+      toState: 'pending',
+      publicMessage: nonEmpty(body.message),
+      privateNote: nonEmpty(body.note),
+    })
+    let notified = 0
+    if (body.message) {
+      notified = await notifyAuthors(d, c.env, id, {
+        subject: `Reopened after your appeal: ${sub.title}`,
+        body: body.message,
+        link: `/my/${id}`,
+        templateName: 'decision:reopen',
+      })
+    }
+    return c.json({ state: 'pending', notified })
+  })
+
   .post('/submissions/bulk-decision', async (c) => {
     const body = await readBody(c, Bulk)
     const done: string[] = []

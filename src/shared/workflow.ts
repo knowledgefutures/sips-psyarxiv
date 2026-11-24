@@ -22,7 +22,7 @@ import type { SubmissionState, TemplateKind } from '~/db/schema'
 
 export type { SubmissionState }
 
-export type Actor = 'author' | 'moderator'
+export type Actor = 'author' | 'moderator' | 'admin'
 
 export interface StateInfo {
   label: string
@@ -79,6 +79,7 @@ export type SubmissionAction =
   | 'request_revisions'
   | 'reject'
   | 'decline'
+  | 'reopen'
 
 export interface ActionInfo {
   label: string
@@ -151,6 +152,13 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     to: 'declined',
     template: 'decline',
     hint: 'Final. The author cannot resubmit this work.',
+  },
+  reopen: {
+    label: 'Reopen after appeal',
+    actor: 'admin',
+    from: ['rejected', 'declined'],
+    to: 'pending',
+    hint: 'After a successful appeal: back to the queue, flagged as an appeal, for a new decision.',
   },
 }
 

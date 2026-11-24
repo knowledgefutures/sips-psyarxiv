@@ -52,6 +52,7 @@ const TABS: { key: string; label: string; params: Record<string, string> }[] = [
   { key: 'tricky', label: 'Tricky', params: { flag: 'tricky' } },
   { key: 'language', label: 'Language', params: { flag: 'language' } },
   { key: 'spam', label: 'Possible spam', params: { flag: 'spam' } },
+  { key: 'appeal', label: 'Appeals', params: { flag: 'appeal' } },
   { key: 'versions', label: 'New versions', params: { type: 'version' } },
   { key: 'with_authors', label: 'With authors', params: { state: 'revisions' } },
 ]

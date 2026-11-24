@@ -39,11 +39,13 @@ import {
 } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { languageName } from '~/components/moderation/languages'
+import { ReopenPanel } from '~/components/moderation/ReopenPanel'
 import { Timeline } from '~/components/moderation/Timeline'
 import { TrustPanel } from '~/components/moderation/TrustPanel'
 import type { Review } from '~/components/moderation/types'
 import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
+import { useAppContext } from '~/lib/context'
 import { checkNotes, type ChecklistValue, type ModerationCheck } from '~/shared/checks'
 import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
 
@@ -411,6 +413,7 @@ function ReviewScreen() {
   })
 
   const [draft, setDraft] = useState<DecisionDraft>(() => startDraft(null))
+  const isAdmin = !!useAppContext().data?.capabilities.isAdmin
   const checks = useActiveChecks()
   const [checklist, setChecklist] = useState<Record<string, ChecklistValue>>({})
   const [sending, setSending] = useState(false)
@@ -719,6 +722,15 @@ function ReviewScreen() {
               ) : null}
             </Panel>
           )}
+          {isAdmin && !fromOsf && (s.state === 'rejected' || s.state === 'declined') ? (
+            <ReopenPanel
+              id={id}
+              onDone={() => {
+                void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+                void refetch()
+              }}
+            />
+          ) : null}
           <TrustPanel r={r} />
           <Panel id="record-h" title="Record and discussion">
             <div className="space-y-4">
