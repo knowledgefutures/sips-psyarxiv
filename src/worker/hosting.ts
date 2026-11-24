@@ -7,7 +7,8 @@
  *
  * `READ_ONLY=1` is for moving the database (planning: console-deploy-plan.md §6): reading
  * works, every write through the API answers 503, the cron does nothing, and the page says
- * why. What is written to the old database in that window is not carried over.
+ * why. The two rebuilds a move needs still run: they derive from what was loaded, and only
+ * admins reach them. What is written to the old database in that window is not carried over.
  */
 import type { MiddlewareHandler } from 'hono'
 
@@ -40,9 +41,11 @@ export const canonicalRedirect: MiddlewareHandler<AppEnv> = async (c, next) => {
 }
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+/** Staff → Bulk data's rebuilds: the search index and the yearly dumps. */
+const REBUILDS = /^\/api\/admin\/(search-index$|dumps\/\d{4}$)/
 
 export const readOnlyGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!isReadOnly(c.env) || !WRITES.has(c.req.method)) return next()
+  if (!isReadOnly(c.env) || !WRITES.has(c.req.method) || REBUILDS.test(c.req.path)) return next()
   // The page's view counts are dropped quietly, as any malformed report is.
   if (c.req.path === '/api/usage') return c.body(null, 204)
   return c.json(

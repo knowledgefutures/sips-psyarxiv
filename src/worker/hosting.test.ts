@@ -14,6 +14,9 @@ function app(env: Record<string, string>) {
   a.get('/search', (c) => c.text('spa'))
   a.post('/api/usage', (c) => c.body(null, 204))
   a.post('/api/submissions', (c) => c.json({ ok: true }))
+  a.post('/api/admin/search-index', (c) => c.json({ ok: true }))
+  a.post('/api/admin/dumps/:year', (c) => c.json({ ok: true }))
+  a.post('/api/admin/people', (c) => c.json({ ok: true }))
   a.get('/api/v1/preprints', (c) => c.json({ ok: true }))
   return (url: string, init?: RequestInit) => a.request(url, init, env)
 }
@@ -63,6 +66,13 @@ describe('read-only', () => {
     expect((await fetch('https://next.psyarxiv.org/api/v1/preprints')).status).toBe(200)
     const view = await fetch('https://next.psyarxiv.org/api/usage', { method: 'POST' })
     expect(view.status).toBe(204)
+  })
+
+  it('lets the search index and dump rebuilds through, and no other admin write', async () => {
+    const post = (path: string) => fetch(`https://next.psyarxiv.org${path}`, { method: 'POST' })
+    expect((await post('/api/admin/search-index?from=0')).status).toBe(200)
+    expect((await post('/api/admin/dumps/2024')).status).toBe(200)
+    expect((await post('/api/admin/people')).status).toBe(503)
   })
 
   it('does nothing when off', async () => {
