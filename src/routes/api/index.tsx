@@ -173,7 +173,7 @@ function Bulk() {
           <tr className="border-line text-muted border-t text-xs">
             <td className="px-4 py-2">All years</td>
             <td className="px-4 py-2 text-right tabular-nums">{formatNumber(total)}</td>
-            <td colSpan={2} />
+            <td colSpan={2} aria-label="No figures" />
           </tr>
         </tfoot>
       </table>

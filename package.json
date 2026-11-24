@@ -22,7 +22,7 @@
     "import:build": "node tools/import/build.mjs",
     "import:local": "node tools/import/load.mjs --local",
     "import:remote": "node tools/import/load.mjs --remote",
-    "check": "tsc --noEmit && oxlint . && vitest run && vite build"
+    "check": "tsc --noEmit && oxlint --deny-warnings . && vitest run && vite build"
   },
   "dependencies": {
     "@knowledgefutures/sdk": "0.2.2",

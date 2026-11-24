@@ -151,6 +151,10 @@ export interface ApplyResult {
   resend: string | null
 }
 
+/** A removed preprint (a takedown) sends nothing more, so its DOI needs no attention either. */
+const notRemoved = (preprintIdCol: string) =>
+  `NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = ${preprintIdCol} AND rp.state = 'removed')`
+
 /** Send whatever is stale: one preprint's versions, or the oldest few. */
 export async function syncDois(
   deps: DoiDeps,
@@ -160,6 +164,7 @@ export async function syncDois(
   const { results } = await deps.db
     .prepare(
       `SELECT * FROM version_dois WHERE stale = 1 ${o.preprintId ? 'AND preprint_id = ?' : ''}
+         AND ${notRemoved('version_dois.preprint_id')}
        ORDER BY updated_at LIMIT ?`,
     )
     .bind(...(o.preprintId ? [o.preprintId] : []), o.limit ?? 25)
@@ -490,8 +495,9 @@ export async function retryDoi(db: D1Database, versionId: string): Promise<boole
 export function doiTrouble(t = ''): string {
   const c = (col: string) => (t ? `${t}.${col}` : col)
   const since = `datetime(coalesce(${c('sent_at')}, ${c('changed_at')}, ${c('created_at')}))`
-  return `(${c('status')} = 'failed'
-    OR (${c('status')} = 'pending' AND ${since} < datetime('now', '-1 hour')))`
+  return `((${c('status')} = 'failed'
+    OR (${c('status')} = 'pending' AND ${since} < datetime('now', '-1 hour')))
+    AND ${notRemoved(t ? `${t}.preprint_id` : 'version_dois.preprint_id')})`
 }
 
 /** A live DOI, registered or on its way, which "Register again" must not replace. */

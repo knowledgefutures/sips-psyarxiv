@@ -3,12 +3,14 @@
  * linking to the step that fixes it; a summary of what moderators will see; and Submit.
  */
 import { CheckCircle2, Circle } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { profileUrl } from '~/lib/context'
+import { profileUrl, useAppContext } from '~/lib/context'
 import { languageName, type EditorStep, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro } from './fields'
+import { Turnstile } from './Turnstile'
 
 const ASSERTION_LABEL: Record<string, string> = {
   available: 'Available',
@@ -26,13 +28,18 @@ export function ReviewStep({
 }: {
   sub: SubmissionDetail
   goTo: (step: EditorStep) => void
-  onSubmit: () => void
+  /** The Turnstile token, when the site uses Turnstile (#152). */
+  onSubmit: (turnstileToken: string | null) => void
   submitting: boolean
   error: string | null
   licenseName: string | null
 }) {
-  const ready = sub.missing.length === 0
   const resubmit = sub.state === 'revisions_requested'
+  const siteKey = useAppContext().data?.turnstileSiteKey ?? null
+  const [token, setToken] = useState<string | null>(null)
+  // A first submission passes the Turnstile check first, when the site has it (#152).
+  const needsCheck = !!siteKey && !resubmit
+  const ready = sub.missing.length === 0 && (!needsCheck || !!token)
   const editable = sub.state === 'draft' || resubmit
 
   return (
@@ -160,11 +167,14 @@ export function ReviewStep({
 
       {editable ? (
         <div className="mt-6 flex flex-col items-start gap-2">
+          {needsCheck && sub.missing.length === 0 ? (
+            <Turnstile siteKey={siteKey} onToken={setToken} />
+          ) : null}
           <button
             type="button"
             className="btn btn-primary"
             disabled={!ready || submitting}
-            onClick={onSubmit}
+            onClick={() => onSubmit(token)}
           >
             {submitting
               ? 'Submitting…'

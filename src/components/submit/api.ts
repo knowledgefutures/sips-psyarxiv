@@ -87,6 +87,7 @@ export function useSubmissionWrite(id: string) {
             email: a.email || null,
             orcid: a.orcid || null,
             affiliation: a.affiliation || null,
+            affiliationRor: a.affiliationRor || null,
           })),
         },
       }),
@@ -116,8 +117,16 @@ export function useSubmissionWrite(id: string) {
     },
   })
   const transition = useMutation({
-    mutationFn: (action: 'submit' | 'resubmit' | 'cancel') =>
-      api<SubmissionDetail>(`/api/submissions/${id}/${action}`, { method: 'POST' }),
+    mutationFn: (
+      v: 'submit' | 'resubmit' | 'cancel' | { action: 'submit'; turnstileToken: string | null },
+    ) => {
+      const action = typeof v === 'string' ? v : v.action
+      const body = typeof v === 'string' ? undefined : { turnstileToken: v.turnstileToken }
+      return api<SubmissionDetail>(`/api/submissions/${id}/${action}`, {
+        method: 'POST',
+        ...(body ? { body } : {}),
+      })
+    },
     onSuccess: set,
   })
   return { patch, authors, subjects, transition, set }

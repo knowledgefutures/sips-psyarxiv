@@ -158,8 +158,8 @@ export const v1 = new Hono<AppEnv>()
     edgeCached(c, POLICIES.record, async () => {
       const found = await getPreprint(readReplica(c.env), c.req.param('id'))
       if (!found) throw new HttpError(404, 'No such preprint')
-      // A withdrawn preprint is a tombstone: metadata and reason, no file; so is a withdrawn
-      // version of one still up.
+      // A withdrawn preprint is shown whole, files included; a removed one keeps only its dates,
+      // DOIs and reason.
       const rec = publicRecord(found)
       const format = exportFormat(c)
       if (format)

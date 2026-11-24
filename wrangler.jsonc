@@ -23,6 +23,8 @@
       "/preprint/*",
       "/preprints/*",
       "/robots.txt",
+      "/sitemap.xml",
+      "/sitemaps/*",
     ],
     "binding": "ASSETS",
   },

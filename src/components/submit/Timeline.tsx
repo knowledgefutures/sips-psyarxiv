@@ -17,6 +17,7 @@ const LABELS: Record<string, string> = {
   request_revisions: 'Revisions requested',
   reject: 'Rejected',
   decline: 'Declined',
+  reopened: 'Reopened after your appeal',
   requested: 'Withdrawal requested',
   author_reply: 'Reply',
   declined: 'Declined',

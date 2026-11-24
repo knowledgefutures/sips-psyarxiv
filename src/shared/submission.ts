@@ -151,6 +151,8 @@ export interface SubmissionAuthor {
   email: string | null
   orcid: string | null
   affiliation: string | null
+  /** The affiliation's ROR id, when picked from ROR or matched (#39). */
+  affiliationRor?: string | null
   userId?: string | null
   personId?: string | null
 }
@@ -245,7 +247,7 @@ export interface OsfClaimNotice {
 export interface MyPreprintRow {
   id: string
   title: string
-  state: 'published' | 'withdrawn'
+  state: 'published' | 'withdrawn' | 'removed'
   currentVersion: number
   firstPostedAt: string | null
   versionPostedAt: string | null

@@ -70,7 +70,16 @@ export interface Published {
   journalDoiChanged: boolean
 }
 
-/** Find or create the catalog person for each author; returns person ids in author order. */
+/**
+ * Find or create the catalog person for each author; returns person ids in author order.
+ *
+ * Only an author's own catalog person is matched by identity and updated (beta feedback #157):
+ * the one already tied to their account, or the one carrying an ORCID iD their account verified
+ * by signing in with ORCID. A typed ORCID that isn't verified never links to, renames or adds
+ * itself to someone else's record; it goes on a new person, marked unverified. A person picked
+ * from the catalog in the Authors step is linked as chosen (moderators check authorship) but
+ * keeps their own name and identifiers.
+ */
 async function resolvePeople(
   env: WorkerEnv,
   authors: AuthorRow[],
@@ -78,36 +87,43 @@ async function resolvePeople(
   const ids: string[] = []
   const inserts: D1PreparedStatement[] = []
   for (const a of authors) {
+    const verified =
+      !!a.orcid &&
+      !!a.user_id &&
+      !!(await env.DB.prepare(
+        'SELECT 1 FROM users WHERE id = ? AND orcid = ? AND orcid_verified = 1',
+      )
+        .bind(a.user_id, a.orcid)
+        .first())
     let id = a.person_id
-    if (!id && a.orcid) {
-      const p = await env.DB.prepare('SELECT id FROM people WHERE orcid = ? LIMIT 1')
-        .bind(a.orcid)
-        .first<{ id: string }>()
-      id = p?.id ?? null
-    }
+    let own = false
     if (!id && a.user_id) {
       const p = await env.DB.prepare('SELECT id FROM people WHERE user_id = ? LIMIT 1')
         .bind(a.user_id)
         .first<{ id: string }>()
-      id = p?.id ?? null
+      if (p) [id, own] = [p.id, true]
+    }
+    if (!id && verified) {
+      const p = await env.DB.prepare('SELECT id FROM people WHERE orcid = ? LIMIT 1')
+        .bind(a.orcid)
+        .first<{ id: string }>()
+      if (p) [id, own] = [p.id, true]
     }
     if (!id) {
       id = crypto.randomUUID()
       inserts.push(
-        env.DB.prepare('INSERT INTO people (id, name, orcid, user_id) VALUES (?, ?, ?, ?)').bind(
-          id,
-          a.name,
-          a.orcid,
-          a.user_id,
-        ),
+        env.DB.prepare(
+          'INSERT INTO people (id, name, orcid, orcid_verified, user_id) VALUES (?, ?, ?, ?, ?)',
+        ).bind(id, a.name, a.orcid, verified ? 1 : 0, a.user_id),
       )
-    } else {
-      // The same person (by ORCID or account): take the name as they gave it on this
-      // submission, and fill in identifiers we didn't have — never replace one we did.
+    } else if (own) {
+      // Their own record: take the name as they gave it on this submission, and fill in
+      // identifiers we didn't have — never replace one we did.
       inserts.push(
         env.DB.prepare(
-          'UPDATE people SET name = ?, user_id = coalesce(user_id, ?), orcid = coalesce(orcid, ?) WHERE id = ?',
-        ).bind(a.name, a.user_id, a.orcid, id),
+          `UPDATE people SET name = ?, user_id = coalesce(user_id, ?), orcid = coalesce(orcid, ?),
+             orcid_verified = max(orcid_verified, ?) WHERE id = ?`,
+        ).bind(a.name, a.user_id, verified ? a.orcid : null, verified ? 1 : 0, id),
       )
     }
     inserts.push(

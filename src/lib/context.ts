@@ -24,6 +24,8 @@ export interface AppContext {
   accountUrl?: string
   /** KF's page for connecting OSF to this account; null once it is connected. */
   connectOsfUrl?: string | null
+  /** Turnstile on the submit button, when the site has it set up (#152). */
+  turnstileSiteKey?: string | null
   /** True on localhost with DEV_LOGIN=1: the sign-in page offers a no-OIDC sign-in. */
   devLogin: boolean
 }

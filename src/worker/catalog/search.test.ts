@@ -15,7 +15,7 @@ const file = (v: number, rev = 1) => ({
   osfFileUrl: `https://osf.io/download/x${v}/?revision=${rev}`,
 })
 
-const version = (v: number, state: 'published' | 'withdrawn'): PreprintVersion => ({
+const version = (v: number, state: PreprintVersion['state']): PreprintVersion => ({
   version: v,
   title: 't',
   doi: null,
@@ -40,7 +40,7 @@ const version = (v: number, state: 'published' | 'withdrawn'): PreprintVersion =
   })),
 })
 
-const record = (state: 'published' | 'withdrawn', versions: PreprintVersion[]) =>
+const record = (state: PreprintRecord['state'], versions: PreprintVersion[]) =>
   ({ id: 'abcde', state, version: 2, ...file(2, 2), versions }) as unknown as PreprintRecord
 
 const links = (r: PreprintRecord) =>
@@ -52,24 +52,19 @@ describe('publicRecord', () => {
     expect(publicRecord(rec)).toEqual(rec)
   })
 
-  it('drops the file links of a withdrawn version, sub-versions included', () => {
-    const out = publicRecord(
-      record('published', [version(2, 'published'), version(1, 'withdrawn')]),
-    )
-    expect(out.fileUrl).toBe(file(2, 2).fileUrl)
-    expect(out.versions[0]!.fileUrl).toBe(file(2, 2).fileUrl)
-    const old = out.versions[1]!
-    expect([old.fileUrl, old.viewUrl, old.osfFileUrl]).toEqual([null, null, null])
-    expect(old.subVersions.every((s) => !s.fileUrl && !s.viewUrl && !s.osfFileUrl)).toBe(true)
-    expect(old.fileName).toBe('m.pdf')
+  it('keeps the files of withdrawn versions and preprints', () => {
+    const rec = record('withdrawn', [version(2, 'withdrawn'), version(1, 'withdrawn')])
+    expect(publicRecord(rec)).toEqual(rec)
   })
 
-  it('drops every file link of a withdrawn preprint', () => {
-    const out = publicRecord(
-      record('withdrawn', [version(2, 'withdrawn'), version(1, 'withdrawn')]),
-    )
-    expect(out.fileUrl).toBeNull()
-    expect(out.viewUrl).toBeNull()
+  it('keeps only the dates, DOIs and reason of a removed preprint', () => {
+    const rec = record('removed', [version(2, 'removed'), version(1, 'removed')])
+    const out = publicRecord({ ...rec, removalReason: 'Court order', abstract: 'secret' })
+    expect(out.title).toBe('Removed preprint')
+    expect(out.abstract).toBeNull()
+    expect(out.authors).toEqual([])
+    expect(out.removalReason).toBe('Court order')
+    expect(out.versions.map((v) => v.title)).toEqual(['Removed preprint', 'Removed preprint'])
     expect(
       links(out)
         .flat()

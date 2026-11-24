@@ -3,7 +3,7 @@ import type { ChecklistValue } from '~/shared/workflow'
 
 export interface Flag {
   id: string
-  kind: 'tricky' | 'language' | 'second_opinion' | 'spam'
+  kind: 'tricky' | 'language' | 'second_opinion' | 'spam' | 'appeal'
   value: string | null
   note?: string | null
   createdAt?: string

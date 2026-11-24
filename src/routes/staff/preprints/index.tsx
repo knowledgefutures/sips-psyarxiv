@@ -11,14 +11,16 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
 import { Badge, Field, FilterBar, ModFrame, Segmented } from '~/components/moderation/frame'
 import { Pager } from '~/components/moderation/Pager'
+import { PurgeRemoved } from '~/components/staff/PurgeRemoved'
 import { Empty, ErrorNote, formatDate, Loading } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { formatNumber } from '~/lib/catalog'
+import { useAppContext } from '~/lib/context'
 
 interface Row {
   id: string
   title: string
-  state: 'published' | 'withdrawn'
+  state: 'published' | 'withdrawn' | 'removed'
   version: number
   firstPostedAt: string | null
   versionPostedAt: string | null
@@ -40,7 +42,7 @@ interface Response {
   page: number
   perPage: number
   results: Row[]
-  counts: { all: number; published: number; withdrawn: number; version: number }
+  counts: { all: number; published: number; withdrawn: number; removed: number; version: number }
 }
 
 interface Subject {
@@ -64,7 +66,13 @@ function authors(r: Row): string {
 function Status({ r }: { r: Row }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      {r.state === 'withdrawn' ? <Badge>Withdrawn</Badge> : <Badge tone="success">Posted</Badge>}
+      {r.state === 'removed' ? (
+        <Badge tone="danger">Removed</Badge>
+      ) : r.state === 'withdrawn' ? (
+        <Badge>Withdrawn</Badge>
+      ) : (
+        <Badge tone="success">Posted</Badge>
+      )}
       {r.pendingVersion ? (
         <Link to={`/staff/preprints/${r.id}`} className="text-xs text-amber-800">
           v{r.pendingVersion} waiting
@@ -100,6 +108,7 @@ export default function StaffPreprints() {
     staleTime: 60 * 60_000,
   })
   const status = params.get('status') ?? 'all'
+  const { data: ctx } = useAppContext()
 
   // A search that names one preprint by ID or DOI opens it.
   const exactId = !isPlaceholderData && params.get('go') ? data?.exactId : null
@@ -121,8 +130,10 @@ export default function StaffPreprints() {
           { key: 'published', label: 'Posted', count: c?.published },
           { key: 'version', label: 'New version waiting', count: c?.version },
           { key: 'withdrawn', label: 'Withdrawn', count: c?.withdrawn },
+          { key: 'removed', label: 'Removed', count: c?.removed },
         ]}
       />
+      {status === 'removed' && ctx?.capabilities.isAdmin ? <PurgeRemoved /> : null}
 
       <form
         role="search"

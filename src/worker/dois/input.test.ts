@@ -18,14 +18,22 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
       orcid: '0000-0002-1825-0097',
       orcidVerified: true,
       affiliation: ' Analytical Engine Co ',
+      affiliationRor: null,
     },
     {
       name: 'Plato',
       orcid: 'https://orcid.org/0000-0001-5109-3700',
       orcidVerified: false,
       affiliation: null,
+      affiliationRor: null,
     },
-    { name: 'Bad Orcid', orcid: '1234', orcidVerified: true, affiliation: '' },
+    {
+      name: 'Bad Orcid',
+      orcid: '1234',
+      orcidVerified: true,
+      affiliation: '',
+      affiliationRor: null,
+    },
   ],
   earlierDois: ['10.31234/osf.io/abc23', '10.21428/k7f2m9qxa3'],
   workDoi: null,
@@ -73,6 +81,35 @@ describe('depositInput', () => {
       { kind: 'person', familyName: 'Plato', orcid: '0000-0001-5109-3700', role: 'author' },
       // A malformed ORCID would get the whole deposit refused: dropped, and with it the flag.
       { kind: 'person', givenName: 'Bad', familyName: 'Orcid', role: 'author' },
+    ])
+  })
+
+  it("sends an affiliation's ROR id with its name (#39)", () => {
+    const author = (affiliation: string | null, affiliationRor: string | null) => ({
+      name: 'Ada Lovelace',
+      orcid: null,
+      orcidVerified: false,
+      affiliation,
+      affiliationRor,
+    })
+    const withRor = depositInput(
+      record({
+        authors: [
+          author(' Analytical Engine Co ', 'https://ror.org/04dkp9463'),
+          author('Bare Id University', '02mhbdp94'),
+          // A malformed id would get the whole deposit refused: the name goes alone.
+          author('Typo Institute', 'https://ror.org/nope'),
+          // No name to go with it: nothing.
+          author(null, 'https://ror.org/04dkp9463'),
+        ],
+      }),
+      'https://x.org',
+    )
+    expect(withRor.contributors.map((c) => c.affiliations)).toEqual([
+      [{ name: 'Analytical Engine Co', idType: 'ror', id: 'https://ror.org/04dkp9463' }],
+      [{ name: 'Bare Id University', idType: 'ror', id: 'https://ror.org/02mhbdp94' }],
+      ['Typo Institute'],
+      undefined,
     ])
   })
 

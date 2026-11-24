@@ -9,4 +9,5 @@ export const FLAG_STYLE: Record<Flag['kind'], { label: string; tone: string }> =
     tone: 'border-violet-300 bg-violet-50 text-violet-900',
   },
   spam: { label: 'Possible spam', tone: 'border-accent-400 bg-accent-50 text-accent-700' },
+  appeal: { label: 'Appeal', tone: 'border-emerald-300 bg-emerald-50 text-emerald-900' },
 }

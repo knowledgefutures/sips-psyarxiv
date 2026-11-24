@@ -52,7 +52,8 @@ const searchParameters = [
   {
     name: 'state',
     in: 'query',
-    description: 'published (default), withdrawn, or all.',
+    description:
+      'published (default), withdrawn, or all. Removed preprints (legal or ethical takedowns) are never listed.',
     schema: { type: 'string', enum: ['published', 'withdrawn', 'all'] },
   },
   {
@@ -86,10 +87,19 @@ const PreprintSummary = {
   type: 'object',
   properties: {
     id: { ...str, description: 'Stable id; the OSF guid for preprints from OSF.' },
-    title: str,
+    title: {
+      ...str,
+      description:
+        'A withdrawn preprint\'s title starts "Withdrawn: "; a removed one reads "Removed preprint".',
+    },
     abstract: strN,
     snippet: { ...strN, description: 'Abstract excerpt with <mark> highlights (with q only).' },
-    state: { type: 'string', enum: ['published', 'withdrawn'] },
+    state: {
+      type: 'string',
+      enum: ['published', 'withdrawn', 'removed'],
+      description:
+        'removed: taken down for legal or ethical reasons; the record keeps only its dates, DOIs and the public reason.',
+    },
     version: int,
     doi: {
       ...strN,

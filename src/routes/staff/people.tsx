@@ -178,7 +178,6 @@ function BetaToggle({
         type="checkbox"
         checked={user.betaTester || open}
         aria-label={`Can submit feedback: ${user.name}`}
-        aria-haspopup="dialog"
         onChange={(e) => {
           if (!e.target.checked) return onChange(false, false)
           const r = box.current!.getBoundingClientRect()

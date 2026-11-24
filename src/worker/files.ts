@@ -4,15 +4,15 @@
  * served at `/files/osf/<version id>/<revision>/<name>` under the same rules.
  *
  * Who may read one:
- *  - a file of a published version: anyone;
- *  - a file of a withdrawn version: moderators only — the public sees a tombstone, staff can
- *    still read what was withdrawn (crum W6);
+ *  - a file of a published or withdrawn version: anyone. Withdrawal changes the metadata (a
+ *    banner, a "Withdrawn:" title), not who can read the files (Travis, 2026-11-24);
+ *  - a file of a removed preprint (a takedown, #82): admins only, until an admin purges it;
  *  - a submission's file: its submitter and moderators.
  * Everyone else gets 404, so a private file's existence isn't confirmed.
  */
 import type { Context } from 'hono'
 
-import { isModerator, type Role } from '~/shared/roles'
+import { isAdmin, isModerator, type Role } from '~/shared/roles'
 
 import type { AppEnv, WorkerEnv } from './env'
 import { HttpError } from './http'
@@ -80,13 +80,23 @@ async function access(
   const published = await c.env.DB.prepare(
     `SELECT v.preprint_id AS preprintId, v.version FROM preprint_versions v
      CROSS JOIN preprints p ON p.id = v.preprint_id
-     WHERE v.file_hash = ? AND v.state = 'published' AND p.state = 'published'
+     WHERE v.file_hash = ? AND v.state IN ('published', 'withdrawn')
+       AND p.state IN ('published', 'withdrawn')
      ORDER BY v.version DESC LIMIT 1`,
   )
     .bind(hash)
     .first<PublishedVersion>()
   if (published) return { who: 'public', version: published }
   if (!user) return null
+  if (isAdmin(user.role)) return { who: 'private' }
+  // A removed preprint's files are for admins only, its own submitter included (#82).
+  const removed = await c.env.DB.prepare(
+    `SELECT 1 FROM preprint_versions v CROSS JOIN preprints p ON p.id = v.preprint_id
+     WHERE v.file_hash = ? AND p.state = 'removed' LIMIT 1`,
+  )
+    .bind(hash)
+    .first()
+  if (removed) return null
   if (isModerator(user.role)) return { who: 'private' }
   const own = await c.env.DB.prepare(
     'SELECT 1 FROM submissions WHERE file_hash = ? AND submitter_id = ? LIMIT 1',
@@ -180,15 +190,17 @@ export interface CopyRow {
 }
 
 /**
- * The rule `access` applies to uploads: anyone when the version and its preprint are
- * published, moderators only once withdrawn, nobody when there is no copy or no such version.
+ * The rule `access` applies to uploads: anyone when the version and its preprint are posted or
+ * withdrawn, admins only once removed, nobody when there is no copy or no such version.
  */
 export function copyAccess(
   row: CopyRow | null,
   role: Role | undefined,
 ): 'public' | 'private' | null {
   if (!row) return null
-  if (row.versionState === 'published' && row.preprintState === 'published') return 'public'
+  const shown = ['published', 'withdrawn']
+  if (shown.includes(row.versionState) && shown.includes(row.preprintState)) return 'public'
+  if (row.preprintState === 'removed') return isAdmin(role) ? 'private' : null
   return isModerator(role) ? 'private' : null
 }
 

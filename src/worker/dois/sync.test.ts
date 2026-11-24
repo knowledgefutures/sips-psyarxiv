@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
+import { purgeRemoved, removePreprint } from '../moderation/removal'
 import { FakeDoily } from './fake'
 import { DEFAULT_DOI_SETTINGS } from './scheme'
 import {
@@ -655,5 +656,39 @@ describe('series: PsyArXiv names the DOI', () => {
     expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
     expect(doiRow(p.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
     expect(doiRow(p.versionId).error).toMatch(/under no declared prefix/)
+  })
+})
+
+describe('removed preprints', () => {
+  const env = () => ({ DB: db, FILES: { delete: async () => {} } }) as unknown as WorkerEnv
+  const trouble = () =>
+    sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
+
+  it('send nothing more, leave the staff list, and keep their DOI rows through a purge', async () => {
+    const registered = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(registered.versionId, 'registered'))
+    const waiting = await accept('s2')
+    sqlite
+      .prepare(
+        "UPDATE version_dois SET created_at = datetime('now', '-2 hours') WHERE version_id = ?",
+      )
+      .run(waiting.versionId)
+    expect(trouble()).toEqual([{ version_id: waiting.versionId }])
+
+    for (const p of [registered, waiting]) {
+      await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    }
+    await markDoisStale(db, registered.preprintId)
+    expect(await syncDois(deps)).toEqual({})
+    expect(trouble()).toEqual([])
+
+    for (const p of [registered, waiting]) {
+      expect((await purgeRemoved(env(), { id: p.preprintId })).preprints).toEqual([p.preprintId])
+    }
+    expect(doiRow(registered.versionId)).toMatchObject({ status: 'registered', stale: 1 })
+    expect(doiRow(waiting.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
+    expect(await syncDois(deps)).toEqual({})
+    expect(doily.deposits.size).toBe(1)
   })
 })

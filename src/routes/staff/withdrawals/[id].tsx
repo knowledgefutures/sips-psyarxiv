@@ -10,6 +10,7 @@ import { Link, useParams } from 'react-router'
 
 import { Badge, Breadcrumb, ChoiceCard, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
+import { WITHDRAW_WILL, WITHDRAW_WONT } from '~/components/moderation/TakedownPanel'
 import { Timeline } from '~/components/moderation/Timeline'
 import type { TimelineEvent } from '~/components/moderation/types'
 import {
@@ -19,6 +20,7 @@ import {
 } from '~/components/moderation/WithdrawForm'
 import { ErrorNote, formatDate, Loading, Notice, Page, PageHeader, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
+import { useAppContext } from '~/lib/context'
 
 interface Detail {
   request: {
@@ -106,6 +108,9 @@ function WithdrawalScreen() {
     queryKey: ['mod-withdrawal', id],
     queryFn: () => apiGet<Detail>(`/api/moderation/withdrawals/${id}`),
   })
+  const { data: ctx } = useAppContext()
+  // Approving withdraws the preprint, which only admins may do (#148); moderators can decline.
+  const canApprove = !!ctx?.capabilities.isAdmin
   const [action, setAction] = useState<'approve' | 'decline' | null>(null)
   const [draft, setDraft] = useState<WithdrawDraft>(EMPTY_WITHDRAW)
   const [reply, setReply] = useState('')
@@ -148,7 +153,7 @@ function WithdrawalScreen() {
       })
       setDone(
         action === 'approve'
-          ? 'Approved. The preprint now shows a tombstone.'
+          ? 'Approved. The preprint is withdrawn: its page shows the banner and the reason.'
           : 'Declined. The requester has been notified.',
       )
       void qc.invalidateQueries({ queryKey: ['mod-withdrawals'] })
@@ -217,7 +222,8 @@ function WithdrawalScreen() {
                   {p.authors.map((a) => a.name).join(', ')}
                 </p>
                 <p className="text-muted mt-1 text-xs">
-                  Version {p.version} · posted {formatDate(p.firstPostedAt)} · {p.doi}
+                  Version {p.version} · posted {formatDate(p.firstPostedAt)}
+                  {p.doi ? ` · ${p.doi}` : ''}
                   {p.state === 'withdrawn' ? ` · withdrawn: ${p.withdrawalReason ?? ''}` : ''}
                 </p>
                 {p.fileUrl ? (
@@ -291,24 +297,38 @@ function WithdrawalScreen() {
             <Panel id="wd-decide" title="Decision">
               <fieldset className="grid grid-cols-2 gap-2">
                 <legend className="sr-only">Choose</legend>
-                {(['approve', 'decline'] as const).map((a) => (
-                  <ChoiceCard
-                    key={a}
-                    name="wd"
-                    checked={action === a}
-                    onChange={() => {
-                      setAction(a)
-                      setDraft(EMPTY_WITHDRAW)
-                    }}
-                    label={a === 'approve' ? 'Approve' : 'Decline'}
-                    hint={
-                      a === 'approve'
-                        ? 'The preprint is withdrawn and replaced by a tombstone.'
-                        : 'The preprint stays public.'
-                    }
-                  />
-                ))}
+                {(canApprove ? (['approve', 'decline'] as const) : (['decline'] as const)).map(
+                  (a) => (
+                    <ChoiceCard
+                      key={a}
+                      name="wd"
+                      checked={action === a}
+                      onChange={() => {
+                        setAction(a)
+                        setDraft(EMPTY_WITHDRAW)
+                      }}
+                      label={a === 'approve' ? 'Approve' : 'Decline'}
+                      hint={
+                        a === 'approve'
+                          ? 'The preprint is withdrawn. Its page stays, with a banner and the reason.'
+                          : 'The preprint stays public.'
+                      }
+                    />
+                  ),
+                )}
               </fieldset>
+              {!canApprove ? (
+                <p className="text-muted mt-2 text-xs">
+                  Only admins can approve a withdrawal. To support it, add a note below for them.
+                </p>
+              ) : null}
+              {action === 'approve' ? (
+                <ul className="text-ink-soft mt-3 list-disc space-y-0.5 pl-4 text-xs">
+                  {[...WITHDRAW_WILL, ...WITHDRAW_WONT].map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              ) : null}
               {action ? (
                 <div className="mt-4">
                   <WithdrawFields
@@ -318,7 +338,7 @@ function WithdrawalScreen() {
                     setDraft={setDraft}
                     vars={vars}
                     showPublic={action === 'approve'}
-                    messageLabel="Message to the requester"
+                    messageLabel="Message to the authors"
                   />
                 </div>
               ) : null}

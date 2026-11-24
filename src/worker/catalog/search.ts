@@ -1,3 +1,4 @@
+import type { PreprintState } from '~/db/schema'
 /**
  * Catalog reads: search with filters and facets, single records, authors, subjects.
  *
@@ -9,6 +10,7 @@
 import { documentKind } from '~/shared/documents'
 import { normalizeOrcid } from '~/shared/orcid'
 import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
+import { displayTitle, REMOVED_TITLE } from '~/shared/withdrawal'
 
 import type { WorkerEnv } from '../env'
 import { fileUrl as ownFileUrl, osfCopyUrl } from '../files'
@@ -42,8 +44,11 @@ export interface SearchParams {
   hasPrereg?: boolean | undefined
   author?: string | undefined
   language?: string | undefined
-  /** `published` (default), `withdrawn`, or `all`. */
-  state?: 'published' | 'withdrawn' | 'all' | undefined
+  /**
+   * `published` (default), `withdrawn`, or `all` (which leaves out removed preprints). `removed`
+   * is for staff lists only; the public API refuses it.
+   */
+  state?: 'published' | 'withdrawn' | 'removed' | 'all' | undefined
   sort?: Sort | undefined
   page?: number | undefined
   perPage?: number | undefined
@@ -67,7 +72,7 @@ export interface PreprintSummary {
   abstract: string | null
   /** Search-term highlights in the abstract, HTML-escaped, with <mark>. Only with a query. */
   snippet: string | null
-  state: 'published' | 'withdrawn'
+  state: PreprintState
   version: number
   doi: string | null
   publicationDoi: string | null
@@ -168,6 +173,9 @@ export function build(p: SearchParams): Built {
   if (state !== 'all') {
     where.push('p.state = ?')
     binds.push(state)
+  } else {
+    // Removed preprints are out of every list, `all` included (#82).
+    where.push("p.state != 'removed'")
   }
   if (p.subject?.length) {
     // A subject matches itself and everything under it (the taxonomy is three levels deep).
@@ -246,7 +254,7 @@ interface PreprintRow {
   title: string
   abstract: string | null
   snippet?: string | null
-  state: 'published' | 'withdrawn'
+  state: PreprintState
   current_version: number
   publication_doi: string | null
   first_posted_at: string | null
@@ -330,7 +338,7 @@ function toSummary(
 ): PreprintSummary {
   return {
     id: r.id,
-    title: r.title,
+    title: displayTitle(r.title, r.state),
     abstract: r.abstract,
     snippet: markSnippet(r.snippet ?? null),
     state: r.state,
@@ -453,7 +461,7 @@ export interface PreprintVersion {
   /** Accepted here and its DOI on its way; false once registered, or if it was refused. */
   doiPending: boolean
   postedAt: string | null
-  state: 'published' | 'withdrawn'
+  state: PreprintState
   withdrawnAt: string | null
   /**
    * `/files/<hash>/<name>` for native versions; `/files/osf/<version>/<revision>/<name>` for
@@ -528,6 +536,11 @@ export interface PreprintRecord extends PreprintSummary {
   modifiedAt: string | null
   withdrawnAt: string | null
   withdrawalReason: string | null
+  /** A takedown (#82): when, and the public reason on its tombstone. */
+  removedAt: string | null
+  removalReason: string | null
+  /** When an admin purged its content (files, abstract, authors). */
+  purgedAt: string | null
   hasCoi: boolean | null
   coiStatement: string | null
   dataStatus: string | null
@@ -558,7 +571,8 @@ export interface PreprintRecord extends PreprintSummary {
 
 export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintRecord | null> {
   const row = await env.DB.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, p.modified_at, p.withdrawn_at, p.withdrawal_reason, p.has_coi,
+    `SELECT ${SUMMARY_COLUMNS}, p.modified_at, p.withdrawn_at, p.withdrawal_reason, p.removed_at,
+       p.removal_reason, p.purged_at, p.has_coi,
        p.coi_statement, p.data_links, p.prereg_links, p.materials_status, p.materials_links,
        p.source, p.osf_url, p.osf_download_url, p.submitter_id, p.osf_node_id, p.osf_node_status
      FROM preprints p LEFT JOIN licenses l ON l.id = p.license_id WHERE p.id = ?`,
@@ -569,6 +583,9 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
         modified_at: string | null
         withdrawn_at: string | null
         withdrawal_reason: string | null
+        removed_at: string | null
+        removal_reason: string | null
+        purged_at: string | null
         has_coi: number | null
         coi_statement: string | null
         data_links: string
@@ -627,7 +644,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       title: string
       doi: string | null
       posted_at: string | null
-      state: 'published' | 'withdrawn'
+      state: PreprintState
       withdrawn_at: string | null
       file_hash: string | null
       file_name: string | null
@@ -651,7 +668,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     }))
     const base = {
       version: v.version,
-      title: v.title,
+      title: displayTitle(v.title, v.state),
       doi: v.doi,
       doiPending: !v.doi && !!v.doi_pending,
       postedAt: v.posted_at,
@@ -693,6 +710,9 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     modifiedAt: row.modified_at,
     withdrawnAt: row.withdrawn_at,
     withdrawalReason: row.withdrawal_reason,
+    removedAt: row.removed_at,
+    removalReason: row.removal_reason,
+    purgedAt: row.purged_at,
     hasCoi: row.has_coi == null ? null : !!row.has_coi,
     coiStatement: row.coi_statement,
     dataStatus: row.data_status,
@@ -704,7 +724,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     source: row.source,
     osfUrl: row.osf_url,
     fileUrl: current?.fileUrl ?? null,
-    viewUrl: current?.state === 'published' ? current.viewUrl : null,
+    viewUrl: current && current.state !== 'removed' ? current.viewUrl : null,
     versions: versionList,
     submitterId: row.submitter_id,
     supplements: row.osf_node_id
@@ -717,19 +737,57 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
 const NO_FILE = { fileUrl: null, viewUrl: null, osfFileUrl: null }
 
 /**
- * A record as the public sees it: a withdrawn version (every version, once the preprint is
- * withdrawn) keeps its metadata and reason but no file links, ours or OSF's. Moderators read
- * `getPreprint` directly and keep them.
+ * A record as the public sees it. Posted and withdrawn preprints are shown whole, files included:
+ * withdrawal changes the metadata, not who can read the files. A removed one keeps only its
+ * dates, DOIs and reason (`removedRecord`).
  */
 export function publicRecord(rec: PreprintRecord): PreprintRecord {
-  const gone = rec.state === 'withdrawn'
-  const versions = rec.versions.map((v) =>
-    gone || v.state === 'withdrawn'
-      ? { ...v, ...NO_FILE, subVersions: v.subVersions.map((s) => ({ ...s, ...NO_FILE })) }
-      : v,
-  )
-  const hidden = gone || rec.versions.find((v) => v.version === rec.version)?.state !== 'published'
-  return hidden ? { ...rec, fileUrl: null, viewUrl: null, versions } : { ...rec, versions }
+  return rec.state === 'removed' ? removedRecord(rec) : rec
+}
+
+/**
+ * A removed preprint as the public sees it: a tombstone with the dates, the public reason and the
+ * DOIs, so citations still resolve somewhere. No title, authors, abstract or files: a takedown may
+ * be over any of them (#82).
+ */
+export function removedRecord(rec: PreprintRecord): PreprintRecord {
+  return {
+    ...rec,
+    title: REMOVED_TITLE,
+    abstract: null,
+    snippet: null,
+    authors: [],
+    authorCount: 0,
+    subjects: [],
+    tags: [],
+    hasData: false,
+    hasPrereg: false,
+    publicationDoi: null,
+    license: null,
+    withdrawalReason: null,
+    hasCoi: null,
+    coiStatement: null,
+    dataStatus: null,
+    dataLinks: [],
+    preregStatus: null,
+    preregLinks: [],
+    materialsStatus: null,
+    materialsLinks: [],
+    osfUrl: null,
+    fileUrl: null,
+    viewUrl: null,
+    submitterId: null,
+    supplements: null,
+    versions: rec.versions.map((v) => ({
+      ...v,
+      ...NO_FILE,
+      title: REMOVED_TITLE,
+      fileName: null,
+      contentType: null,
+      withdrawalReason: null,
+      subVersions: [],
+    })),
+  }
 }
 
 export interface AuthorRecord {
