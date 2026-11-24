@@ -10,3 +10,8 @@ SESSION_SECRET=
 
 # OAuth client secret for sips_psyarxiv in the KF console. Not needed with DEV_LOGIN=1.
 OIDC_CLIENT_SECRET=
+
+# Turnstile on submit: Cloudflare's published test keys, which always pass. The production site
+# key in wrangler.jsonc is refused on localhost.
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
