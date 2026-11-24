@@ -25,6 +25,8 @@ interface Row {
   errorAt: string | null
   since: string
   title: string | null
+  /** A withdrawn or removed preprint's update marks it so at Crossref. */
+  preprintState: 'published' | 'withdrawn' | 'removed' | null
 }
 
 interface Health {
@@ -140,6 +142,11 @@ export default function DoiProblems() {
                       {r.mode && r.mode !== 'live' ? (
                         <Badge tone="neutral">
                           {r.mode === 'test' ? 'Test mode' : 'Simulated'}
+                        </Badge>
+                      ) : null}
+                      {r.preprintState === 'withdrawn' || r.preprintState === 'removed' ? (
+                        <Badge tone="neutral">
+                          {r.preprintState === 'withdrawn' ? 'Withdrawn' : 'Removed'}
                         </Badge>
                       ) : null}
                     </span>

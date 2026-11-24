@@ -318,8 +318,10 @@ export const moderationRoutes = new Hono<AppEnv>()
       c.env.DB.prepare(
         `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.stale,
            d.error, d.error_code AS errorCode, d.error_at AS errorAt,
-           datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title
+           datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title,
+           p.state AS preprintState
          FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
+           LEFT JOIN preprints p ON p.id = d.preprint_id
          WHERE ${doiTrouble('d')}
          ORDER BY since LIMIT 200`,
       ).all(),
