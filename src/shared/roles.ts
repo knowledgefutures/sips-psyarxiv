@@ -4,7 +4,7 @@
  *
  * `author` is anyone signed in: reading needs no account, and every account may submit.
  * `moderator` works the queue and withdrawals. `admin` adds people, the message templates, the
- * subject taxonomy, data and the style tool.
+ * subject taxonomy and data.
  */
 import { type Role, ROLES } from '~/db/schema'
 

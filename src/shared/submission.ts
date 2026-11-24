@@ -16,6 +16,17 @@ export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
 
 export const MAX_SUBJECTS = 5
 export const MAX_ABSTRACT = 5000
+/** SIPS asked for at least 200 characters (beta feedback #144); ideally 100 to 250 words. */
+export const MIN_ABSTRACT = 200
+
+/**
+ * Licenses only get more permissive across versions: CC BY may become CC0, never the reverse
+ * (beta feedback #151). The id is OSF's, kept in the licenses table.
+ */
+export const CC0_LICENSE_ID = '563c1cf88c5e4a3877f9e96c'
+export function licenseAllowedAfter(previous: string | null | undefined, next: string): boolean {
+  return previous !== CC0_LICENSE_ID || next === CC0_LICENSE_ID
+}
 
 export interface SubmissionDraft {
   title: string
@@ -36,6 +47,8 @@ export interface SubmissionDraft {
   subjectCount: number
   /** Whether the submitter's profile carries an ORCID iD (crum S16). */
   submitterHasOrcid: boolean
+  /** For a new version, the preprint's current license. */
+  previousLicenseId?: string | null | undefined
 }
 
 export interface Requirement {
@@ -52,6 +65,13 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
   if (!s.fileHash) out.push({ key: 'file', label: 'Upload the manuscript file', step: 'file' })
   if (!s.title.trim()) out.push({ key: 'title', label: 'Add a title', step: 'details' })
   if (!s.abstract.trim()) out.push({ key: 'abstract', label: 'Add an abstract', step: 'details' })
+  else if (s.abstract.trim().length < MIN_ABSTRACT) {
+    out.push({
+      key: 'abstract_short',
+      label: `Lengthen the abstract to at least ${MIN_ABSTRACT} characters`,
+      step: 'details',
+    })
+  }
   if (s.abstract.length > MAX_ABSTRACT) {
     out.push({
       key: 'abstract_length',
@@ -114,6 +134,13 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
     out.push({ key: 'materials_links', label: 'Link to the materials', step: 'statements' })
   }
   if (!s.licenseId) out.push({ key: 'license', label: 'Choose a license', step: 'statements' })
+  else if (!licenseAllowedAfter(s.previousLicenseId, s.licenseId)) {
+    out.push({
+      key: 'license_narrower',
+      label: 'Keep the CC0 license of the earlier versions',
+      step: 'statements',
+    })
+  }
   return out
 }
 
@@ -156,7 +183,7 @@ export interface SubmissionDetail {
   version: number | null
   preprintId: string | null
   /** For a new version: the preprint it versions. */
-  preprint: { id: string; title: string; currentVersion: number } | null
+  preprint: { id: string; title: string; currentVersion: number; licenseId: string | null } | null
   title: string
   abstract: string
   licenseId: string | null

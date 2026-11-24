@@ -9,7 +9,6 @@ import { loginUrl, useAppContext } from '~/lib/context'
 
 export function RoleGate({ need, children }: { need: 'moderator' | 'admin'; children: ReactNode }) {
   const { data, isLoading } = useAppContext()
-  const area = need === 'admin' ? 'Admin' : 'Moderation'
   const who = need === 'admin' ? 'admins' : 'moderators'
   if (isLoading || !data) {
     return (
@@ -21,11 +20,7 @@ export function RoleGate({ need, children }: { need: 'moderator' | 'admin'; chil
   if (!data.user) {
     return (
       <Page width="narrow">
-        <PageHeader
-          eyebrow={area}
-          title="Sign in to continue"
-          subtitle={`This area is for PsyArXiv ${who}.`}
-        />
+        <PageHeader title="Sign in to continue" subtitle={`This area is for PsyArXiv ${who}.`} />
         <a className="btn btn-primary" href={loginUrl()}>
           Sign in
         </a>
@@ -37,9 +32,8 @@ export function RoleGate({ need, children }: { need: 'moderator' | 'admin'; chil
     return (
       <Page width="narrow">
         <PageHeader
-          eyebrow={area}
           title="Access restricted"
-          subtitle={`This area is for PsyArXiv ${who}. An administrator can assign the role under Admin → People.`}
+          subtitle={`This area is for PsyArXiv ${who}. An administrator can assign the role under Staff → People.`}
         />
       </Page>
     )

@@ -7,7 +7,7 @@
     <title>PsyArXiv</title>
     <meta
       name="description"
-      content="PsyArXiv: a free preprint service for the psychological sciences, operated by the Society for the Improvement of Psychological Science."
+      content="PsyArXiv: a free preprint service for psychology, operated by the Society for the Improvement of Psychological Science."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,12 +17,9 @@
       crossorigin
     />
     <script>
-      // Apply saved style-tool tokens before first paint, so a tuned page doesn't flash the
-      // defaults. See src/lib/tokens.ts.
+      // The style tool is gone; drop any tokens it saved in this browser.
       try {
-        var t = JSON.parse(localStorage.getItem('psyarxiv:tokens') || 'null')
-        if (t && t.css) document.documentElement.setAttribute('style', t.css)
-        if (t && t.look) document.documentElement.setAttribute('data-look', t.look)
+        localStorage.removeItem('psyarxiv:tokens')
       } catch (e) {}
     </script>
   </head>

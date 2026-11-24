@@ -503,7 +503,7 @@ function VersionPage({
     <div className="border-line bg-brand-50 border-b">
       <div className="page flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
         <span className="text-ink-soft">Moderator view</span>
-        <Link to={`/moderation/preprint/${p.id}`} className="link font-medium">
+        <Link to={`/staff/preprints/${p.id}`} className="link font-medium">
           Withdraw or review history
         </Link>
       </div>

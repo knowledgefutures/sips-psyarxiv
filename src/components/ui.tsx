@@ -3,8 +3,8 @@
  * date formatting. Area-specific components live in components/{public,submit,moderation,admin}/.
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink } from 'react-router'
 
+import { useInStaffArea } from '~/components/staff/context'
 import { ApiError } from '~/lib/api-client'
 import { STATES, type SubmissionState } from '~/shared/workflow'
 
@@ -19,6 +19,7 @@ export function PageHeader({
   actions?: ReactNode
   eyebrow?: ReactNode
 }) {
+  const inStaff = useInStaffArea()
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -27,7 +28,7 @@ export function PageHeader({
             {eyebrow}
           </div>
         ) : null}
-        <h1 className="text-3xl">{title}</h1>
+        <h1 className={inStaff ? 'text-2xl' : 'text-3xl'}>{title}</h1>
         {subtitle ? <p className="text-ink-soft mt-1 max-w-2xl">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}
@@ -175,9 +176,11 @@ export function Page({
   width?: 'full' | 'narrow' | 'reading'
   className?: string
 }) {
+  const inStaff = useInStaffArea()
   const inner = width === 'narrow' ? 'max-w-2xl' : width === 'reading' ? 'max-w-3xl' : ''
+  const outer = inStaff ? 'px-4 py-7 sm:px-6 lg:px-10' : 'page py-8 sm:py-10'
   return (
-    <div className={`page py-8 sm:py-10 ${className}`}>
+    <div className={`${outer} ${className}`}>
       {inner ? <div className={inner}>{children}</div> : children}
     </div>
   )
@@ -218,40 +221,5 @@ export function Notice({
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </div>
-  )
-}
-
-/** Sub-navigation tabs for an area (moderation, admin). */
-export function TabNav({
-  label,
-  items,
-}: {
-  label: string
-  items: { to: string; label: ReactNode; count?: number | null | undefined; end?: boolean }[]
-}) {
-  return (
-    <nav aria-label={label} className="border-line mb-6 flex gap-6 overflow-x-auto border-b">
-      {items.map((it) => (
-        <NavLink
-          key={it.to}
-          to={it.to}
-          end={it.end ?? false}
-          className={({ isActive }) =>
-            `inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-2 text-sm font-medium whitespace-nowrap ${
-              isActive
-                ? 'border-brand-600 text-ink'
-                : 'text-ink-soft hover:border-line hover:text-ink border-transparent'
-            }`
-          }
-        >
-          {it.label}
-          {it.count != null ? (
-            <span className="bg-brand-50 text-brand-700 rounded-full px-2 py-0.5 text-xs tabular-nums">
-              {it.count}
-            </span>
-          ) : null}
-        </NavLink>
-      ))}
-    </nav>
   )
 }

@@ -7,6 +7,7 @@
  * 100 bound parameters — see ../d1.ts).
  */
 import { documentKind } from '~/shared/documents'
+import { normalizeOrcid } from '~/shared/orcid'
 import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
 
 import type { WorkerEnv } from '../env'
@@ -124,6 +125,24 @@ export interface Built {
 }
 
 /** The FROM/WHERE shared by the result query and every facet query. */
+/**
+ * `author=` takes an author id (`osf:ph9rr`, or a native one), an ORCID iD (with or without
+ * https://orcid.org/), or a bare OSF user id. Braces copied from the docs' `{id}` are dropped
+ * (beta feedback #129). An ORCID matches every catalog person carrying it.
+ */
+export function authorFilter(raw: string): { orcid: string } | { personId: string } {
+  const v = raw
+    .trim()
+    .replace(/^\{(.*)\}$/, '$1')
+    .trim()
+  if (/^(https?:\/\/(www\.)?orcid\.org\/)?\d{4}-?\d{4}-?\d{4}-?\d{3}[\dX]$/i.test(v)) {
+    const orcid = normalizeOrcid(v)
+    if (orcid) return { orcid }
+  }
+  if (/^[a-z0-9]{5}$/i.test(v)) return { personId: `osf:${v.toLowerCase()}` }
+  return { personId: v }
+}
+
 export function build(p: SearchParams): Built {
   const where: string[] = []
   const binds: unknown[] = []
@@ -186,8 +205,17 @@ export function build(p: SearchParams): Built {
     where.push(`p.prereg_status ${p.hasPrereg ? '=' : 'IS NOT'} 'available'`)
   }
   if (p.author) {
-    where.push('p.id IN (SELECT preprint_id FROM preprint_authors WHERE person_id = ?)')
-    binds.push(p.author)
+    const a = authorFilter(p.author)
+    if ('orcid' in a) {
+      where.push(
+        `p.id IN (SELECT pa.preprint_id FROM preprint_authors pa
+                  JOIN people pe ON pe.id = pa.person_id WHERE pe.orcid = ?)`,
+      )
+      binds.push(a.orcid)
+    } else {
+      where.push('p.id IN (SELECT preprint_id FROM preprint_authors WHERE person_id = ?)')
+      binds.push(a.personId)
+    }
   }
   if (p.language) {
     where.push('p.language = ?')

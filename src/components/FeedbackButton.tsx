@@ -1,11 +1,11 @@
 /**
- * Beta testing feedback: a small control in the bottom-right corner for beta testers. A note
- * records the page, optionally an element the tester points to, and a snapshot: of that element
+ * Feedback: a small control in the bottom-right corner for people who can submit feedback. A
+ * note records the page, optionally an element the person points to, and a snapshot: of that element
  * with a little of its surroundings, outlined, taken when they pick it; or of the visible
  * window when they send without picking one. The snapshot stays true after the page changes,
- * when the element's CSS path may no longer find it. Admins review notes under Admin, Feedback.
+ * when the element's CSS path may no longer find it. Admins review notes under Staff, Feedback.
  */
-import { Crosshair, X } from 'lucide-react'
+import { Crosshair, MessageSquare, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
@@ -243,7 +243,6 @@ export function FeedbackButton() {
         elementText: picked?.text ?? null,
         note,
         viewport: `${window.innerWidth}x${window.innerHeight}`,
-        look: document.documentElement.dataset.look ?? null,
         screenshot,
       })
       setSentNumber(res.number)
@@ -261,16 +260,14 @@ export function FeedbackButton() {
       <button
         type="button"
         data-feedback-ui=""
-        className="bg-brand-600 hover:bg-brand-700 fixed right-4 bottom-4 z-40 inline-flex items-center gap-2.5 rounded-full py-2 pr-4 pl-2 text-sm font-semibold text-white shadow-lg transition-colors"
+        className="bg-brand-600 hover:bg-brand-700 fixed right-4 bottom-4 z-40 inline-flex items-center gap-2.5 rounded-full py-2 pr-4 pl-3.5 text-sm font-semibold text-white shadow-lg transition-colors"
         onClick={() => {
           setOpen(true)
           setState('idle')
         }}
       >
-        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
-          Beta
-        </span>
-        Testing feedback
+        <MessageSquare className="h-4 w-4" aria-hidden="true" />
+        Feedback
         {unseen ? (
           <>
             <span
@@ -296,10 +293,7 @@ export function FeedbackButton() {
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <h2 id="feedback-h" className="flex items-center gap-2 font-sans text-base font-semibold">
-          <span className="bg-brand-600 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
-            Beta
-          </span>
-          Testing feedback
+          Feedback
         </h2>
         <button
           type="button"
@@ -315,7 +309,7 @@ export function FeedbackButton() {
       </div>
       <p className="text-muted mb-3 text-xs break-all">Page: {path}</p>
       <p className="mb-3 text-xs">
-        <Link to="/beta/updates" className="link" onClick={() => setOpen(false)}>
+        <Link to="/feedback/updates" className="link" onClick={() => setOpen(false)}>
           What has changed so far
         </Link>
         {unseen ? <span className="text-accent-700 font-medium"> · new</span> : null}

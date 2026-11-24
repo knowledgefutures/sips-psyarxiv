@@ -1,4 +1,4 @@
-/** The moderators' checks, as admins keep them (Admin, Moderation checks). */
+/** The moderators' checks, as admins keep them (Staff, Moderation checks). */
 import { useQuery } from '@tanstack/react-query'
 
 import { apiGet } from '~/lib/api-client'

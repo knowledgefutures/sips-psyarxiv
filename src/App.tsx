@@ -4,11 +4,11 @@
  *
  * The pages a reader lands on from outside — home, search, a preprint, an author, a subject,
  * sign-in — are bundled eagerly, so the first page needs one script. Everything else loads on
- * demand: the signed-in areas (submission, moderation, admin) with their forms and tables, and
+ * demand: the signed-in areas (submission, the staff area) with their forms and tables, and
  * the secondary public pages (stats and its chart library, API docs, about, blog, help).
  */
 import { lazy, Suspense, useEffect, useLayoutEffect, type ComponentType } from 'react'
-import { Route, Routes, useLocation, useNavigationType } from 'react-router'
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 
 import { Loading } from '~/components/ui'
 import { SiteLayout } from '~/layouts/SiteLayout'
@@ -68,19 +68,17 @@ function ScrollToTop() {
 
 /**
  * Once the first page is up and the browser is idle, fetch the code for the signed-in areas
- * this person can use, so their first visit to Submit, Moderation or Admin doesn't wait on a
+ * this person can use, so their first visit to Submit or the staff area doesn't wait on a
  * download. Readers who aren't signed in fetch nothing extra.
  */
 function usePrefetchAreas() {
   const { data: ctx } = useAppContext()
   const signedIn = !!ctx?.user
   const moderator = !!ctx?.capabilities.isModerator
-  const admin = !!ctx?.capabilities.isAdmin
   useEffect(() => {
     if (!signedIn) return
     const prefixes = ['./routes/submit', './routes/my', './routes/account']
-    if (moderator) prefixes.push('./routes/moderation')
-    if (admin) prefixes.push('./routes/admin')
+    if (moderator) prefixes.push('./routes/staff')
     const run = () => {
       for (const [path, load] of Object.entries(onDemand)) {
         if (prefixes.some((p) => path.startsWith(p))) void load()
@@ -93,7 +91,34 @@ function usePrefetchAreas() {
     }
     const t = window.setTimeout(run, 1500)
     return () => window.clearTimeout(t)
-  }, [signedIn, moderator, admin])
+  }, [signedIn, moderator])
+}
+
+/**
+ * Moderation and Admin became one staff area under /staff. Links in sent emails and bookmarks
+ * still point at the old paths, so each maps to its new home.
+ */
+function staffPathFor(old: string): string {
+  const rules: [RegExp, string][] = [
+    [/^\/moderation\/preprint\/(.+)$/, '/staff/preprints/$1'],
+    [/^\/moderation\/history(\/.*)?$/, '/staff/decisions$1'],
+    [/^\/moderation\/withdrawals(\/.*)?$/, '/staff/withdrawals$1'],
+    [/^\/moderation(\/.*)?$/, '/staff/submissions$1'],
+    [/^\/admin(\/.*)?$/, '/staff$1'],
+  ]
+  for (const [re, to] of rules) if (re.test(old)) return old.replace(re, to)
+  return '/staff'
+}
+
+function OldStaffPath() {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate replace to={`${staffPathFor(pathname.replace(/\/$/, ''))}${search}${hash}`} />
+}
+
+/** The blog became News (beta feedback #111); old /blog links keep working. */
+function OldBlogPath() {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate replace to={`${pathname.replace(/^\/blog/, '/news')}${search}${hash}`} />
 }
 
 function PageFallback() {
@@ -115,6 +140,10 @@ export default function App() {
             const Page = pages[r.filePath]
             return Page ? <Route key={r.path} path={r.path} element={<Page />} /> : null
           })}
+          <Route path="/moderation/*" element={<OldStaffPath />} />
+          <Route path="/admin/*" element={<OldStaffPath />} />
+          <Route path="/beta/updates" element={<Navigate replace to="/feedback/updates" />} />
+          <Route path="/blog/*" element={<OldBlogPath />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>

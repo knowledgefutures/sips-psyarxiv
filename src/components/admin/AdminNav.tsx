@@ -1,24 +1,12 @@
 /**
- * Admin area frame and shared pieces: role gate, title, sub-navigation, stat tiles and the one
- * table style every admin list uses.
+ * The frame for admin pages in the staff area: the admin role gate and the page title. The
+ * staff sidebar (components/staff/StaffShell.tsx) is the navigation. Also the shared pieces
+ * admin pages use: stat tiles, sections, cards, and the one table style every list uses.
  */
 import type { ReactNode } from 'react'
 
 import { RoleGate } from '~/components/moderation/Gate'
-import { Page, PageHeader, TabNav } from '~/components/ui'
-
-const LINKS = [
-  { to: '/admin', label: 'Overview', end: true },
-  { to: '/admin/people', label: 'People' },
-  { to: '/admin/messages', label: 'Message templates' },
-  { to: '/admin/checks', label: 'Moderation checks' },
-  { to: '/admin/subjects', label: 'Subjects' },
-  { to: '/admin/members', label: 'Members' },
-  { to: '/admin/email', label: 'Email log' },
-  { to: '/admin/feedback', label: 'Feedback' },
-  { to: '/admin/data', label: 'Data' },
-  { to: '/admin/osf', label: 'OSF import' },
-]
+import { Page, PageHeader } from '~/components/ui'
 
 export function AdminFrame({
   title,
@@ -34,8 +22,7 @@ export function AdminFrame({
   return (
     <RoleGate need="admin">
       <Page>
-        <PageHeader eyebrow="Admin" title={title} subtitle={subtitle} actions={actions} />
-        <TabNav label="Admin" items={LINKS} />
+        <PageHeader title={title} subtitle={subtitle} actions={actions} />
         {children}
       </Page>
     </RoleGate>
@@ -142,12 +129,21 @@ export function KeyValueList({
  * The admin table: a card with a horizontally scrollable table, a ruled header row and even
  * cell padding. Use `<th className={TH}>` and `<td className={TD}>` inside.
  */
-export function Table({ caption, children }: { caption?: string; children: ReactNode }) {
+export function Table({
+  caption,
+  minWidth,
+  children,
+}: {
+  caption?: string
+  /** Keep columns at least this wide and scroll sideways on a phone instead of squeezing. */
+  minWidth?: string
+  children: ReactNode
+}) {
   return (
     // `relative` so sr-only header text (absolutely positioned) is clipped by the scroller
     // instead of widening the page on a phone.
     <div className="card relative overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className={`w-full text-sm ${minWidth ?? ''}`}>
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         {children}
       </table>

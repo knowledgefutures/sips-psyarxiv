@@ -212,6 +212,8 @@ export const preprints = sqliteTable(
     index('preprints_submitter_idx').on(t.submitterId),
     // The default sort (newest): walked in order instead of sorting every published row.
     index('preprints_state_posted_idx').on(t.state, t.versionPostedAt, t.seq),
+    // Staff → Preprints: every state, newest version first (migration 0027).
+    index('preprints_posted_idx').on(t.versionPostedAt, t.seq),
   ],
 )
 
@@ -575,7 +577,7 @@ export const messageTemplates = sqliteTable('message_templates', {
 })
 
 /**
- * What moderators check on each submission, editable by admins (Admin, Messages). A check
+ * What moderators check on each submission, editable by admins (Staff, Moderation checks). A check
  * marked failed adds its `message` to the decision message, so a request for revisions says
  * what to fix. Keys are stable: a decision's `data.checklist` records results by key, so
  * retiring a check sets `active` false rather than deleting it.
@@ -590,7 +592,7 @@ export const moderationChecks = sqliteTable('moderation_checks', {
   ...timestamps,
 })
 
-/** SIPS's member institutions, listed on /about. Admins keep the list (Admin, Members). */
+/** SIPS's member institutions, listed on /about. Admins keep the list (Staff, Member institutions). */
 export const memberInstitutions = sqliteTable('member_institutions', {
   id: uuid(),
   name: text('name').notNull(),
@@ -714,7 +716,7 @@ export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number]
 
 /**
  * A beta tester's note on a page: where they were, the element they picked (if any), and what
- * they said. Admins review them under Admin, Feedback.
+ * they said. Admins review them under Staff, Feedback.
  */
 export const feedback = sqliteTable(
   'feedback',

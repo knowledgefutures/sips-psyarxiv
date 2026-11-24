@@ -98,20 +98,20 @@ export const meRoutes = new Hono<AppEnv>()
     return c.json(profile(fresh!))
   })
 
-  /** The Beta testing updates page: what changed, and who flagged it. Testers and admins. */
+  /** The Feedback updates page: what changed, and who flagged it. Testers and admins. */
   .get('/beta-updates', async (c) => {
     const user = c.get('user')
     if (!user.betaTester && !isAdmin(user.role)) {
-      throw new HttpError(403, 'Beta testing updates are open to beta testers.')
+      throw new HttpError(403, 'Feedback updates are open to people who can submit feedback.')
     }
     return c.json({ updates: await listBetaUpdates(c.env.DB, user.id) })
   })
 
-  /** A beta tester's note on a page; admins review them under Admin, Feedback. */
+  /** A beta tester's note on a page; admins review them under Staff, Feedback. */
   .post('/feedback', async (c) => {
     const user = c.get('user')
     if (!user.betaTester && !isAdmin(user.role)) {
-      throw new HttpError(403, 'Feedback is open to beta testers.')
+      throw new HttpError(403, 'Only people who can submit feedback can send it.')
     }
     const body = await readBody(c, FeedbackBody)
     const id = crypto.randomUUID()

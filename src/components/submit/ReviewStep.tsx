@@ -124,7 +124,7 @@ export function ReviewStep({
             ],
             ['License', licenseName ?? '–', 'statements'],
             ...(sub.publicationDoi
-              ? [['Published article', sub.publicationDoi, 'details'] as const]
+              ? [['Journal article DOI', sub.publicationDoi, 'details'] as const]
               : []),
             ...(sub.changeNote ? [['What changed', sub.changeNote, 'details'] as const] : []),
           ] as const

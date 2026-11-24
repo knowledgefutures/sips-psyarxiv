@@ -3,16 +3,15 @@
  * withdrawal lists look and behave alike: one page header, one tab bar, one segmented control,
  * one filter bar with a visible label on every control, one list-row card.
  */
-import { LayoutList, Table2 } from 'lucide-react'
+import { ArrowLeft, LayoutList, Table2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { Loading, Page, PageHeader } from '~/components/ui'
 
 import { RoleGate } from './Gate'
-import { ModNav } from './ModNav'
 
-/** Role gate, page container, "Moderation" header and the area's tabs. */
+/** Role gate, page container, and title. The staff sidebar is the navigation. */
 export function ModFrame({
   title,
   subtitle,
@@ -27,8 +26,7 @@ export function ModFrame({
   return (
     <RoleGate need="moderator">
       <Page>
-        <PageHeader eyebrow="Moderation" title={title} subtitle={subtitle} actions={actions} />
-        <ModNav />
+        <PageHeader title={title} subtitle={subtitle} actions={actions} />
         {children}
       </Page>
     </RoleGate>
@@ -216,7 +214,7 @@ export function FieldLabel({
 /** The review screen's placeholder while a submission loads: the two-pane shape, shimmering. */
 export function ReviewSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[110rem] px-4 py-6">
+    <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
       <Loading label="Loading the submission" variant="inline" />
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(24rem,1fr)]">
         <Loading label="Loading the manuscript" variant="block" />
@@ -273,13 +271,50 @@ export function ChoiceCard({
 }
 
 /** "← Queue", "← Withdrawal requests": the way back to the list a detail page came from. */
+/**
+ * Where a staff detail page sits: its list, a slash, and this page ("Preprints / c42qt"). The
+ * sidebar already offers the way back to every list, so no arrow.
+ */
+export function Breadcrumb({
+  to,
+  label,
+  children,
+}: {
+  to: string
+  label: string
+  /** This page: a name, or a control such as the review screen's pager. */
+  children?: ReactNode
+}) {
+  return (
+    <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+      <Link to={to} className="text-ink-soft hover:text-ink">
+        {label}
+      </Link>
+      {children ? (
+        <>
+          <span aria-hidden="true" className="text-muted">
+            /
+          </span>
+          {typeof children === 'string' ? (
+            <span aria-current="page" className="text-ink">
+              {children}
+            </span>
+          ) : (
+            children
+          )}
+        </>
+      ) : null}
+    </nav>
+  )
+}
+
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
       to={to}
       className="text-ink-soft hover:text-ink mb-3 inline-flex items-center gap-1 text-sm"
     >
-      <span aria-hidden="true">←</span> {children}
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {children}
     </Link>
   )
 }

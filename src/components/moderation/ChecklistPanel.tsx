@@ -1,17 +1,19 @@
 /**
  * What the moderator verified (crum M5). Recorded with the decision, so on resubmission the
  * next moderator sees which items failed last time and can check those first. The checks and
- * their messages to the authors are kept by admins (Admin, Moderation checks).
+ * their messages to the authors are kept by admins (Staff, Moderation checks).
  */
+import { Check, Minus, X, type LucideIcon } from 'lucide-react'
+
 import { Notice } from '~/components/ui'
 import type { ChecklistValue, ModerationCheck } from '~/shared/checks'
 
 import { Panel } from './frame'
 
-const OPTIONS: { v: ChecklistValue; label: string; short: string }[] = [
-  { v: 'pass', label: 'OK', short: '✓' },
-  { v: 'fail', label: 'Problem', short: '✗' },
-  { v: 'na', label: 'Not applicable', short: '–' },
+const OPTIONS: { v: ChecklistValue; label: string; Icon: LucideIcon }[] = [
+  { v: 'pass', label: 'OK', Icon: Check },
+  { v: 'fail', label: 'Problem', Icon: X },
+  { v: 'na', label: 'Not applicable', Icon: Minus },
 ]
 
 export function ChecklistPanel({
@@ -80,7 +82,7 @@ export function ChecklistPanel({
                         else next[c.key] = o.v
                         onChange(next)
                       }}
-                      className={`w-8 py-0.5 text-sm ${
+                      className={`inline-flex w-8 items-center justify-center py-1 text-sm ${
                         on
                           ? o.v === 'fail'
                             ? 'bg-accent-600 text-white'
@@ -90,7 +92,7 @@ export function ChecklistPanel({
                           : 'bg-surface text-muted hover:bg-brand-50'
                       }`}
                     >
-                      {o.short}
+                      <o.Icon className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   )
                 })}

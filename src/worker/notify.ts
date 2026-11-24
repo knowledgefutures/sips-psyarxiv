@@ -98,7 +98,7 @@ export function fillTemplate(body: string, vars: Record<string, string>): string
   return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? '')
 }
 
-/** The ids of the site's own emails (seeded in migration 0008, edited under Admin → Messages). */
+/** The ids of the site's own emails (seeded in migration 0008, edited under Staff → Message templates). */
 export type SystemEmail =
   | 'sys-submission-received'
   | 'sys-version-received'

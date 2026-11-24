@@ -38,6 +38,8 @@ export interface QueueResponse {
     all: number
     versions: number
     nonEnglish: number
+    flagged: number
+    withAuthors: number
     withdrawals: number
     /** OSF history submissions (read-only), for the link to /moderation/history. */
     osfHistory?: number

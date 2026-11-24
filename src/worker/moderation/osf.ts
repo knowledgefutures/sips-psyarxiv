@@ -154,7 +154,7 @@ export async function osfHistory(
       id: r.id,
       title: r.title || '(untitled)',
       date: r.date,
-      link: `/moderation/history/${r.id}`,
+      link: `/staff/decisions/${r.id}`,
       message: r.message,
     })),
     ...(
@@ -170,7 +170,7 @@ export async function osfHistory(
       id: r.id,
       title: r.title,
       date: r.date,
-      link: `/moderation/preprint/${r.id}`,
+      link: `/staff/preprints/${r.id}`,
       message: r.state === 'withdrawn' ? r.message : null,
     })),
   ]

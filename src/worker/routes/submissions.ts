@@ -15,6 +15,7 @@ import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
 import {
   LANGUAGE_CODES,
+  licenseAllowedAfter,
   MAX_SUBJECTS,
   type MyPreprintRow,
   type MySubmissionRow,
@@ -237,7 +238,7 @@ async function transition(
           subject: `New submission: ${title}`,
           body: `${user.name} submitted "${title}". It is in the moderation queue.`,
         },
-        `/moderation/${row.id}`,
+        `/staff/submissions/${row.id}`,
       ),
     )
   }
@@ -432,7 +433,7 @@ export const submissionRoutes = new Hono<AppEnv>()
           subject: `Withdrawal request: ${p.title}`,
           body: `${user.name} has asked to withdraw "${p.title}".\n\nReason given:\n${body.reason}`,
         },
-        `/moderation/withdrawals/${id}`,
+        `/staff/withdrawals/${id}`,
       ),
     )
     return c.json({ id }, 201)
@@ -651,6 +652,18 @@ export const submissionRoutes = new Hono<AppEnv>()
           .from(schema.licenses)
           .where(eq(schema.licenses.id, body.licenseId))
         if (!l || !l.selectable) throw new HttpError(422, 'Choose CC BY 4.0 or CC0 1.0.')
+        if (row.preprintId) {
+          const [p] = await d
+            .select({ licenseId: schema.preprints.licenseId })
+            .from(schema.preprints)
+            .where(eq(schema.preprints.id, row.preprintId))
+          if (!licenseAllowedAfter(p?.licenseId, body.licenseId)) {
+            throw new HttpError(
+              422,
+              'Earlier versions are CC0, so new versions stay CC0: a license can only become more permissive.',
+            )
+          }
+        }
       }
       patch.licenseId = body.licenseId
     }

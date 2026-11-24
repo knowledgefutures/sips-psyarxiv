@@ -247,19 +247,24 @@ export const adminRoutes = new Hono<AppEnv>()
       where.push('u.role = ?')
       binds.push(role)
     }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+    const total = await c.env.DB.prepare(`SELECT count(*) AS n FROM users u ${whereSql}`)
+      .bind(...binds)
+      .first<{ n: number }>()
     const { results } = await c.env.DB.prepare(
       `SELECT u.id, u.email, u.name, u.role, u.status, u.orcid, u.languages,
          u.last_seen_at AS lastSeenAt, u.created_at AS createdAt, u.beta_tester AS betaTester,
          (SELECT count(*) FROM submissions s WHERE s.submitter_id = u.id AND s.state != 'draft') AS submissions,
          (SELECT count(*) FROM events e WHERE e.actor_id = u.id
             AND e.kind IN ('accept','request_revisions','reject','decline')) AS decisions
-       FROM users u ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       FROM users u ${whereSql}
        ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, u.name
        LIMIT 500`,
     )
       .bind(...binds)
       .all<Record<string, unknown>>()
     return c.json({
+      total: total?.n ?? results.length,
       users: results.map((u) => ({
         ...u,
         languages: JSON.parse((u['languages'] as string) ?? '[]'),
@@ -1071,102 +1076,6 @@ export const adminRoutes = new Hono<AppEnv>()
   })
 
   // --- Numbers (M15) ---------------------------------------------------------
-
-  .get('/stats', async (c) => {
-    const [queue, flow, kinds, median, mods, recent, totals] = await c.env.DB.batch([
-      c.env.DB.prepare(
-        `SELECT
-           (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
-           (SELECT min(submitted_at) FROM submissions WHERE state = 'pending' AND source = 'native') AS oldestPending,
-           (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
-           (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawalsPending,
-           (SELECT count(*) FROM users WHERE role IN ('moderator','admin') AND status = 'active') AS moderators,
-           (SELECT count(*) FROM users) AS accounts`,
-      ),
-      c.env.DB.prepare(
-        `SELECT
-           sum(submitted_at >= datetime('now','-7 days')) AS submitted7,
-           sum(submitted_at >= datetime('now','-30 days')) AS submitted30,
-           sum(decided_at >= datetime('now','-7 days')) AS decided7,
-           sum(decided_at >= datetime('now','-30 days')) AS decided30
-         FROM submissions WHERE state != 'draft' AND source = 'native'`,
-      ),
-      c.env.DB.prepare(
-        `SELECT kind, count(*) AS n FROM events WHERE entity_type = 'submission'
-           AND kind IN ('accept','request_revisions','reject','decline')
-           AND created_at >= datetime('now','-30 days') GROUP BY kind`,
-      ),
-      // Hours from submission to the first decision, for decisions in the last 30 days.
-      c.env.DB.prepare(
-        `SELECT (julianday(e.created_at) - julianday(s.submitted_at)) * 24 AS hours
-         FROM events e JOIN submissions s ON s.id = e.entity_id
-         WHERE e.entity_type = 'submission' AND e.kind IN ('accept','request_revisions','reject','decline')
-           AND e.created_at >= datetime('now','-30 days') AND s.submitted_at IS NOT NULL
-         ORDER BY hours`,
-      ),
-      // Each moderator's decisions, here and on OSF. OSF's are under the OSF people linked to
-      // the account (at sign-in through OSF or a verified ORCID, or by an admin), read by actor.
-      c.env.DB.prepare(
-        `WITH mods AS (SELECT id, name FROM users WHERE role IN ('moderator','admin')),
-         actors AS (
-           SELECT id AS uid, id AS actor FROM mods
-           UNION SELECT p.user_id, p.id FROM people p
-             WHERE p.user_id IN (SELECT id FROM mods) AND p.id LIKE 'osf:%'
-           UNION SELECT u.id, 'osf:' || u.osf_guid FROM users u
-             WHERE u.id IN (SELECT id FROM mods) AND u.osf_guid IS NOT NULL)
-         SELECT m.id, m.name,
-           (SELECT count(*) FROM actors a WHERE a.uid = m.id AND a.actor LIKE 'osf:%') > 0 AS osfLinked,
-           coalesce(d.last30, 0) AS last30, coalesce(d.here, 0) AS here, coalesce(d.osf, 0) AS osf,
-           d.lastAt
-         FROM mods m LEFT JOIN (
-           SELECT a.uid,
-             sum(e.kind IN ('accept','request_revisions','reject','decline')
-               AND e.created_at >= datetime('now','-30 days')) AS last30,
-             sum(e.kind IN ('accept','request_revisions','reject','decline')) AS here,
-             sum(e.kind IN ('osf_accept','osf_reject')) AS osf,
-             max(e.created_at) AS lastAt
-           FROM actors a JOIN events e INDEXED BY events_actor_idx ON e.actor_id = a.actor
-           WHERE e.kind IN ('accept','request_revisions','reject','decline','osf_accept','osf_reject')
-           GROUP BY a.uid
-         ) d ON d.uid = m.id
-         ORDER BY last30 DESC, here DESC, osf DESC, m.name COLLATE NOCASE`,
-      ),
-      c.env.DB.prepare(
-        `SELECT date(submitted_at) AS day, count(*) AS n FROM submissions
-         WHERE submitted_at >= datetime('now','-30 days') AND source = 'native'
-         GROUP BY day ORDER BY day`,
-      ),
-      // Decisions made here since launch, for the all-time column beside the last 30 days.
-      c.env.DB.prepare(
-        `SELECT kind, count(*) AS n FROM events WHERE entity_type = 'submission'
-           AND kind IN ('accept','request_revisions','reject','decline') GROUP BY kind`,
-      ),
-    ])
-    const byKind = (r: D1Result) =>
-      Object.fromEntries((r.results as { kind: string; n: number }[]).map((k) => [k.kind, k.n]))
-
-    const hours = (median!.results as { hours: number }[]).map((r) => r.hours)
-    const mid = hours.length ? hours[Math.floor(hours.length / 2)]! : null
-    return c.json({
-      queue: queue!.results[0],
-      flow: flow!.results[0],
-      decisions: byKind(kinds!),
-      decisionsAllTime: byKind(totals!),
-      medianHoursToDecision: mid,
-      moderators: (
-        mods!.results as {
-          id: string
-          name: string
-          osfLinked: number
-          last30: number
-          here: number
-          osf: number
-          lastAt: string | null
-        }[]
-      ).map((m) => ({ ...m, osfLinked: !!m.osfLinked })),
-      submissionsByDay: recent!.results,
-    })
-  })
 
   /**
    * The OSF import (tools/osf/build.mjs): its summary, the monthly moderation statistics

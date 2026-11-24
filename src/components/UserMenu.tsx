@@ -116,18 +116,13 @@ export function UserMenu() {
             Profile and ORCID
           </Link>
           {capabilities.isModerator && (
-            <Link role="menuitem" to="/moderation" className={item}>
-              Moderation queue
-            </Link>
-          )}
-          {capabilities.isAdmin && (
-            <Link role="menuitem" to="/admin" className={item}>
-              Admin
+            <Link role="menuitem" to="/staff" className={item}>
+              Staff
             </Link>
           )}
           {(capabilities.isBetaTester || capabilities.isAdmin) && (
-            <Link role="menuitem" to="/beta/updates" className={item}>
-              Beta testing updates
+            <Link role="menuitem" to="/feedback/updates" className={item}>
+              Feedback updates
             </Link>
           )}
           <div className="border-line my-1 border-t" />

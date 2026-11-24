@@ -119,6 +119,7 @@ export async function detail(
         id: schema.preprints.id,
         title: schema.preprints.title,
         currentVersion: schema.preprints.currentVersion,
+        licenseId: schema.preprints.licenseId,
       })
       .from(schema.preprints)
       .where(eq(schema.preprints.id, row.preprintId))
@@ -142,6 +143,7 @@ export async function detail(
     authorsWithoutEmail: authors.filter((a) => !a.email?.trim()).length,
     subjectCount: subjects.length,
     submitterHasOrcid,
+    previousLicenseId: preprint?.licenseId,
   })
 
   return {

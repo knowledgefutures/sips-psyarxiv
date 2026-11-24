@@ -10,9 +10,10 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { isAdmin } from '~/shared/roles'
 import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
-import { catalogPathsFor, purge } from '../cache'
+import { catalogPathsFor, edgeCachedJson, purge, type CachePolicy } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
@@ -25,6 +26,18 @@ import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
 import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
+import {
+  osfHistoryEnds,
+  overviewModerators,
+  overviewQueue,
+  overviewTrends,
+} from '../moderation/overview'
+import {
+  STAFF_PREPRINT_STATUSES,
+  staffPreprintCounts,
+  staffPreprints,
+  type StaffPreprintStatus,
+} from '../moderation/preprints'
 import { publishSubmission } from '../moderation/publish'
 import {
   claimIsLive,
@@ -57,6 +70,7 @@ const Bulk = z.object({
   action: z.enum(['reject', 'decline']),
   message: z.string().trim().min(1, 'Write a message to the authors'),
   privateNote: z.string().trim().optional(),
+  templateId: z.string().optional(),
 })
 
 const Flag = z.object({
@@ -250,22 +264,105 @@ async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<s
   return row?.id ?? null
 }
 
+/**
+ * The overview's figures over time and per moderator: the same for every staff member and slow
+ * to change, so kept ten minutes (and served up to an hour stale while one refresh runs).
+ * Internal cache keys only; never sent to a browser with these headers.
+ */
+const STAFF_FIGURES: CachePolicy = { fresh: 600, stale: 3600, browser: 0 }
+
 export const moderationRoutes = new Hono<AppEnv>()
   .use('*', requireRole('moderator'))
 
-  /** Header counts for the moderation area. */
+  /** Counts beside the staff sidebar's links. Feedback is for admins, so only they get it. */
   .get('/summary', async (c) => {
     const row = await c.env.DB.prepare(
       `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
-              (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals`,
-    ).first<{ pending: number; withdrawals: number }>()
-    return c.json(row ?? { pending: 0, withdrawals: 0 })
+              (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
+              (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback`,
+    ).first<{ pending: number; withdrawals: number; feedback: number }>()
+    const admin = isAdmin(c.get('user').role)
+    return c.json({
+      pending: row?.pending ?? 0,
+      withdrawals: row?.withdrawals ?? 0,
+      feedback: admin ? (row?.feedback ?? 0) : null,
+    })
+  })
+
+  /**
+   * The staff overview: what is waiting (live), and each moderator's decisions (kept ten
+   * minutes in the edge cache; reading them goes through every linked moderator's events).
+   */
+  .get('/overview', async (c) => {
+    const [queue, moderators] = await Promise.all([
+      overviewQueue(c.env.DB),
+      edgeCachedJson(c, STAFF_FIGURES, `${c.env.APP_URL}/__staff/moderators`, () =>
+        overviewModerators(c.env.DB),
+      ),
+    ])
+    if (!isAdmin(c.get('user').role)) queue.feedback = 0
+    return c.json({ queue, moderators: moderators ?? [] })
+  })
+
+  /**
+   * Moderation over time, OSF's history and this site's joined: `?unit=day|week|month`. The
+   * same for every staff member, so kept ten minutes in the edge cache.
+   */
+  .get('/trends', async (c) => {
+    const u = c.req.query('unit')
+    const unit = u === 'month' || u === 'day' ? u : 'week'
+    const [rows, osfUntil] = await Promise.all([
+      edgeCachedJson(c, STAFF_FIGURES, `${c.env.APP_URL}/__staff/trends?unit=${unit}`, () =>
+        overviewTrends(c.env.DB, unit),
+      ),
+      osfHistoryEnds(c.env.DB),
+    ])
+    return c.json({ unit, rows: rows ?? [], osfUntil })
+  })
+
+  /** Every preprint, filtered and paged, with counts for the status tabs. */
+  .get('/preprints', async (c) => {
+    const q = (k: string) => c.req.query(k)?.trim() || undefined
+    const status = (STAFF_PREPRINT_STATUSES as readonly string[]).includes(q('status') ?? '')
+      ? (q('status') as StaffPreprintStatus)
+      : 'all'
+    const source = q('source')
+    const has = q('has')
+    const sort = q('sort')
+    const year = Number(q('year'))
+    const [list, counts] = await Promise.all([
+      staffPreprints(c.env, {
+        q: q('q'),
+        status,
+        source: source === 'osf' || source === 'native' ? source : undefined,
+        subject: q('subject'),
+        year: Number.isInteger(year) && year > 2000 ? year : undefined,
+        has: has === 'journal' || has === 'withdrawal' ? has : undefined,
+        sort:
+          sort === 'oldest' || sort === 'title' || sort === 'relevance' || sort === 'newest'
+            ? sort
+            : q('q')
+              ? 'relevance'
+              : 'newest',
+        page: Math.max(1, Number(q('page') ?? 1) || 1),
+        perPage: 50,
+      }),
+      staffPreprintCounts(c.env),
+    ])
+    return c.json({ ...list, counts })
   })
 
   .get('/queue', async (c) => {
     const q = (k: string) => c.req.query(k)?.trim() || undefined
-    const where = ["s.state = 'pending'", "s.source = 'native'"]
+    // `state=revisions`: the submissions back with their authors, revisions requested.
+    const state = q('state') === 'revisions' ? 'revisions_requested' : 'pending'
+    const where = [`s.state = '${state}'`, "s.source = 'native'"]
     const binds: unknown[] = []
+    if (q('flagged')) {
+      where.push(
+        'EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL)',
+      )
+    }
     const flag = q('flag')
     if (flag) {
       if (!schema.FLAG_KINDS.includes(flag as schema.FlagKind))
@@ -337,6 +434,9 @@ export const moderationRoutes = new Hono<AppEnv>()
            (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS all_,
            (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native' AND preprint_id IS NOT NULL) AS versions,
            (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native' AND language != 'en') AS nonEnglish,
+           (SELECT count(DISTINCT f.submission_id) FROM submissions s JOIN submission_flags f ON f.submission_id = s.id
+              WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL) AS flagged,
+           (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
            (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
            (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory`,
       ),
@@ -360,6 +460,8 @@ export const moderationRoutes = new Hono<AppEnv>()
         all: cnt['all_'] ?? 0,
         versions: cnt['versions'] ?? 0,
         nonEnglish: cnt['nonEnglish'] ?? 0,
+        flagged: cnt['flagged'] ?? 0,
+        withAuthors: cnt['withAuthors'] ?? 0,
         withdrawals: cnt['withdrawals'] ?? 0,
         osfHistory: cnt['osfHistory'] ?? 0,
         flags: Object.fromEntries(
@@ -402,7 +504,18 @@ export const moderationRoutes = new Hono<AppEnv>()
     const failed: { id: string; error: string }[] = []
     for (const id of body.ids) {
       try {
-        await decide(c, id, body.action, body.message, nonEmpty(body.privateNote), {}, undefined, {
+        // One message for the batch; each submission's title and first author go in here,
+        // where the review screen fills them in the browser.
+        const sub = await loadSubmission(c.env, id)
+        const first = await c.env.DB.prepare(
+          'SELECT name FROM submission_authors WHERE submission_id = ? ORDER BY position LIMIT 1',
+        )
+          .bind(id)
+          .first<{ name: string }>()
+        const message = body.message
+          .replace(/\{\{\s*title\s*\}\}/g, sub.title)
+          .replace(/\{\{\s*authorName\s*\}\}/g, first?.name ?? 'author')
+        await decide(c, id, body.action, message, nonEmpty(body.privateNote), {}, body.templateId, {
           bulk: body.ids.length,
         })
         done.push(id)
@@ -635,7 +748,7 @@ export const moderationRoutes = new Hono<AppEnv>()
           message: null,
           submitterName: r.submitterName,
           submitterSince: r.submitterSince,
-          link: `/moderation/history/${r.id}`,
+          link: `/staff/decisions/${r.id}`,
         })),
         total: countsOut.pending,
         page,
@@ -759,10 +872,10 @@ export const moderationRoutes = new Hono<AppEnv>()
         submitterSince: r.submitterSince,
         link:
           r.entityType === 'preprint'
-            ? `/moderation/preprint/${r.entityId}`
+            ? `/staff/preprints/${r.entityId}`
             : r.subSource === 'osf'
-              ? `/moderation/history/${r.entityId}`
-              : `/moderation/${r.entityId}`,
+              ? `/staff/decisions/${r.entityId}`
+              : `/staff/submissions/${r.entityId}`,
       })),
       total,
       page,

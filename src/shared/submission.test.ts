@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import { authorProblems, moveItem, parseAuthorLines } from '~/components/submit/AuthorsStep'
 
-import { missingRequirements, type SubmissionDraft } from './submission'
+import { CC0_LICENSE_ID, missingRequirements, type SubmissionDraft } from './submission'
 
 const complete: SubmissionDraft = {
   title: 'A title',
-  abstract: 'An abstract',
+  abstract: 'An abstract. '.repeat(20),
   fileHash: 'abc',
   licenseId: 'cc-by',
   hasCoi: false,
@@ -29,6 +29,21 @@ const keys = (d: Partial<SubmissionDraft>) =>
 describe('missingRequirements', () => {
   it('passes a complete submission', () => {
     expect(keys({})).toEqual([])
+  })
+
+  it('asks for an abstract of at least 200 characters', () => {
+    expect(keys({ abstract: '' })).toEqual(['abstract'])
+    expect(keys({ abstract: 'Too short.' })).toEqual(['abstract_short'])
+    expect(keys({ abstract: 'x'.repeat(200) })).toEqual([])
+  })
+
+  it('keeps a CC0 preprint CC0 in later versions', () => {
+    const CC_BY = '563c1cf88c5e4a3877f9e96a'
+    expect(keys({ previousLicenseId: CC_BY, licenseId: CC0_LICENSE_ID })).toEqual([])
+    expect(keys({ previousLicenseId: CC0_LICENSE_ID, licenseId: CC_BY })).toEqual([
+      'license_narrower',
+    ])
+    expect(keys({ previousLicenseId: CC0_LICENSE_ID, licenseId: CC0_LICENSE_ID })).toEqual([])
   })
 
   it('requires an ORCID on the submitter', () => {

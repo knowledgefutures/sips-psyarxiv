@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { apiGet } from '~/lib/api-client'
-import { LANGUAGES, MAX_ABSTRACT, type SubmissionDetail } from '~/shared/submission'
+import { LANGUAGES, MAX_ABSTRACT, MIN_ABSTRACT, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro, TextField } from './fields'
 
@@ -98,6 +98,7 @@ export function DetailsStep({
         multiline
         rows={10}
         maxLength={MAX_ABSTRACT}
+        hint={`At least ${MIN_ABSTRACT} characters; ideally 100 to 250 words.`}
         disabled={!editable}
         required
       />
@@ -121,8 +122,8 @@ export function DetailsStep({
             ))}
           </select>
           <p className="hint">
-            Manuscripts in any language are accepted. The language determines which moderators
-            review the submission.
+            Manuscripts in any language are accepted. Moderators use it to find a colleague who
+            reads the language.
           </p>
         </div>
         <div>
@@ -171,12 +172,12 @@ export function DetailsStep({
       </div>
 
       <TextField
-        label="Published article DOI (optional)"
+        label="Journal article DOI (optional)"
         value={sub.publicationDoi ?? ''}
         onSave={(v) => save({ publicationDoi: v || null })}
         disabled={!editable}
         placeholder="10.1037/abc0000123"
-        hint="If this preprint has since been published in a journal, its DOI links readers to the published version. You can add it later with a new version."
+        hint="If this preprint has since been published in a journal, the journal article DOI links readers to the journal article version of this preprint. You can add it later with a new version."
       />
     </div>
   )
