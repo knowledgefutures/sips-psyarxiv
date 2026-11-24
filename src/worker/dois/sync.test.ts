@@ -798,6 +798,26 @@ describe('removed preprints', () => {
     expect(await syncDois(deps)).toEqual({})
     expect(doily.deposits.size).toBe(1)
   })
+
+  it('a purge clears the copy of the first deposit and the error text', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('invalid_input', 'title: "Title s1" is too short', 422)
+    await syncDois(deps)
+    const kept = () =>
+      sqlite
+        .prepare('SELECT mint_request, error, error_code FROM version_dois WHERE version_id = ?')
+        .get(p.versionId) as {
+        mint_request: string | null
+        error: string | null
+        error_code: string | null
+      }
+    expect(kept().mint_request).toContain('Title s1')
+    expect(kept().error).toContain('Title s1')
+
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await purgeRemoved(env(), { id: p.preprintId })
+    expect(kept()).toEqual({ mint_request: null, error: null, error_code: 'invalid_input' })
+  })
 })
 
 describe('trouble staff can see', () => {

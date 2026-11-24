@@ -2,8 +2,9 @@
  * Removed preprints (beta feedback #82): a legal or ethical takedown, unlike a withdrawal. The
  * page becomes a tombstone (dates, DOIs, the public reason), the preprint leaves every list, and
  * its files are for admins only. Later an admin purges removed content: the files are deleted from
- * R2 and the title, abstract, authors and links cleared, keeping the id, DOIs, dates, the reason and
- * the event history, so the DOI still resolves to the tombstone.
+ * R2 and the title, abstract, authors and links cleared (the DOI rows' copy of the first deposit
+ * too), keeping the id, DOIs, dates, the reason and the event history, so the DOI still resolves
+ * to the tombstone.
  */
 import type { WorkerEnv } from '../env'
 import { FILE_PREFIX } from '../files'
@@ -108,6 +109,10 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
          file_history = NULL, osf_download_url = NULL, updated_at = ? WHERE preprint_id = ?`,
     ).bind(stamp, p.id),
     env.DB.prepare('DELETE FROM preprint_authors WHERE preprint_id = ?').bind(p.id),
+    // The DOI rows stay, without their copy of the first deposit and Doily's messages about it.
+    env.DB.prepare(
+      'UPDATE version_dois SET mint_request = NULL, error = NULL, updated_at = ? WHERE preprint_id = ?',
+    ).bind(stamp, p.id),
     env.DB.prepare('DELETE FROM preprint_subjects WHERE preprint_id = ?').bind(p.id),
     env.DB.prepare('DELETE FROM preprints_fts WHERE rowid = ?').bind(p.seq),
     // `gone` keeps the mirror from copying them again (its seed inserts OR IGNORE).
