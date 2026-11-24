@@ -117,6 +117,7 @@ export function appUrlProblem(appUrl: string, mode: DoiMode | null): string | nu
 
 const TITLES: Record<string, string> = {
   app_url: "The site's address cannot be sent to Crossref",
+  mode_unknown: "Doily's mode could not be confirmed",
   not_configured: 'DOI registration is not set up',
   unauthorized: "Doily does not accept this site's credentials",
   mode_not_approved: "Doily's mode for this site waits for approval",

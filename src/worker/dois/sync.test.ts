@@ -988,6 +988,17 @@ describe('trouble staff can see', () => {
     expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0, testMode: 'test' })
   })
 
+  it("an update that waits for Doily's mode says so", async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    await markDoisStale(db, p.preprintId)
+    vi.spyOn(doily, 'mode').mockResolvedValue(null)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(errorOf(p.versionId).error_code).toBe('mode_unknown')
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+  })
+
   it('Doily unreachable: a connection problem, tried again', async () => {
     const p = await accept('s1')
     doily.failNext = new DoilyError('unavailable', 'Doily did not answer: fetch failed')

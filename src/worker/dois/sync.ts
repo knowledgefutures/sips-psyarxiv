@@ -239,7 +239,12 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   if (doi && fresh.mode && fresh.mode !== mode) {
     // Doily updates by DOI in the mode it runs in now, so this would make a new deposit of the
     // DOI there. Only "Register again" moves a version to another mode.
-    if (mode === null) return release(db, row.version_id, null)
+    if (mode === null) {
+      return release(db, row.version_id, {
+        code: 'mode_unknown',
+        message: "Doily's mode could not be confirmed, so the update waits.",
+      })
+    }
     await db
       .prepare(
         `UPDATE version_dois SET stale = 0, claimed_at = NULL, error = ?,
