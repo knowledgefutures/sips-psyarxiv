@@ -28,6 +28,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
+import { DoiValue } from '~/components/DoiValue'
 import { AuthorLinks, DataBadge, MetaRow, PreregBadge, SideSection } from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
 import {
@@ -51,7 +52,9 @@ import {
   type SubVersion,
 } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
+import { byVersion, useDoiStatus } from '~/lib/dois'
 import { documentKind } from '~/shared/documents'
+import { shownDoi } from '~/shared/dois'
 import {
   parseVersionSegment,
   preprintPath,
@@ -456,6 +459,12 @@ function VersionPage({
 }) {
   const { data: work, error, isLoading } = usePreprint(id)
   const { data: ctx } = useAppContext()
+  // A version accepted here without a real DOI may have one on its way, or a test one.
+  const doiStatus = useDoiStatus(
+    work?.id,
+    work?.source === 'native' && work.versions.some((x) => !x.doi),
+  )
+  const liveDois = byVersion(doiStatus.data)
   // The page whose manuscript the reader asked to load; another page starts closed.
   const [shownFor, setShownFor] = useState<string | null>(null)
 
@@ -497,6 +506,7 @@ function VersionPage({
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
   const versionGone = v.state === 'withdrawn'
+  const shown = shownDoi(v, liveDois.get(v.version))
   const viewing = sub ? subViewing(sub) : currentViewing(p)
 
   const moderatorBar = isModerator ? (
@@ -588,15 +598,9 @@ function VersionPage({
                   v{sub ? sub.label : p.version},{' '}
                   {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
-                {p.doi ? (
+                {shown ? (
                   <MetaRow label="DOI">
-                    <a href={doiUrl(p.doi)} target="_blank" rel="noreferrer" className="link">
-                      {p.doi}
-                    </a>
-                  </MetaRow>
-                ) : p.versions.find((v) => v.version === p.version)?.doiPending ? (
-                  <MetaRow label="DOI">
-                    <span className="text-muted">Being registered</span>
+                    <DoiValue shown={shown} />
                   </MetaRow>
                 ) : null}
                 {p.publicationDoi ? (
@@ -617,7 +621,11 @@ function VersionPage({
               <UsageCounts p={work} />
             </div>
             <SubjectsAndKeywords p={p} />
-            <VersionHistory p={work} shown={{ version: v.version, sub: sub?.revision ?? null }} />
+            <VersionHistory
+              p={work}
+              shown={{ version: v.version, sub: sub?.revision ?? null }}
+              dois={liveDois}
+            />
             <Disclosures p={p} />
             <AuthorDetails p={p} />
             <CiteBox p={p} />
