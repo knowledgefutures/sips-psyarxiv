@@ -77,8 +77,9 @@
             "BOOTSTRAP_ADMIN_ACCOUNTS": "",
             // Copying OSF's manuscripts goes on until the last import from OSF, then "0".
             "MIRROR_FILES": "1",
-            // "1" while the database is moved (planning: console-deploy-plan.md §6).
-            "READ_ONLY": "0",
+            // "1" until the cutover (console-deploy-plan.md §6): no writes and no cron, so the
+            // rehearsal copy stays as loaded and the OSF copy job runs only on sips-psyarxiv.
+            "READ_ONLY": "1",
           },
           "secrets": {
             "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
