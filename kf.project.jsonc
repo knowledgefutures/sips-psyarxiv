@@ -25,6 +25,13 @@
       // Page views from the script tag; downloads and in-page reads from the server
       // (src/worker/gauge.ts). The site's own counts stay the public ones.
       "kf/gauge@1": {},
+      // Version DOIs (src/worker/dois/, README "DOIs"): each environment is its own instance in
+      // Doily, in Crossref's test system until SIPS settles the prefix and the cutover.
+      "kf/doily@1": {
+        "prefixes": ["10.21428"],
+        "mode": "test",
+        "webhook": "/api/doi-events",
+      },
     },
   },
 
