@@ -25,7 +25,14 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import type { WorkerEnv } from '../env'
 import { now } from '../http'
 import { registrarFor, type Deposit, type Registrar } from './doily'
-import { OWN_ERROR, REFUSED, sendable, setupProblem, type DoiProblem } from './health'
+import {
+  isLocalAppUrl,
+  OWN_ERROR,
+  REFUSED,
+  sendable,
+  setupProblem,
+  type DoiProblem,
+} from './health'
 import { depositInput, loadVersionRecord, type PreprintDepositInput } from './input'
 import { cameFromOsf, doiSettings, doiTarget, type DoiSettings, type DoiTarget } from './scheme'
 
@@ -55,11 +62,20 @@ export function doiDeps(env: WorkerEnv): DoiDeps {
   } catch (err) {
     setup = setupProblem('bad_setting', 'A DOI setting is wrong', (err as Error).message)
   }
-  if (!setup && !env.KF_DOILY_URL?.trim()) {
+  const url = env.KF_DOILY_URL?.trim()
+  if (!setup && !url) {
     setup = setupProblem(
       'not_set_up',
       'DOI registration is not set up',
       'KF_DOILY_URL is not set in this environment, so no DOI is sent.',
+    )
+  }
+  // The stand-in reaches nothing: only for a copy running on this machine.
+  if (!setup && url?.startsWith('memory:') && !isLocalAppUrl(env.APP_URL)) {
+    setup = setupProblem(
+      'not_set_up',
+      'DOI registration is not set up',
+      'KF_DOILY_URL is the local stand-in (memory://), which is only for local development, so no DOI is sent.',
     )
   }
   let registrar: Registrar | null = null

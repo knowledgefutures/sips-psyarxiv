@@ -53,6 +53,17 @@ export function setupProblem(code: string, title: string, detail: string): DoiPr
   return { kind: 'setup', code, title, detail, at: null }
 }
 
+/** Local development: `APP_URL` on this machine, as `devLogin` has it. */
+export function isLocalAppUrl(appUrl: string): boolean {
+  let host: string
+  try {
+    host = new URL(appUrl).hostname
+  } catch {
+    return false
+  }
+  return ['localhost', '127.0.0.1', '[::1]'].includes(host) || host.endsWith('.localhost')
+}
+
 const TITLES: Record<string, string> = {
   not_configured: 'DOI registration is not set up',
   unauthorized: "Doily does not accept this site's credentials",

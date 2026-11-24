@@ -793,6 +793,18 @@ describe('trouble staff can see', () => {
     expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 1 })
   })
 
+  it('the memory:// stand-in counts only in local development', () => {
+    const at = (APP_URL: string) =>
+      doiDeps({ DB: db, APP_URL, KF_DOILY_URL: 'memory://doily/?prefixes=10.21428' } as WorkerEnv)
+    for (const local of ['http://localhost:4772', 'http://127.0.0.1:4770', 'http://[::1]:4770']) {
+      expect(at(local)).toMatchObject({ setup: null, registrar: expect.anything() })
+    }
+    const deployed = at('https://next.psyarxiv.org')
+    expect(deployed.registrar).toBeNull()
+    expect(deployed.setup).toMatchObject({ title: 'DOI registration is not set up' })
+    expect(deployed.setup!.detail).toMatch(/memory:\/\/.*local development/)
+  })
+
   it('without KF_DOILY_URL: the banner says so, and the sweep logs it once', async () => {
     const env = { DB: db, APP_URL: 'https://next.psyarxiv.org' } as unknown as WorkerEnv
     await accept('s1')

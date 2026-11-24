@@ -129,7 +129,8 @@ To run locally:
   example's default). It mints at once and registers on submit, in `simulated` mode, so the
   DOI shows as a test DOI. It takes DOIs under the URL's prefixes only (under `DOI_PREFIX` for
   a bare `memory://`), as Doily takes those the manifest declares. It forgets its deposits when
-  `wrangler dev` restarts.
+  `wrangler dev` restarts. It counts only when `APP_URL` is on localhost: anywhere else
+  Staff → DOIs says DOI registration is not set up.
 - **A real Doily:** put the project's `KF_DOILY_URL` in `.dev.vars` (never commit it). A
   project in `test` mode deposits to Crossref's test system. No webhook is needed: the page you
   are watching polls, or run `wrangler dev --test-scheduled` and open
