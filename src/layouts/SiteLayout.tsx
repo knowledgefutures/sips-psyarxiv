@@ -149,6 +149,14 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         ) : null}
       </header>
 
+      {ctx?.readOnly && (
+        <div role="status" className="border-line bg-surface border-b">
+          <p className={`${bar} py-2 text-sm`}>
+            PsyArXiv is read-only for a short while for maintenance. Reading and downloading work;
+            submitting and changes will be back soon.
+          </p>
+        </div>
+      )}
       <main id="main" className={inStaff ? 'flex flex-1 flex-col' : 'flex-1'}>
         {inStaff ? <StaffShell>{children}</StaffShell> : children}
       </main>

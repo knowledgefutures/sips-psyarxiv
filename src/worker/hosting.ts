@@ -1,0 +1,56 @@
+/**
+ * Where the site answers and whether it takes writes.
+ *
+ * The console serves an environment at its `domains` and at a hostname of its own
+ * (`sips-psyarxiv.kfutures.org` for production). Pages reached at any host but `APP_URL`'s
+ * move there, and robots.txt shuts every other host out, so search engines see one site.
+ *
+ * `READ_ONLY=1` is for moving the database (planning: console-deploy-plan.md §6): reading
+ * works, every write through the API answers 503, the cron does nothing, and the page says
+ * why. What is written to the old database in that window is not carried over.
+ */
+import type { MiddlewareHandler } from 'hono'
+
+import type { AppEnv, WorkerEnv } from './env'
+
+export function isReadOnly(env: Pick<WorkerEnv, 'READ_ONLY'>): boolean {
+  return env.READ_ONLY === '1'
+}
+
+/** True when this request came to `APP_URL`'s host (or to a local one). */
+export function onCanonicalHost(env: Pick<WorkerEnv, 'APP_URL'>, url: string): boolean {
+  const host = new URL(url).hostname
+  if (host === 'localhost' || host === '127.0.0.1') return true
+  try {
+    return host === new URL(env.APP_URL).hostname
+  } catch {
+    return true
+  }
+}
+
+/** The pages the Worker renders: everything else is the API, files, sign-in or assets. */
+const PAGE = /^\/($|preprint\/|preprints\/)/
+
+export const canonicalRedirect: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.req.method !== 'GET' || !PAGE.test(c.req.path) || onCanonicalHost(c.env, c.req.url)) {
+    return next()
+  }
+  const from = new URL(c.req.url)
+  return c.redirect(`${c.env.APP_URL}${from.pathname}${from.search}`, 301)
+}
+
+const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+export const readOnlyGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!isReadOnly(c.env) || !WRITES.has(c.req.method)) return next()
+  // The page's view counts are dropped quietly, as any malformed report is.
+  if (c.req.path === '/api/usage') return c.body(null, 204)
+  return c.json(
+    {
+      error: 'PsyArXiv is read-only for a short while for maintenance. Please try again soon.',
+      statusCode: 503,
+    },
+    503,
+    { 'Retry-After': '900' },
+  )
+}

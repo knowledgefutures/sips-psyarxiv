@@ -28,6 +28,8 @@ export interface AppContext {
   turnstileSiteKey?: string | null
   /** True on localhost with DEV_LOGIN=1: the sign-in page offers a no-OIDC sign-in. */
   devLogin: boolean
+  /** Writes are off for maintenance: submitting, moderating and editing wait. */
+  readOnly?: boolean
 }
 
 const CACHE_KEY = 'psyarxiv:context'

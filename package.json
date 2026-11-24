@@ -7,8 +7,6 @@
     "dev": "vite build && wrangler dev --port 4770",
     "dev:client": "vite build --watch",
     "build": "vite build",
-    "deploy": "vite build && wrangler deploy",
-    "preview": "vite build && wrangler versions upload",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint .",
     "fmt": "oxfmt",
@@ -18,13 +16,13 @@
     "cf-typegen": "wrangler types",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply sips-psyarxiv --local",
-    "db:migrate:remote": "wrangler d1 migrations apply sips-psyarxiv --remote",
     "import:build": "node tools/import/build.mjs",
     "import:local": "node tools/import/load.mjs --local",
     "import:remote": "node tools/import/load.mjs --remote",
     "check": "tsc --noEmit && oxlint --deny-warnings . && vitest run && vite build"
   },
   "dependencies": {
+    "@knowledgefutures/sdk": "^0.3.0",
     "@tanstack/react-query": "^5.101.4",
     "dompurify": "3.2.4",
     "drizzle-orm": "^0.45.2",

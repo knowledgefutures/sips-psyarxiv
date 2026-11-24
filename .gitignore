@@ -1,10 +1,11 @@
 node_modules/
 dist/
 .wrangler/
-.dev.vars
 .env
 .env.*
 !.env.example
+!.env.*.enc
+!.env.schema
 *.local
 worker-configuration.d.ts
 .DS_Store
@@ -12,3 +13,8 @@ worker-configuration.d.ts
 planning/
 # The catalog import's working files (tools/import): the OSF snapshot and the SQL it emits.
 /data/
+
+# kf dev writes the local secrets into wrangler's .dev.vars while it runs.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example

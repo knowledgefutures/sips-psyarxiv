@@ -1,7 +1,8 @@
 /**
  * Bulk data: rebuild the yearly JSON Lines dumps that metascientists download from /api#bulk.
  * Each year is its own request, run one after another, so progress is visible and no single
- * request holds more than a year of records.
+ * request holds more than a year of records. Also the search index, rebuilt in slices after the
+ * database has been loaded from elsewhere.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from 'lucide-react'
@@ -151,6 +152,61 @@ export default function Data() {
           </tbody>
         </Table>
       )}
+      <SearchIndex />
     </AdminFrame>
+  )
+}
+
+/** Rebuild `preprints_fts` from the catalog, slice by slice, after a database was loaded. */
+function SearchIndex() {
+  const [running, setRunning] = useState(false)
+  const [indexed, setIndexed] = useState<number | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  const rebuild = async () => {
+    setErr(null)
+    setIndexed(0)
+    setRunning(true)
+    let from: number | null = 0
+    let total = 0
+    try {
+      while (from != null) {
+        const r = await apiPost<{ indexed: number; next: number | null }>(
+          `/api/admin/search-index?from=${from}`,
+        )
+        total += r.indexed
+        setIndexed(total)
+        from = r.next
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+    setRunning(false)
+  }
+
+  return (
+    <section className="mt-8" aria-labelledby="search-index">
+      <h2 id="search-index" className="mb-2 text-lg font-semibold">
+        Search index
+      </h2>
+      <p className="text-ink-soft mb-3 text-sm">
+        Accepting a preprint indexes it. Rebuild only after the database was loaded from
+        elsewhere.
+      </p>
+      <button type="button" className="btn btn-secondary" disabled={running} onClick={rebuild}>
+        <RefreshCw className={`h-4 w-4 ${running ? 'animate-spin' : ''}`} aria-hidden="true" />
+        {running ? 'Rebuilding…' : 'Rebuild search index'}
+      </button>
+      {indexed != null ? (
+        <p className="text-ink-soft mt-2 text-sm" role="status">
+          {indexed.toLocaleString()} preprints indexed{running ? ' so far' : '.'}
+        </p>
+      ) : null}
+      {err ? (
+        <Notice tone="error" className="mt-2">
+          {err}
+        </Notice>
+      ) : null}
+    </section>
   )
 }

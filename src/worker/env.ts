@@ -12,8 +12,8 @@ type Widen<T> = { [K in keyof T]: T[K] extends string ? string : T[K] }
 
 /**
  * The bindings as the Worker sees them: the generated ones, widened, plus the secrets.
- * Secrets are absent from wrangler.jsonc — `.dev.vars` locally, `wrangler secret put` when
- * deployed — so this is the one list to check a deploy against.
+ * Secrets are absent from wrangler.jsonc — `.dev.vars` locally, the environment's sops file
+ * when the console deploys — so this is the one list to check a deploy against.
  */
 export type WorkerEnv = Widen<Env> & {
   /** OAuth client secret for `sips_psyarxiv` in the KF console. */
@@ -23,6 +23,10 @@ export type WorkerEnv = Widen<Env> & {
   /** Cloudflare Turnstile on submit (#152): both set, or neither. */
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
+  /** From the console (kf/storage@1): the file store. Unset under plain `pnpm dev`. */
+  KF_STORAGE_URL?: string
+  /** From the console (kf/gauge@1): signed server-side events, downloads among them. */
+  KF_GAUGE_URL?: string
 }
 
 /**
