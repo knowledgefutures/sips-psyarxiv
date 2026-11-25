@@ -180,7 +180,10 @@ export function build(p: SearchParams): Built {
 
   const state = p.state ?? 'published'
   if (state !== 'all') {
-    where.push('p.state = ?')
+    // With an author filter, `+` keeps SQLite off the state index: it would otherwise walk every
+    // published preprint and test each against the author's list (53,256 rows read for an
+    // author of 15, on production 2026-11-25) instead of looking up the author's few (46).
+    where.push(p.author ? '+p.state = ?' : 'p.state = ?')
     binds.push(state)
   } else {
     // Removed preprints are out of every list, `all` included (#82).
@@ -252,7 +255,8 @@ function orderBy(sort: Sort, hasMatch: boolean): string {
     case 'oldest':
       return 'p.first_posted_at ASC, p.seq ASC'
     case 'title':
-      return 'p.title COLLATE NOCASE ASC'
+      // The seq settles equal titles (178 pairs in 2026-11), so pages don't depend on the plan.
+      return 'p.title COLLATE NOCASE ASC, p.seq ASC'
     default:
       return 'p.version_posted_at DESC, p.seq DESC'
   }
@@ -400,13 +404,18 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
     ${whereSql(b.where)} ORDER BY ${orderBy(sort, !!b.match)} LIMIT ? OFFSET ?`
   const countSql = `SELECT count(*) AS n FROM ${b.from} ${whereSql(b.where)}`
 
+  // The whole published catalog is every page's starting point: its facets are stored.
+  const whole = b.where.length === 1 && b.binds.length === 1 && b.binds[0] === 'published'
+  // Facets computed here already count the matches (`facetsAndTotal`): no second count.
+  const counted = !!p.facets && !whole
+
   let list: D1Result<PreprintRow>
-  let count: D1Result<{ n: number }>
+  let count: D1Result<{ n: number }> | undefined
   try {
     ;[list, count] = (await env.DB.batch([
       env.DB.prepare(listSql).bind(...b.binds, perPage, (page - 1) * perPage),
-      env.DB.prepare(countSql).bind(...b.binds),
-    ])) as [D1Result<PreprintRow>, D1Result<{ n: number }>]
+      ...(counted ? [] : [env.DB.prepare(countSql).bind(...b.binds)]),
+    ])) as [D1Result<PreprintRow>, D1Result<{ n: number }> | undefined]
   } catch (err) {
     // What toFts lets through, FTS5 can still refuse (e.g. a column filter inside NEAR).
     const msg = err instanceof Error ? err.message : String(err)
@@ -415,33 +424,53 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
   }
 
   const result: SearchResult = {
-    total: count.results[0]?.n ?? 0,
+    total: count?.results[0]?.n ?? 0,
     page,
     perPage,
     results: await hydrate(env, list.results),
     interpreted: b.match,
   }
-  if (p.facets) {
-    // The whole published catalog is every page's starting point: its facets are stored.
-    const whole = b.where.length === 1 && b.binds.length === 1 && b.binds[0] === 'published'
-    result.facets = whole
-      ? await aggregate(env.DB, 'facets', () => facets(env, b))
-      : await facets(env, b)
+  if (counted) {
+    const f = await facetsAndTotal(env, b)
+    result.total = f.total
+    result.facets = f.facets
+  } else if (p.facets) {
+    result.facets = await aggregate(env.DB, 'facets', () => catalogFacets(env))
   }
   return result
 }
 
 /** Facets over every published preprint, for the stored aggregate. */
-export function catalogFacets(env: WorkerEnv): Promise<Facets> {
-  return facets(env, build({}))
+export async function catalogFacets(env: WorkerEnv): Promise<Facets> {
+  return (await facetsAndTotal(env, build({}))).facets
 }
 
-async function facets(env: WorkerEnv, b: Built): Promise<Facets> {
+/** One group of the matches: a year, a license and the two flags, and how many share them. */
+interface FacetGroup {
+  year: number | null
+  license: string | null
+  hasData: number | null
+  hasPrereg: number | null
+  n: number
+}
+
+/**
+ * The facets of a search, and how many preprints match it. One pass over the matches gives the
+ * total, the years, the licenses and both flags: grouped by all four (a few hundred rows at
+ * most) and summed here. As four scans they read 1.17M rows in 3.7 s of D1 for the largest
+ * subject (production, 2026-11-25); as one, 305k in 0.9 s. Subjects need the join, so their own.
+ */
+async function facetsAndTotal(
+  env: WorkerEnv,
+  b: Built,
+): Promise<{ facets: Facets; total: number }> {
   const w = whereSql(b.where)
-  const [years, subjects, licenses, flags] = await env.DB.batch([
+  const [grouped, subjects, licenseNames] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT CAST(substr(p.first_posted_at, 1, 4) AS INTEGER) AS year, count(*) AS count
-       FROM ${b.from} ${w} GROUP BY year HAVING year IS NOT NULL ORDER BY year`,
+      `SELECT CAST(substr(p.first_posted_at, 1, 4) AS INTEGER) AS year, p.license_id AS license,
+         p.data_status = 'available' AS hasData, p.prereg_status = 'available' AS hasPrereg,
+         count(*) AS n
+       FROM ${b.from} ${w} GROUP BY 1, 2, 3, 4`,
     ).bind(...b.binds),
     env.DB.prepare(
       `SELECT s.id, s.name, s.parent_id AS parentId, count(*) AS count
@@ -449,23 +478,37 @@ async function facets(env: WorkerEnv, b: Built): Promise<Facets> {
        JOIN subjects s ON s.id = ps.subject_id ${w}
        GROUP BY s.id ORDER BY count DESC`,
     ).bind(...b.binds),
-    env.DB.prepare(
-      `SELECT l.id, l.short_name AS name, count(*) AS count
-       FROM ${b.from} JOIN licenses l ON l.id = p.license_id ${w}
-       GROUP BY l.id ORDER BY count DESC`,
-    ).bind(...b.binds),
-    env.DB.prepare(
-      `SELECT sum(p.data_status = 'available') AS hasData, sum(p.prereg_status = 'available') AS hasPrereg
-       FROM ${b.from} ${w}`,
-    ).bind(...b.binds),
+    env.DB.prepare('SELECT id, short_name AS name FROM licenses'),
   ])
-  const f = (flags!.results[0] ?? {}) as { hasData: number | null; hasPrereg: number | null }
+  const names = new Map(
+    (licenseNames!.results as { id: string; name: string }[]).map((l) => [l.id, l.name]),
+  )
+  const years = new Map<number, number>()
+  const licenses = new Map<string, number>()
+  let total = 0
+  let hasData = 0
+  let hasPrereg = 0
+  for (const g of grouped!.results as FacetGroup[]) {
+    total += g.n
+    if (g.year != null) years.set(g.year, (years.get(g.year) ?? 0) + g.n)
+    // A license the catalog no longer lists has no name to show: left out, as before.
+    if (g.license != null && names.has(g.license)) {
+      licenses.set(g.license, (licenses.get(g.license) ?? 0) + g.n)
+    }
+    if (g.hasData === 1) hasData += g.n
+    if (g.hasPrereg === 1) hasPrereg += g.n
+  }
   return {
-    years: years!.results as Facets['years'],
-    subjects: subjects!.results as Facets['subjects'],
-    licenses: licenses!.results as Facets['licenses'],
-    hasData: f.hasData ?? 0,
-    hasPrereg: f.hasPrereg ?? 0,
+    total,
+    facets: {
+      years: [...years].map(([year, count]) => ({ year, count })).sort((x, y) => x.year - y.year),
+      subjects: subjects!.results as Facets['subjects'],
+      licenses: [...licenses]
+        .map(([id, count]) => ({ id, name: names.get(id)!, count }))
+        .sort((x, y) => y.count - x.count || (x.id < y.id ? -1 : 1)),
+      hasData,
+      hasPrereg,
+    },
   }
 }
 
