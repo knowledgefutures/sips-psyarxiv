@@ -51,7 +51,7 @@ function CopyDoi({ doi }: { doi: string }) {
 function Entry({ label, shown }: { label: string; shown: NonNullable<ShownDoi> }) {
   return (
     <div className="grid grid-cols-[1fr_auto] items-center gap-x-2">
-      <dt className="text-muted text-[13px] font-semibold tracking-[0.06em] uppercase">{label}</dt>
+      <dt className="text-muted text-sm">{label}</dt>
       <dd className="col-start-2 row-start-1">
         {shown.kind === 'pending' ? null : <CopyDoi doi={shown.doi} />}
       </dd>
