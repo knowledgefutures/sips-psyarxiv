@@ -47,7 +47,7 @@ import {
   timeline,
   type SubmissionRow,
 } from '../submissions/load'
-import { startNewVersion } from '../submissions/new-version'
+import { carryCurrentFile, startNewVersion } from '../submissions/new-version'
 import { fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
@@ -116,7 +116,11 @@ const AuthorsBody = z.object({
 
 const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(MAX_SUBJECTS) })
 
-const CreateBody = z.object({ version: z.string().optional() })
+/**
+ * `version`: a new version of that preprint. `correction`: one that keeps the current manuscript,
+ * for correcting its details (#76, #134); every change to a posted preprint is a new version.
+ */
+const CreateBody = z.object({ version: z.string().optional(), correction: z.boolean().optional() })
 
 const WithdrawalBody = z.object({
   preprintId: z.string().min(1),
@@ -225,7 +229,12 @@ async function transition(
     patch.claimedAt = null
     if (user.orcid) await fillOwnOrcid(c.env.DB, user.id, user.orcid, row.id)
   }
-  const to = action === 'cancel' ? 'canceled' : 'pending'
+  if (action === 'retract') {
+    // Out of the queue, and out of any moderator's hands (#76, #134).
+    patch.claimedBy = null
+    patch.claimedAt = null
+  }
+  const to = action === 'cancel' ? 'canceled' : action === 'retract' ? 'draft' : 'pending'
   patch.state = to
 
   await d.update(schema.submissions).set(patch).where(eq(schema.submissions.id, row.id))
@@ -574,17 +583,13 @@ export const submissionRoutes = new Hono<AppEnv>()
         .from(schema.preprints)
         .where(eq(schema.preprints.id, body.version))
       if (!p) throw new HttpError(404, 'No such preprint')
-      if (p.source === 'osf' && !p.submitterId) {
-        throw new HttpError(
-          409,
-          'Preprints from OSF are claimed at launch. Until then, new versions of this preprint are made on OSF.',
-        )
-      }
       // The submitter, or an admin or editor of it on OSF (#128, #146).
       if (!(await managesPreprint(c.env.DB, user.id, p.id))) {
         throw new HttpError(
           403,
-          'Only the submitter of this preprint, or someone who could edit it on OSF, can submit a new version.',
+          p.source === 'osf' && !p.submitterId
+            ? 'Connect the OSF account you used for this preprint (Profile, OSF account) to add a version or a correction.'
+            : 'Only the submitter of this preprint, or someone who could edit it on OSF, can submit a new version.',
         )
       }
       if (p.state !== 'published')
@@ -598,13 +603,19 @@ export const submissionRoutes = new Hono<AppEnv>()
 
       // A copy of the version before it, as submitted (submissions/new-version.ts).
       const { from } = await startNewVersion(c.env.DB, p.id, user, id)
+      const carried = body.correction ? await carryCurrentFile(c.env, p.id, id, user.id) : false
       await logEvent(d, {
         entityType: 'submission',
         entityId: id,
         actorId: user.id,
         kind: 'version_started',
         toState: 'draft',
-        data: { preprintId: p.id, fromVersion: p.currentVersion, fromSubmissionId: from },
+        data: {
+          preprintId: p.id,
+          fromVersion: p.currentVersion,
+          fromSubmissionId: from,
+          ...(body.correction ? { correction: true, fileCarried: carried } : {}),
+        },
       })
     } else {
       await d.insert(schema.submissions).values({ id, submitterId: user.id })
@@ -880,3 +891,4 @@ export const submissionRoutes = new Hono<AppEnv>()
   .post('/:id/submit', (c) => transition(c, 'submit', 'submitted'))
   .post('/:id/resubmit', (c) => transition(c, 'resubmit', 'resubmitted'))
   .post('/:id/cancel', (c) => transition(c, 'cancel', 'canceled'))
+  .post('/:id/retract', (c) => transition(c, 'retract', 'retracted'))

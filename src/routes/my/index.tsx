@@ -2,7 +2,7 @@
  * My preprints: submissions grouped by what they need from you, and published preprints with
  * their author actions (new version, request withdrawal, the journal article's DOI).
  */
-import { FilePlus2, GitBranchPlus, Undo2 } from 'lucide-react'
+import { FilePlus2, GitBranchPlus, PencilLine, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -178,9 +178,19 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
               <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> New version in progress
             </Link>
           ) : (
-            <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
-              <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
-            </Link>
+            <>
+              <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
+                <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
+              </Link>
+              {/* Every change to a posted preprint is a new version, moderated (#76, #134). */}
+              <Link
+                to={`/submit/new?version=${p.id}&correction=1`}
+                className="btn btn-ghost btn-sm"
+                title="Correct the title, authors, abstract, links, or other details. The manuscript stays; a moderator reviews the change, and it becomes a new version."
+              >
+                <PencilLine className="h-3.5 w-3.5" aria-hidden="true" /> Correct details
+              </Link>
+            </>
           )}
           {!pendingWithdrawal ? (
             <Link to={`/my/withdraw/${p.id}`} className="btn btn-ghost btn-sm">

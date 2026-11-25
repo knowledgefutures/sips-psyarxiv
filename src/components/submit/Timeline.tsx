@@ -10,6 +10,7 @@ const LABELS: Record<string, string> = {
   submitted: 'Submitted for moderation',
   resubmitted: 'Resubmitted with revisions',
   canceled: 'Canceled',
+  retracted: 'Taken back to edit',
   accept: 'Accepted and posted',
   accepted: 'Accepted and posted',
   revisions_requested: 'Revisions requested',

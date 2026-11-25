@@ -11,7 +11,9 @@
  * account.
  */
 import { HAS_OWN_RECORD } from '../catalog/own-record'
-import type { UserRow } from '../env'
+import type { UserRow, WorkerEnv } from '../env'
+import { putFile } from '../files'
+import { files } from '../storage'
 
 interface PreviousAuthor {
   name: string
@@ -171,4 +173,65 @@ export async function startNewVersion(
   })
   await db.batch(stmts)
   return { from: prev?.submission_id ?? null }
+}
+
+/**
+ * A correction (#76, #134) keeps the manuscript: the current version's file goes on the draft, so
+ * the author changes only what needs correcting. A version made here has its file by hash; an
+ * imported one has PsyArXiv's copy of its OSF file, which is stored as an upload would be. False
+ * when there is no file to carry (the author then uploads it).
+ */
+export async function carryCurrentFile(
+  env: WorkerEnv,
+  preprintId: string,
+  submissionId: string,
+  userId: string,
+): Promise<boolean> {
+  const v = await env.DB.prepare(
+    `SELECT v.osf_id AS osfId, v.file_hash AS fileHash, v.file_name AS fileName,
+       f.size AS size, f.mime_type AS mime
+     FROM preprints p
+     JOIN preprint_versions v ON v.preprint_id = p.id AND v.version = p.current_version
+     LEFT JOIN files f ON f.hash = v.file_hash
+     WHERE p.id = ?`,
+  )
+    .bind(preprintId)
+    .first<{
+      osfId: string | null
+      fileHash: string | null
+      fileName: string | null
+      size: number | null
+      mime: string | null
+    }>()
+  let file: { hash: string; name: string; mime: string; size: number } | null = null
+  if (v?.fileHash && v.fileName) {
+    file = {
+      hash: v.fileHash,
+      name: v.fileName,
+      mime: v.mime ?? 'application/octet-stream',
+      size: v.size ?? 0,
+    }
+  } else if (v?.osfId) {
+    const copy = await env.DB.prepare(
+      `SELECT r2_key AS key, file_name AS name, content_type AS mime FROM osf_files
+       WHERE preprint_id = ? AND osf_version_id = ? AND status = 'done' AND r2_key IS NOT NULL
+       ORDER BY revision DESC LIMIT 1`,
+    )
+      .bind(preprintId, v.osfId)
+      .first<{ key: string; name: string | null; mime: string | null }>()
+    const obj = copy ? await files(env).get(copy.key) : null
+    if (copy && obj) {
+      const mime = copy.mime ?? 'application/octet-stream'
+      const { hash, size } = await putFile(env, await obj.arrayBuffer(), mime, userId)
+      file = { hash, name: copy.name ?? 'manuscript', mime, size }
+    }
+  }
+  if (!file) return false
+  await env.DB.prepare(
+    `UPDATE submissions SET file_hash = ?, file_name = ?, file_mime = ?, file_size = ?,
+       updated_at = datetime('now') WHERE id = ?`,
+  )
+    .bind(file.hash, file.name, file.mime, file.size, submissionId)
+    .run()
+  return true
 }
