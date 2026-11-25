@@ -146,8 +146,12 @@ function requireEditable(row: SubmissionRow) {
   }
 }
 
+/**
+ * Submitting needs a verified ORCID: one the person signed in to ORCID with, connected on KF
+ * (beta feedback #158). A typed iD is not enough. Sign-in itself never needs one.
+ */
 function hasOrcid(user: UserRow) {
-  return !!user.orcid
+  return !!user.orcid && user.orcidVerified
 }
 
 async function respond(c: Context<AppEnv>, d: Db, id: string) {
@@ -180,7 +184,7 @@ async function transition(
       throw new HttpError(
         422,
         orcid
-          ? 'An ORCID iD is required to submit. Add it to your profile.'
+          ? 'Connect your ORCID iD to submit: sign in to ORCID from the Authors step.'
           : `Before submitting: ${full.missing.map((m) => m.label.toLowerCase()).join('; ')}.`,
         { missing: full.missing, ...(orcid ? { hint: '/account' } : {}) },
       )

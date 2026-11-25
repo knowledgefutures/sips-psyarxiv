@@ -12,7 +12,7 @@ import { PageLoading, SignInRequired } from '~/components/public/states'
 import { formatDate, Page, PageHeader } from '~/components/ui'
 import { Avatar } from '~/components/UserMenu'
 import { api } from '~/lib/api-client'
-import { safeReturnPath, useAppContext, type AppContext } from '~/lib/context'
+import { connectOrcidUrl, safeReturnPath, useAppContext, type AppContext } from '~/lib/context'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast, ROLE_LABELS } from '~/shared/roles'
 import { LANGUAGES } from '~/shared/submission'
@@ -183,7 +183,15 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
             ) : null}
             {user.orcidVerified ? (
               <p>From your ORCID login on Knowledge Futures, so it can’t be edited here.</p>
-            ) : null}
+            ) : (
+              <p>
+                Not connected yet. Submitting needs an iD you have signed in to ORCID with, which
+                shows it is yours.{' '}
+                <a href={connectOrcidUrl('/account')} className="link font-medium">
+                  Connect ORCID
+                </a>
+              </p>
+            )}
             <p>
               Required to submit. Moderators consult your ORCID record to confirm authorship, so
               please keep the works listed on it up to date. If you do not have an iD,{' '}

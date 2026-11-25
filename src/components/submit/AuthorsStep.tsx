@@ -9,10 +9,10 @@
  */
 import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Trash2, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { Link } from 'react-router'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
+import { connectOrcidUrl } from '~/lib/context'
 import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import type { AuthorSuggestion, SubmissionAuthor, SubmissionDetail } from '~/shared/submission'
@@ -454,19 +454,19 @@ export function AuthorsStep({
       {sub.missing.some((m) => m.key === 'orcid') ? (
         <Notice
           tone="warning"
-          title="Your ORCID iD is required"
+          title="Connect your ORCID iD"
           className="mb-4"
           action={
-            <Link
-              to={`/account?return=${encodeURIComponent(location.pathname + location.search)}`}
+            <a
+              href={connectOrcidUrl(location.pathname + location.search)}
               className="btn btn-secondary btn-sm"
             >
-              Add it to your account
-            </Link>
+              Connect ORCID
+            </a>
           }
         >
-          The submitting author must have an ORCID iD on their account before the submission can be
-          sent to the moderators.
+          To submit, sign in to ORCID once to connect your iD to your account. A typed iD isn't
+          enough: signing in shows it is yours. You come back here afterwards.
         </Notice>
       ) : null}
 

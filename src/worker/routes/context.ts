@@ -7,19 +7,32 @@ import { listChecks } from '../checks'
 import type { AppEnv, WorkerEnv } from '../env'
 import { isReadOnly } from '../hosting'
 
+/** The logins this app may ask KF to connect: they arrive in the identities claim. */
+export const CONNECTABLE = ['osf', 'orcid'] as const
+export type Connectable = (typeof CONNECTABLE)[number]
+
 /**
- * KF's Logins page, asked to connect OSF for this app and come back through a silent sign-in
- * that reads the new identity and claims (planning: osf-login-plan.md §Connect OSF).
+ * KF's Logins page, asked to connect a login (OSF, ORCID) for this app and come back through a
+ * silent sign-in that reads the new identity and claims (planning: osf-login-plan.md §Connect
+ * OSF). `returnTo` is a path here, already checked with `safeReturnTo`.
  */
-export function connectOsfUrl(
+export function connectLoginUrl(
   env: Pick<WorkerEnv, 'OIDC_ISSUER_URL' | 'OIDC_CLIENT_ID' | 'APP_URL'>,
+  provider: Connectable,
+  returnTo: string,
 ): string {
-  const back = `${env.APP_URL}/auth/login?prompt=none&returnTo=${encodeURIComponent('/my')}`
+  const back = `${env.APP_URL}/auth/login?prompt=none&returnTo=${encodeURIComponent(returnTo)}`
   const url = new URL('/logins', new URL(env.OIDC_ISSUER_URL).origin)
-  url.searchParams.set('link', 'osf')
+  url.searchParams.set('link', provider)
   url.searchParams.set('app', env.OIDC_CLIENT_ID)
   url.searchParams.set('return_to', back)
   return url.toString()
+}
+
+export function connectOsfUrl(
+  env: Pick<WorkerEnv, 'OIDC_ISSUER_URL' | 'OIDC_CLIENT_ID' | 'APP_URL'>,
+): string {
+  return connectLoginUrl(env, 'osf', '/my')
 }
 
 /** Gauge's page script from GAUGE_SCRIPT_URL; null when that is empty or the site runs locally. */

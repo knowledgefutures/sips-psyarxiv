@@ -45,7 +45,10 @@ export interface SubmissionDraft {
   /** Authors with no email address; each author must have one (beta feedback #15). */
   authorsWithoutEmail: number
   subjectCount: number
-  /** Whether the submitter's profile carries an ORCID iD (crum S16). */
+  /**
+   * Whether the submitter's account has a verified ORCID iD, one they signed in to ORCID with
+   * (crum S16, beta feedback #158). A typed one doesn't count.
+   */
   submitterHasOrcid: boolean
   /** For a new version, the preprint's current license. */
   previousLicenseId?: string | null | undefined
@@ -60,7 +63,7 @@ export interface Requirement {
 export function missingRequirements(s: SubmissionDraft): Requirement[] {
   const out: Requirement[] = []
   if (!s.submitterHasOrcid) {
-    out.push({ key: 'orcid', label: 'Add your ORCID iD to your account', step: 'authors' })
+    out.push({ key: 'orcid', label: 'Connect your ORCID iD to your account', step: 'authors' })
   }
   if (!s.fileHash) out.push({ key: 'file', label: 'Upload the manuscript file', step: 'file' })
   if (!s.title.trim()) out.push({ key: 'title', label: 'Add a title', step: 'details' })

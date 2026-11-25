@@ -103,6 +103,14 @@ export function safeReturnPath(value: string | null | undefined): string | null 
   return value
 }
 
+/**
+ * Connect ORCID on KF by signing in to it, coming back to `returnTo` with the iD verified
+ * (submitting needs that, beta feedback #158).
+ */
+export function connectOrcidUrl(returnTo = window.location.pathname + window.location.search) {
+  return `/auth/connect/orcid?returnTo=${encodeURIComponent(returnTo)}`
+}
+
 /** The profile page, coming back to the current page after saving. */
 export function profileUrl(returnTo = window.location.pathname + window.location.search) {
   return `/account?return=${encodeURIComponent(returnTo)}`

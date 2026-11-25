@@ -13,7 +13,7 @@ import { whistle } from '@knowledgefutures/sdk/whistle'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 
-import { clearSession, completeLogin, devLogin, startLogin } from './auth'
+import { clearSession, completeLogin, devLogin, safeReturnTo, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
 import { doiStatus } from './dois/status'
 import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
@@ -25,7 +25,7 @@ import { HttpError } from './http'
 import { loadUser } from './middleware'
 import { mirrorBatch } from './mirror'
 import { adminRoutes } from './routes/admin'
-import { context } from './routes/context'
+import { CONNECTABLE, type Connectable, connectLoginUrl, context } from './routes/context'
 import { meRoutes } from './routes/me'
 import { moderationRoutes } from './routes/moderation'
 import { pages } from './routes/pages'
@@ -51,6 +51,15 @@ app.use('/api/*', readOnlyGuard)
 app.get('/auth/login', startLogin)
 app.get('/auth/callback', completeLogin)
 app.get('/auth/dev-login', devLogin)
+/**
+ * Connect a login on KF and come back to `returnTo` (a path here): `/auth/connect/orcid` from
+ * the submission form, where submitting needs a verified ORCID (beta feedback #158).
+ */
+app.get('/auth/connect/:provider', (c) => {
+  const provider = c.req.param('provider') as Connectable
+  if (!CONNECTABLE.includes(provider)) return c.notFound()
+  return c.redirect(connectLoginUrl(c.env, provider, safeReturnTo(c.req.query('returnTo'))), 302)
+})
 app.get('/auth/logout', (c) => {
   clearSession(c)
   return c.redirect('/', 302)
