@@ -26,11 +26,12 @@ beforeEach(() => {
       `INSERT INTO preprints (id, seq, title, source, submitter_id) VALUES ('qup53', 1, 'Q', 'osf', 'ada')`,
     )
     .run()
-  for (const [person, permission] of [
+  const permissions: [string, string][] = [
     ['osf:hkw4x', 'admin'],
     ['osf:ph9rr', 'write'],
     ['osf:rd001', 'read'],
-  ])
+  ]
+  for (const [person, permission] of permissions)
     sqlite
       .prepare(`INSERT INTO preprint_permissions VALUES ('qup53', ?, ?)`)
       .run(person, permission)
