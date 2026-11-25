@@ -45,6 +45,7 @@ interface SubmissionRow {
   prereg_links: string
   materials_status: string | null
   materials_links: string
+  supplement_links: string
   tags: string
   language: string
   publication_doi: string | null
@@ -303,8 +304,8 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
       `INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at,
          state, file_hash, file_name, submission_id, license_id, has_coi, coi_statement,
          data_status, data_links, prereg_status, prereg_links, materials_status, materials_links,
-         tags, language)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         supplement_links, tags, language)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       versionId,
       preprintId,
@@ -324,6 +325,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
       sub.prereg_links,
       sub.materials_status,
       sub.materials_links,
+      sub.supplement_links ?? '[]',
       sub.tags,
       sub.language,
     ),

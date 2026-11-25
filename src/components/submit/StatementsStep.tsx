@@ -9,6 +9,7 @@ import { apiGet } from '~/lib/api-client'
 import { licenseAllowedAfter, type SubmissionDetail } from '~/shared/submission'
 
 import { Choice, LinksField, StepIntro, TextField } from './fields'
+import { SupplementsField } from './SupplementsField'
 
 type Assertion = 'available' | 'no' | 'not_applicable'
 const ASSERTION_OPTIONS: { value: Assertion; label: string }[] = [
@@ -135,6 +136,14 @@ export function StatementsStep({
           </section>
         )
       })}
+
+      <section>
+        <SupplementsField
+          links={sub.supplementLinks ?? []}
+          onSave={(l) => save({ supplementLinks: l })}
+          disabled={!editable}
+        />
+      </section>
 
       <section>
         <Choice

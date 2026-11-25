@@ -21,6 +21,7 @@ import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 import type { FeedbackLabelColor } from '../shared/feedback'
+import type { SupplementLink } from '../shared/supplements'
 
 const uuid = () =>
   text('id')
@@ -273,6 +274,11 @@ export const preprintVersions = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default([]),
+    /** Typed links to supplementary material (#159), each with a label. */
+    supplementLinks: text('supplement_links', { mode: 'json' })
+      .$type<SupplementLink[]>()
+      .notNull()
+      .default([]),
     tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
     /** ISO 639-1. */
     language: text('language').notNull().default('en'),
@@ -504,6 +510,11 @@ export const submissions = sqliteTable(
     materialsStatus: text('materials_status').$type<AssertionState>(),
     materialsLinks: text('materials_links', { mode: 'json' })
       .$type<string[]>()
+      .notNull()
+      .default([]),
+    /** Typed links to supplementary material (#159), each with a label. */
+    supplementLinks: text('supplement_links', { mode: 'json' })
+      .$type<SupplementLink[]>()
       .notNull()
       .default([]),
     tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),

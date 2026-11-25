@@ -1,4 +1,5 @@
 /** Shapes returned by /api/moderation (src/worker/routes/moderation.ts, moderation/review.ts). */
+import type { SupplementLink } from '~/shared/supplements'
 import type { ChecklistValue } from '~/shared/workflow'
 
 export interface Flag {
@@ -120,6 +121,7 @@ export interface Review {
     preregLinks: string[]
     materialsStatus: string | null
     materialsLinks: string[]
+    supplementLinks?: SupplementLink[]
     publicationDoi: string | null
     changeNote: string | null
     submittedAt: string | null

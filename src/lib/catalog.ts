@@ -1,11 +1,12 @@
-/**
- * The catalog as the SPA reads it: types mirroring src/worker/catalog/search.ts and React Query
- * hooks over the public API (`/api/v1`). The site uses the same endpoints a script would.
- */
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiGet } from '~/lib/api-client'
 import { nameParts } from '~/shared/names'
+/**
+ * The catalog as the SPA reads it: types mirroring src/worker/catalog/search.ts and React Query
+ * hooks over the public API (`/api/v1`). The site uses the same endpoints a script would.
+ */
+import type { SupplementLink } from '~/shared/supplements'
 
 export interface AuthorRef {
   id: string
@@ -83,6 +84,8 @@ export interface VersionMetadata {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
+  /** Typed links to supplementary material (#159). Absent in older records. */
+  supplementLinks?: SupplementLink[]
 }
 
 export interface PreprintVersion {
@@ -183,6 +186,8 @@ export interface PreprintRecord extends PreprintSummary {
   versions: PreprintVersion[]
   submitterId: string | null
   supplements: Supplements | null
+  /** The version's typed supplement links (#159). Absent in older records. */
+  supplementLinks?: SupplementLink[]
   /** Views and downloads of the work, all versions. Absent in older records. */
   metrics?: PreprintMetrics
   /**

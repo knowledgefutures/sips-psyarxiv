@@ -24,6 +24,7 @@ import {
   type OsfClaimNotice,
   type WithdrawalThread,
 } from '~/shared/submission'
+import { MAX_SUPPLEMENTS, SUPPLEMENT_LABELS } from '~/shared/supplements'
 import { canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, edgeCachedJson, POLICIES, purge } from '../cache'
@@ -68,6 +69,15 @@ const PatchBody = z.object({
   preregLinks: links.optional(),
   materialsStatus: assertion.optional(),
   materialsLinks: links.optional(),
+  supplementLinks: z
+    .array(
+      z.object({
+        label: z.enum(SUPPLEMENT_LABELS),
+        url: z.url('Each link must be a full URL, starting with https://').max(500),
+      }),
+    )
+    .max(MAX_SUPPLEMENTS)
+    .optional(),
   tags: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
   language: z.string().optional(),
   publicationDoi: z.string().max(200).nullable().optional(),
@@ -703,6 +713,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (body.preregLinks !== undefined) patch.preregLinks = body.preregLinks
     if (body.materialsStatus !== undefined) patch.materialsStatus = body.materialsStatus
     if (body.materialsLinks !== undefined) patch.materialsLinks = body.materialsLinks
+    if (body.supplementLinks !== undefined) patch.supplementLinks = body.supplementLinks
     if (body.tags !== undefined) patch.tags = [...new Set(body.tags)]
     if (body.language !== undefined) {
       if (!LANGUAGE_CODES.includes(body.language)) throw new HttpError(422, 'Unknown language')

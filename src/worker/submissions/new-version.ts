@@ -80,6 +80,13 @@ export async function startNewVersion(
            FROM preprints p, preprint_versions v WHERE p.id = ? AND v.id = ?`,
         )
         .bind(id, user.id, preprintId, prev.id),
+      // Supplements are a version's only (#159), so not among COPIED, which also reads preprints.
+      db
+        .prepare(
+          `UPDATE submissions SET supplement_links =
+             (SELECT supplement_links FROM preprint_versions WHERE id = ?) WHERE id = ?`,
+        )
+        .bind(prev.id, id),
       db
         .prepare(
           `INSERT INTO submission_subjects (submission_id, subject_id)

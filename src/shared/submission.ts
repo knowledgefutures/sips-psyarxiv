@@ -3,6 +3,7 @@
  * that misses any of these; the editor's review step shows the same list, each item linking
  * to the step that fixes it. One function, so the two can't drift.
  */
+import type { SupplementLink } from './supplements'
 
 export const EDITOR_STEPS = [
   { key: 'file', label: 'File' },
@@ -231,6 +232,8 @@ export interface SubmissionDetail {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
+  /** Typed links to supplementary material (#159). */
+  supplementLinks: SupplementLink[]
   tags: string[]
   language: string
   publicationDoi: string | null
