@@ -16,7 +16,7 @@ import { cors } from 'hono/cors'
 
 import { citationDoi } from '~/shared/dois'
 
-import { edgeCached, POLICIES } from '../cache'
+import { cacheKey, edgeCached, POLICIES } from '../cache'
 import { aggregate } from '../catalog/aggregates'
 import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
 import { EXPORT_FORMATS, EXPORT_TYPES, render, type ExportFormat } from '../catalog/export'
@@ -39,6 +39,35 @@ import type { AppEnv } from '../env'
 import { HttpError, intParam } from '../http'
 import { files, httpEtag } from '../storage'
 import { usageStats } from '../usage'
+
+/**
+ * The query parameters each route reads, and so the only ones in its cache key (`cacheKey`):
+ * anything else a link carries (`utm_source`, `fbclid`) shares the entry. A parameter read here
+ * and left out of its list would serve one answer for every value, so keep them in step;
+ * v1.test.ts checks `searchParams` against `SEARCH_PARAMS`.
+ */
+export const SEARCH_PARAMS = [
+  'q',
+  'subject',
+  'license',
+  'year_from',
+  'year_to',
+  'from',
+  'to',
+  'has_data',
+  'has_prereg',
+  'author',
+  'language',
+  'state',
+  'sort',
+  'page',
+  'per_page',
+  'facets',
+  'format',
+] as const
+const RECORD_PARAMS = ['format'] as const
+const KEYWORD_PARAMS = ['q'] as const
+const NO_PARAMS = [] as const
 
 /** Parse the shared search query string. Exported for the site's own routes. */
 export function searchParams(c: Context<AppEnv>): SearchParams {
@@ -141,130 +170,203 @@ export const v1 = new Hono<AppEnv>()
   .get('/openapi.json', (c) => c.json(openApiSpec(c.env.APP_URL)))
 
   .get('/preprints', (c) =>
-    edgeCached(c, POLICIES.list, async () => {
-      const format = exportFormat(c)
-      const p = searchParams(c)
-      if (format) {
-        // Exports may take a bigger page: a systematic review exports hundreds at once (A5).
-        p.perPage = intParam(c.req.query('per_page'), 1000, 1000) || 1000
-        p.facets = false
+    edgeCached(
+      c,
+      POLICIES.list,
+      async () => {
+        const format = exportFormat(c)
+        const p = searchParams(c)
+        if (format) {
+          // Exports may take a bigger page: a systematic review exports hundreds at once (A5).
+          p.perPage = intParam(c.req.query('per_page'), 1000, 1000) || 1000
+          p.facets = false
+          const r = await search(readReplica(c.env), p)
+          return exportResponse(format, render(format, r.results, c.env.APP_URL), 'psyarxiv-search')
+        }
         const r = await search(readReplica(c.env), p)
-        return exportResponse(format, render(format, r.results, c.env.APP_URL), 'psyarxiv-search')
-      }
-      const r = await search(readReplica(c.env), p)
-      return c.json({
-        ...r,
-        links: pageLinks(c.req.url, r.page, r.perPage, r.total),
-      })
-    }),
+        return c.json({
+          ...r,
+          // From the key, not the request: the links are stored for every request sharing it.
+          links: pageLinks(
+            cacheKey(c.env, c.req.url, SEARCH_PARAMS).url,
+            r.page,
+            r.perPage,
+            r.total,
+          ),
+        })
+      },
+      c.req.url,
+      SEARCH_PARAMS,
+    ),
   )
 
   .get('/preprints/:id', (c) =>
-    edgeCached(c, POLICIES.record, async () => {
-      const found = await getPreprint(readReplica(c.env), c.req.param('id'))
-      if (!found) throw new HttpError(404, 'No such preprint')
-      // A withdrawn preprint is shown whole, files included; a removed one keeps only its dates,
-      // DOIs and reason.
-      const rec = publicRecord(found)
-      const format = exportFormat(c)
-      if (format) {
-        // A citation of the work (the latest version) names its base DOI once real.
-        const cited =
-          format === 'ris' || format === 'bibtex'
-            ? { ...rec, doi: citationDoi(true, rec.baseDoi, rec.doi) }
-            : rec
-        return exportResponse(format, render(format, [cited], c.env.APP_URL), `psyarxiv-${rec.id}`)
-      }
-      return c.json(rec)
-    }),
+    edgeCached(
+      c,
+      POLICIES.record,
+      async () => {
+        const found = await getPreprint(readReplica(c.env), c.req.param('id'))
+        if (!found) throw new HttpError(404, 'No such preprint')
+        // A withdrawn preprint is shown whole, files included; a removed one keeps only its dates,
+        // DOIs and reason.
+        const rec = publicRecord(found)
+        const format = exportFormat(c)
+        if (format) {
+          // A citation of the work (the latest version) names its base DOI once real.
+          const cited =
+            format === 'ris' || format === 'bibtex'
+              ? { ...rec, doi: citationDoi(true, rec.baseDoi, rec.doi) }
+              : rec
+          return exportResponse(
+            format,
+            render(format, [cited], c.env.APP_URL),
+            `psyarxiv-${rec.id}`,
+          )
+        }
+        return c.json(rec)
+      },
+      c.req.url,
+      RECORD_PARAMS,
+    ),
   )
 
   .get('/preprints/:id/versions', (c) =>
-    edgeCached(c, POLICIES.record, async () => {
-      const found = await getPreprint(readReplica(c.env), c.req.param('id'))
-      if (!found) throw new HttpError(404, 'No such preprint')
-      const rec = publicRecord(found)
-      return c.json({ id: rec.id, currentVersion: rec.version, versions: rec.versions })
-    }),
+    edgeCached(
+      c,
+      POLICIES.record,
+      async () => {
+        const found = await getPreprint(readReplica(c.env), c.req.param('id'))
+        if (!found) throw new HttpError(404, 'No such preprint')
+        const rec = publicRecord(found)
+        return c.json({ id: rec.id, currentVersion: rec.version, versions: rec.versions })
+      },
+      c.req.url,
+      NO_PARAMS,
+    ),
   )
 
   // One version's record: its own authors, license, statements and DOI. Exports cite it.
   .get('/preprints/:id/versions/:n', (c) =>
-    edgeCached(c, POLICIES.record, async () => {
-      const n = Number(c.req.param('n').replace(/^v/i, ''))
-      const found = await getPreprint(readReplica(c.env), c.req.param('id'))
-      const rec = found && Number.isInteger(n) ? recordAtVersion(publicRecord(found), n) : null
-      if (!rec) throw new HttpError(404, found ? 'No such version' : 'No such preprint')
-      const format = exportFormat(c)
-      if (format)
-        return exportResponse(
-          format,
-          render(format, [rec], c.env.APP_URL),
-          `psyarxiv-${rec.id}-v${rec.version}`,
-        )
-      return c.json(rec)
-    }),
+    edgeCached(
+      c,
+      POLICIES.record,
+      async () => {
+        const n = Number(c.req.param('n').replace(/^v/i, ''))
+        const found = await getPreprint(readReplica(c.env), c.req.param('id'))
+        const rec = found && Number.isInteger(n) ? recordAtVersion(publicRecord(found), n) : null
+        if (!rec) throw new HttpError(404, found ? 'No such version' : 'No such preprint')
+        const format = exportFormat(c)
+        if (format)
+          return exportResponse(
+            format,
+            render(format, [rec], c.env.APP_URL),
+            `psyarxiv-${rec.id}-v${rec.version}`,
+          )
+        return c.json(rec)
+      },
+      c.req.url,
+      RECORD_PARAMS,
+    ),
   )
 
   .get('/authors/:id', (c) =>
-    edgeCached(c, POLICIES.record, async () => {
-      const a = await getAuthor(readReplica(c.env), c.req.param('id'))
-      if (!a) throw new HttpError(404, 'No such author')
-      return c.json(a)
-    }),
+    edgeCached(
+      c,
+      POLICIES.record,
+      async () => {
+        const a = await getAuthor(readReplica(c.env), c.req.param('id'))
+        if (!a) throw new HttpError(404, 'No such author')
+        return c.json(a)
+      },
+      c.req.url,
+      NO_PARAMS,
+    ),
   )
 
   .get('/subjects', (c) =>
-    edgeCached(c, POLICIES.reference, async () =>
-      c.json({ subjects: await subjectTree(readReplica(c.env)) }),
+    edgeCached(
+      c,
+      POLICIES.reference,
+      async () => c.json({ subjects: await subjectTree(readReplica(c.env)) }),
+      c.req.url,
+      NO_PARAMS,
     ),
   )
 
   .get('/licenses', (c) =>
-    edgeCached(c, POLICIES.reference, async () => {
-      const { results } = await readReplica(c.env)
-        .DB.prepare(
-          `SELECT l.id, l.name, l.short_name AS shortName, l.url, l.selectable,
+    edgeCached(
+      c,
+      POLICIES.reference,
+      async () => {
+        const { results } = await readReplica(c.env)
+          .DB.prepare(
+            `SELECT l.id, l.name, l.short_name AS shortName, l.url, l.selectable,
            (SELECT count(*) FROM preprints p WHERE p.license_id = l.id AND p.state = 'published') AS count
          FROM licenses l ORDER BY count DESC`,
-        )
-        .all()
-      return c.json({ licenses: results.map((l) => ({ ...l, selectable: !!l['selectable'] })) })
-    }),
+          )
+          .all()
+        return c.json({ licenses: results.map((l) => ({ ...l, selectable: !!l['selectable'] })) })
+      },
+      c.req.url,
+      NO_PARAMS,
+    ),
   )
 
   // SIPS's member institutions, for /about. Not part of the documented API.
   .get('/members', (c) =>
-    edgeCached(c, POLICIES.reference, async () => {
-      const { results } = await readReplica(c.env)
-        .DB.prepare('SELECT id, name, url FROM member_institutions ORDER BY position, name')
-        .all()
-      return c.json({ members: results })
-    }),
+    edgeCached(
+      c,
+      POLICIES.reference,
+      async () => {
+        const { results } = await readReplica(c.env)
+          .DB.prepare('SELECT id, name, url FROM member_institutions ORDER BY position, name')
+          .all()
+        return c.json({ members: results })
+      },
+      c.req.url,
+      NO_PARAMS,
+    ),
   )
 
   .get('/stats', (c) =>
-    edgeCached(c, POLICIES.list, async () => {
-      const db = readReplica(c.env).DB
-      const [usage, stats] = await Promise.all([
-        aggregate(db, 'usage', () => usageStats(db)),
-        aggregate(db, 'stats', () => computeStats(db)),
-      ])
-      // `usage` last: a `stats` stored before the split still carries an old copy.
-      return c.json({ ...stats, usage })
-    }),
+    edgeCached(
+      c,
+      POLICIES.list,
+      async () => {
+        const db = readReplica(c.env).DB
+        const [usage, stats] = await Promise.all([
+          aggregate(db, 'usage', () => usageStats(db)),
+          aggregate(db, 'stats', () => computeStats(db)),
+        ])
+        // `usage` last: a `stats` stored before the split still carries an old copy.
+        return c.json({ ...stats, usage })
+      },
+      c.req.url,
+      NO_PARAMS,
+    ),
   )
 
   .get('/keywords', (c) =>
-    edgeCached(c, POLICIES.reference, async () =>
-      c.json({
-        keywords: await suggestKeywords(readReplica(c.env).DB, c.req.query('q') ?? ''),
-      }),
+    edgeCached(
+      c,
+      POLICIES.reference,
+      async () =>
+        c.json({
+          keywords: await suggestKeywords(readReplica(c.env).DB, c.req.query('q') ?? ''),
+        }),
+      c.req.url,
+      KEYWORD_PARAMS,
     ),
   )
 
   .get('/dumps', (c) =>
-    edgeCached(c, POLICIES.reference, async () => c.json({ dumps: await listDumps(c.env) })),
+    edgeCached(
+      c,
+      POLICIES.reference,
+      async () => c.json({ dumps: await listDumps(c.env) }),
+      c.req.url,
+      NO_PARAMS,
+    ),
   )
 
   .get('/dumps/:name', async (c) => {

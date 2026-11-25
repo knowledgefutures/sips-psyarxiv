@@ -6,16 +6,21 @@
  * carries the time it was computed, and:
  *
  *  - younger than `fresh`: served as is;
+ *  - younger than `untilChanged`, where the policy has it, and computed after the catalog
+ *    last changed: served as is;
  *  - older than `fresh` but younger than `stale`: served immediately, and recomputed in the
  *    background (`waitUntil`), so the next visitor gets the new copy;
  *  - older than `stale`, or absent: computed now, then stored.
  *
  * So a reader almost never waits on the database, and a change in the catalog (an accepted
- * preprint, a withdrawal) reaches every colo within `fresh` seconds of the next visit there.
- * The colo where a moderator acted is purged immediately (`purge`), so they see their change.
+ * preprint, a withdrawal) reaches every colo within `fresh` seconds of the next visit there,
+ * or for lists, about half a minute later (`catalogStamp`). The colo where a moderator acted is
+ * purged immediately (`purge`), so they see their change. Requests in one isolate waiting on
+ * the same key share one computation.
  *
- * Keys are the normalized URL (sorted parameters, the canonical host), so `?a=1&b=2` and
- * `?b=2&a=1` share one entry, and the workers.dev and custom hostnames do too.
+ * Keys are the normalized URL (sorted parameters, the canonical host, only the parameters the
+ * route reads), so `?a=1&b=2` and `?b=2&a=1` share one entry, and the workers.dev and custom
+ * hostnames do too.
  *
  * Browsers get their own short `max-age` with `stale-while-revalidate`, written onto every
  * response, cache hit or not: the zone's Browser Cache TTL would otherwise stretch a cached
@@ -23,6 +28,7 @@
  */
 import type { Context } from 'hono'
 
+import { readReplica } from './db'
 import type { AppEnv, WorkerEnv } from './env'
 
 export interface CachePolicy {
@@ -32,11 +38,22 @@ export interface CachePolicy {
   stale: number
   /** Browser `max-age`, seconds. */
   browser: number
+  /**
+   * Seconds a copy past `fresh` is still served as is, without a refresh, while nothing in the
+   * catalog has changed since it was computed (`catalogStamp`). Without it a copy past `fresh`
+   * is always refreshed on the next visit.
+   */
+  untilChanged?: number
 }
 
 export const POLICIES = {
-  /** Search results, listings, stats: change whenever a moderator accepts something. */
-  list: { fresh: 60, stale: 86_400, browser: 30 },
+  /**
+   * Search results, listings, stats: change whenever a moderator accepts something, about twenty
+   * times a day. A minute fresh, then up to fifteen while the catalog is unchanged: each data
+   * center keeps its own copy, so a one-minute refresh cost every busy data center a recount of
+   * each list it served, every minute (scale review 2026-10-29, D1 review 2026-11-25).
+   */
+  list: { fresh: 60, stale: 86_400, browser: 30, untilChanged: 900 },
   /** One preprint, one author: change rarely. */
   record: { fresh: 300, stale: 86_400, browser: 60 },
   /** Taxonomy, licenses, dumps: change when an admin edits them. */
@@ -44,21 +61,34 @@ export const POLICIES = {
 } satisfies Record<string, CachePolicy>
 
 const STORED_AT = 'X-Edge-Stored-At'
+/** When the stored copy's computation began: what it can have missed is what changed after. */
+const COMPUTED_AT = 'X-Edge-Computed-At'
 
 function cache(): Cache {
   return (caches as unknown as { default: Cache }).default
 }
 
-/** The cache key for a URL: canonical host, sorted non-empty parameters. */
-export function cacheKey(env: Pick<WorkerEnv, 'APP_URL'>, url: string | URL): Request {
+/**
+ * The cache key for a URL: canonical host, sorted non-empty parameters.
+ *
+ * `params` names the parameters the route reads; any other is left out of the key, since it
+ * cannot change the answer. Otherwise a link shared with `?utm_source=…` or `?fbclid=…` (a new
+ * value per click), or a parameter made up to dodge the cache, would make every request a miss
+ * and send it to D1. Without `params` every parameter is kept.
+ */
+export function cacheKey(
+  env: Pick<WorkerEnv, 'APP_URL'>,
+  url: string | URL,
+  params?: readonly string[],
+): Request {
   const u = new URL(url)
   const canonical = new URL(env.APP_URL)
   u.protocol = canonical.protocol
   u.host = canonical.host
-  const params = [...u.searchParams.entries()]
-    .filter(([, v]) => v !== '')
+  const entries = [...u.searchParams.entries()]
+    .filter(([k, v]) => v !== '' && (!params || params.includes(k)))
     .sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y))
-  u.search = new URLSearchParams(params).toString()
+  u.search = new URLSearchParams(entries).toString()
   u.hash = ''
   return new Request(u.toString(), { method: 'GET' })
 }
@@ -72,51 +102,142 @@ function withBrowserHeaders(res: Response, policy: CachePolicy, state: string, a
   out.headers.set('X-Cache', state)
   out.headers.set('X-Cache-Age', String(Math.max(0, Math.round(age))))
   out.headers.delete(STORED_AT)
+  out.headers.delete(COMPUTED_AT)
   return out
 }
 
-/** Recomputes already in flight in this isolate, so a burst of stale hits refreshes once. */
-const inflight = new Map<string, Promise<void>>()
+/** A computed response, held so that every request waiting on it gets its own copy. */
+interface Computed {
+  status: number
+  headers: [string, string][]
+  body: ArrayBuffer
+  startedAt: number
+}
 
-async function store(key: Request, res: Response, policy: CachePolicy): Promise<void> {
-  const copy = new Response(res.body, res)
+const response = (x: Computed) => new Response(x.body, { status: x.status, headers: x.headers })
+
+/**
+ * Computations in flight in this isolate, by cache key: a burst of requests for one key, missed
+ * or stale, computes it once. Before, only background refreshes were shared, so a link posted
+ * somewhere busy sent each of its first readers in a data center to D1 for the same answer.
+ */
+const computing = new Map<string, Promise<Computed>>()
+
+function computeOnce(
+  c: Context<AppEnv>,
+  key: Request,
+  policy: CachePolicy,
+  compute: () => Promise<Response>,
+): Promise<Computed> {
+  const running = computing.get(key.url)
+  if (running) return running
+  const p = (async () => {
+    const startedAt = Date.now()
+    const res = await compute()
+    const x: Computed = {
+      status: res.status,
+      headers: [...res.headers],
+      body: await res.arrayBuffer(),
+      startedAt,
+    }
+    if (x.status === 200) c.executionCtx.waitUntil(store(key, x, policy))
+    return x
+  })().finally(() => computing.delete(key.url))
+  computing.set(key.url, p)
+  return p
+}
+
+async function store(key: Request, x: Computed, policy: CachePolicy): Promise<void> {
+  const copy = response(x)
   copy.headers.set('Cache-Control', `public, max-age=${policy.stale}`)
   copy.headers.set(STORED_AT, String(Date.now()))
+  copy.headers.set(COMPUTED_AT, String(x.startedAt))
   copy.headers.delete('Set-Cookie')
-  await cache().put(key, copy)
+  await cache()
+    .put(key, copy)
+    .catch((err) => console.error('[cache] store failed', key.url, err))
+}
+
+/**
+ * A copy is current if its computation began after the last change by more than this. The
+ * margin covers a replica a few seconds behind the primary, the stamp's whole seconds, and a
+ * stored count whose computation began a little before it was written.
+ */
+const CHANGE_MARGIN_MS = 30_000
+/** How long an isolate trusts the stamp it read before reading it again. */
+const STAMP_TTL_MS = 30_000
+
+let stamp: { at: number | null; readAt: number } | null = null
+
+/**
+ * When the catalog last changed or a stored count was last recomputed (the newest
+ * `computed_at` in `catalog_aggregates`: the `changed` row that moderation, submissions, the
+ * importer and DOI registration write, and each stored aggregate), in milliseconds. Read from
+ * a replica at most every 30 seconds per isolate; null when it can't be read.
+ */
+async function catalogStamp(env: WorkerEnv): Promise<number | null> {
+  if (stamp && Date.now() - stamp.readAt < STAMP_TTL_MS) return stamp.at
+  let at: number | null = null
+  try {
+    const row = await readReplica(env)
+      .DB.prepare('SELECT max(computed_at) AS at FROM catalog_aggregates')
+      .first<{ at: string | null }>()
+    const t = row?.at ? new Date(row.at.replace(' ', 'T') + 'Z').getTime() : NaN
+    at = Number.isFinite(t) ? t : null
+  } catch (err) {
+    console.error('[cache] catalog stamp failed', err)
+  }
+  stamp = { at, readAt: Date.now() }
+  return at
+}
+
+/** For tests: forget the stamp this isolate read. */
+export function resetCatalogStamp(): void {
+  stamp = null
+}
+
+/** Whether a copy past `fresh` may be served as is, because nothing changed after it. */
+async function unchangedSince(c: Context<AppEnv>, policy: CachePolicy, hit: Response, age: number) {
+  if (!policy.untilChanged || age >= policy.untilChanged) return false
+  const computedAt = Number(hit.headers.get(COMPUTED_AT))
+  if (!computedAt) return false
+  const changedAt = await catalogStamp(c.env)
+  return changedAt != null && computedAt - CHANGE_MARGIN_MS > changedAt
 }
 
 /**
  * Serve `compute()` through the edge cache. Only 200s are stored. `keyUrl` defaults to the
  * request URL; pass one to share an entry with another route (pages.ts inlines API data).
+ * `params`: the query parameters the route reads (`cacheKey`).
  */
 export async function edgeCached(
   c: Context<AppEnv>,
   policy: CachePolicy,
   compute: () => Promise<Response>,
   keyUrl: string | URL = c.req.url,
+  params?: readonly string[],
 ): Promise<Response> {
-  const key = cacheKey(c.env, keyUrl)
+  const key = cacheKey(c.env, keyUrl, params)
   const hit = await cache().match(key)
   if (hit) {
     const age = (Date.now() - Number(hit.headers.get(STORED_AT) ?? 0)) / 1000
     if (age < policy.fresh) return withBrowserHeaders(hit, policy, 'HIT', age)
     if (age < policy.stale) {
-      if (!inflight.has(key.url)) {
-        const p = compute()
-          .then((res) => (res.status === 200 ? store(key, res, policy) : undefined))
-          .catch((err) => console.error('[cache] background refresh failed', key.url, err))
-          .finally(() => inflight.delete(key.url))
-        inflight.set(key.url, p)
+      if (await unchangedSince(c, policy, hit, age)) {
+        return withBrowserHeaders(hit, policy, 'HIT', age)
+      }
+      if (!computing.has(key.url)) {
+        const p = computeOnce(c, key, policy, compute).catch((err) =>
+          console.error('[cache] background refresh failed', key.url, err),
+        )
         c.executionCtx.waitUntil(p)
       }
       return withBrowserHeaders(hit, policy, 'STALE', age)
     }
   }
-  const res = await compute()
-  if (res.status !== 200) return res
-  c.executionCtx.waitUntil(store(key, res.clone(), policy))
-  return withBrowserHeaders(res, policy, 'MISS', 0)
+  const x = await computeOnce(c, key, policy, compute)
+  if (x.status !== 200) return response(x)
+  return withBrowserHeaders(response(x), policy, 'MISS', 0)
 }
 
 /** JSON through the same cache, for routes that inline API data into HTML. */

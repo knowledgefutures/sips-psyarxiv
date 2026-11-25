@@ -55,22 +55,28 @@ export function urlset(urls: { loc: string; lastmod?: string | null }[]): string
 export const sitemap = new Hono<AppEnv>()
   .get('/sitemap.xml', (c) => {
     requireIndexing(c)
-    return edgeCached(c, POLICIES.reference, async () => {
-      const row = await readReplica(c.env)
-        .DB.prepare(`SELECT count(*) AS n FROM preprints WHERE ${SHOWN}`)
-        .first<{ n: number }>()
-      const chunks = Math.max(1, Math.ceil((row?.n ?? 0) / SITEMAP_CHUNK))
-      const base = c.env.APP_URL
-      const maps = [
-        `${base}/sitemaps/pages.xml`,
-        ...Array.from({ length: chunks }, (_, i) => `${base}/sitemaps/preprints-${i + 1}.xml`),
-      ]
-      return xml(
-        `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${maps
-          .map((m) => `<sitemap><loc>${esc(m)}</loc></sitemap>`)
-          .join('\n')}\n</sitemapindex>`,
-      )
-    })
+    return edgeCached(
+      c,
+      POLICIES.reference,
+      async () => {
+        const row = await readReplica(c.env)
+          .DB.prepare(`SELECT count(*) AS n FROM preprints WHERE ${SHOWN}`)
+          .first<{ n: number }>()
+        const chunks = Math.max(1, Math.ceil((row?.n ?? 0) / SITEMAP_CHUNK))
+        const base = c.env.APP_URL
+        const maps = [
+          `${base}/sitemaps/pages.xml`,
+          ...Array.from({ length: chunks }, (_, i) => `${base}/sitemaps/preprints-${i + 1}.xml`),
+        ]
+        return xml(
+          `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${maps
+            .map((m) => `<sitemap><loc>${esc(m)}</loc></sitemap>`)
+            .join('\n')}\n</sitemapindex>`,
+        )
+      },
+      c.req.url,
+      [],
+    )
   })
 
   .get('/sitemaps/pages.xml', (c) => {
@@ -82,24 +88,30 @@ export const sitemap = new Hono<AppEnv>()
     requireIndexing(c)
     const n = Number(c.req.param('file').replace(/\D/g, ''))
     if (!n) throw new HttpError(404, 'Not found')
-    return edgeCached(c, POLICIES.reference, async () => {
-      // In seq order, so a preprint keeps its file as the catalog grows. OFFSET reads the earlier
-      // rows too: at most the whole catalog (~67k), once per file per cache refresh.
-      const { results } = await readReplica(c.env)
-        .DB.prepare(
-          `SELECT id, current_version AS v, substr(coalesce(modified_at, version_posted_at), 1, 10) AS lastmod
+    return edgeCached(
+      c,
+      POLICIES.reference,
+      async () => {
+        // In seq order, so a preprint keeps its file as the catalog grows. OFFSET reads the earlier
+        // rows too: at most the whole catalog (~67k), once per file per cache refresh.
+        const { results } = await readReplica(c.env)
+          .DB.prepare(
+            `SELECT id, current_version AS v, substr(coalesce(modified_at, version_posted_at), 1, 10) AS lastmod
            FROM preprints WHERE ${SHOWN} ORDER BY seq LIMIT ? OFFSET ?`,
+          )
+          .bind(SITEMAP_CHUNK, (n - 1) * SITEMAP_CHUNK)
+          .all<{ id: string; v: number; lastmod: string | null }>()
+        if (!results.length && n > 1) throw new HttpError(404, 'Not found')
+        return xml(
+          urlset(
+            results.map((r) => ({
+              loc: `${c.env.APP_URL}/preprint/${r.id}/v${r.v}`,
+              lastmod: r.lastmod,
+            })),
+          ),
         )
-        .bind(SITEMAP_CHUNK, (n - 1) * SITEMAP_CHUNK)
-        .all<{ id: string; v: number; lastmod: string | null }>()
-      if (!results.length && n > 1) throw new HttpError(404, 'Not found')
-      return xml(
-        urlset(
-          results.map((r) => ({
-            loc: `${c.env.APP_URL}/preprint/${r.id}/v${r.v}`,
-            lastmod: r.lastmod,
-          })),
-        ),
-      )
-    })
+      },
+      c.req.url,
+      [],
+    )
   })
