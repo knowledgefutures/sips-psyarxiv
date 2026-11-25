@@ -75,6 +75,7 @@ export type SubmissionAction =
   | 'edit'
   | 'resubmit'
   | 'cancel'
+  | 'retract'
   | 'accept'
   | 'request_revisions'
   | 'reject'
@@ -113,6 +114,15 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     from: ['revisions_requested'],
     to: 'pending',
     hint: 'Returns it to the queue with your changes.',
+  },
+  // Changing a submission the moderators have not decided means taking it back first, so it never
+  // changes under a moderator reviewing it (#76, #134).
+  retract: {
+    label: 'Take back to edit',
+    actor: 'author',
+    from: ['pending'],
+    to: 'draft',
+    hint: 'Takes it out of the moderation queue so you can change it. Submit it again when it is ready.',
   },
   cancel: {
     label: 'Cancel submission',
@@ -175,7 +185,9 @@ export function canTake(action: SubmissionAction, state: SubmissionState): boole
 
 /** Author-side actions available from a state, in display order. */
 export function authorActions(state: SubmissionState): SubmissionAction[] {
-  return (['submit', 'resubmit', 'edit', 'cancel'] as const).filter((a) => canTake(a, state))
+  return (['submit', 'resubmit', 'edit', 'retract', 'cancel'] as const).filter((a) =>
+    canTake(a, state),
+  )
 }
 
 /**

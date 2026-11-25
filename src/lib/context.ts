@@ -21,8 +21,9 @@ export interface AppContext {
     image: string | null
   } | null
   capabilities: { isModerator: boolean; isAdmin: boolean; isBetaTester?: boolean }
+  /** Set while an admin views the site as `user`, read only (#150). */
+  viewingAs?: { adminName: string } | null
   accountUrl?: string
-  /** KF's page for connecting OSF to this account; null once it is connected. */
   /** Turnstile on the submit button, when the site has it set up (#152). */
   turnstileSiteKey?: string | null
   /** Gauge's page script for readers' pages (src/lib/gauge.ts); null when off. */

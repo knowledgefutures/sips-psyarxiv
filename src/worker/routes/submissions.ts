@@ -24,6 +24,7 @@ import {
   type OsfClaimNotice,
   type WithdrawalThread,
 } from '~/shared/submission'
+import { MAX_SUPPLEMENTS, SUPPLEMENT_LABELS } from '~/shared/supplements'
 import { canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, edgeCachedJson, POLICIES, purge } from '../cache'
@@ -36,6 +37,7 @@ import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
+import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE } from '../submissions/access'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
@@ -45,7 +47,7 @@ import {
   timeline,
   type SubmissionRow,
 } from '../submissions/load'
-import { startNewVersion } from '../submissions/new-version'
+import { carryCurrentFile, startNewVersion } from '../submissions/new-version'
 import { fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
@@ -68,6 +70,15 @@ const PatchBody = z.object({
   preregLinks: links.optional(),
   materialsStatus: assertion.optional(),
   materialsLinks: links.optional(),
+  supplementLinks: z
+    .array(
+      z.object({
+        label: z.enum(SUPPLEMENT_LABELS),
+        url: z.url('Each link must be a full URL, starting with https://').max(500),
+      }),
+    )
+    .max(MAX_SUPPLEMENTS)
+    .optional(),
   tags: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
   language: z.string().optional(),
   publicationDoi: z.string().max(200).nullable().optional(),
@@ -105,7 +116,11 @@ const AuthorsBody = z.object({
 
 const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(MAX_SUBJECTS) })
 
-const CreateBody = z.object({ version: z.string().optional() })
+/**
+ * `version`: a new version of that preprint. `correction`: one that keeps the current manuscript,
+ * for correcting its details (#76, #134); every change to a posted preprint is a new version.
+ */
+const CreateBody = z.object({ version: z.string().optional(), correction: z.boolean().optional() })
 
 const WithdrawalBody = z.object({
   preprintId: z.string().min(1),
@@ -214,7 +229,12 @@ async function transition(
     patch.claimedAt = null
     if (user.orcid) await fillOwnOrcid(c.env.DB, user.id, user.orcid, row.id)
   }
-  const to = action === 'cancel' ? 'canceled' : 'pending'
+  if (action === 'retract') {
+    // Out of the queue, and out of any moderator's hands (#76, #134).
+    patch.claimedBy = null
+    patch.claimedAt = null
+  }
+  const to = action === 'cancel' ? 'canceled' : action === 'retract' ? 'draft' : 'pending'
   patch.state = to
 
   await d.update(schema.submissions).set(patch).where(eq(schema.submissions.id, row.id))
@@ -320,17 +340,25 @@ export const submissionRoutes = new Hono<AppEnv>()
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
-         (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at)
+         (SELECT s.submitter_id = ?1 FROM submissions s WHERE s.preprint_id = p.id
+            AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionMine,
+         (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at,
+            'mine', w.requester_id = ?1)
             FROM withdrawal_requests w WHERE w.preprint_id = p.id
-            ORDER BY w.created_at DESC LIMIT 1) AS withdrawal
-       FROM preprints p WHERE p.submitter_id = ? ORDER BY p.version_posted_at DESC`,
+            ORDER BY w.created_at DESC LIMIT 1) AS withdrawal,
+         ${MY_ROLE} AS role
+       FROM preprints p WHERE ${MY_PREPRINTS_WHERE} ORDER BY p.version_posted_at DESC`,
     )
       .bind(user.id)
       .all<Omit<MyPreprintRow, 'withdrawal'> & { withdrawal: string | null }>()
-    const preprints: MyPreprintRow[] = results.map((r) => ({
-      ...r,
-      withdrawal: r.withdrawal ? JSON.parse(r.withdrawal) : null,
-    }))
+    const preprints: MyPreprintRow[] = results.map((r) => {
+      const w = r.withdrawal ? JSON.parse(r.withdrawal) : null
+      return {
+        ...r,
+        openSubmissionMine: !!r.openSubmissionMine,
+        withdrawal: w ? { ...w, mine: !!w.mine } : null,
+      }
+    })
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
   })
 
@@ -353,7 +381,8 @@ export const submissionRoutes = new Hono<AppEnv>()
         source: string
         state: string
       }>()
-    const mayEdit = p && (p.submitterId === user.id || atLeast(user.role, 'moderator'))
+    const mayEdit =
+      p && (atLeast(user.role, 'moderator') || (await managesPreprint(c.env.DB, user.id, id)))
     if (!mayEdit) throw new HttpError(404, 'No such preprint of yours')
     const doi = normalizeDoi(body.publicationDoi)
     if (doi === p.publicationDoi) return c.json({ publicationDoi: doi })
@@ -392,7 +421,8 @@ export const submissionRoutes = new Hono<AppEnv>()
       .select()
       .from(schema.preprints)
       .where(eq(schema.preprints.id, body.preprintId))
-    if (!p || p.submitterId !== user.id) {
+    // The submitter, or an admin or editor of it on OSF (#128, #146).
+    if (!p || !(await managesPreprint(c.env.DB, user.id, p.id))) {
       throw new HttpError(404, 'No such preprint of yours')
     }
     if (p.state !== 'published') throw new HttpError(409, 'This preprint is already withdrawn.')
@@ -553,14 +583,14 @@ export const submissionRoutes = new Hono<AppEnv>()
         .from(schema.preprints)
         .where(eq(schema.preprints.id, body.version))
       if (!p) throw new HttpError(404, 'No such preprint')
-      if (p.source === 'osf' && !p.submitterId) {
+      // The submitter, or an admin or editor of it on OSF (#128, #146).
+      if (!(await managesPreprint(c.env.DB, user.id, p.id))) {
         throw new HttpError(
-          409,
-          'Preprints from OSF are claimed at launch. Until then, new versions of this preprint are made on OSF.',
+          403,
+          p.source === 'osf' && !p.submitterId
+            ? 'Connect the OSF account you used for this preprint (Profile, OSF account) to add a version or a correction.'
+            : 'Only the submitter of this preprint, or someone who could edit it on OSF, can submit a new version.',
         )
-      }
-      if (p.submitterId !== user.id) {
-        throw new HttpError(403, 'Only the submitter of this preprint can submit a new version.')
       }
       if (p.state !== 'published')
         throw new HttpError(409, 'A withdrawn preprint cannot be versioned.')
@@ -573,13 +603,19 @@ export const submissionRoutes = new Hono<AppEnv>()
 
       // A copy of the version before it, as submitted (submissions/new-version.ts).
       const { from } = await startNewVersion(c.env.DB, p.id, user, id)
+      const carried = body.correction ? await carryCurrentFile(c.env, p.id, id, user.id) : false
       await logEvent(d, {
         entityType: 'submission',
         entityId: id,
         actorId: user.id,
         kind: 'version_started',
         toState: 'draft',
-        data: { preprintId: p.id, fromVersion: p.currentVersion, fromSubmissionId: from },
+        data: {
+          preprintId: p.id,
+          fromVersion: p.currentVersion,
+          fromSubmissionId: from,
+          ...(body.correction ? { correction: true, fileCarried: carried } : {}),
+        },
       })
     } else {
       await d.insert(schema.submissions).values({ id, submitterId: user.id })
@@ -703,6 +739,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (body.preregLinks !== undefined) patch.preregLinks = body.preregLinks
     if (body.materialsStatus !== undefined) patch.materialsStatus = body.materialsStatus
     if (body.materialsLinks !== undefined) patch.materialsLinks = body.materialsLinks
+    if (body.supplementLinks !== undefined) patch.supplementLinks = body.supplementLinks
     if (body.tags !== undefined) patch.tags = [...new Set(body.tags)]
     if (body.language !== undefined) {
       if (!LANGUAGE_CODES.includes(body.language)) throw new HttpError(422, 'Unknown language')
@@ -854,3 +891,4 @@ export const submissionRoutes = new Hono<AppEnv>()
   .post('/:id/submit', (c) => transition(c, 'submit', 'submitted'))
   .post('/:id/resubmit', (c) => transition(c, 'resubmit', 'resubmitted'))
   .post('/:id/cancel', (c) => transition(c, 'cancel', 'canceled'))
+  .post('/:id/retract', (c) => transition(c, 'retract', 'retracted'))

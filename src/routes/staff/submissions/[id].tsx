@@ -299,6 +299,26 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
               </dd>
             </div>
           ))}
+          {s.supplementLinks?.length ? (
+            <>
+              <dt className="text-muted">Supplements</dt>
+              <dd className="text-ink">
+                {s.supplementLinks.map((l) => (
+                  <div key={`${l.label}-${l.url}`}>
+                    {l.label}:{' '}
+                    <a
+                      className="link text-xs break-all"
+                      href={l.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {l.url}
+                    </a>
+                  </div>
+                ))}
+              </dd>
+            </>
+          ) : null}
           {s.publicationDoi ? (
             <>
               <dt className="text-muted">Published as</dt>

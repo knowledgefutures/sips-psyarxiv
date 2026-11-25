@@ -426,7 +426,9 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           </p>
           <p>
             A single record (<code>/api/v1/preprints/{'{id}'}</code>) adds the full version history
-            and the linked supplements:
+            and the linked supplements: <code>supplements</code> is the OSF project an imported
+            preprint linked, and <code>supplementLinks</code> the links authors give on this site,
+            each labeled Appendix, Tables, Figures or media, or Other (each version has its own):
           </p>
           <CodeBlock
             code={`{
@@ -460,12 +462,14 @@ df <- jsonlite::stream_in(gzfile(tmp))`
         "hasPrereg": false,
         "dataStatus": "available",
         "dataLinks": ["…"],
+        "supplementLinks": [{ "label": "Appendix", "url": "https://…" }],
         …
       }
     },
     …
   ],
-  "supplements": { "url": "https://osf.io/e57y4/", "status": "public" }
+  "supplements": { "url": "https://osf.io/e57y4/", "status": "public" },
+  "supplementLinks": [{ "label": "Appendix", "url": "https://…" }]
 }`}
           />
           <p>

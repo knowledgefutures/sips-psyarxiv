@@ -21,6 +21,7 @@ import { sql } from 'drizzle-orm'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 import type { FeedbackLabelColor } from '../shared/feedback'
+import type { SupplementLink } from '../shared/supplements'
 
 const uuid = () =>
   text('id')
@@ -273,6 +274,11 @@ export const preprintVersions = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default([]),
+    /** Typed links to supplementary material (#159), each with a label. */
+    supplementLinks: text('supplement_links', { mode: 'json' })
+      .$type<SupplementLink[]>()
+      .notNull()
+      .default([]),
     tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
     /** ISO 639-1. */
     language: text('language').notNull().default('en'),
@@ -384,6 +390,27 @@ export const versionDois = sqliteTable(
     index('version_dois_deposit_status_idx').on(t.depositStatus),
     uniqueIndex('version_dois_deposit_idx').on(t.depositId),
     uniqueIndex('version_dois_doi_idx').on(t.doi),
+  ],
+)
+
+export const OSF_PERMISSIONS = ['admin', 'write', 'read'] as const
+export type OsfPermission = (typeof OSF_PERMISSIONS)[number]
+
+/**
+ * Who could edit an imported preprint on OSF (beta feedback #128, #146): each contributor with an
+ * OSF account, as a catalog person, and their permission there. `admin` and `write` may do what
+ * the submitter may here; `read` lists it under My preprints. Loaded by tools/osf/permissions.mjs.
+ */
+export const preprintPermissions = sqliteTable(
+  'preprint_permissions',
+  {
+    preprintId: text('preprint_id').notNull(),
+    personId: text('person_id').notNull(),
+    permission: text('permission').notNull().$type<OsfPermission>(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.preprintId, t.personId] }),
+    index('preprint_permissions_person_idx').on(t.personId),
   ],
 )
 
@@ -504,6 +531,11 @@ export const submissions = sqliteTable(
     materialsStatus: text('materials_status').$type<AssertionState>(),
     materialsLinks: text('materials_links', { mode: 'json' })
       .$type<string[]>()
+      .notNull()
+      .default([]),
+    /** Typed links to supplementary material (#159), each with a label. */
+    supplementLinks: text('supplement_links', { mode: 'json' })
+      .$type<SupplementLink[]>()
       .notNull()
       .default([]),
     tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),

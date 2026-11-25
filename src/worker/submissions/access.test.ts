@@ -1,0 +1,64 @@
+// @vitest-environment node
+import type { DatabaseSync } from 'node:sqlite'
+
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { createTestD1 } from '../../test/d1-sqlite'
+import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE, preprintRole } from './access'
+
+let db: D1Database
+let sqlite: DatabaseSync
+
+beforeEach(() => {
+  ;({ d1: db, sqlite } = createTestD1())
+  for (const u of ['katie', 'ada', 'reader', 'stranger'])
+    sqlite.prepare('INSERT INTO users (id, email, name) VALUES (?, ?, ?)').run(u, `${u}@x.org`, u)
+  const people: [string, string | null][] = [
+    ['osf:ph9rr', 'katie'],
+    ['osf:hkw4x', 'ada'],
+    ['osf:rd001', 'reader'],
+    ['osf:nobody', null],
+  ]
+  for (const [id, user] of people)
+    sqlite.prepare('INSERT INTO people (id, name, user_id) VALUES (?, ?, ?)').run(id, id, user)
+  sqlite
+    .prepare(
+      `INSERT INTO preprints (id, seq, title, source, submitter_id) VALUES ('qup53', 1, 'Q', 'osf', 'ada')`,
+    )
+    .run()
+  const permissions: [string, string][] = [
+    ['osf:hkw4x', 'admin'],
+    ['osf:ph9rr', 'write'],
+    ['osf:rd001', 'read'],
+  ]
+  for (const [person, permission] of permissions)
+    sqlite
+      .prepare(`INSERT INTO preprint_permissions VALUES ('qup53', ?, ?)`)
+      .run(person, permission)
+})
+
+describe('rights on a posted preprint (#128, #146)', () => {
+  it('gives the submitter and OSF editors the rights, and readers none', async () => {
+    expect(await preprintRole(db, 'ada', 'qup53')).toBe('submitter')
+    expect(await preprintRole(db, 'katie', 'qup53')).toBe('write')
+    expect(await preprintRole(db, 'reader', 'qup53')).toBe('read')
+    expect(await preprintRole(db, 'stranger', 'qup53')).toBeNull()
+    expect(await managesPreprint(db, 'katie', 'qup53')).toBe(true)
+    expect(await managesPreprint(db, 'reader', 'qup53')).toBe(false)
+    expect(await managesPreprint(db, 'stranger', 'qup53')).toBe(false)
+  })
+
+  it('lists it under My preprints for each of them, with their role', async () => {
+    const mine = async (u: string) =>
+      (
+        await db
+          .prepare(`SELECT p.id, ${MY_ROLE} AS role FROM preprints p WHERE ${MY_PREPRINTS_WHERE}`)
+          .bind(u)
+          .all<{ id: string; role: string }>()
+      ).results
+    expect(await mine('katie')).toEqual([{ id: 'qup53', role: 'write' }])
+    expect(await mine('reader')).toEqual([{ id: 'qup53', role: 'read' }])
+    expect(await mine('ada')).toEqual([{ id: 'qup53', role: 'submitter' }])
+    expect(await mine('stranger')).toEqual([])
+  })
+})

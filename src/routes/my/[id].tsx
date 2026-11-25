@@ -1,6 +1,6 @@
 /** One submission from the author's side: where it stands, its history, and what you can do. */
 import { useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { DoiValue } from '~/components/DoiValue'
 import { BackLink, PageLoading, StatusPage } from '~/components/public/states'
@@ -39,6 +39,7 @@ export default function MySubmission() {
   const q = useSubmission(id)
   const tl = useTimeline(id)
   const write = useSubmissionWrite(id)
+  const navigate = useNavigate()
   const [confirmCancel, setConfirmCancel] = useState(false)
 
   if (q.isLoading) return <PageLoading label="Loading submission" />
@@ -103,6 +104,22 @@ export default function MySubmission() {
           <Link to="/submit/new" className="btn btn-secondary">
             Start a new submission
           </Link>
+        ) : null}
+        {actions.includes('retract') ? (
+          // Changing it means taking it back first, so it never changes under a moderator (#76).
+          <button
+            type="button"
+            className="btn btn-secondary"
+            title="Takes it out of the moderation queue so you can change it. Submit it again when it is ready."
+            disabled={write.transition.isPending}
+            onClick={() =>
+              write.transition.mutate('retract', {
+                onSuccess: () => void navigate(`/submit/${sub.id}`),
+              })
+            }
+          >
+            Take back to edit
+          </button>
         ) : null}
         {actions.includes('cancel') && !confirmCancel ? (
           <button type="button" className="btn btn-ghost" onClick={() => setConfirmCancel(true)}>

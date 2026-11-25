@@ -2,7 +2,7 @@
  * My preprints: submissions grouped by what they need from you, and published preprints with
  * their author actions (new version, request withdrawal, the journal article's DOI).
  */
-import { FilePlus2, GitBranchPlus, Undo2 } from 'lucide-react'
+import { FilePlus2, GitBranchPlus, PencilLine, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -103,6 +103,8 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
 
 function PreprintItem({ p }: { p: MyPreprintRow }) {
   const pendingWithdrawal = p.withdrawal?.state === 'pending'
+  // Read permission on OSF lists it here with no actions (#128, #146).
+  const readOnly = p.role === 'read'
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -120,6 +122,14 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
           <span className="badge border-emerald-300 bg-emerald-50 text-emerald-900">Posted</span>
         )}
         <span className="badge border-line text-muted">Version {p.currentVersion}</span>
+        {p.role && p.role !== 'submitter' ? (
+          <span
+            className="badge border-line text-muted"
+            title="From your permission on this preprint on OSF"
+          >
+            {p.role === 'read' ? 'Co-author, read only' : 'Co-author, can edit'}
+          </span>
+        ) : null}
       </div>
       <div className="text-muted mt-1 text-xs">
         First posted {formatDate(p.firstPostedAt)}
@@ -135,7 +145,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
           </>
         ) : null}
       </div>
-      {p.state === 'published' ? (
+      {p.state === 'published' && !readOnly ? (
         <PublicationDoi
           preprintId={p.id}
           publicationDoi={p.publicationDoi}
@@ -144,22 +154,43 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
       ) : null}
       {pendingWithdrawal ? (
         <p className="text-ink-soft mt-2 text-sm">
-          Withdrawal requested {formatDate(p.withdrawal!.createdAt)}, awaiting a moderator.{' '}
-          <Link to={`/my/withdraw/${p.id}?request=${p.withdrawal!.id}`} className="link">
-            View request
-          </Link>
+          Withdrawal requested {formatDate(p.withdrawal!.createdAt)}, awaiting a moderator.
+          {p.withdrawal!.mine !== false ? (
+            <>
+              {' '}
+              <Link to={`/my/withdraw/${p.id}?request=${p.withdrawal!.id}`} className="link">
+                View request
+              </Link>
+            </>
+          ) : (
+            ' A co-author asked.'
+          )}
         </p>
       ) : null}
-      {p.state === 'published' ? (
+      {p.state === 'published' && !readOnly ? (
         <div className="mt-2 flex flex-wrap gap-2">
-          {p.openSubmissionId ? (
+          {p.openSubmissionId && p.openSubmissionMine === false ? (
+            <span className="text-ink-soft text-sm">
+              A co-author has a new version in progress.
+            </span>
+          ) : p.openSubmissionId ? (
             <Link to={`/submit/${p.openSubmissionId}`} className="btn btn-secondary btn-sm">
               <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> New version in progress
             </Link>
           ) : (
-            <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
-              <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
-            </Link>
+            <>
+              <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
+                <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
+              </Link>
+              {/* Every change to a posted preprint is a new version, moderated (#76, #134). */}
+              <Link
+                to={`/submit/new?version=${p.id}&correction=1`}
+                className="btn btn-ghost btn-sm"
+                title="Correct the title, authors, abstract, links, or other details. The manuscript stays; a moderator reviews the change, and it becomes a new version."
+              >
+                <PencilLine className="h-3.5 w-3.5" aria-hidden="true" /> Correct details
+              </Link>
+            </>
           )}
           {!pendingWithdrawal ? (
             <Link to={`/my/withdraw/${p.id}`} className="btn btn-ghost btn-sm">

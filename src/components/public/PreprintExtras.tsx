@@ -295,11 +295,30 @@ export function VersionHistory({
 /** The OSF project linked as supplements (data, materials, code), by its status. */
 export function Supplements({ p }: { p: PreprintRecord }) {
   const s = p.supplements
-  if (!s) return null
+  // Typed links the authors gave (#159), shown before an imported OSF project.
+  const links = (p.supplementLinks ?? []).filter((l) => /^https?:\/\//.test(l.url))
+  if (!s && !links.length) return null
   return (
     <div>
       <h3 className="text-ink font-sans text-sm font-semibold">Supplemental materials</h3>
-      {s.status === 'private' ? (
+      {links.length ? (
+        <ul className="mt-1 space-y-1 text-sm">
+          {links.map((l) => (
+            <li key={`${l.label}-${l.url}`}>
+              <span className="text-ink-soft">{l.label}: </span>
+              <a
+                href={l.url}
+                target="_blank"
+                rel="noreferrer"
+                className="link inline-flex items-center gap-1 break-all"
+              >
+                {l.url} <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!s ? null : s.status === 'private' ? (
         <p className="text-ink-soft mt-1 flex items-center gap-1.5 text-sm">
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> The linked OSF project is
           private.
@@ -320,9 +339,11 @@ export function Supplements({ p }: { p: PreprintRecord }) {
           </a>
         </p>
       )}
-      <p className="text-muted mt-1 text-xs">
-        Supplements linked from OSF will move to PsyArXiv during the migration.
-      </p>
+      {s ? (
+        <p className="text-muted mt-1 text-xs">
+          Supplements linked from OSF will move to PsyArXiv during the migration.
+        </p>
+      ) : null}
     </div>
   )
 }

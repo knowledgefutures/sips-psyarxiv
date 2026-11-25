@@ -11,6 +11,7 @@ import {
   PEOPLE_INSERT,
   PEOPLE_UPSERT,
   peopleRegistry,
+  permissionRows,
   q,
   RESTORE_LOCAL,
   row,
@@ -473,5 +474,32 @@ describe('a re-import keeps what was done here', () => {
     expect(
       sqlite.prepare(`SELECT state FROM preprint_versions WHERE preprint_id = 'rm001'`).get(),
     ).toEqual({ state: 'removed' })
+  })
+})
+
+describe('OSF permissions', () => {
+  const contributor = (user, permission, extra = {}) => ({
+    attributes: { permission, bibliographic: true, unregistered_contributor: null, ...extra },
+    relationships: { users: { data: { id: user } } },
+  })
+  it("takes every registered contributor's permission on the current version, the highest once", () => {
+    const current = { id: 'qup53_v2', embeds: { contributors: { data: [] } } }
+    const extra = new Map([
+      [
+        'qup53_v2',
+        [
+          contributor('hkw4x', 'admin'),
+          contributor('ph9rr', 'write'),
+          contributor('ph9rr', 'admin', { bibliographic: false }),
+          contributor('rd001', 'read'),
+          contributor('un001', 'write', { unregistered_contributor: 'A. Person' }),
+        ],
+      ],
+    ])
+    expect(permissionRows([{ id: 'qup53', current }], extra)).toEqual([
+      { preprintId: 'qup53', personId: 'osf:hkw4x', permission: 'admin' },
+      { preprintId: 'qup53', personId: 'osf:ph9rr', permission: 'admin' },
+      { preprintId: 'qup53', personId: 'osf:rd001', permission: 'read' },
+    ])
   })
 })

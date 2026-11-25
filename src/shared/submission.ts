@@ -3,6 +3,7 @@
  * that misses any of these; the editor's review step shows the same list, each item linking
  * to the step that fixes it. One function, so the two can't drift.
  */
+import type { SupplementLink } from './supplements'
 
 export const EDITOR_STEPS = [
   { key: 'file', label: 'File' },
@@ -231,6 +232,8 @@ export interface SubmissionDetail {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
+  /** Typed links to supplementary material (#159). */
+  supplementLinks: SupplementLink[]
   tags: string[]
   language: string
   publicationDoi: string | null
@@ -288,9 +291,16 @@ export interface MyPreprintRow {
   doi: string | null
   /** The journal article it became, which the submitter can add or change at any time. */
   publicationDoi: string | null
-  /** An open submission for a new version, if any. */
+  /** An open submission for a new version, if any, and whether this user started it. */
   openSubmissionId: string | null
-  withdrawal: { id: string; state: string; createdAt: string } | null
+  openSubmissionMine?: boolean
+  /** The latest withdrawal request; `mine` when this user made it (only they see its thread). */
+  withdrawal: { id: string; state: string; createdAt: string; mine?: boolean } | null
+  /**
+   * How this user is on it (#128, #146): its submitter, or their OSF permission. `read` has no
+   * actions here, as on OSF.
+   */
+  role?: 'submitter' | 'admin' | 'write' | 'read'
 }
 
 export interface WithdrawalThread {

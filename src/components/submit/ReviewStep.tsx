@@ -128,6 +128,15 @@ export function ReviewStep({
                 : 'Not stated',
               'statements',
             ],
+            ...((sub.supplementLinks ?? []).length
+              ? [
+                  [
+                    'Supplementary material',
+                    (sub.supplementLinks ?? []).map((l) => `${l.label}: ${l.url}`).join(', '),
+                    'statements',
+                  ] as const,
+                ]
+              : []),
             ['License', licenseName ?? '–', 'statements'],
             ...(sub.publicationDoi
               ? [['Journal article DOI', sub.publicationDoi, 'details'] as const]

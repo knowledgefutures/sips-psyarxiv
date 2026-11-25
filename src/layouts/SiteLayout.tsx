@@ -165,6 +165,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         ) : null}
       </header>
 
+      {ctx?.viewingAs && ctx.user ? (
+        <ViewingAsBanner name={ctx.user.name} email={ctx.user.email} />
+      ) : null}
       {ctx?.readOnly && (
         <div role="status" className="border-line bg-surface border-b">
           <p className={`${bar} py-2 text-sm`}>
@@ -230,6 +233,40 @@ function FooterList({ title, links }: { title: string; links: [string, string][]
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/**
+ * While an admin views the site as someone else (#150): loud, at the top of every page, with the
+ * one way out. Nothing can be changed until it is stopped.
+ */
+function ViewingAsBanner({ name, email }: { name: string; email: string }) {
+  const [stopping, setStopping] = useState(false)
+  const stop = async () => {
+    setStopping(true)
+    try {
+      await fetch('/api/view-as', { method: 'DELETE', credentials: 'same-origin' })
+    } finally {
+      window.location.assign('/staff/people')
+    }
+  }
+  return (
+    <div role="status" className="bg-accent-700 text-white">
+      <div className="page flex flex-wrap items-center gap-x-4 gap-y-2 py-2 text-sm">
+        <p className="min-w-0 flex-1">
+          <span className="font-semibold">Viewing as {name}</span> ({email}). Read only: nothing can
+          be changed until you stop.
+        </p>
+        <button
+          type="button"
+          className="shrink-0 rounded border border-white/60 px-3 py-1 font-medium hover:bg-white/15"
+          onClick={() => void stop()}
+          disabled={stopping}
+        >
+          {stopping ? 'Stopping…' : 'Stop viewing as'}
+        </button>
+      </div>
     </div>
   )
 }

@@ -120,7 +120,12 @@ export function useSubmissionWrite(id: string) {
   })
   const transition = useMutation({
     mutationFn: (
-      v: 'submit' | 'resubmit' | 'cancel' | { action: 'submit'; turnstileToken: string | null },
+      v:
+        | 'submit'
+        | 'resubmit'
+        | 'cancel'
+        | 'retract'
+        | { action: 'submit'; turnstileToken: string | null },
     ) => {
       const action = typeof v === 'string' ? v : v.action
       const body = typeof v === 'string' ? undefined : { turnstileToken: v.turnstileToken }

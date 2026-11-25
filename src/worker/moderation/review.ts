@@ -1,4 +1,3 @@
-import { db } from '../db'
 /**
  * Everything the review screen needs about one submission, in one response: the metadata to
  * compare with the manuscript, the trust signals, the version diff, the record of what earlier
@@ -9,6 +8,9 @@ import { db } from '../db'
  * what, their history here, other things they have in the queue right now (a batch is often
  * spam, M11), and solo authorship.
  */
+import { readSupplements } from '~/shared/supplements'
+
+import { db } from '../db'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 import { orcidRecord, type OrcidRecord } from './orcid'
@@ -49,6 +51,7 @@ export interface SubmissionRow {
   prereg_links: string
   materials_status: string | null
   materials_links: string
+  supplement_links: string | null
   tags: string
   language: string
   publication_doi: string | null
@@ -386,6 +389,7 @@ export async function reviewPayload(
       preregLinks: parseList(sub.prereg_links),
       materialsStatus: sub.materials_status,
       materialsLinks: parseList(sub.materials_links),
+      supplementLinks: readSupplements(sub.supplement_links),
       publicationDoi: sub.publication_doi,
       changeNote: sub.change_note,
       submittedAt: sub.submitted_at,

@@ -10,6 +10,7 @@ import type { PreprintState } from '~/db/schema'
 import { documentKind } from '~/shared/documents'
 import { normalizeOrcid } from '~/shared/orcid'
 import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
+import { readSupplements, type SupplementLink } from '~/shared/supplements'
 import { displayTitle, REMOVED_TITLE } from '~/shared/withdrawal'
 
 import type { WorkerEnv } from '../env'
@@ -593,6 +594,8 @@ export interface VersionMetadata {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
+  /** Typed links to supplementary material (#159). */
+  supplementLinks: SupplementLink[]
 }
 
 export interface PreprintVersion {
@@ -692,6 +695,7 @@ interface VersionMetaRow {
   prereg_links: string
   materials_status: string | null
   materials_links: string
+  supplement_links: string | null
   tags: string
   language: string
 }
@@ -726,7 +730,7 @@ export async function loadVersionMetadata(
       .prepare(
         `SELECT v.id, v.license_id, l.short_name AS license_name, v.has_coi, v.coi_statement,
            v.data_status, v.data_links, v.prereg_status, v.prereg_links, v.materials_status,
-           v.materials_links, v.tags, v.language
+           v.materials_links, v.supplement_links, v.tags, v.language
          FROM preprint_versions v LEFT JOIN licenses l ON l.id = v.license_id
          WHERE v.id IN (SELECT value FROM json_each(?)) AND ${HAS_OWN_RECORD('v')}`,
       )
@@ -792,6 +796,7 @@ export async function loadVersionMetadata(
       preregLinks: safeJson(v.prereg_links),
       materialsStatus: v.materials_status,
       materialsLinks: safeJson(v.materials_links),
+      supplementLinks: readSupplements(v.supplement_links),
     })
   }
   return out
@@ -827,6 +832,8 @@ export interface PreprintRecord extends PreprintSummary {
    * `private` (OSF refuses it to us), `deleted`, or null when not yet checked.
    */
   supplements: { url: string; status: string | null } | null
+  /** The current version's typed supplement links (#159); each version has its own. */
+  supplementLinks: SupplementLink[]
   /**
    * Views and downloads of the work, all versions: OSF's counts to `osf.capturedAt` plus this
    * site's (src/worker/usage.ts).
@@ -1017,6 +1024,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     supplements: row.osf_node_id
       ? { url: `https://osf.io/${row.osf_node_id}/`, status: row.osf_node_status }
       : null,
+    supplementLinks: current?.metadata?.supplementLinks ?? [],
     metrics: metrics.total,
     baseDoi: row.base_doi,
     baseDoiPending: !row.base_doi && !!row.base_doi_pending,
@@ -1093,6 +1101,7 @@ export function removedRecord(rec: PreprintRecord): PreprintRecord {
     viewUrl: null,
     submitterId: null,
     supplements: null,
+    supplementLinks: [],
     versions: rec.versions.map((v) => ({
       ...v,
       ...NO_FILE,

@@ -13,6 +13,7 @@ import {
   type SubmissionDetail,
   type TimelineEntry,
 } from '~/shared/submission'
+import { readSupplements } from '~/shared/supplements'
 
 import type { Db } from '../db'
 import { fileUrl } from '../files'
@@ -165,6 +166,7 @@ export async function detail(
     preregLinks: row.preregLinks,
     materialsStatus: row.materialsStatus,
     materialsLinks: row.materialsLinks,
+    supplementLinks: readSupplements(row.supplementLinks),
     tags: row.tags,
     language: row.language,
     publicationDoi: row.publicationDoi,

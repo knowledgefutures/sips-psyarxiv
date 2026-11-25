@@ -114,7 +114,8 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
     env.DB.prepare(
       `UPDATE preprint_versions SET title = 'Removed preprint', abstract = NULL, file_name = NULL,
          file_history = NULL, osf_download_url = NULL, tags = '[]', data_links = '[]',
-         prereg_links = '[]', materials_links = '[]', coi_statement = NULL, updated_at = ?
+         prereg_links = '[]', materials_links = '[]', supplement_links = '[]', coi_statement = NULL,
+         updated_at = ?
        WHERE preprint_id = ?`,
     ).bind(stamp, p.id),
     env.DB.prepare(
