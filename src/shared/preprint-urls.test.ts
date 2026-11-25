@@ -24,7 +24,7 @@ describe('preprint URLs', () => {
     expect(parseVersionSegment('latest')).toBeNull()
   })
 
-  it('recognises short links at the root', () => {
+  it('recognizes short links at the root', () => {
     expect(legacyRootId('/7hcjw')).toBe('7hcjw')
     expect(legacyRootId('/7HCJW_v1/')).toBe('7hcjw_v1')
     expect(legacyRootId('/search')).toBeNull()

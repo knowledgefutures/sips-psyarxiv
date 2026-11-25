@@ -51,7 +51,7 @@ export interface SessionUser {
   image?: string | null
   /**
    * KF Auth's `email_verified` claim. An ORCID sign-in can bring an address ORCID never
-   * verified, so an existing row is adopted by email, and the bootstrap admin list honoured,
+   * verified, so an existing row is adopted by email, and the bootstrap admin list honored,
    * only when this is true (audit 2026-10-20 §Security 1, beta feedback #157).
    */
   emailVerified?: boolean

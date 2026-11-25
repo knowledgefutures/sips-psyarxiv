@@ -3,7 +3,7 @@
  * viewer; Word (.docx) and Markdown converted to HTML in the browser (mammoth, marked). The
  * converters load only when such a file is opened.
  *
- * Converted HTML is the author's content, shown to moderators, so it is sanitised (DOMPurify)
+ * Converted HTML is the author's content, shown to moderators, so it is sanitized (DOMPurify)
  * and rendered in a sandboxed frame with no script and a policy that loads nothing from outside
  * (images embedded in a .docx come through as data URLs). Old .doc, .odt and anything else are
  * offered as a download.
@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react'
 
 import { documentKind } from '~/shared/documents'
 
-/** The frame's whole document: a strict policy, reading styles, and the sanitised body. */
+/** The frame's whole document: a strict policy, reading styles, and the sanitized body. */
 function frameDoc(body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">

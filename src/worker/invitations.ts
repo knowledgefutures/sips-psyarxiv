@@ -66,7 +66,7 @@ export function invitationHtml(body: string): string {
 
 const isLocal = (env: WorkerEnv) => /localhost|127\.0\.0\.1/.test(env.APP_URL)
 const auth = (env: WorkerEnv) => `Basic ${btoa(`${env.OIDC_CLIENT_ID}:${env.OIDC_CLIENT_SECRET}`)}`
-/** knowledgefutures.org's browser check refuses requests without a recognisable agent. */
+/** knowledgefutures.org's browser check refuses requests without a recognizable agent. */
 const headers = (env: WorkerEnv) => ({
   Authorization: auth(env),
   'User-Agent': `PsyArXiv (${env.APP_URL})`,

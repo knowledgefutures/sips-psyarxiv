@@ -48,13 +48,13 @@ read them with `json_each(?)`; see `catalog/search.ts`. Otherwise `chunk`/`rowCh
 **FTS joins:** `preprints_fts f CROSS JOIN preprints p ON p.seq = f.rowid` — the CROSS JOIN
 pins the order; a plain JOIN let SQLite re-run MATCH per row (10 s vs 10 ms).
 
-**Styling goes through tokens.** Colours, fonts, spacing and radii are CSS variables in
+**Styling goes through tokens.** Colors, fonts, spacing and radii are CSS variables in
 `src/global.css` `:root`; use the Tailwind names (`bg-brand-600`, `text-muted`, `border-line`)
 and the component classes (`.page`, `.card`, `.btn .btn-primary`, `.input`, `.label`,
 `.badge`, `.link`, `.prose-body`) so a change to a token reaches everything. No raw hex.
 
 **Accessibility is a funder requirement (WCAG 2 AA).** Labels on every control, visible focus,
-headings in order, no colour-only meaning, alt text.
+headings in order, no color-only meaning, alt text.
 
 **Errors:** throw `HttpError(status, message)`; `onError` renders `{ error, statusCode }`.
 Bodies are validated with zod via `readBody`.

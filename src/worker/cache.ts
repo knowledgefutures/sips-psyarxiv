@@ -1,7 +1,7 @@
 /**
  * Edge caching for catalog reads: stale-while-revalidate on top of the Workers Cache API.
  *
- * The Cache API keeps a copy per Cloudflare data centre. A plain TTL means every visit after
+ * The Cache API keeps a copy per Cloudflare data center. A plain TTL means every visit after
  * the TTL lapses waits for D1 — on a quiet colo, that's most visits. Instead each stored copy
  * carries the time it was computed, and:
  *
@@ -14,7 +14,7 @@
  * preprint, a withdrawal) reaches every colo within `fresh` seconds of the next visit there.
  * The colo where a moderator acted is purged immediately (`purge`), so they see their change.
  *
- * Keys are the normalised URL (sorted parameters, the canonical host), so `?a=1&b=2` and
+ * Keys are the normalized URL (sorted parameters, the canonical host), so `?a=1&b=2` and
  * `?b=2&a=1` share one entry, and the workers.dev and custom hostnames do too.
  *
  * Browsers get their own short `max-age` with `stale-while-revalidate`, written onto every
@@ -140,7 +140,7 @@ export async function edgeCachedJson<T>(
 }
 
 /**
- * Drop entries in this data centre — the one the moderator who just changed something is
+ * Drop entries in this data center — the one the moderator who just changed something is
  * using. Other colos pick the change up within the policy's `fresh` window.
  */
 export async function purge(env: Pick<WorkerEnv, 'APP_URL'>, paths: string[]): Promise<void> {

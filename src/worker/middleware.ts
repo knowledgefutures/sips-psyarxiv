@@ -169,7 +169,7 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
     existing.betaTester = claim.betaTester
   }
 
-  // Keep name/email in step with KF Auth, and honour the bootstrap list upward only.
+  // Keep name/email in step with KF Auth, and honor the bootstrap list upward only.
   // Write only when something changed or an hour has passed: this runs on every signed-in API
   // call, and a D1 write per page view is the most expensive thing a request can do.
   const promote = shouldBeAdmin && !atLeast(existing.role, 'admin')

@@ -128,7 +128,7 @@ export function WithdrawnBadge() {
 /**
  * ORCID's iD icon, from its brand guidelines. A verified iD (the author signed in to OSF with
  * it) is the solid green mark; an iD typed into a profile but never verified is an outline in
- * the muted text colour, so the difference is in shape and label as well as colour.
+ * the muted text color, so the difference is in shape and label as well as color.
  */
 export function OrcidIcon({ verified, className = '' }: { verified: boolean; className?: string }) {
   return (

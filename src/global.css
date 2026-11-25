@@ -4,14 +4,14 @@
  * PsyArXiv design tokens.
  *
  * Every visual decision lives in the `:root` block below as a plain CSS variable, and the
- * Tailwind theme is derived from them. Colour scales are mixed from one base colour, so changing
+ * Tailwind theme is derived from them. Color scales are mixed from one base color, so changing
  * `--brand` re-tints every shade.
  *
  * Accessibility (crum A1): the defaults meet WCAG AA for body text on paper, muted text on
- * paper, and white on the brand colour.
+ * paper, and white on the brand color.
  */
 :root {
-  /* Colour */
+  /* Color */
   --brand: #22326c;
   --accent: #c1272d;
   --ink: #101733;
@@ -22,10 +22,10 @@
   --surface: #ffffff;
   --header-bg: color-mix(in oklab, var(--brand) 42%, black);
   --header-fg: #ffffff;
-  /* ORCID's own green, for its iD icon (orcid.org brand guidelines); not a theme colour. */
+  /* ORCID's own green, for its iD icon (orcid.org brand guidelines); not a theme color. */
   --orcid: #a6ce39;
   /* Lucide's chevron-down for every select, in --muted (a background image can't read a
-     variable, so the colour is repeated here; change both together). */
+     variable, so the color is repeated here; change both together). */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d6474' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   /* Type */
@@ -125,7 +125,7 @@
 
 /*
  * Shared components. Pages use these rather than restating the classes, so the tokens' radius,
- * colour and spacing reach every button and card.
+ * color and spacing reach every button and card.
  */
 @layer components {
   .page {

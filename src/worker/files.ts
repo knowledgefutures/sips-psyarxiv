@@ -129,7 +129,7 @@ export function disposition(type: string, name: string): string {
 }
 
 /**
- * Read a stored file for a request, honouring a single `Range`. Null when there is no such
+ * Read a stored file for a request, honoring a single `Range`. Null when there is no such
  * object; a 416 Response when the range starts past its end.
  */
 async function read(c: Context<AppEnv>, key: string): Promise<ObjectBody | Response | null> {

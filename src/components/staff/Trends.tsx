@@ -3,8 +3,8 @@
  * range before it, then submissions and decisions, time to decision, and active moderators.
  * OSF's history and this site's decisions are one series (src/worker/moderation/overview.ts).
  *
- * Colours: decisions are categorical (accepted, revisions requested, rejected, declined, in that order,
- * checked for colour-blind separation); a single series takes the first of them. Every chart
+ * Colors: decisions are categorical (accepted, revisions requested, rejected, declined, in that order,
+ * checked for color-blind separation); a single series takes the first of them. Every chart
  * has a legend or a title that names it, a hover tooltip, and the table below.
  */
 import { useQuery } from '@tanstack/react-query'
