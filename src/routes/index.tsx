@@ -127,7 +127,7 @@ function ClassicHome() {
           <section>
             <SectionTitle
               title="Recently posted"
-              action={<MoreLink to="/search?sort=newest">Browse all</MoreLink>}
+              action={<MoreLink to="/search?sort=newest">See all recent preprints</MoreLink>}
             />
             <div className="card px-5 py-5">
               {recent ? (
@@ -139,7 +139,7 @@ function ClassicHome() {
           </section>
           <div className="space-y-4">
             <SubmitCard />
-            <DataCard />
+            <DataCard stats={stats} />
           </div>
         </div>
         <SubjectColumns stats={stats} />
@@ -164,37 +164,67 @@ function ClassicHome() {
   )
 }
 
+/**
+ * For authors. The Submit button lives in the header (beta feedback #106), so this card points
+ * at what an author asks next: how moderation works and where their preprints are.
+ */
 function SubmitCard() {
   return (
     <div className="card p-5">
       <h2 className="text-xl">For authors</h2>
-      <p className="text-ink-soft mt-1 text-sm">Moderation usually happens within 72 hours.</p>
-      <Link to="/submit" className="btn btn-accent mt-4 w-full">
-        Publish a preprint
-      </Link>
+      <p className="text-ink-soft mt-1 text-sm">
+        A volunteer moderator reviews each submission, usually within 72 hours.
+      </p>
+      <ul className="mt-3 space-y-1.5 text-sm">
+        <li>
+          <Link to="/submit" className="link">
+            Submit a preprint
+          </Link>
+        </li>
+        <li>
+          <Link to="/about/workflow" className="link">
+            How moderation works
+          </Link>
+        </li>
+        <li>
+          <Link to="/my" className="link">
+            My preprints
+          </Link>
+        </li>
+      </ul>
     </div>
   )
 }
 
-function DataCard() {
+/** The catalog in two numbers, with the ways into the data (#106: smaller than before). */
+function DataCard({ stats }: { stats: ReturnType<typeof useStats>['data'] }) {
   return (
     <div className="card p-5">
-      <h2 className="text-xl">Data and statistics</h2>
-      <p className="text-ink-soft mt-1 text-sm">
-        Learn more about what is posted on PsyArXiv, and search the full PsyArXiv catalog through an
-        open API. No key is required.
-      </p>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Link to="/stats" className="btn btn-secondary btn-sm">
-          Statistics
-        </Link>
-        <Link to="/api" className="btn btn-secondary btn-sm">
-          API docs
-        </Link>
-        <Link to="/api#bulk" className="btn btn-secondary btn-sm">
-          Bulk data
-        </Link>
-      </div>
+      <h2 className="text-xl">The catalog</h2>
+      {stats ? (
+        <dl className="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <dt className="text-muted text-xs">Preprints</dt>
+            <dd className="text-ink text-lg tabular-nums">{formatNumber(stats.totals.published)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted text-xs">Posted in the last year</dt>
+            <dd className="text-ink text-lg tabular-nums">{formatNumber(stats.totals.pastYear)}</dd>
+          </div>
+        </dl>
+      ) : null}
+      <ul className="mt-3 space-y-1.5 text-sm">
+        <li>
+          <Link to="/stats" className="link">
+            Statistics
+          </Link>
+        </li>
+        <li>
+          <Link to="/api" className="link">
+            Open API and bulk downloads
+          </Link>
+        </li>
+      </ul>
     </div>
   )
 }

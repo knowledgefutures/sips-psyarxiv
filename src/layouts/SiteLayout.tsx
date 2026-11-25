@@ -1,11 +1,11 @@
 /**
- * The one layout: header with navigation, search and the account menu; footer. The staff area
- * (/staff) uses it too, with the header running the full width over the staff sidebar
- * (StaffShell), so the site never feels like two products.
+ * The one layout: header with navigation, a Submit button and the account menu; footer. The
+ * staff area (/staff) uses it too, with the header running the full width over the staff
+ * sidebar (StaffShell), so the site never feels like two products.
  */
-import { LogIn, Menu, Search, X } from 'lucide-react'
+import { LogIn, Menu, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, useLocation } from 'react-router'
 
 import { FeedbackButton } from '~/components/FeedbackButton'
 import { FeedbackLocator } from '~/components/FeedbackLocator'
@@ -14,39 +14,55 @@ import { StaffShell } from '~/components/staff/StaffShell'
 import { UserMenu } from '~/components/UserMenu'
 import { loginUrl, useAppContext } from '~/lib/context'
 
+/**
+ * The header's links. Submit is not among them: it is the button beside them (beta feedback
+ * #106). Search is only this link, with no box in the header (#105): the search page has the
+ * filters a quick box can't offer.
+ */
 const NAV = [
   { to: '/search', label: 'Search' },
   { to: '/subjects', label: 'Subjects' },
-  { to: '/submit', label: 'Submit' },
   { to: '/api', label: 'API & data' },
   { to: '/news', label: 'News' },
   { to: '/about', label: 'About' },
 ]
 
-function QuickSearch() {
-  const navigate = useNavigate()
-  const [q, setQ] = useState('')
-  return (
-    <form
-      role="search"
-      className="relative hidden lg:block"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`)
-        setQ('')
-      }}
-    >
-      <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 opacity-60" />
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search preprints…"
-        aria-label="Search preprints"
-        className="header-search w-48 border border-current/25 bg-white/10 py-1.5 pr-3 pl-9 text-sm text-inherit transition-all placeholder:text-current placeholder:opacity-60 focus:w-60 focus:border-current/50 focus:outline-none"
-      />
-    </form>
-  )
-}
+/** The footer's groups use the header's words, and About has its own group (#110, #119). */
+const FOOTER: { title: string; links: [string, string][] }[] = [
+  {
+    title: 'Browse',
+    links: [
+      ['/search', 'Search'],
+      ['/subjects', 'Subjects'],
+      ['/news', 'News'],
+      ['/stats', 'Statistics'],
+    ],
+  },
+  {
+    title: 'Submit',
+    links: [
+      ['/submit', 'Submit a preprint'],
+      ['/my', 'My preprints'],
+      ['/about/workflow', 'How moderation works'],
+    ],
+  },
+  {
+    title: 'API & data',
+    links: [
+      ['/api', 'API'],
+      ['/api#bulk', 'Bulk downloads'],
+      ['/api/osf', 'Migrating from the OSF API'],
+      ['/help/search', 'Search syntax'],
+    ],
+  },
+  {
+    title: 'About',
+    links: [
+      ['/about', 'About PsyArXiv'],
+      ['/about/accessibility', 'Accessibility'],
+    ],
+  },
+]
 
 function MainNav({
   items,
@@ -93,23 +109,23 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         style={{ background: 'var(--header-bg)', color: 'var(--header-fg)' }}
       >
         <div className={`${bar} flex items-center justify-between gap-4 py-2.5`}>
-          <div className="flex items-center gap-6">
-            <Link to="/" className="flex shrink-0 items-center" aria-label="PsyArXiv home">
-              <Logo className="h-9 w-auto" />
-            </Link>
-            <MainNav items={NAV} className="hidden items-center gap-0.5 md:flex" />
-          </div>
+          <Link to="/" className="flex shrink-0 items-center" aria-label="PsyArXiv home">
+            <Logo className="h-9 w-auto" />
+          </Link>
           <div className="flex items-center gap-1.5">
+            <MainNav items={NAV} className="hidden items-center gap-0.5 lg:flex" />
+            <Link to="/submit" className="btn btn-accent btn-sm mx-1.5 hidden sm:inline-flex">
+              Submit
+            </Link>
             {isStaff ? (
               <NavLink
                 to="/staff"
                 // Always the filled look, as a button rather than one more nav link.
-                className="nav-link is-active hidden items-center hover:bg-white/20 md:inline-flex"
+                className="nav-link is-active hidden items-center hover:bg-white/20 lg:inline-flex"
               >
                 Staff
               </NavLink>
             ) : null}
-            <QuickSearch />
             {ctx?.user ? (
               <UserMenu />
             ) : ctx ? (
@@ -121,7 +137,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
               </a>
             ) : null}
             <button
-              className="rounded-md p-2 hover:bg-white/10 md:hidden"
+              className="rounded-md p-2 hover:bg-white/10 lg:hidden"
               onClick={() => setOpen((o) => !o)}
               aria-label="Toggle menu"
               aria-expanded={open}
@@ -132,8 +148,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         </div>
 
         {open ? (
-          <nav aria-label="Main" className="border-t border-current/15 px-4 py-2 md:hidden">
-            {[...NAV, ...(isStaff ? [{ to: '/staff', label: 'Staff' }] : [])].map((n) => (
+          <nav aria-label="Main" className="border-t border-current/15 px-4 py-2 lg:hidden">
+            {[
+              ...NAV,
+              { to: '/submit', label: 'Submit' },
+              ...(isStaff ? [{ to: '/staff', label: 'Staff' }] : []),
+            ].map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
@@ -189,35 +209,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 .
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-10 sm:grid-cols-3">
-              <FooterList
-                title="Browse"
-                links={[
-                  ['/search', 'Search'],
-                  ['/subjects', 'Subjects'],
-                  ['/stats', 'Statistics'],
-                  ['/news', 'News'],
-                ]}
-              />
-              <FooterList
-                title="Authors"
-                links={[
-                  ['/submit', 'Publish a preprint'],
-                  ['/my', 'My preprints'],
-                  ['/about/workflow', 'How moderation works'],
-                  ['/about', 'About PsyArXiv'],
-                  ['/about/accessibility', 'Accessibility'],
-                ]}
-              />
-              <FooterList
-                title="Data"
-                links={[
-                  ['/api', 'API'],
-                  ['/api#bulk', 'Bulk downloads'],
-                  ['/api/osf', 'Migrating from the OSF API'],
-                  ['/help/search', 'Search syntax'],
-                ]}
-              />
+            <div className="grid grid-cols-2 gap-x-10 gap-y-8 lg:grid-cols-4">
+              {FOOTER.map((g) => (
+                <FooterList key={g.title} title={g.title} links={g.links} />
+              ))}
             </div>
           </div>
         </div>
