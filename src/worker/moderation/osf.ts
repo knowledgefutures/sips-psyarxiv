@@ -5,8 +5,8 @@
  * over: a native submitter is matched to their OSF self by ORCID.
  *
  * OSF people are `people` rows with ids `osf:<guid>`. Their rejected and pending submissions
- * are `submissions` with `source = 'osf'`; their withdrawal requests are `withdrawal_requests`
- * with `source = 'osf'`.
+ * are `submissions` with `source = 'osf'` (`OSF_HISTORY`); their withdrawal requests are
+ * `withdrawal_requests` with `source = 'osf'`.
  */
 import type { WorkerEnv } from '../env'
 
@@ -76,6 +76,13 @@ export async function osfPersonForOrcid(env: WorkerEnv, orcid: string): Promise<
 }
 
 /**
+ * OSF's moderation history, as `s`: its rejected and pending versions. Accepted OSF versions are
+ * submissions too (their own metadata, tools/osf/build.mjs), but no decision of OSF's moderators
+ * made them here, so they are left out of every count, queue and trust signal.
+ */
+export const OSF_HISTORY = "s.source = 'osf' AND s.state != 'accepted'"
+
+/**
  * The OSF submissions a person submitted or is an author of, as `s`. Starts from the two indexed
  * lookups and joins only those rows (CROSS JOIN pins the order): `submitter_id = ? OR EXISTS
  * (author row)` read every OSF submission instead.
@@ -103,7 +110,7 @@ export async function osfHistory(
       ).bind(personId),
       env.DB.prepare(
         `SELECT s.state, count(*) AS n FROM ${OSF_SUBMISSIONS_OF}
-         WHERE s.source = 'osf' GROUP BY s.state`,
+         WHERE ${OSF_HISTORY} GROUP BY s.state`,
       ).bind(personId),
       env.DB.prepare(
         `SELECT state, count(*) AS n FROM withdrawal_requests
@@ -113,7 +120,7 @@ export async function osfHistory(
         `SELECT s.id, s.title, s.state, coalesce(s.decided_at, s.submitted_at) AS date,
            (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
               AND e.entity_id = s.id AND e.kind = 'osf_reject' ORDER BY e.created_at DESC LIMIT 1) AS message
-         FROM ${OSF_SUBMISSIONS_OF} WHERE s.source = 'osf'
+         FROM ${OSF_SUBMISSIONS_OF} WHERE ${OSF_HISTORY}
          ORDER BY date DESC LIMIT 6`,
       ).bind(personId),
       env.DB.prepare(
