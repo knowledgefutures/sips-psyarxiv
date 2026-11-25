@@ -22,6 +22,12 @@ export function connectOsfUrl(
   return url.toString()
 }
 
+/** Gauge's page script from GAUGE_SCRIPT_URL; null when that is empty or the site runs locally. */
+export function gaugeScript(env: { APP_URL: string; GAUGE_SCRIPT_URL?: string }): string | null {
+  const local = ['localhost', '127.0.0.1'].includes(new URL(env.APP_URL).hostname)
+  return (!local && env.GAUGE_SCRIPT_URL) || null
+}
+
 export const context = new Hono<AppEnv>()
   /** What moderators check, for /about/workflow: the active checks' labels. */
   .get('/checks', async (c) => {
@@ -62,6 +68,7 @@ export const context = new Hono<AppEnv>()
       connectOsfUrl: user && !user.osfGuid ? connectOsfUrl(c.env) : null,
       /** Turnstile on the submit button (#152), when it is set up. */
       turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
+      gaugeScript: gaugeScript(c.env),
       devLogin,
       /** Writes are off for maintenance (READ_ONLY=1): the page says so. */
       readOnly: isReadOnly(c.env),

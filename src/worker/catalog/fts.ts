@@ -6,8 +6,12 @@
  */
 import type { WorkerEnv } from '../env'
 
-/** Rows per request: one statement each for the delete and the insert, well inside D1's limit. */
-export const FTS_CHUNK = 2000
+/**
+ * Rows per request. Each row gathers its authors, tags and subjects, and D1 refuses a database
+ * that does too much in ten seconds ("D1 DB is overloaded", 2026-11-24 at 2,000): the page pauses
+ * between slices and tries a refused one again (routes/staff/data.tsx).
+ */
+export const FTS_CHUNK = 500
 
 export async function rebuildSearchIndex(
   env: WorkerEnv,

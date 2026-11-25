@@ -21,6 +21,7 @@ and withdrawal.
 | Sign-in                                          | KF console OIDC, client `sips_psyarxiv`                                |
 | Email                                            | Workers `send_email` from `notify.psyarxiv.org` (logged only, for now) |
 | Site                                             | React SPA in `src/`, served as static assets                           |
+| Page counts on readers' pages                    | Gauge (`kf/gauge@1`), loaded by `src/lib/gauge.ts`                     |
 
 The catalog is seeded from the OSF snapshot the demo used (`tools/import/`): 53,074 preprints
 (accepted and withdrawn; latest version of each), 83,679 contributors, the subject taxonomy.
