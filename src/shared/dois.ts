@@ -86,6 +86,19 @@ export function sideBoxDoi(latest: boolean, base: ShownDoi, own: ShownDoi): Side
   return best ? { kind: 'doi', shown: best } : null
 }
 
+/**
+ * The DOI a citation names (`citation_doi`, the Cite box, RIS and BibTeX): on the latest
+ * version, the base once it is real, since it resolves to whatever is latest; otherwise, and on
+ * any older version, the version's own. Both are real (live) DOIs or null.
+ */
+export function citationDoi(
+  latest: boolean,
+  baseDoi: string | null | undefined,
+  versionDoi: string | null,
+): string | null {
+  return (latest && baseDoi) || versionDoi
+}
+
 /** Poll every 3 s for two minutes, then every 10 s, then every 30 s after ten minutes. */
 export function pollDelay(elapsedMs: number): number {
   if (elapsedMs < 2 * 60_000) return 3_000

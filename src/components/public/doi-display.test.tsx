@@ -7,6 +7,9 @@ import { sideBoxDoi, type SideBoxDoi } from '~/shared/dois'
 
 import { SideBoxDoiRow } from './PreprintExtras'
 
+/** The markup's text, without the line-break hints. */
+const text = (html: string) => html.replaceAll('<wbr/>', '')
+
 const row = (doi: SideBoxDoi) =>
   renderToStaticMarkup(
     <MemoryRouter>
@@ -18,14 +21,26 @@ const row = (doi: SideBoxDoi) =>
 
 describe('DoiValue', () => {
   it('writes a real DOI in full, as a link', () => {
-    const html = renderToStaticMarkup(<DoiValue shown={{ kind: 'real', doi: '10.31234/abc12' }} />)
+    const html = text(
+      renderToStaticMarkup(<DoiValue shown={{ kind: 'real', doi: '10.31234/abc12' }} />),
+    )
     expect(html).toContain('href="https://doi.org/10.31234/abc12"')
-    expect(html).toContain('>https://doi.org/10.31234/abc12</a>')
+    expect(html).toContain('>https://doi.org/10.31234/abc12</span></a>')
+  })
+
+  it('wraps only after a slash', () => {
+    const html = renderToStaticMarkup(
+      <DoiValue shown={{ kind: 'real', doi: '10.31234/osf.io/cn59h_v2' }} />,
+    )
+    expect(html).toContain(
+      '>https://<wbr/>doi.org/<wbr/>10.31234/<wbr/>osf.io/<wbr/>cn59h_v2</span>',
+    )
+    expect(html).not.toContain('break-all')
   })
 
   it('writes a test DOI in full, as plain text with its label', () => {
-    const html = renderToStaticMarkup(
-      <DoiValue shown={{ kind: 'test', doi: '10.21428/abc12_v2' }} />,
+    const html = text(
+      renderToStaticMarkup(<DoiValue shown={{ kind: 'test', doi: '10.21428/abc12_v2' }} />),
     )
     expect(html).toContain('https://doi.org/10.21428/abc12_v2')
     expect(html).not.toContain('<a')
@@ -34,23 +49,27 @@ describe('DoiValue', () => {
 })
 
 describe('SideBoxDoiRow', () => {
-  it("the latest version's page: the base, labelled DOI", () => {
-    const html = row(
-      sideBoxDoi(
-        true,
-        { kind: 'test', doi: '10.21428/abc12' },
-        { kind: 'test', doi: '10.21428/abc12_v2' },
+  it("the latest version's page: the base, labelled DOI for screen readers only", () => {
+    const html = text(
+      row(
+        sideBoxDoi(
+          true,
+          { kind: 'test', doi: '10.21428/abc12' },
+          { kind: 'test', doi: '10.21428/abc12_v2' },
+        ),
       ),
     )
-    expect(html).toContain('>DOI</dt>')
+    expect(html).toContain('<dt class="sr-only">DOI</dt>')
     expect(html).toContain('>https://doi.org/10.21428/abc12</span>')
     expect(html).not.toContain('abc12_v2')
   })
 
   it("no base: the latest version's own DOI", () => {
-    const html = row(sideBoxDoi(true, null, { kind: 'real', doi: '10.31234/osf.io/abc12_v2' }))
-    expect(html).toContain('>DOI</dt>')
-    expect(html).toContain('>https://doi.org/10.31234/osf.io/abc12_v2</a>')
+    const html = text(
+      row(sideBoxDoi(true, null, { kind: 'real', doi: '10.31234/osf.io/abc12_v2' })),
+    )
+    expect(html).toContain('<dt class="sr-only">DOI</dt>')
+    expect(html).toContain('>https://doi.org/10.31234/osf.io/abc12_v2</span></a>')
   })
 
   it('pending: being registered', () => {

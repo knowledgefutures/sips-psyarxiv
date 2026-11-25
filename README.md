@@ -162,8 +162,9 @@ see the base as "All versions" on the DOIs panel and under Staff → DOIs (versi
 routes), with "Send again" and "Register again" as for a version. The latest version's page
 shows one DOI, the base, or the version's own while the preprint has none (`sideBoxDoi`); an
 older version's page links to the latest instead, and the version history lists each version's
-own. Every DOI is written as `https://doi.org/…`, a link once real; the citation tags name the
-version's DOI.
+own. Every DOI is written as `https://doi.org/…`, a link once real. The citation tags, the Cite
+box and the work's RIS and BibTeX name the base on the latest version once it is real, and the
+version's own DOI otherwise (`citationDoi`).
 
 **Withdrawn and removed.** Withdrawing a preprint sends each version's record (and the base's)
 again with

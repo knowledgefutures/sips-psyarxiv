@@ -14,7 +14,7 @@ import { documentKind } from '~/shared/documents'
 import { shownDoi, type SideBoxDoi, type VersionDoiState } from '~/shared/dois'
 import { preprintPath } from '~/shared/preprint-urls'
 
-import { MetaRow, OrcidBadge, SideSection } from './bits'
+import { OrcidBadge, SideSection } from './bits'
 
 /** What the manuscript viewer shows: a version, or one of its sub-versions. */
 export interface Viewing {
@@ -69,7 +69,7 @@ export interface Shown {
 }
 
 /**
- * The DOI row of a version page's side box (`sideBoxDoi`): one DOI on the latest version's page;
+ * The first row of a version page's side box (`sideBoxDoi`): one DOI on the latest version's page;
  * on an older version or an earlier file, a link to the latest instead, since this version's own
  * DOI is listed under Versions.
  */
@@ -83,9 +83,13 @@ export function SideBoxDoiRow({
   if (!doi) return null
   if (doi.kind === 'doi')
     return (
-      <MetaRow label="DOI">
-        <DoiValue shown={doi.shown} />
-      </MetaRow>
+      // The first row, the whole width and with no visible label, so a long DOI keeps its line.
+      <div className="border-line border-b py-2.5 text-sm last:border-0">
+        <dt className="sr-only">DOI</dt>
+        <dd className="text-ink font-medium">
+          <DoiValue shown={doi.shown} />
+        </dd>
+      </div>
     )
   return (
     <div className="border-line border-b py-2.5 last:border-0">
@@ -273,6 +277,7 @@ export function VersionHistory({
   shown,
   files = true,
   dois,
+  open,
 }: {
   p: PreprintRecord
   /** The address on screen; the others link to theirs. Omitted, nothing links. */
@@ -280,6 +285,8 @@ export function VersionHistory({
   files?: boolean
   /** The version DOIs as they stand now (`useDoiStatus`), over the record's. */
   dois?: Map<number, VersionDoiState> | undefined
+  /** Open from the start (an older version's page); by default only a single version is. */
+  open?: boolean | undefined
 }) {
   const subCount = p.versions.reduce((n, v) => n + (v.subVersions?.length ?? 0), 0)
   const items: ReactNode[] = []
@@ -313,7 +320,7 @@ export function VersionHistory({
     <SideSection
       title="Versions"
       summary={summary}
-      defaultOpen={p.versions.length === 1 && !subCount}
+      defaultOpen={open ?? (p.versions.length === 1 && !subCount)}
     >
       <ol className="space-y-3">{items}</ol>
       {subCount ? (

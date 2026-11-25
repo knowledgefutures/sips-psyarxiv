@@ -14,6 +14,8 @@
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 
+import { citationDoi } from '~/shared/dois'
+
 import { edgeCached, POLICIES } from '../cache'
 import { aggregate } from '../catalog/aggregates'
 import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
@@ -165,8 +167,14 @@ export const v1 = new Hono<AppEnv>()
       // DOIs and reason.
       const rec = publicRecord(found)
       const format = exportFormat(c)
-      if (format)
-        return exportResponse(format, render(format, [rec], c.env.APP_URL), `psyarxiv-${rec.id}`)
+      if (format) {
+        // A citation of the work (the latest version) names its base DOI once real.
+        const cited =
+          format === 'ris' || format === 'bibtex'
+            ? { ...rec, doi: citationDoi(true, rec.baseDoi, rec.doi) }
+            : rec
+        return exportResponse(format, render(format, [cited], c.env.APP_URL), `psyarxiv-${rec.id}`)
+      }
       return c.json(rec)
     }),
   )

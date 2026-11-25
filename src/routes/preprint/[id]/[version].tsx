@@ -538,8 +538,9 @@ function VersionPage({
   const versionGone = v.state === 'removed'
   // The latest version's page shows the preprint's base DOI (it resolves to the latest), or the
   // version's own; an older one links to the latest.
+  const latestPage = v.version === work.version && !sub
   const sideDoi = sideBoxDoi(
-    v.version === work.version && !sub,
+    latestPage,
     shownDoi(
       { doi: work.baseDoi ?? null, doiPending: !!work.baseDoiPending },
       doiStatus.data?.base ?? undefined,
@@ -634,12 +635,12 @@ function VersionPage({
           <aside className="space-y-3">
             <div className="card px-5 py-2">
               <dl>
+                <SideBoxDoiRow p={work} doi={sideDoi} />
                 <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
                 <MetaRow label="This version">
                   v{sub ? sub.label : p.version},{' '}
                   {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
-                <SideBoxDoiRow p={work} doi={sideDoi} />
                 {p.publicationDoi ? (
                   <MetaRow label="Published as">
                     <DoiValue shown={{ kind: 'real', doi: p.publicationDoi }} />
@@ -652,7 +653,9 @@ function VersionPage({
             </div>
             <SubjectsAndKeywords p={p} />
             <VersionHistory
+              key={segment}
               p={work}
+              open={latestPage ? undefined : true}
               shown={{ version: v.version, sub: sub?.revision ?? null }}
               dois={liveDois}
             />

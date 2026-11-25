@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isRealDoi, pollDelay, shownDoi, sideBoxDoi } from './dois'
+import { citationDoi, isRealDoi, pollDelay, shownDoi, sideBoxDoi } from './dois'
 
 describe('isRealDoi', () => {
   it('only a live, registered DOI', () => {
@@ -84,6 +84,18 @@ describe('sideBoxDoi', () => {
       own: true,
     })
     expect(sideBoxDoi(false, real('10.1/x'), null)).toEqual({ kind: 'latest', own: false })
+  })
+})
+
+describe('citationDoi', () => {
+  it('the latest version cites the base once it is real', () => {
+    expect(citationDoi(true, '10.1/x', '10.1/x_v2')).toBe('10.1/x')
+  })
+
+  it("without a real base, or on an older version, the version's own", () => {
+    expect(citationDoi(true, null, '10.1/osf.io/x_v2')).toBe('10.1/osf.io/x_v2')
+    expect(citationDoi(false, '10.1/x', '10.1/x_v1')).toBe('10.1/x_v1')
+    expect(citationDoi(false, '10.1/x', null)).toBeNull()
   })
 })
 
