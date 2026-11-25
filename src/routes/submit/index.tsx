@@ -119,8 +119,8 @@ export default function SubmitLanding() {
             <h3 className="mt-6 text-lg">Not accepted</h3>
             <ul className="text-ink-soft mt-2 list-disc space-y-2 pl-5">
               {[
-                'Work outside the field.',
-                'Papers without a scholarly structure.',
+                'Work outside the field, or work already shared on another preprint server.',
+                'Papers without a scholarly structure, or student coursework.',
                 'Analysis of primary or secondary data without a responsible institutional review board.',
                 'Material you do not have the right to share, such as publisher typeset versions of manuscripts.',
               ].map((t) => (

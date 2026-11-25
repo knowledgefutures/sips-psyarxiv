@@ -80,6 +80,8 @@ const FLAG_LABELS: Record<string, string> = {
   language: 'language',
   second_opinion: 'needs a second opinion',
   spam: 'possible spam',
+  appeal: 'an appeal',
+  training: 'a training case',
 }
 
 function dataOf(e: TimelineEvent): Record<string, unknown> {

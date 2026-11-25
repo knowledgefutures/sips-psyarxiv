@@ -18,7 +18,10 @@ const SYNTAX: [string, string][] = [
     'Limit a term to one field: title, abstract, author, tag (keywords), or subject.',
   ],
   ['title:"growth mindset"', 'A field with a phrase.'],
-  ['author:vazire', 'Matches any part of an author name.'],
+  [
+    'author:vazire',
+    'Matches a whole name in the author list, given or family. For the start of a name, add *: author:vaz*.',
+  ],
   ['ti:  ab:  au:  kw:  su:', 'The PsycINFO abbreviations of the same fields also work.'],
 ]
 
