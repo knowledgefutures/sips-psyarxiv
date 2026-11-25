@@ -147,31 +147,26 @@ record with `status` removed, the date, the reason and only what the tombstone s
 A DOI the removed preprint never registered gets nothing. Both go through the sweep, so a Doily
 outage only delays them, and neither needs what a purge clears. A withdrawal cannot be undone.
 
-**What the DOI looks like** is two settings in `wrangler.jsonc` `vars` (override them in
-`.dev.vars`) (`src/worker/dois/scheme.ts`):
+**What the DOI looks like** (`src/worker/dois/scheme.ts`): PsyArXiv names every DOI, and Doily
+only checks it is free. The base is `<prefix>/<id>` for a preprint begun here and
+`<prefix>/osf.io/<id>` (OSF's plain DOI) for one from OSF; each version is `<base>_v<n>`
+(`baseDoi`, `versionDoi`). New DOIs never contain `osf.io/`; OSF's keep it. In live mode Doily
+refuses a name Crossref already has from someone else, and that DOI is then refused like any
+other. Every copy names DOIs the same way, so copies sharing one Doily project (a local one and
+staging, say) update each other's deposits of the same name.
 
-- `DOI_PREFIX`, the prefix every new DOI is under: `10.21428` by default, KF's and the only
-  one the test Doily project is approved for, or PsyArXiv's own `10.31234`. The environment's
-  `kf/doily@1` must declare that prefix and no other (the SDK checks), or nothing is sent.
-  Staging deposits under `10.21428` in test mode. Production sets `10.31234` and declares no
-  `kf/doily@1` until COS hands its credentials over, so its versions' DOIs wait and go out
-  once it does; it never uses `10.21428`.
-- `DOI_SCHEME`, the DOI's shape:
-  - `series` (the default): PsyArXiv names every DOI, and Doily only checks it is free. The
-    base is `<prefix>/<id>` for a preprint begun here and `<prefix>/osf.io/<id>` (OSF's plain
-    DOI) for one from OSF; each version is `<base>_v<n>` (`baseDoi`, `seriesDoi`). New DOIs never
-    contain `osf.io/`; OSF's keep it. In live mode Doily refuses a name Crossref already has
-    from someone else, and that DOI is then refused like any other.
-  - `sibling`: Doily mints an opaque `<prefix>/<random>` for each version, and there is no base.
-    For a local copy sharing a test Doily project with another, whose named DOIs would collide.
+The prefix is one setting, `DOI_PREFIX` in `wrangler.jsonc` `vars` (override it in
+`.dev.vars`): `10.21428` by default, KF's and the only one the test Doily project is approved
+for, or PsyArXiv's own `10.31234`. The environment's `kf/doily@1` must declare that prefix and
+no other (the SDK checks), or nothing is sent. Staging deposits under `10.21428` in test mode.
+Production sets `10.31234` and declares no `kf/doily@1` until COS hands its credentials over,
+so its DOIs wait and go out once it does; it never uses `10.21428`. A change applies to DOIs
+not yet sent; a DOI already made keeps its form. A value that is not a prefix sends nothing
+until it is fixed; the logs and a banner on Staff → DOIs name the setting, while Doily's events
+and `/api/dois/:id` keep working.
 
-A change of setting applies to DOIs not yet sent; a DOI already made keeps its form. A value
-that is not a prefix, or not one of the two schemes, sends nothing until it is fixed; the logs
-and a banner on Staff → DOIs name the setting, while Doily's events and `/api/dois/:id` keep
-working.
-
-Each version's DOI resolves to its version's page under `APP_URL`, the base to the preprint's. In live mode (or while Doily's mode
-cannot be confirmed) nothing is sent unless `APP_URL` is an https address with a public host;
+Each version's DOI resolves to its version's page under `APP_URL`, the base to the preprint's.
+In live mode (or while Doily's mode cannot be confirmed) nothing is sent unless `APP_URL` is an https address with a public host;
 in test and simulated mode a local one is fine. A public site whose Doily project is not live
 says on Staff → DOIs that the DOIs it makes are test DOIs, as next.psyarxiv.org does before the
 cutover.
@@ -195,7 +190,7 @@ deposit at most every 15 seconds. The ten-minute sweep resends what never reache
 To run locally:
 
 - **In-process fake:** `KF_DOILY_URL=memory://doily/?prefixes=10.21428` in `.dev.vars` (the
-  example's default). It mints at once and registers on submit, in `simulated` mode, so the
+  example's default). It takes each DOI at once and registers on submit, in `simulated` mode, so the
   DOI shows as a test DOI. It takes DOIs under the URL's prefixes only (under `DOI_PREFIX` for
   a bare `memory://`), as Doily takes those the manifest declares. It forgets its deposits when
   `wrangler dev` restarts. It counts only when `APP_URL` is on localhost: anywhere else

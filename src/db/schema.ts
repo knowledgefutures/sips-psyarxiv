@@ -290,9 +290,9 @@ export type DoiKind = 'version' | 'base'
 /**
  * A DOI deposited through Doily, KF's DOI service (src/worker/dois/): one row per version accepted
  * here, and one per preprint for its base DOI (`kind` `base`, `version_id` `base:<preprint id>`,
- * version 0). Doily mints or takes the DOI; a version's goes into `preprint_versions.doi` (a
- * base's into `preprints.base_doi`), and so onto the public page, the API, the exports and the
- * citation tags, only once Crossref has registered it in `live` mode. A test or simulated DOI
+ * version 0). PsyArXiv names the DOI (dois/scheme.ts); a version's goes into
+ * `preprint_versions.doi` (a base's into `preprints.base_doi`), and so onto the public page, the
+ * API, the exports and the citation tags, only once Crossref has registered it in `live` mode. A test or simulated DOI
  * stays here. Imported versions keep OSF's DOIs and have no row, until their preprint gets a base
  * and a version lacks its `_v<n>` DOI.
  *
@@ -307,12 +307,12 @@ export const versionDois = sqliteTable(
     /** 0 for a base. */
     version: integer('version').notNull(),
     kind: text('kind').notNull().$type<DoiKind>().default('version'),
-    /** Null until Doily mints it. */
+    /** Null until Doily has taken its first create. */
     doi: text('doi'),
     depositId: text('deposit_id'),
     /**
-     * The minting create, kept until it is answered: a retry sends the same request with the
-     * same idempotency key, so Doily answers the DOI it already minted instead of another.
+     * The first create, kept until it is answered: a retry sends the same request with the
+     * same idempotency key, so Doily answers the deposit it already made instead of another.
      */
     mintKey: text('mint_key'),
     mintRequest: text('mint_request', { mode: 'json' }).$type<Record<string, unknown>>(),
@@ -336,7 +336,7 @@ export const versionDois = sqliteTable(
     versionOf: text('version_of'),
     sentAt: text('sent_at'),
     registeredAt: text('registered_at'),
-    /** The deposit's mode, from Doily; null until minted. Only a `live` DOI resolves. */
+    /** The deposit's mode, from Doily; null until first created. Only a `live` DOI resolves. */
     mode: text('mode').$type<DoiMode>(),
     /** Doily's status for the deposit as last seen: `queued` while Crossref has it. */
     depositStatus: text('deposit_status').$type<DepositStatus>(),

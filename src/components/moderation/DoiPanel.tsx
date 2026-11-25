@@ -50,7 +50,7 @@ const MODE: Record<DoiMode, string> = {
 const label = (d: Pick<DoiRow, 'kind' | 'version'>) =>
   d.kind === 'base' ? 'All versions' : `v${d.version}`
 
-/** A live DOI, registered or on its way, stays; anything else can be minted again. */
+/** A live DOI, registered or on its way, stays; anything else can be deposited again. */
 const canRegisterAgain = (d: DoiRow) => !(d.mode === 'live' && d.doi && d.status !== 'failed')
 
 /** Registered, and the last update was not taken: nothing will send it again by itself. */
@@ -112,7 +112,7 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
                       {doiUrl(d.doi!)}
                     </a>
                   ) : (
-                    <span className="font-mono text-xs">{d.doi ?? 'not minted yet'}</span>
+                    <span className="font-mono text-xs">{d.doi ?? 'not sent yet'}</span>
                   )}{' '}
                   <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>{' '}
                   {updateRefused(d) ? (

@@ -738,7 +738,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   })
 
   /**
-   * Admins: mint a version's DOI afresh, as when a version that only has a test DOI should get
+   * Admins: deposit a version's DOI afresh, as when a version that only has a test DOI should get
    * a real one once the project is live. Refused for a live DOI.
    */
   .post('/preprints/:id/dois/:version/register-again', requireRole('admin'), async (c) => {

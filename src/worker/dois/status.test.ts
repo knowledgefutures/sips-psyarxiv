@@ -90,7 +90,7 @@ describe('doiStatus', () => {
 
   it('checks a queued deposit with Doily once per 15 seconds, however many ask', async () => {
     const d = await doily.create({ url: 'https://x.org', title: 'T' } as never, {
-      prefix: '10.21428',
+      doi: '10.21428/abc23_v1',
       idempotencyKey: 'k',
     })
     await doily.submit(d.id)

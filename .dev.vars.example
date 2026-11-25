@@ -16,10 +16,8 @@ OIDC_CLIENT_SECRET=
 # stay pending.
 KF_DOILY_URL=memory://doily/?prefixes=10.21428
 KF_DOILY_WEBHOOK_SECRET=
-# What DOIs look like (README "DOIs"); wrangler.jsonc has the defaults. `sibling` mints opaque
-# DOIs, for a copy sharing a test Doily project whose named DOIs would collide with another's.
+# The prefix DOIs are under (README "DOIs"); wrangler.jsonc has the default.
 # DOI_PREFIX=10.21428
-# DOI_SCHEME=series
 
 # Turnstile on submit: Cloudflare's published test keys, which always pass. The production site
 # key in wrangler.jsonc is refused on localhost.

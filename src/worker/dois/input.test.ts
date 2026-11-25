@@ -63,7 +63,7 @@ describe('depositInput', () => {
     expect(input.url).toBe('https://next.psyarxiv.org/preprint/abc23/v3')
   })
 
-  it('carries no DOI: Doily mints it', () => {
+  it('carries no DOI: the create names it', () => {
     expect('doi' in input).toBe(false)
   })
 
@@ -154,12 +154,12 @@ describe('depositInput', () => {
     ])
   })
 
-  it('names only the version before when there is no base (sibling), and each DOI once', () => {
-    const sibling = depositInput(
+  it('names only the version before while the preprint has no base, and each DOI once', () => {
+    const noBase = depositInput(
       record({ baseDoi: null, previousDoi: '10.21428/k7f2m9qxa3', publicationDoi: null }),
       'https://x.org',
     )
-    expect(sibling.relations).toEqual([
+    expect(noBase.relations).toEqual([
       { relationshipType: 'isVersionOf', identifierType: 'doi', identifier: '10.21428/k7f2m9qxa3' },
     ])
     const same = depositInput(

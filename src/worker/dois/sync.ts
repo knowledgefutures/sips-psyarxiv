@@ -3,17 +3,17 @@
  * preprint's base DOI (scheme.ts) are both `version_dois` rows and go the same way.
  *
  *   accept        publish.ts adds a `version_dois` row (pending, stale) in the publish batch,
- *                 and under `series` asks for the base (`requestBaseDoi`): a new row, or the
- *                 base sent again, plus a row for any version without its `_v<n>` DOI
- *   send          `syncDois`: create (first time: Doily mints the DOI, or takes the one
- *                 `DOI_SCHEME` names) or update, then submit; stale → 0. Versions go first, the
- *                 base last, so it can list the versions just minted
+ *                 and asks for the base (`requestBaseDoi`): a new row, or the base sent
+ *                 again, plus a row for any version without its `_v<n>` DOI
+ *   send          `syncDois`: create (first time, naming the DOI scheme.ts forms) or update,
+ *                 then submit; stale → 0. Versions go first, the base last, so it can list
+ *                 the versions just made
  *   outcome       `applyDeposit`, from Doily's webhook, a submit that settled at once, or
  *                 `checkDeposit` asking Doily (the cron's poll, or a reader's status check):
  *                 registered → the row says so, and a `live` DOI goes into
- *                 `preprint_versions.doi` (a base's into `preprints.base_doi`), so pages, the API and the exports show it, while a
- *                 test or simulated one stays on the row; failed → kept off the page, the reason
- *                 on the row
+ *                 `preprint_versions.doi` (a base's into `preprints.base_doi`), so pages, the
+ *                 API and the exports show it, while a test or simulated one stays on the row;
+ *                 failed → kept off the page, the reason on the row
  *   metadata      `markDoisStale` when a published version's metadata changes, or the preprint is
  *                 withdrawn or removed (input.ts says what then goes); sent again
  *
@@ -46,19 +46,12 @@ import {
   type PreprintDepositInput,
   type VersionRecord,
 } from './input'
-import {
-  baseDoi,
-  cameFromOsf,
-  doiSettings,
-  doiTarget,
-  type DoiSettings,
-  type DoiTarget,
-} from './scheme'
+import { baseDoi, cameFromOsf, doiSettings, versionDoi, type DoiSettings } from './scheme'
 
 export interface DoiDeps {
   db: D1Database
   appUrl: string
-  /** `DOI_PREFIX` and `DOI_SCHEME`: what a version's first create asks for; null when wrong. */
+  /** `DOI_PREFIX`, which every DOI a first create names is under; null when wrong. */
   settings: DoiSettings | null
   /** Null when this environment has no Doily, or a setting is wrong: DOIs stay pending. */
   registrar: Registrar | null
@@ -69,7 +62,7 @@ export interface DoiDeps {
 }
 
 /**
- * Never throws. A wrong `DOI_PREFIX` or `DOI_SCHEME`, or no Doily, leaves `registrar` null and
+ * Never throws. A wrong `DOI_PREFIX`, or no Doily, leaves `registrar` null and
  * says why in `setup`: nothing is sent until it is fixed, while Doily's events and the status
  * endpoint still work from the rows.
  */
@@ -149,7 +142,8 @@ export interface Row {
 /** A version's first create as sent, and the metadata change it was read after. */
 interface FirstCreate {
   input: PreprintDepositInput
-  target: DoiTarget
+  /** The DOI it names. A request kept from before every DOI was named has `prefix` instead. */
+  target: { doi: string } | { prefix: string }
   changedAt: string | null
 }
 
@@ -181,15 +175,15 @@ const FRESH_MINT = `
 export const baseRowId = (preprintId: string) => `base:${preprintId}`
 
 /**
- * Under `series`, the statements that ask for the preprint's base DOI: a new base row, or the base
- * sent again (a new version, an edit), and a row for each version not removed that has neither
- * one nor its `<base>_v<n>` DOI, so an imported version 1 whose plain DOI becomes the base gets
- * its own `_v1`. Run after the new version's row, in the same batch. None under `sibling`, or
- * while a setting is wrong (nothing is sent then anyway).
+ * The statements that ask for the preprint's base DOI: a new base row, or the base sent again (a
+ * new version, an edit), and a row for each version not removed that has neither one nor its
+ * `<base>_v<n>` DOI, so an imported version 1 whose plain DOI becomes the base gets its own
+ * `_v1`. Run after the new version's row, in the same batch. None while `DOI_PREFIX` is wrong
+ * (nothing is sent then anyway).
  */
 export function requestBaseDoi(
   db: D1Database,
-  env: Pick<WorkerEnv, 'DOI_PREFIX' | 'DOI_SCHEME'>,
+  env: Pick<WorkerEnv, 'DOI_PREFIX'>,
   p: { preprintId: string; fromOsf: boolean },
 ): D1PreparedStatement[] {
   let settings: DoiSettings
@@ -198,7 +192,6 @@ export function requestBaseDoi(
   } catch {
     return []
   }
-  if (settings.scheme !== 'series') return []
   const id = baseRowId(p.preprintId)
   return [
     db
@@ -272,7 +265,7 @@ export async function syncDois(
     .bind(...(o.preprintId ? [o.preprintId] : []), o.limit ?? 25)
     .all<Row>()
   const out: Record<string, SendResult> = {}
-  // One at a time: earlier versions first, so a later one can name their minted DOIs, and the
+  // One at a time: earlier versions first, so a later one can name their DOIs, and the
   // base last, so it can list them all.
   const order = (r: Row) => (r.kind === 'base' ? Infinity : r.version)
   for (const row of results.sort((a, b) => order(a) - order(b))) {
@@ -296,7 +289,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     .run()
   if (!claimed.meta.changes) return 'busy'
 
-  // Read again under the claim: another sweep may have minted it since the list was read.
+  // Read again under the claim: another sweep may have created it since the list was read.
   const fresh = (await db
     .prepare('SELECT * FROM version_dois WHERE version_id = ?')
     .bind(row.version_id)
@@ -304,7 +297,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   let doi = fresh.doi
   let depositId = fresh.deposit_id
   let sentChange = fresh.changed_at
-  // Asked afresh before a mint, so a project that has just gone live names no test DOIs.
+  // Asked afresh before a first create, so a project that has just gone live names no test DOIs.
   const mode = await registrar.mode({ fresh: !doi })
   if (doi && fresh.mode && fresh.mode !== mode) {
     // Doily updates by DOI in the mode it runs in now, so this would make a new deposit of the
@@ -333,33 +326,38 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   // Each DOI resolves to a page under APP_URL: a live one must be public.
   const url = appUrlProblem(deps.appUrl, mode)
   if (url) return release(db, row.version_id, { code: 'app_url', message: url })
-  // The DOI a first create names (`series`), for the record of a refusal.
+  // The DOI a first create names, for the record of a refusal.
   let named: string | null = null
   try {
     let d: Deposit
     let sent: PreprintDepositInput
     if (!doi) {
       // The first request is kept: a retry after a lost answer sends it again, unchanged, with
-      // the same key, and Doily answers the deposit, and DOI, it made then. A change made since
-      // goes as an update once the DOI is known (it leaves the row stale).
+      // the same key, and Doily answers the deposit it made then. A change made since goes as an
+      // update once the DOI is known (it leaves the row stale).
       let request = fresh.mint_request ? (JSON.parse(fresh.mint_request) as FirstCreate) : null
-      const key = fresh.mint_key ?? row.version_id
+      let key = fresh.mint_key ?? row.version_id
+      // One kept from when Doily minted DOIs is made afresh, named, under a key of its own.
+      if (request && !('doi' in request.target)) {
+        request = null
+        key = `${row.version_id}:named`
+      }
       if (!request) {
         const record = await loadRecord(db, fresh, mode)
         const { settings } = deps
-        if (!settings) throw new Error('DOI_PREFIX or DOI_SCHEME is wrong')
-        const isBase = fresh.kind === 'base'
+        if (!settings) throw new Error('DOI_PREFIX is wrong')
         const name = {
           preprintId: row.preprint_id,
-          fromOsf:
-            (isBase || settings.scheme === 'series') && (await cameFromOsf(db, row.preprint_id)),
+          fromOsf: await cameFromOsf(db, row.preprint_id),
         }
         request = {
           input: depositInput(record, deps.appUrl),
-          // A base is always named: there is one only under `series`.
-          target: isBase
-            ? { doi: baseDoi(settings.prefix, name) }
-            : doiTarget(settings, { ...name, version: row.version }),
+          target: {
+            doi:
+              fresh.kind === 'base'
+                ? baseDoi(settings.prefix, name)
+                : versionDoi(settings.prefix, { ...name, version: row.version }),
+          },
           changedAt: fresh.changed_at,
         }
         await db
@@ -370,9 +368,10 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
           .run()
       }
       sentChange = request.changedAt
-      if ('doi' in request.target) named = request.target.doi
+      const target = request.target as { doi: string }
+      named = target.doi
       sent = request.input
-      d = await registrar.create(request.input, { ...request.target, idempotencyKey: key })
+      d = await registrar.create(request.input, { doi: target.doi, idempotencyKey: key })
       doi = d.doi
       depositId = d.id
       await db
@@ -741,7 +740,7 @@ export function doiTrouble(t = ''): string {
 const LIVE_DOI = `mode IS 'live' AND doi IS NOT NULL AND status != 'failed'`
 
 /**
- * An admin asked for a version's DOI to be minted again: a test or simulated one once the
+ * An admin asked for a version's DOI to be deposited again: a test or simulated one once the
  * project is live, or a refused one. The row starts over under a new idempotency key. A removed
  * preprint gets no new DOI.
  */

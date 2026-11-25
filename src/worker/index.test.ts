@@ -28,7 +28,6 @@ describe('DOI routes with a wrong DOI setting', () => {
       KF_DOILY_URL: 'https://inst:secret@doily.example/',
       KF_DOILY_WEBHOOK_SECRET: 'hook',
       DOI_PREFIX: '10.31234/',
-      DOI_SCHEME: 'serie',
     } as unknown as Env
     return { e, sqlite }
   }

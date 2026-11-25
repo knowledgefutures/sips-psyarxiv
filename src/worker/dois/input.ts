@@ -105,7 +105,7 @@ export interface VersionRecord {
     affiliationRor: string | null
   }[]
   /**
-   * The DOIs the record names (`relatedDois`): real ones, and those Doily minted in the mode it
+   * The DOIs the record names (`relatedDois`): real ones, and those Doily took in the mode it
    * runs in now (registered or on their way), so a test run links its versions too. A version
    * names the base and the version just before it; a base names every version, oldest first.
    */
@@ -287,7 +287,7 @@ function takedownOf(s: States): Takedown | null {
  * A version, as `depositInput` takes it; null when there is no such version. One accepted here
  * reads its submission; one imported from OSF (whose DOI is deposited here once its preprint has
  * a base, scheme.ts) reads the catalog: its own title and abstract, the preprint's authors,
- * licence and language. `mode` is the one Doily runs in now (null when unknown): DOIs minted in
+ * licence and language. `mode` is the one Doily runs in now (null when unknown): DOIs deposited in
  * it are named, other modes' are not.
  *
  * A removed version reads only what its tombstone shows (the dates, the DOIs, the reason), all of
@@ -372,9 +372,9 @@ interface RelatedRow {
 }
 
 /**
- * Each version's DOI and the base's, as a record may name them: a real one, or one minted in
+ * Each version's DOI and the base's, as a record may name them: a real one, or one deposited in
  * `mode` and not refused. A version with a row here takes the row's DOI, so an old OSF version
- * whose plain DOI has become the base names its new `_v<n>` once minted, not the plain one.
+ * whose plain DOI has become the base names its new `_v<n>` once created, not the plain one.
  */
 function relatedDoisQuery(db: D1Database, preprintId: string, mode: DoiMode | null) {
   return db
