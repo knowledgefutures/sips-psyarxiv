@@ -41,8 +41,13 @@ export function PublicationDoi({
         {publicationDoi ? (
           <>
             Published as{' '}
-            <a className="link" href={doiUrl(publicationDoi)} target="_blank" rel="noreferrer">
-              {publicationDoi}
+            <a
+              className="link break-all"
+              href={doiUrl(publicationDoi)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {doiUrl(publicationDoi)}
             </a>{' '}
             <button
               type="button"

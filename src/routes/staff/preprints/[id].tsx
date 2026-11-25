@@ -25,6 +25,7 @@ import {
   StateBadge,
 } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
+import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import type { SubmissionState } from '~/shared/workflow'
 
@@ -138,7 +139,14 @@ function PreprintModeration() {
                     {v.doi ? (
                       <>
                         {' · '}
-                        <span className="font-mono text-xs">{v.doi}</span>
+                        <a
+                          href={doiUrl(v.doi)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="link font-mono text-xs break-all"
+                        >
+                          {doiUrl(v.doi)}
+                        </a>
                       </>
                     ) : null}
                     {v.state !== 'published' ? (

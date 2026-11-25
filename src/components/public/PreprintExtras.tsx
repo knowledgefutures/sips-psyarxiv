@@ -3,7 +3,7 @@
  * own DOI and file; pre-2025 versions' replaced files as sub-versions 1.1, 1.2…), the linked
  * supplements, and the author list with affiliations and ORCID verification.
  */
-import { Download, ExternalLink, FolderOpen, Lock } from 'lucide-react'
+import { ArrowRight, Download, ExternalLink, FolderOpen, Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -11,10 +11,10 @@ import { DoiValue } from '~/components/DoiValue'
 import { formatDate } from '~/components/ui'
 import { type PreprintRecord, type PreprintVersion, type SubVersion } from '~/lib/catalog'
 import { documentKind } from '~/shared/documents'
-import { shownDoi, type VersionDoiState } from '~/shared/dois'
+import { shownDoi, type SideBoxDoi, type VersionDoiState } from '~/shared/dois'
 import { preprintPath } from '~/shared/preprint-urls'
 
-import { OrcidBadge, SideSection } from './bits'
+import { MetaRow, OrcidBadge, SideSection } from './bits'
 
 /** What the manuscript viewer shows: a version, or one of its sub-versions. */
 export interface Viewing {
@@ -66,6 +66,45 @@ export function subViewing(sub: SubVersion): Viewing {
 export interface Shown {
   version: number
   sub: number | null
+}
+
+/**
+ * The DOI row of a version page's side box (`sideBoxDoi`): one DOI on the latest version's page;
+ * on an older version or an earlier file, a link to the latest instead, since this version's own
+ * DOI is listed under Versions.
+ */
+export function SideBoxDoiRow({
+  p,
+  doi,
+}: {
+  p: Pick<PreprintRecord, 'id' | 'version'>
+  doi: SideBoxDoi
+}) {
+  if (!doi) return null
+  if (doi.kind === 'doi')
+    return (
+      <MetaRow label="DOI">
+        <DoiValue shown={doi.shown} />
+      </MetaRow>
+    )
+  return (
+    <div className="border-line border-b py-2.5 last:border-0">
+      <dt className="sr-only">Latest version</dt>
+      <dd className="border-brand-200 bg-brand-50 text-ink flex gap-2 rounded-md border px-3 py-2 text-sm">
+        <ArrowRight className="text-brand-600 mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          <Link to={preprintPath(p.id, p.version)} className="link font-medium">
+            Go to latest (version {p.version})
+          </Link>
+          {doi.own ? (
+            <span className="text-muted mt-0.5 block text-xs">
+              This version&apos;s DOI is listed under Versions.
+            </span>
+          ) : null}
+        </span>
+      </dd>
+    </div>
+  )
 }
 
 /** A label that links to its page, or, for the page on screen, is marked instead. */

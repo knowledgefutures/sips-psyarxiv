@@ -43,13 +43,19 @@ function PublishedDoi({ preprintId, version }: { preprintId: string; version: nu
       {s?.state === 'registered' && s.doi ? (
         s.test ? (
           <>
-            Test DOI <span className="font-mono">{s.doi}</span> registered (it does not resolve).
+            Test DOI <span className="font-mono break-all">{doiUrl(s.doi)}</span> registered (it
+            does not resolve).
           </>
         ) : (
           <>
             DOI{' '}
-            <a href={doiUrl(s.doi)} target="_blank" rel="noreferrer" className="link font-mono">
-              {s.doi}
+            <a
+              href={doiUrl(s.doi)}
+              target="_blank"
+              rel="noreferrer"
+              className="link font-mono break-all"
+            >
+              {doiUrl(s.doi)}
             </a>{' '}
             registered.
           </>

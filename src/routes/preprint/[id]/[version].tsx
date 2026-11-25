@@ -37,6 +37,7 @@ import {
   canView,
   currentViewing,
   isOwnFile,
+  SideBoxDoiRow,
   subViewing,
   UsageCounts,
   Supplements,
@@ -55,7 +56,7 @@ import {
 import { useAppContext } from '~/lib/context'
 import { byVersion, useDoiStatus } from '~/lib/dois'
 import { documentKind } from '~/shared/documents'
-import { shownDoi } from '~/shared/dois'
+import { shownDoi, sideBoxDoi } from '~/shared/dois'
 import {
   parseVersionSegment,
   preprintPath,
@@ -535,11 +536,15 @@ function VersionPage({
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
   const versionGone = v.state === 'removed'
-  const shown = shownDoi(v, liveDois.get(v.version))
-  // The preprint's DOI, for every version: it resolves to the latest.
-  const shownBase = shownDoi(
-    { doi: work.baseDoi ?? null, doiPending: !!work.baseDoiPending },
-    doiStatus.data?.base ?? undefined,
+  // The latest version's page shows the preprint's base DOI (it resolves to the latest), or the
+  // version's own; an older one links to the latest.
+  const sideDoi = sideBoxDoi(
+    v.version === work.version && !sub,
+    shownDoi(
+      { doi: work.baseDoi ?? null, doiPending: !!work.baseDoiPending },
+      doiStatus.data?.base ?? undefined,
+    ),
+    shownDoi(v, liveDois.get(v.version)),
   )
   const viewing = sub ? subViewing(sub) : currentViewing(p)
 
@@ -634,26 +639,10 @@ function VersionPage({
                   v{sub ? sub.label : p.version},{' '}
                   {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
-                {shown ? (
-                  <MetaRow label={shownBase ? 'DOI, this version' : 'DOI'}>
-                    <DoiValue shown={shown} />
-                  </MetaRow>
-                ) : null}
-                {shownBase ? (
-                  <MetaRow label="DOI, all versions">
-                    <DoiValue shown={shownBase} />
-                  </MetaRow>
-                ) : null}
+                <SideBoxDoiRow p={work} doi={sideDoi} />
                 {p.publicationDoi ? (
                   <MetaRow label="Published as">
-                    <a
-                      href={doiUrl(p.publicationDoi)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="link"
-                    >
-                      {p.publicationDoi}
-                    </a>
+                    <DoiValue shown={{ kind: 'real', doi: p.publicationDoi }} />
                   </MetaRow>
                 ) : null}
                 <MetaRow label="License">{p.license?.name ?? 'None'}</MetaRow>

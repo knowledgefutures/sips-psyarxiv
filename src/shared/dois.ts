@@ -64,6 +64,28 @@ export function shownDoi(
   return null
 }
 
+/** What the DOI spot in a version page's side box shows. */
+export type SideBoxDoi =
+  | { kind: 'doi'; shown: NonNullable<ShownDoi> }
+  /** Not the latest: a link to it; `own` when this version's DOI shows in the version history. */
+  | { kind: 'latest'; own: boolean }
+  | null
+
+const doiRank = (s: ShownDoi) =>
+  s?.kind === 'real' ? 3 : s?.kind === 'test' ? 2 : s?.kind === 'pending' ? 1 : 0
+
+/**
+ * The latest version's page shows one DOI: the base, or the version's own when it has a better
+ * one (a preprint with no base, or a base still on its way while the version's resolves), so the
+ * page never loses its DOI. Any other page (an older version, an earlier file) points to the
+ * latest instead; its own DOI is in the version history.
+ */
+export function sideBoxDoi(latest: boolean, base: ShownDoi, own: ShownDoi): SideBoxDoi {
+  if (!latest) return { kind: 'latest', own: !!own }
+  const best = doiRank(own) > doiRank(base) ? own : base
+  return best ? { kind: 'doi', shown: best } : null
+}
+
 /** Poll every 3 s for two minutes, then every 10 s, then every 30 s after ten minutes. */
 export function pollDelay(elapsedMs: number): number {
   if (elapsedMs < 2 * 60_000) return 3_000
