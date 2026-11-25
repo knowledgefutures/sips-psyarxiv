@@ -442,7 +442,7 @@ describe('an OSF preprint read from the catalog', () => {
     return d1
   }
 
-  it("an imported version takes its own title and abstract, and the preprint's authors and licence", async () => {
+  it("an imported version takes its own title and abstract, and the preprint's authors and license", async () => {
     const r = await loadVersionRecord(setup(), 'osf-1', 'test')
     const input = depositInput(r!, 'https://x.org')
     expect(input).toMatchObject({

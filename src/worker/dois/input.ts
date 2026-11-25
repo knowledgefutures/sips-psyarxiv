@@ -287,7 +287,7 @@ function takedownOf(s: States): Takedown | null {
  * A version, as `depositInput` takes it; null when there is no such version. One accepted here
  * reads its submission; one imported from OSF (whose DOI is deposited here once its preprint has
  * a base, scheme.ts) reads the catalog: its own title and abstract, the preprint's authors,
- * licence and language. `mode` is the one Doily runs in now (null when unknown): DOIs deposited in
+ * license and language. `mode` is the one Doily runs in now (null when unknown): DOIs deposited in
  * it are named, other modes' are not.
  *
  * A removed version reads only what its tombstone shows (the dates, the DOIs, the reason), all of
