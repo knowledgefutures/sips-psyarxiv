@@ -668,7 +668,7 @@ function ReviewScreen() {
         {r.trust.priorDeclines?.length ? (
           // Nothing stops a declined author submitting the same work again (#154): say so here,
           // and let the moderator judge whether this is it.
-          <Notice tone="warning" className="py-1.5">
+          <Notice tone="warning" className="basis-full py-1.5">
             <span className="font-medium">Previously declined.</span> This submitter had{' '}
             {r.trust.priorDeclines.length === 1
               ? 'a submission'

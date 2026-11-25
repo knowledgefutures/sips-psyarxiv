@@ -89,6 +89,7 @@ export function useSubmissionWrite(id: string) {
             orcid: a.orcid || null,
             affiliation: a.affiliation || null,
             affiliationRor: a.affiliationRor || null,
+            corresponding: !!a.corresponding,
           })),
         },
       }),

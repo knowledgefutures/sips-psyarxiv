@@ -114,7 +114,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           </Link>
           <div className="flex items-center gap-1.5">
             <MainNav items={NAV} className="hidden items-center gap-0.5 lg:flex" />
-            <Link to="/submit" className="btn btn-accent btn-sm mx-1.5 hidden sm:inline-flex">
+            <Link to="/submit" className="btn btn-accent btn-sm mx-1.5">
               Submit
             </Link>
             {isStaff ? (
@@ -149,11 +149,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
 
         {open ? (
           <nav aria-label="Main" className="border-t border-current/15 px-4 py-2 lg:hidden">
-            {[
-              ...NAV,
-              { to: '/submit', label: 'Submit' },
-              ...(isStaff ? [{ to: '/staff', label: 'Staff' }] : []),
-            ].map((n) => (
+            {[...NAV, ...(isStaff ? [{ to: '/staff', label: 'Staff' }] : [])].map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
