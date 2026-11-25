@@ -15,6 +15,7 @@ import { cors } from 'hono/cors'
 
 import { clearSession, completeLogin, devLogin, safeReturnTo, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
+import { readReplica } from './db'
 import { doiStatus } from './dois/status'
 import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
 import { receiveDoiEvent } from './dois/webhook'
@@ -22,7 +23,7 @@ import type { AppEnv } from './env'
 import { serveFile, serveOsfCopy } from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
 import { HttpError } from './http'
-import { loadUser } from './middleware'
+import { d1Session, loadUser } from './middleware'
 import { mirrorBatch } from './mirror'
 import { adminRoutes } from './routes/admin'
 import { CONNECTABLE, type Connectable, connectLoginUrl, context } from './routes/context'
@@ -43,6 +44,8 @@ const DOI_EVENTS = '/api/doi-events'
 app.use('*', whistle())
 // The console also serves production at its own hostname: pages there move to APP_URL's.
 app.use('*', canonicalRedirect)
+// One D1 session per request, reads after the first from the nearest replica (middleware.ts).
+app.use('*', d1Session)
 // During a move between databases, nothing is written (READ_ONLY=1).
 app.use('/api/*', readOnlyGuard)
 
@@ -102,6 +105,26 @@ app.use(
 app.use('/files/*', loadUser)
 
 app.get('/api/health', (c) => c.json({ ok: true }))
+/**
+ * Where a read is answered from: the data center that ran this request, and the D1 region that
+ * answered a query through a replica session. A check that read replication is serving readers
+ * near them rather than the primary.
+ */
+app.get('/api/health/db', async (c) => {
+  const r = await readReplica(c.env).DB.prepare('SELECT 1 AS ok').all()
+  const meta = r.meta as unknown as Record<string, unknown>
+  const cf = (c.req.raw as { cf?: { colo?: string } }).cf
+  return c.json(
+    {
+      colo: cf?.colo ?? null,
+      servedByRegion: meta['served_by_region'] ?? null,
+      servedByPrimary: meta['served_by_primary'] ?? null,
+      durationMs: meta['duration'] ?? null,
+    },
+    200,
+    { 'Cache-Control': 'no-store' },
+  )
+})
 
 /** Doily's deposit events: a version's DOI registered or refused (dois/webhook.ts). */
 app.post(DOI_EVENTS, async (c) => {

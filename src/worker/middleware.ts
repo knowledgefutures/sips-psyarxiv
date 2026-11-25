@@ -11,8 +11,8 @@ import type { MiddlewareHandler } from 'hono'
 import * as schema from '~/db/schema'
 import { atLeast, type Role } from '~/shared/roles'
 
-import { getSessionUser } from './auth'
-import { db } from './db'
+import { getSessionUser, hasSessionCookie } from './auth'
+import { type Constraint, db, session as d1SessionFor } from './db'
 import type { AppContext, AppEnv, SessionUser, UserRow } from './env'
 import { HttpError, now } from './http'
 
@@ -208,6 +208,32 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   const user = { ...existing, email: syncEmail, name: session.name, ...parts }
   c.set('user', promote ? { ...user, role: 'admin' as Role } : user)
+  return next()
+}
+
+/**
+ * Every request reads D1 through one session (Sessions API), so its reads after the first can be
+ * answered by the replica nearest the reader rather than the primary, which is in Western
+ * Europe.
+ *
+ * - A signed-in request, any write and anything under `/auth` start at the primary
+ *   (`first-primary`). The `users` row that decides what someone may do is read there, as
+ *   before, and every later read in the request is at least as new as the primary was then:
+ *   no one sees an older state than when every query went to the primary. Only where the later
+ *   reads are answered changes.
+ * - An anonymous read (a file download, a DOI's status) may start anywhere
+ *   (`first-unconstrained`), a moment behind the primary, as the public API's reads already are.
+ *
+ * Within a session D1 keeps the order, so a read after a write sees it; writes always go to the
+ * primary. The cron uses the binding as it is.
+ */
+export const d1Session: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const read = c.req.method === 'GET' || c.req.method === 'HEAD'
+  const constraint: Constraint =
+    read && !hasSessionCookie(c) && !c.req.path.startsWith('/auth/')
+      ? 'first-unconstrained'
+      : 'first-primary'
+  c.env = { ...c.env, DB: d1SessionFor(c.env.DB, constraint) }
   return next()
 }
 

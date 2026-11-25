@@ -329,6 +329,14 @@ export async function getSessionUser(c: AppContext): Promise<SessionUser | null>
   }
 }
 
+/**
+ * Whether the request carries a session cookie at all, signed or not: enough to start its D1
+ * session at the primary (`d1Session`), without checking the signature twice.
+ */
+export function hasSessionCookie(c: AppContext): boolean {
+  return getCookie(c, SESSION_COOKIE) !== undefined
+}
+
 export function clearSession(c: AppContext): void {
   for (const name of [SESSION_COOKIE, OAUTH_COOKIE, CLAIM_COOKIE]) {
     c.header(
