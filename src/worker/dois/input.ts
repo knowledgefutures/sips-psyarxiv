@@ -4,14 +4,18 @@
  *
  * Each version is its own record: its own title, abstract, authors and licence from the
  * submission it came from, its own page as the DOI's target, `<id>_v<n>` as its item number,
- * and `isVersionOf` every earlier version's DOI, OSF's `10.31234` ones included. The journal
- * article, when the authors name one, is the work's, so every version carries it.
+ * `version` (Crossref's `version_info`) its number, and `isVersionOf` every earlier version's
+ * DOI, OSF's `10.31234` ones included. The journal article, when the authors name one, is the
+ * work's, so every version carries it.
  *
- * `version` is for Crossref's `version_info`, which Doily does not take yet; its schema drops
- * keys it doesn't know, so it is sent now and used once Doily has it.
+ * A withdrawn or removed preprint's versions carry Crossref's `status` (Doily's
+ * `postedContentStatusSchema`): withdrawn, with the title as it reads off the site
+ * ("Withdrawn: …"); removed, with only what the tombstone shows (the dates, the DOIs, the public
+ * reason) and the tombstone's title, since Crossref requires one.
  */
 import type { DoiMode } from '~/db/schema'
 import { nameParts } from '~/shared/names'
+import { displayTitle, REMOVED_TITLE } from '~/shared/withdrawal'
 
 export interface PreprintContributor {
   kind: 'person'
@@ -38,11 +42,21 @@ export interface PreprintRelation {
   identifier: string
 }
 
+/** Crossref's `posted_content/status`: why a preprint was withdrawn or removed, and when. */
+export interface PreprintStatus {
+  type: 'withdrawn' | 'removed'
+  /** `YYYY-MM-DD`. */
+  date?: string
+  /** The public reason, for readers. */
+  description: string
+}
+
 export interface PreprintDepositInput {
   url: string
   title: string
   abstract?: string
-  contributors: PreprintContributor[]
+  /** Left out of a removed preprint's record. */
+  contributors?: PreprintContributor[]
   language?: string
   license?: { url: string; startDate: string }
   relations?: PreprintRelation[]
@@ -50,6 +64,16 @@ export interface PreprintDepositInput {
   groupTitle: string
   itemNumber: string
   version: string
+  status?: PreprintStatus
+}
+
+/** A preprint taken back or taken down, as its versions' records say. */
+export interface Takedown {
+  type: PreprintStatus['type']
+  /** When, as stored (`YYYY-MM-DD HH:MM:SS`); null when not recorded. */
+  at: string | null
+  /** The public reason; null when none was recorded. */
+  reason: string | null
 }
 
 /** What a version's deposit is built from (`loadVersionRecord`). */
@@ -81,6 +105,8 @@ export interface VersionRecord {
   earlierDois: string[]
   /** The work's DOI, when versions are minted under one (scheme.ts); null otherwise. */
   workDoi: string | null
+  /** Withdrawn or removed; null while it is up. */
+  takedown: Takedown | null
 }
 
 const DOI = /^10\.\d{4,9}\/\S+$/
@@ -89,18 +115,37 @@ const ROR = /^0[a-z0-9]{6}\d{2}$/
 
 export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositInput {
   const postedDate = (r.postedAt ?? new Date().toISOString()).slice(0, 10)
+  // The DOI names one version, so it resolves to that version's page (a tombstone, once removed).
+  const url = `${appUrl.replace(/\/$/, '')}/preprint/${encodeURIComponent(r.preprintId)}/v${r.version}`
+  const versionOf = [...new Set([r.workDoi, ...r.earlierDois].filter(isDoi))]
+  if (r.takedown?.type === 'removed') {
+    // What the tombstone shows, and nothing it hides: no authors, abstract, licence, language or
+    // journal article. Crossref requires a title, so the tombstone's.
+    return {
+      url,
+      title: REMOVED_TITLE,
+      ...(versionOf.length
+        ? { relations: versionOf.map((identifier) => relation('isVersionOf', identifier)) }
+        : {}),
+      postedDate,
+      groupTitle: 'PsyArXiv',
+      itemNumber: `${r.preprintId}_v${r.version}`,
+      version: String(r.version),
+      status: status(r.takedown),
+    }
+  }
   const abstract = paragraphs(r.abstract)
   const language = r.language?.trim().toLowerCase()
-  const versionOf = [...new Set([r.workDoi, ...r.earlierDois].filter(isDoi))]
   const publication = r.publicationDoi && isDoi(r.publicationDoi) ? r.publicationDoi : null
   const relations: PreprintRelation[] = [
     ...versionOf.map((identifier) => relation('isVersionOf', identifier)),
     ...(publication ? [relation('isPreprintOf', publication)] : []),
   ]
+  const withdrawn = r.takedown?.type === 'withdrawn'
   return {
-    // The DOI names one version, so it resolves to that version's page.
-    url: `${appUrl.replace(/\/$/, '')}/preprint/${encodeURIComponent(r.preprintId)}/v${r.version}`,
-    title: r.title.trim(),
+    url,
+    // As it reads wherever it leaves the site.
+    title: withdrawn ? displayTitle(r.title.trim(), 'withdrawn') : r.title.trim(),
     ...(abstract ? { abstract } : {}),
     contributors: r.authors.map(contributor),
     ...(language && /^[a-z]{2}$/.test(language) ? { language } : {}),
@@ -110,6 +155,18 @@ export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositI
     groupTitle: 'PsyArXiv',
     itemNumber: `${r.preprintId}_v${r.version}`,
     version: String(r.version),
+    ...(r.takedown ? { status: status(r.takedown) } : {}),
+  }
+}
+
+/** Crossref's status block: the reason is required, so a missing one says what happened. */
+function status(t: Takedown): PreprintStatus {
+  const date = t.at?.slice(0, 10)
+  const reason = t.reason?.trim().slice(0, 2000)
+  return {
+    type: t.type,
+    ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}),
+    description: reason || `This preprint was ${t.type}.`,
   }
 }
 
@@ -181,18 +238,75 @@ interface Base {
   language: string | null
   licenseUrl: string | null
   publicationDoi: string | null
+  takedown: Takedown | null
+}
+
+/** A version's state and its preprint's, with when and why it was taken back or down. */
+interface States {
+  preprintState: string
+  versionState: string
+  withdrawnAt: string | null
+  withdrawalReason: string | null
+  removedAt: string | null
+  removalReason: string | null
+}
+
+function takedownOf(s: States): Takedown | null {
+  if (s.preprintState === 'removed' || s.versionState === 'removed') {
+    return { type: 'removed', at: s.removedAt, reason: s.removalReason }
+  }
+  if (s.preprintState === 'withdrawn' || s.versionState === 'withdrawn') {
+    return { type: 'withdrawn', at: s.withdrawnAt, reason: s.withdrawalReason }
+  }
+  return null
 }
 
 /**
  * A version accepted here, as `depositInput` takes it; null when there is no such version or it
  * came from OSF (no submission to read its authors from). `mode` is the one Doily runs in now
  * (null when unknown): earlier versions' DOIs minted in it are named, other modes' are not.
+ *
+ * A removed version reads only what its tombstone shows (the dates, the DOIs, the reason), all of
+ * which a purge keeps: never its submission, whose title and authors the tombstone hides.
  */
 export async function loadVersionRecord(
   db: D1Database,
   versionId: string,
   mode: DoiMode | null,
 ): Promise<VersionRecord | null> {
+  const s = await db
+    .prepare(
+      `SELECT v.preprint_id AS preprintId, v.version, v.posted_at AS postedAt,
+         p.state AS preprintState, v.state AS versionState,
+         coalesce(v.withdrawn_at, p.withdrawn_at) AS withdrawnAt,
+         coalesce(v.withdrawal_reason, p.withdrawal_reason) AS withdrawalReason,
+         p.removed_at AS removedAt, p.removal_reason AS removalReason
+       FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
+       WHERE v.id = ?`,
+    )
+    .bind(versionId)
+    .first<Pick<Base, 'preprintId' | 'version' | 'postedAt'> & States>()
+  if (!s) return null
+  const takedown = takedownOf(s)
+  if (takedown?.type === 'removed') {
+    const earlier = await earlierDoisQuery(db, s.preprintId, s.version, mode).all<{
+      doi: string | null
+    }>()
+    return {
+      preprintId: s.preprintId,
+      version: s.version,
+      title: REMOVED_TITLE,
+      abstract: null,
+      postedAt: s.postedAt,
+      language: null,
+      licenseUrl: null,
+      publicationDoi: null,
+      authors: [],
+      earlierDois: dois(earlier.results),
+      workDoi: null,
+      takedown,
+    }
+  }
   const v = await db
     .prepare(
       `SELECT v.preprint_id AS preprintId, v.version, v.title, v.abstract, v.posted_at AS postedAt,
@@ -205,9 +319,29 @@ export async function loadVersionRecord(
        WHERE v.id = ?`,
     )
     .bind(versionId)
-    .first<Base>()
-  return v ? withAuthors(db, v, mode) : null
+    .first<Omit<Base, 'takedown'>>()
+  return v ? withAuthors(db, { ...v, takedown }, mode) : null
 }
+
+/** Earlier versions' DOIs, oldest first: real ones, and those minted in `mode` and not refused. */
+function earlierDoisQuery(
+  db: D1Database,
+  preprintId: string,
+  version: number,
+  mode: DoiMode | null,
+) {
+  return db
+    .prepare(
+      `SELECT coalesce(pv.doi,
+         CASE WHEN d.mode = ? AND d.status != 'failed' THEN d.doi END) AS doi
+       FROM preprint_versions pv LEFT JOIN version_dois d ON d.version_id = pv.id
+       WHERE pv.preprint_id = ? AND pv.version < ? ORDER BY pv.version`,
+    )
+    .bind(mode, preprintId, version)
+}
+
+const dois = (rows: { doi: string | null }[]) =>
+  rows.map((r) => r.doi).filter((d): d is string => !!d)
 
 /**
  * What a submission would deposit if accepted now, for the moderators' preview. A new preprint
@@ -254,6 +388,7 @@ export async function submissionRecord(
       language: s.language,
       licenseUrl: s.license_url,
       publicationDoi: s.publication_doi,
+      takedown: null,
     },
     mode,
   )
@@ -275,14 +410,7 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
          FROM submission_authors a WHERE a.submission_id = ? ORDER BY a.position`,
       )
       .bind(v.submissionId),
-    db
-      .prepare(
-        `SELECT coalesce(pv.doi,
-           CASE WHEN d.mode = ? AND d.status != 'failed' THEN d.doi END) AS doi
-         FROM preprint_versions pv LEFT JOIN version_dois d ON d.version_id = pv.id
-         WHERE pv.preprint_id = ? AND pv.version < ? ORDER BY pv.version`,
-      )
-      .bind(mode, v.preprintId, v.version),
+    earlierDoisQuery(db, v.preprintId, v.version, mode),
   ])
   return {
     preprintId: v.preprintId,
@@ -312,9 +440,8 @@ async function withAuthors(db: D1Database, v: Base, mode: DoiMode | null): Promi
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,
     })),
-    earlierDois: (earlier!.results as { doi: string | null }[])
-      .map((r) => r.doi)
-      .filter((d): d is string => !!d),
+    earlierDois: dois(earlier!.results as { doi: string | null }[]),
     workDoi: null,
+    takedown: v.takedown,
   }
 }

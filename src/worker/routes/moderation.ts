@@ -18,6 +18,7 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
 import { db } from '../db'
+import { doiHealth } from '../dois/health'
 import { depositInput, submissionRecord } from '../dois/input'
 import {
   doiDeps,
@@ -53,6 +54,7 @@ import {
   reviewPayload,
   type SubmissionRow,
 } from '../moderation/review'
+import { withdrawPreprint as withdrawInDb } from '../moderation/withdrawal'
 import { notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -260,20 +262,11 @@ async function withdrawPreprint(
   preprintId: string,
   publicReason: string,
 ): Promise<void> {
-  const stamp = now()
-  const res = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `UPDATE preprints SET state = 'withdrawn', withdrawn_at = ?, withdrawal_reason = ?,
-         modified_at = ?, updated_at = ? WHERE id = ? AND state = 'published'`,
-    ).bind(stamp, publicReason, stamp, stamp, preprintId),
-    c.env.DB.prepare(
-      `UPDATE preprint_versions SET state = 'withdrawn', withdrawn_at = ?, updated_at = ?
-       WHERE preprint_id = ? AND state = 'published'`,
-    ).bind(stamp, stamp, preprintId),
-  ])
-  if (!res[0]!.meta.changes) throw new HttpError(409, 'This preprint is not published')
+  await withdrawInDb(c.env.DB, preprintId, publicReason)
   await purge(c.env, catalogPathsFor(preprintId))
   await markCatalogChanged(c.env.DB)
+  // Each version's DOI record, marked withdrawn; the sweep sends it if Doily is down now.
+  sendDoisSoon(c.env, c.executionCtx, preprintId)
 }
 
 /** The submission an accepted preprint came from, for telling all of its authors. */
@@ -306,24 +299,35 @@ export const moderationRoutes = new Hono<AppEnv>()
               (SELECT count(*) FROM version_dois WHERE ${doiTrouble()}) AS dois`,
     ).first<{ pending: number; withdrawals: number; feedback: number; dois: number }>()
     const admin = isAdmin(c.get('user').role)
+    // The banner on Staff → DOIs counts as one more.
+    const { problem } = await doiHealth(doiDeps(c.env))
     return c.json({
       pending: row?.pending ?? 0,
       withdrawals: row?.withdrawals ?? 0,
       feedback: admin ? (row?.feedback ?? 0) : null,
-      dois: row?.dois ?? 0,
+      dois: (row?.dois ?? 0) + (problem ? 1 : 0),
     })
   })
 
-  /** Version DOIs that need a look: refused, or pending for over an hour. */
+  /**
+   * Version DOIs that need a look: refused, waiting after an error, or pending for over an
+   * hour; and what keeps them all from going, when it is the connection or the setup.
+   */
   .get('/dois', async (c) => {
-    const { results } = await c.env.DB.prepare(
-      `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.error,
-         datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title
-       FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
-       WHERE ${doiTrouble('d')}
-       ORDER BY since LIMIT 200`,
-    ).all()
-    return c.json({ dois: results })
+    const [{ results }, health] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.stale,
+           d.error, d.error_code AS errorCode, d.error_at AS errorAt,
+           datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title,
+           p.state AS preprintState
+         FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
+           LEFT JOIN preprints p ON p.id = d.preprint_id
+         WHERE ${doiTrouble('d')}
+         ORDER BY since LIMIT 200`,
+      ).all(),
+      doiHealth(doiDeps(c.env)),
+    ])
+    return c.json({ dois: results, health })
   })
 
   /**
@@ -720,8 +724,9 @@ export const moderationRoutes = new Hono<AppEnv>()
   /** Each version's DOI from Doily: pending, registered or failed, its mode, and why. */
   .get('/preprints/:id/dois', async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT version, doi, status, mode, stale, error, sent_at AS sentAt,
-         registered_at AS registeredAt, checked_at AS checkedAt
+      `SELECT version, doi, status, mode, stale, error, error_code AS errorCode,
+         error_at AS errorAt, sent_at AS sentAt, registered_at AS registeredAt,
+         checked_at AS checkedAt
        FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
       .bind(c.req.param('id'))
@@ -746,6 +751,9 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (result === 'live') {
       throw new HttpError(409, 'This version already has a live DOI; it cannot be replaced')
     }
+    if (result === 'removed') {
+      throw new HttpError(409, 'This preprint was removed, so it gets no new DOI.')
+    }
     if (result === 'busy') {
       throw new HttpError(409, 'This DOI is being sent right now. Try again in a few minutes.')
     }
@@ -761,7 +769,10 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  /** Send a version's deposit again, once what Crossref refused is fixed. */
+  /**
+   * Send a version's deposit again, once what Crossref refused is fixed. A removed preprint's
+   * goes as the tombstone's record; one never registered has nothing to send.
+   */
   .post('/preprints/:id/dois/:version/retry', async (c) => {
     const preprintId = c.req.param('id')
     const version = Number(c.req.param('version'))
@@ -771,7 +782,12 @@ export const moderationRoutes = new Hono<AppEnv>()
       .bind(preprintId, version)
       .first<{ version_id: string; status: string }>()
     if (!row) throw new HttpError(404, 'This version has no DOI from Doily')
-    await retryDoi(c.env.DB, row.version_id)
+    if (!(await retryDoi(c.env.DB, row.version_id))) {
+      throw new HttpError(
+        409,
+        'This preprint was removed before its DOI was registered, so there is nothing to send to Crossref.',
+      )
+    }
     await logEvent(db(c), {
       entityType: 'preprint',
       entityId: preprintId,
@@ -1357,6 +1373,8 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
     await purge(c.env, catalogPathsFor(id))
     await markCatalogChanged(c.env.DB)
+    // Each registered DOI once more, as the tombstone's record, marked removed.
+    sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ ok: true })
   })
 

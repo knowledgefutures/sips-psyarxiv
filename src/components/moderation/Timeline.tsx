@@ -70,6 +70,11 @@ const FROM_AUTHOR = new Set([
   'osf_submit',
 ])
 
+const DOI_STATUS: Record<string, string> = {
+  withdrawn: 'marked withdrawn',
+  removed: 'marked removed',
+}
+
 const FLAG_LABELS: Record<string, string> = {
   tricky: 'tricky',
   language: 'language',
@@ -110,6 +115,9 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
         const label = LABELS[e.kind] ?? e.kind.replace(/_/g, ' ')
         const onOsf = data['source'] === 'osf'
         const version = typeof data['version'] === 'number' ? (data['version'] as number) : null
+        // A DOI update that marked the version withdrawn or removed at Crossref.
+        const marked = DOI_STATUS[String(data['status'])]
+        const isDoi = e.kind.startsWith('doi_')
         return (
           <li
             key={e.id}
@@ -124,8 +132,11 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
                 {flag
                   ? `: ${FLAG_LABELS[flag] ?? flag}${data['value'] ? ` (${String(data['value']).toUpperCase()})` : ''}`
                   : ''}
+                {isDoi && marked ? `, ${marked}` : ''}
               </span>
-              {version && onOsf ? <span className="text-muted text-xs">v{version}</span> : null}
+              {version && (onOsf || isDoi) ? (
+                <span className="text-muted text-xs">v{version}</span>
+              ) : null}
               <span className="text-ink-soft">
                 {e.actorName ??
                   (onOsf

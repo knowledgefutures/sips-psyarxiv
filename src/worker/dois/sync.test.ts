@@ -9,8 +9,10 @@ import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
 import { purgeRemoved, removePreprint } from '../moderation/removal'
+import { withdrawPreprint } from '../moderation/withdrawal'
 import { setStorageForTests } from '../storage'
 import { FakeDoily } from './fake'
+import { doiHealth } from './health'
 import { DEFAULT_DOI_SETTINGS } from './scheme'
 import {
   applyDeposit,
@@ -22,6 +24,7 @@ import {
   registerAgain,
   retryDoi,
   sendDoisSoon,
+  sweepDois,
   syncDois,
   type DoiDeps,
 } from './sync'
@@ -120,7 +123,7 @@ describe('accepting a version', () => {
 
     const input = doily.inputs.get(row.deposit_id!)!
     expect(input.url).toBe(`https://next.psyarxiv.org/preprint/${p.preprintId}/v1`)
-    expect(input.contributors.map((c) => c.orcidAuthenticated)).toEqual([true, undefined])
+    expect(input.contributors!.map((c) => c.orcidAuthenticated)).toEqual([true, undefined])
     expect(input.license?.url).toBe('https://creativecommons.org/licenses/by/4.0/')
   })
 })
@@ -230,17 +233,51 @@ describe('asking Doily when no webhook comes', () => {
     expect(doiRow(p.versionId).status).toBe('pending')
   })
 
-  it('a deposit Doily has lost leaves the poll, with a reason', async () => {
+  it('a deposit Doily has lost is refused, and "Send again" makes it afresh', async () => {
     const p = await accept('s1')
     await syncDois(deps)
+    const lost = doiRow(p.versionId).doi!
     doily.deposits.clear()
     sentAgo(p.versionId, 60)
     await pollDois(deps)
     expect(doiRow(p.versionId)).toMatchObject({
-      status: 'pending',
+      status: 'failed',
+      doi: null,
+      deposit_id: null,
       deposit_status: null,
-      error: 'Doily has no record of this deposit',
+      stale: 0,
     })
+    expect(doiRow(p.versionId).error).toBe(
+      `Doily has no record of the deposit of ${lost}. Send again to register this version afresh.`,
+    )
+    expect(events('doi_failed')).toHaveLength(1)
+    expect(published).toEqual([p.preprintId])
+    expect(await pollDois(deps)).toBe(0)
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', deposit_status: 'queued' })
+    expect(doiRow(p.versionId).doi).not.toBe(lost)
+    expect(doily.createCalls).toHaveLength(2)
+    expect(doily.createCalls[1]).toMatch(new RegExp(`^${p.versionId}:`))
+  })
+
+  it('a registered DOI whose update Doily has lost keeps its DOI, and goes again', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const doi = doiRow(p.versionId).doi
+    await markDoisStale(db, p.preprintId)
+    await syncDois(deps)
+    doily.deposits.clear()
+    sentAgo(p.versionId, 60)
+    await pollDois(deps)
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', doi, stale: 0 })
+    expect(events('doi_update_failed')).toHaveLength(1)
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.find(doi!)).toBeDefined()
   })
 })
 
@@ -477,6 +514,69 @@ describe('versions and updates', () => {
     expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', error: 'bad relation' })
     expect(publicDoi(p.versionId)).not.toBeNull()
     expect(events('doi_update_failed')).toHaveLength(1)
+    // Crossref keeps the old record: staff see it.
+    expect(
+      sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all(),
+    ).toEqual([{ version_id: p.versionId }])
+  })
+
+  it('a version that registers late is added to the later versions sent without it', async () => {
+    const v1 = await accept('s1')
+    doily.failNext = new DoilyError('invalid_input', 'abstract: too long', 422)
+    await syncDois(deps)
+    expect(doiRow(v1.versionId).status).toBe('failed')
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    const dep2 = doiRow(v2.versionId).deposit_id!
+    expect(doily.inputs.get(dep2)!.relations).toBeUndefined()
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+
+    // v1 is fixed, sent again, and registers: v2 owes an update naming it.
+    await retryDoi(db, v1.versionId)
+    await syncDois(deps)
+    const r = await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    expect(r).toEqual({ changed: true, resend: v1.preprintId })
+    expect(doiRow(v2.versionId).stale).toBe(1)
+    expect(await syncDois(deps, { preprintId: r.resend! })).toEqual({ [v2.versionId]: 'sent' })
+    expect(doily.inputs.get(dep2)!.relations).toEqual([
+      {
+        relationshipType: 'isVersionOf',
+        identifierType: 'doi',
+        identifier: doiRow(v1.versionId).doi,
+      },
+    ])
+  })
+
+  it('a later version that already names the DOI is left alone', async () => {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    expect(await applyDeposit(deps, settle(v1.versionId, 'registered'))).toEqual({
+      changed: true,
+      resend: null,
+    })
+    expect(doiRow(v2.versionId).stale).toBe(0)
+  })
+
+  it('an update Doily refuses is listed, stays public, and goes again on "Send again"', async () => {
+    doily.o.mode = 'live'
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const doi = publicDoi(p.versionId)
+    await markDoisStale(db, p.preprintId)
+    doily.failNext = new DoilyError('invalid_input', 'relations[0]: not a DOI', 422)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', stale: 0 })
+    expect(publicDoi(p.versionId)).toBe(doi)
+    const listed = () =>
+      sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
+    expect(listed()).toEqual([{ version_id: p.versionId }])
+
+    await retryDoi(db, p.versionId)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(listed()).toEqual([])
   })
 })
 
@@ -497,23 +597,31 @@ describe('the settings', () => {
     expect(doiRow(p.versionId).error).toMatch(/needs the work DOI first/)
   })
 
-  it('a wrong setting stops DOIs, and never fails the request that accepted the version', async () => {
-    const env = { DB: db, APP_URL: 'https://next.psyarxiv.org', KF_DOILY_URL: 'memory://' }
-    expect(() => doiDeps({ ...env, DOI_SCHEME: 'serie' } as WorkerEnv)).toThrow(/DOI_SCHEME/)
-    expect(() => doiDeps({ ...env, DOI_PREFIX: '10.31234/' } as WorkerEnv)).toThrow(/DOI_PREFIX/)
+  it('a wrong setting stops DOIs, names the setting, and never fails a request', async () => {
+    const env = { DB: db, APP_URL: 'http://localhost:4770', KF_DOILY_URL: 'memory://' }
+    for (const [wrong, setting] of [
+      [{ DOI_SCHEME: 'serie' }, /DOI_SCHEME/],
+      [{ DOI_PREFIX: '10.31234/' }, /DOI_PREFIX/],
+    ] as const) {
+      const d = doiDeps({ ...env, ...wrong } as WorkerEnv)
+      expect(d).toMatchObject({ registrar: null, settings: null })
+      expect(d.setup).toMatchObject({ kind: 'setup', code: 'bad_setting' })
+      expect(d.setup!.detail).toMatch(setting)
+    }
 
     const p = await accept('s1')
     const waiting: Promise<unknown>[] = []
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     sendDoisSoon(
       { ...env, DOI_SCHEME: 'serie' } as WorkerEnv,
       { waitUntil: (w) => waiting.push(w) },
       p.preprintId,
     )
     await Promise.all(waiting)
-    expect(logged).toHaveBeenCalledWith('[dois] sync failed', p.preprintId, expect.any(Error))
-    logged.mockRestore()
     expect(doiRow(p.versionId)).toMatchObject({ doi: null, stale: 1, status: 'pending' })
+    expect(await doiHealth(doiDeps({ ...env, DOI_SCHEME: 'serie' } as WorkerEnv))).toMatchObject({
+      waiting: 1,
+      problem: { title: 'A DOI setting is wrong' },
+    })
   })
 })
 
@@ -661,6 +769,64 @@ describe('series: PsyArXiv names the DOI', () => {
   })
 })
 
+describe('withdrawn preprints', () => {
+  /** Two versions, both registered. */
+  async function twoVersions() {
+    const v1 = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+    return [v1, v2] as const
+  }
+  const inputOf = (versionId: string) => doily.inputs.get(doiRow(versionId).deposit_id!)!
+
+  it('every version is sent again, marked withdrawn, with the reason and the date', async () => {
+    const [v1, v2] = await twoVersions()
+    await withdrawPreprint(db, v1.preprintId, 'The authors found an error in the analysis.')
+    expect(doiRow(v1.versionId).stale).toBe(1)
+    expect(await syncDois(deps)).toEqual({ [v1.versionId]: 'sent', [v2.versionId]: 'sent' })
+    for (const [v, n] of [
+      [v1, 1],
+      [v2, 2],
+    ] as const) {
+      const input = inputOf(v.versionId)
+      expect(input.title).toBe(`Withdrawn: Title s${n}`)
+      expect(input.version).toBe(String(n))
+      expect(input.status).toEqual({
+        type: 'withdrawn',
+        date: new Date().toISOString().slice(0, 10),
+        description: 'The authors found an error in the analysis.',
+      })
+      // The rest of the record stays as it was.
+      expect(input.contributors).toHaveLength(2)
+      expect(input.abstract).toBe('An abstract.')
+    }
+    expect(events('doi_update_sent').map((e) => JSON.parse((e as { data: string }).data))).toEqual([
+      expect.objectContaining({ version: 1, status: 'withdrawn' }),
+      expect.objectContaining({ version: 2, status: 'withdrawn' }),
+    ])
+    // Still registered, and public, while Crossref takes the update.
+    expect(doiRow(v1.versionId).status).toBe('registered')
+  })
+
+  it('a withdrawal made while Doily is down goes once it is back', async () => {
+    const [v1, v2] = await twoVersions()
+    await withdrawPreprint(db, v1.preprintId, 'Withdrawn by the authors.')
+    doily.failNext = new DoilyError('unavailable', 'Doily did not answer: fetch failed')
+    expect(await syncDois(deps)).toMatchObject({ [v1.versionId]: 'waiting' })
+    expect(doiRow(v1.versionId)).toMatchObject({ stale: 1, status: 'registered' })
+    expect(inputOf(v1.versionId).status).toBeUndefined()
+
+    // The next sweep, Doily back.
+    expect(await syncDois(deps)).toEqual({ [v1.versionId]: 'sent' })
+    expect(inputOf(v1.versionId).status).toMatchObject({ type: 'withdrawn' })
+    expect(inputOf(v2.versionId).status).toMatchObject({ type: 'withdrawn' })
+    expect(doiRow(v1.versionId).stale).toBe(0)
+  })
+})
+
 describe('removed preprints', () => {
   const env = () => ({ DB: db }) as unknown as WorkerEnv
   setStorageForTests(memoryStorage())
@@ -668,31 +834,258 @@ describe('removed preprints', () => {
   const trouble = () =>
     sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
 
-  it('send nothing more, leave the staff list, and keep their DOI rows through a purge', async () => {
-    const registered = await accept('s1')
+  const inputOf = (versionId: string) => doily.inputs.get(doiRow(versionId).deposit_id!)!
+
+  it('a registered DOI is sent once more, with only what the tombstone shows', async () => {
+    const v1 = await accept('s1')
     await syncDois(deps)
-    await applyDeposit(deps, settle(registered.versionId, 'registered'))
-    const waiting = await accept('s2')
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
+    sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
+    await syncDois(deps)
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+    expect(inputOf(v2.versionId).contributors).toHaveLength(2)
+
+    await removePreprint(env(), v1.preprintId, 'Removed for legal reasons', 'u-ada')
+    expect(await syncDois(deps)).toEqual({ [v1.versionId]: 'sent', [v2.versionId]: 'sent' })
+    const today = new Date().toISOString().slice(0, 10)
+    expect(inputOf(v2.versionId)).toEqual({
+      url: `https://next.psyarxiv.org/preprint/${v1.preprintId}/v2`,
+      title: 'Removed preprint',
+      relations: [
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: doiRow(v1.versionId).doi,
+        },
+      ],
+      postedDate: today,
+      groupTitle: 'PsyArXiv',
+      itemNumber: `${v1.preprintId}_v2`,
+      version: '2',
+      status: { type: 'removed', date: today, description: 'Removed for legal reasons' },
+    })
+    expect(inputOf(v1.versionId)).toMatchObject({ title: 'Removed preprint', version: '1' })
+    expect(inputOf(v1.versionId)).not.toHaveProperty('contributors')
+    expect(events('doi_update_sent').at(-1)).toMatchObject({
+      data: expect.stringContaining('"status":"removed"'),
+    })
+
+    // Once: the sweep sends nothing more of it.
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    await applyDeposit(deps, settle(v2.versionId, 'registered'))
+    expect(await syncDois(deps)).toEqual({})
+    expect(trouble()).toEqual([])
+  })
+
+  it('a DOI never registered gets nothing, and "Send again" says so', async () => {
+    const p = await accept('s1')
     sqlite
       .prepare(
         "UPDATE version_dois SET created_at = datetime('now', '-2 hours') WHERE version_id = ?",
       )
-      .run(waiting.versionId)
-    expect(trouble()).toEqual([{ version_id: waiting.versionId }])
-
-    for (const p of [registered, waiting]) {
-      await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
-    }
-    await markDoisStale(db, registered.preprintId)
+      .run(p.versionId)
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
     expect(await syncDois(deps)).toEqual({})
+    expect(doily.createCalls).toEqual([])
     expect(trouble()).toEqual([])
-
-    for (const p of [registered, waiting]) {
-      expect((await purgeRemoved(env(), { id: p.preprintId })).preprints).toEqual([p.preprintId])
-    }
-    expect(doiRow(registered.versionId)).toMatchObject({ status: 'registered', stale: 1 })
-    expect(doiRow(waiting.versionId)).toMatchObject({ doi: null, status: 'pending', stale: 1 })
+    expect(await retryDoi(db, p.versionId)).toBe(false)
+    expect(await registerAgain(db, p.versionId)).toBe('removed')
     expect(await syncDois(deps)).toEqual({})
-    expect(doily.deposits.size).toBe(1)
+  })
+
+  it('a deposit queued at removal gets the reduced record once it settles', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', deposit_status: 'queued' })
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    const r = await applyDeposit(deps, settle(p.versionId, 'registered'))
+    expect(r.resend).toBe(p.preprintId)
+    expect(await syncDois(deps, { preprintId: p.preprintId })).toEqual({ [p.versionId]: 'sent' })
+    expect(inputOf(p.versionId)).toMatchObject({
+      title: 'Removed preprint',
+      status: { type: 'removed' },
+    })
+  })
+
+  it('a purge sends nothing; "Send again" after it sends the reduced record', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    const sends = doily.inputs.size
+
+    expect((await purgeRemoved(env(), { id: p.preprintId })).preprints).toEqual([p.preprintId])
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', stale: 0 })
+    expect(await syncDois(deps)).toEqual({})
+
+    expect(await retryDoi(db, p.versionId)).toBe(true)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.inputs.size).toBe(sends)
+    expect(inputOf(p.versionId)).toMatchObject({
+      title: 'Removed preprint',
+      status: { type: 'removed', description: 'A legal takedown' },
+    })
+    expect(inputOf(p.versionId)).not.toHaveProperty('abstract')
+  })
+
+  it('a purge clears the copy of the first deposit and the error text', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('invalid_input', 'title: "Title s1" is too short', 422)
+    await syncDois(deps)
+    const kept = () =>
+      sqlite
+        .prepare('SELECT mint_request, error, error_code FROM version_dois WHERE version_id = ?')
+        .get(p.versionId) as {
+        mint_request: string | null
+        error: string | null
+        error_code: string | null
+      }
+    expect(kept().mint_request).toContain('Title s1')
+    expect(kept().error).toContain('Title s1')
+
+    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await purgeRemoved(env(), { id: p.preprintId })
+    expect(kept()).toEqual({ mint_request: null, error: null, error_code: 'invalid_input' })
+  })
+})
+
+describe('trouble staff can see', () => {
+  const trouble = () =>
+    sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
+  const errorOf = (versionId: string) =>
+    sqlite
+      .prepare('SELECT error, error_code, error_at FROM version_dois WHERE version_id = ?')
+      .get(versionId) as {
+      error: string | null
+      error_code: string | null
+      error_at: string | null
+    }
+
+  it('a setup error keeps the DOI waiting, listed at once with its code and time', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('mode_not_approved', 'Mode test waits for approval', 403)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', stale: 1 })
+    expect(errorOf(p.versionId)).toMatchObject({
+      error: 'Mode test waits for approval',
+      error_code: 'mode_not_approved',
+      error_at: expect.any(String),
+    })
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+
+    const health = await doiHealth(deps)
+    expect(health).toMatchObject({
+      waiting: 1,
+      problem: { kind: 'setup', code: 'mode_not_approved', title: expect.any(String) },
+    })
+    expect(health.problem?.detail).toBe('Mode test waits for approval')
+
+    // Sent once it is approved: the error goes, and so does the banner.
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(errorOf(p.versionId)).toEqual({ error: null, error_code: null, error_at: null })
+    expect(trouble()).toEqual([])
+    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0, testMode: 'test' })
+  })
+
+  it("an update that waits for Doily's mode says so", async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    await markDoisStale(db, p.preprintId)
+    vi.spyOn(doily, 'mode').mockResolvedValue(null)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(errorOf(p.versionId).error_code).toBe('mode_unknown')
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+  })
+
+  it('Doily unreachable: a connection problem, tried again', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('unavailable', 'Doily did not answer: fetch failed')
+    await syncDois(deps)
+    expect((await doiHealth(deps)).problem).toMatchObject({
+      kind: 'connection',
+      title: 'Doily cannot be reached',
+    })
+    expect(doiRow(p.versionId).stale).toBe(1)
+  })
+
+  it('invalid_body will not fix itself: refused', async () => {
+    const p = await accept('s1')
+    doily.failNext = new DoilyError('invalid_body', 'idempotencyKey: too long', 422)
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'failed' })
+    expect(doiRow(p.versionId)).toMatchObject({ status: 'failed', stale: 0 })
+    expect(errorOf(p.versionId).error_code).toBe('invalid_body')
+    expect((await doiHealth(deps)).problem).toBeNull()
+  })
+
+  it('a record problem shows on its row, without a banner', async () => {
+    deps.settings = { prefix: '10.21428', scheme: 'child' }
+    const p = await accept('s1')
+    await syncDois(deps)
+    expect(trouble()).toEqual([{ version_id: p.versionId }])
+    expect(await doiHealth(deps)).toMatchObject({ problem: null, waiting: 1 })
+  })
+
+  it('a public site whose Doily project is not live makes test DOIs, and says so plainly', async () => {
+    expect((await doiHealth(deps)).testMode).toBe('test')
+    doily.o.mode = 'simulated'
+    expect((await doiHealth(deps)).testMode).toBe('simulated')
+    doily.o.mode = 'live'
+    expect(await doiHealth(deps)).toEqual({ problem: null, waiting: 0, testMode: null })
+    // A local copy is expected to make test DOIs.
+    doily.o.mode = 'test'
+    expect((await doiHealth({ ...deps, appUrl: 'http://localhost:4772' })).testMode).toBeNull()
+  })
+
+  it('live mode with a local APP_URL: nothing is sent, and the banner says why', async () => {
+    doily.o.mode = 'live'
+    deps.appUrl = 'http://localhost:4770'
+    const p = await accept('s1')
+    expect((await doiHealth(deps)).problem).toMatchObject({ kind: 'setup', code: 'app_url' })
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'waiting' })
+    expect(doily.createCalls).toEqual([])
+    expect(errorOf(p.versionId)).toMatchObject({ error_code: 'app_url' })
+    expect(errorOf(p.versionId).error).toMatch(/http:\/\/localhost:4770/)
+
+    // In test mode a local address is fine.
+    doily.o.mode = 'test'
+    expect(await syncDois(deps)).toEqual({ [p.versionId]: 'sent' })
+    expect(doily.inputs.get(doiRow(p.versionId).deposit_id!)!.url).toMatch(/^http:\/\/localhost/)
+  })
+
+  it('the memory:// stand-in counts only in local development', () => {
+    const at = (APP_URL: string) =>
+      doiDeps({ DB: db, APP_URL, KF_DOILY_URL: 'memory://doily/?prefixes=10.21428' } as WorkerEnv)
+    for (const local of ['http://localhost:4772', 'http://127.0.0.1:4770', 'http://[::1]:4770']) {
+      expect(at(local)).toMatchObject({ setup: null, registrar: expect.anything() })
+    }
+    const deployed = at('https://next.psyarxiv.org')
+    expect(deployed.registrar).toBeNull()
+    expect(deployed.setup).toMatchObject({ title: 'DOI registration is not set up' })
+    expect(deployed.setup!.detail).toMatch(/memory:\/\/.*local development/)
+  })
+
+  it('without KF_DOILY_URL: the banner says so, and the sweep logs it once', async () => {
+    const env = { DB: db, APP_URL: 'https://next.psyarxiv.org' } as unknown as WorkerEnv
+    await accept('s1')
+    const unset = doiDeps(env)
+    expect(unset.registrar).toBeNull()
+    expect(await doiHealth(unset)).toMatchObject({
+      waiting: 1,
+      problem: { kind: 'setup', title: 'DOI registration is not set up' },
+    })
+
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await sweepDois(env, new Date('2026-11-24T10:04:00Z'))
+    expect(logged).not.toHaveBeenCalled()
+    await sweepDois(env, new Date('2026-11-24T10:05:00Z'))
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(logged.mock.calls[0]![0]).toMatch(/DOI registration is not set up/)
+    logged.mockRestore()
   })
 })

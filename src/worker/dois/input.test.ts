@@ -44,6 +44,7 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
   ],
   earlierDois: ['10.31234/osf.io/abc23', '10.21428/k7f2m9qxa3'],
   workDoi: null,
+  takedown: null,
   ...over,
 })
 
@@ -114,7 +115,7 @@ describe('depositInput', () => {
       }),
       'https://x.org',
     )
-    expect(withRor.contributors.map((c) => c.affiliations)).toEqual([
+    expect(withRor.contributors!.map((c) => c.affiliations)).toEqual([
       [{ name: 'Analytical Engine Co', idType: 'ror', id: 'https://ror.org/04dkp9463' }],
       [{ name: 'Bare Id University', idType: 'ror', id: 'https://ror.org/02mhbdp94' }],
       ['Typo Institute'],
@@ -170,6 +171,81 @@ describe('depositInput', () => {
   })
 })
 
+describe('a withdrawn version', () => {
+  const withdrawn = (reason: string | null, at: string | null = '2026-11-24 09:30:00') =>
+    depositInput(
+      record({ takedown: { type: 'withdrawn', at, reason } }),
+      'https://next.psyarxiv.org',
+    )
+
+  it('keeps its record, titled as it reads off the site, and says why and when', () => {
+    const input = withdrawn('The authors found an error in the analysis.')
+    expect(input.title).toBe('Withdrawn: Fear & loathing in labs')
+    expect(input.status).toEqual({
+      type: 'withdrawn',
+      date: '2026-11-24',
+      description: 'The authors found an error in the analysis.',
+    })
+    expect(input.version).toBe('3')
+    expect(input.contributors).toHaveLength(3)
+    expect(input.abstract).toBeDefined()
+    expect(input.relations).toHaveLength(3)
+  })
+
+  it('never says Withdrawn twice, and always gives Crossref a reason', () => {
+    const again = depositInput(
+      record({
+        title: 'Withdrawn: Fear',
+        takedown: { type: 'withdrawn', at: null, reason: ' ' },
+      }),
+      'https://x.org',
+    )
+    expect(again.title).toBe('Withdrawn: Fear')
+    expect(again.status).toEqual({ type: 'withdrawn', description: 'This preprint was withdrawn.' })
+    expect(withdrawn('x'.repeat(2500)).status!.description).toHaveLength(2000)
+  })
+
+  it('a version that is up carries no status', () => {
+    expect(depositInput(record(), 'https://x.org')).not.toHaveProperty('status')
+  })
+})
+
+describe('a removed version', () => {
+  it('sends only what the tombstone shows, whatever the record holds', () => {
+    const input = depositInput(
+      record({
+        takedown: {
+          type: 'removed',
+          at: '2026-11-25 08:00:00',
+          reason: 'Removed for legal reasons',
+        },
+      }),
+      'https://next.psyarxiv.org',
+    )
+    expect(input).toEqual({
+      url: 'https://next.psyarxiv.org/preprint/abc23/v3',
+      title: 'Removed preprint',
+      relations: [
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: '10.31234/osf.io/abc23',
+        },
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: '10.21428/k7f2m9qxa3',
+        },
+      ],
+      postedDate: '2026-11-19',
+      groupTitle: 'PsyArXiv',
+      itemNumber: 'abc23_v3',
+      version: '3',
+      status: { type: 'removed', date: '2026-11-25', description: 'Removed for legal reasons' },
+    })
+  })
+})
+
 describe('contributor names', () => {
   const names = (authors: Partial<VersionRecord['authors'][number]>[]) =>
     depositInput(
@@ -186,7 +262,7 @@ describe('contributor names', () => {
         })),
       }),
       'https://x.org',
-    ).contributors.map((c) => [c.givenName ?? null, c.familyName])
+    ).contributors!.map((c) => [c.givenName ?? null, c.familyName])
 
   it('sends stored names without splitting them', () => {
     expect(
