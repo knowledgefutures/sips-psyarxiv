@@ -124,6 +124,9 @@ function Row({ r }: { r: QueueRow }) {
               +{r.otherPending} more from this submitter
             </div>
           ) : null}
+          {r.priorDeclines ? (
+            <div className="text-accent-700 mt-0.5 font-medium">Previously declined</div>
+          ) : null}
           {r.claimLive && r.claimedByName ? (
             <div className="text-ink-soft mt-0.5 inline-flex items-center gap-1">
               <Lock className="h-3 w-3" aria-hidden="true" /> Open with {r.claimedByName}
@@ -194,12 +197,15 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
               {r.otherPending ? (
                 <div className="font-medium text-amber-800">+{r.otherPending} from submitter</div>
               ) : null}
+              {r.priorDeclines ? (
+                <div className="text-accent-700 font-medium">Previously declined</div>
+              ) : null}
               {r.claimLive && r.claimedByName ? (
                 <div className="text-ink-soft inline-flex items-center gap-1">
                   <Lock className="h-3 w-3" aria-hidden="true" /> {r.claimedByName}
                 </div>
               ) : null}
-              {!r.otherPending && !(r.claimLive && r.claimedByName) ? (
+              {!r.otherPending && !r.priorDeclines && !(r.claimLive && r.claimedByName) ? (
                 <span className="text-muted">–</span>
               ) : null}
             </Td>

@@ -665,6 +665,27 @@ function ReviewScreen() {
             </span>
           </Notice>
         ) : null}
+        {r.trust.priorDeclines?.length ? (
+          // Nothing stops a declined author submitting the same work again (#154): say so here,
+          // and let the moderator judge whether this is it.
+          <Notice tone="warning" className="py-1.5">
+            <span className="font-medium">Previously declined.</span> This submitter had{' '}
+            {r.trust.priorDeclines.length === 1
+              ? 'a submission'
+              : `${r.trust.priorDeclines.length} submissions`}{' '}
+            declined with no resubmission:{' '}
+            {r.trust.priorDeclines.map((d, i) => (
+              <span key={d.id}>
+                {i ? '; ' : ''}
+                <Link to={`/staff/submissions/${d.id}`} className="link">
+                  {d.title || '(untitled)'}
+                </Link>{' '}
+                ({timeAgo(d.decidedAt)})
+              </span>
+            ))}
+            . Decline this one too if it is the same work.
+          </Notice>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(24rem,1fr)]">

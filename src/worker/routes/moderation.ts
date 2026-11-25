@@ -464,6 +464,8 @@ export const moderationRoutes = new Hono<AppEnv>()
               WHERE a.submission_id = s.id ORDER BY position LIMIT 5)) AS authorNames,
            (SELECT count(*) FROM submissions o WHERE o.submitter_id = s.submitter_id
               AND o.state = 'pending' AND o.source = 'native' AND o.id != s.id) AS otherPending,
+           (SELECT count(*) FROM submissions o WHERE o.submitter_id = s.submitter_id
+              AND o.state = 'declined' AND o.source = 'native' AND o.id != s.id) AS priorDeclines,
            (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'value', f.value))
               FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL) AS flags
          FROM submissions s

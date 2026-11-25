@@ -29,6 +29,8 @@ export interface QueueRow {
   authorCount: number
   authorNames: string[]
   otherPending: number
+  /** The submitter's earlier submissions declined with no resubmission (#154). */
+  priorDeclines: number
   flags: Flag[]
 }
 
@@ -155,6 +157,8 @@ export interface Review {
     history: Record<string, number>
     priorWithdrawals: number
     otherPending: { id: string; title: string; submittedAt: string | null }[]
+    /** Declined earlier, no resubmission (#154): the moderator judges whether this is the same work. */
+    priorDeclines: { id: string; title: string; decidedAt: string | null }[]
     submitterBlocked: boolean
     osf: OsfHistory | null
     /** The submitter has linked an OSF account here (native submissions). */

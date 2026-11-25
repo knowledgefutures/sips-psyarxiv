@@ -130,6 +130,7 @@ export async function reviewPayload(
     osfPersonR,
     preprintR,
     preprintAuthorsR,
+    declinesR,
   ] = await env.DB.batch([
     env.DB.prepare(
       'SELECT * FROM submission_authors WHERE submission_id = ? ORDER BY position',
@@ -184,6 +185,13 @@ export async function reviewPayload(
       `SELECT pe.name FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
        WHERE pa.preprint_id = ? ORDER BY pa.position`,
     ).bind(sub.preprint_id ?? ''),
+    // Declined earlier, "no resubmission" (beta feedback #154): nothing stops a new submission
+    // of the same work, so the moderator sees each one and judges whether this is it.
+    env.DB.prepare(
+      `SELECT id, title, decided_at AS decidedAt FROM submissions
+         WHERE submitter_id = ? AND id != ? AND state = 'declined' AND source = 'native'
+         ORDER BY decided_at DESC LIMIT 10`,
+    ).bind(sub.submitter_id, id),
   ])
 
   const authorRows = authorsR!.results as {
@@ -417,6 +425,7 @@ export async function reviewPayload(
       history,
       priorWithdrawals: (withdrawnR!.results[0] as { n: number } | undefined)?.n ?? 0,
       otherPending: otherR!.results as { id: string; title: string; submittedAt: string | null }[],
+      priorDeclines: declinesR!.results as { id: string; title: string; decidedAt: string | null }[],
       submitterBlocked: submitter?.status === 'blocked',
       osf,
       /** The submitter has linked an OSF account here (native submissions). */
