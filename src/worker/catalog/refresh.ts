@@ -4,7 +4,7 @@ import type { WorkerEnv } from '../env'
 import { usageStats } from '../usage'
 import { refreshAggregates } from './aggregates'
 import { keywordCounts } from './keywords'
-import { catalogFacets, subjectCounts, subjectFacets } from './search'
+import { catalogFacets, subjectCounts } from './search'
 import { computeStats } from './stats'
 
 /**
@@ -18,7 +18,10 @@ export async function refreshCatalogAggregates(env: WorkerEnv): Promise<void> {
     const done = await refreshAggregates(env.DB, {
       stats: () => computeStats(replica.DB),
       facets: () => catalogFacets(replica),
-      subject_facets: () => subjectFacets(replica),
+      // Off: eight subjects in one run overloaded production's D1 on 2026-11-25 (its replicas
+      // didn't answer, so every scan ran on the primary) and, failing, it ran again each minute.
+      // Stored empty, a subject page computes its facets as before. To come back one subject a run.
+      subject_facets: async () => ({}),
       subject_counts: () => subjectCounts(replica.DB),
       keywords: () => keywordCounts(replica.DB),
       usage: () => usageStats(replica.DB),
