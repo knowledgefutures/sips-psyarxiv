@@ -74,6 +74,9 @@
     // and the bare psyarxiv.org. The matching TURNSTILE_SECRET_KEY is a Worker secret.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGQ6LpL1aQ_YOWwB",
 
+    // Gauge on readers' pages (src/lib/gauge.ts). Empty turns it off; never from localhost.
+    "GAUGE_SCRIPT_URL": "https://gauge.knowledgefutures.org/v1/b.js",
+
     // `cloudflare` uses the binding; `log` writes to the email log and sends nothing. The
     // prototype logs: reviewers will type real colleagues' addresses as co-authors.
     "EMAIL_TRANSPORT": "log",
