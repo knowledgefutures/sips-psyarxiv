@@ -103,10 +103,11 @@ that `domains` doesn't list.
 
 ## DOIs
 
-Each version accepted here gets its own DOI, deposited by Doily, KF's DOI service
-(`src/worker/dois/`). Imported versions keep OSF's `10.31234` DOIs. At accept the Worker asks
-Doily for the DOI and submits it; Doily deposits with Crossref and the version's DOI is then in
-one of three states:
+Each version accepted here gets its own DOI, and each preprint a base DOI for all its versions,
+deposited by Doily, KF's DOI service (`src/worker/dois/`), as OSF has done since 2026-11-03.
+Imported versions keep OSF's `10.31234` DOIs. At accept the Worker asks Doily for the version's
+DOI and the base and submits them; Doily deposits with Crossref and each DOI is then in one of
+three states:
 
 - **Pending:** pages show "DOI being registered".
 - **Registered:** pages show the DOI.
@@ -122,7 +123,23 @@ ten minutes and listed at once with the last error and when it happened; when th
 connection or the setup rather than one record, a banner at the top of Staff → DOIs says what it
 is and how many DOIs are waiting, and the sidebar counts it.
 
-**Withdrawn and removed.** Withdrawing a preprint sends each version's record again with
+**The base DOI** resolves to `/preprint/<id>`, which goes to the latest version, carries the
+latest version that is not removed, and lists every version's DOI as `hasVersion`; each version
+names the base and the version before it as `isVersionOf`. The base is sent with the first
+version at Accept, and again when a version is accepted, the metadata changes (the journal
+article), or the preprint is withdrawn or removed. A preprint gets a base only when it gets a
+new version or an edit, never in bulk: the OSF preprints nobody touches have none. When one
+does, every version that is not removed and lacks its `<base>_v<n>` DOI gets one too, its record
+read from the catalog: an OSF preprint posted before 2025-01-27 had only its plain
+`10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1 gets
+`10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. Staff
+see the base as "All versions" on the DOIs panel and under Staff → DOIs (version 0 in the
+routes), with "Send again" and "Register again" as for a version. Version pages show their own
+DOI and, once real, the base as "DOI, all versions", each as a full `https://doi.org/` link; the
+citation tags name the version's DOI.
+
+**Withdrawn and removed.** Withdrawing a preprint sends each version's record (and the base's)
+again with
 Crossref's `status` withdrawn, the date and the public reason, and the title as it reads off the
 site ("Withdrawn: …"); nothing else changes. Removing one sends each registered DOI one more
 record with `status` removed, the date, the reason and only what the tombstone shows: the title
@@ -131,7 +148,7 @@ A DOI the removed preprint never registered gets nothing. Both go through the sw
 outage only delays them, and neither needs what a purge clears. A withdrawal cannot be undone.
 
 **What the DOI looks like** is two settings in `wrangler.jsonc` `vars` (override them in
-`.dev.vars`), since SIPS has not settled it (`src/worker/dois/scheme.ts`):
+`.dev.vars`) (`src/worker/dois/scheme.ts`):
 
 - `DOI_PREFIX`, the prefix every new DOI is under: `10.21428` by default, KF's and the only
   one the test Doily project is approved for, or PsyArXiv's own `10.31234`. The environment's
@@ -140,19 +157,20 @@ outage only delays them, and neither needs what a purge clears. A withdrawal can
   `kf/doily@1` until COS hands its credentials over, so its versions' DOIs wait and go out
   once it does; it never uses `10.21428`.
 - `DOI_SCHEME`, the DOI's shape:
-  - `sibling` (the default): Doily mints an opaque `<prefix>/<random>` for each version.
-  - `series`: PsyArXiv names it from the preprint's id and version number, continuing OSF's:
-    `<prefix>/osf.io/<id>_v<n>` for a preprint from OSF, and `<prefix>/<id>_v<n>` for one begun
-    here (`seriesDoi`). In live mode Doily refuses a name Crossref already has from someone
-    else, and the version's DOI is then refused like any other.
-  - `child`: each version under a DOI for the whole preprint. Not built: DOIs wait.
+  - `series` (the default): PsyArXiv names every DOI, and Doily only checks it is free. The
+    base is `<prefix>/<id>` for a preprint begun here and `<prefix>/osf.io/<id>` (OSF's plain
+    DOI) for one from OSF; each version is `<base>_v<n>` (`baseDoi`, `seriesDoi`). New DOIs never
+    contain `osf.io/`; OSF's keep it. In live mode Doily refuses a name Crossref already has
+    from someone else, and that DOI is then refused like any other.
+  - `sibling`: Doily mints an opaque `<prefix>/<random>` for each version, and there is no base.
+    For a local copy sharing a test Doily project with another, whose named DOIs would collide.
 
-Each version lists every earlier version's DOI as `isVersionOf`, whatever the scheme. A change
-of setting applies to versions not yet sent; a DOI already made keeps its form. A value that is
-not a prefix, or not one of the three schemes, sends nothing until it is fixed; the logs and a
-banner on Staff → DOIs name the setting, while Doily's events and `/api/dois/:id` keep working.
+A change of setting applies to DOIs not yet sent; a DOI already made keeps its form. A value
+that is not a prefix, or not one of the two schemes, sends nothing until it is fixed; the logs
+and a banner on Staff → DOIs name the setting, while Doily's events and `/api/dois/:id` keep
+working.
 
-Each DOI resolves to its version's page under `APP_URL`. In live mode (or while Doily's mode
+Each version's DOI resolves to its version's page under `APP_URL`, the base to the preprint's. In live mode (or while Doily's mode
 cannot be confirmed) nothing is sent unless `APP_URL` is an https address with a public host;
 in test and simulated mode a local one is fine. A public site whose Doily project is not live
 says on Staff → DOIs that the DOIs it makes are test DOIs, as next.psyarxiv.org does before the
@@ -160,8 +178,8 @@ cutover.
 
 **Only a live DOI is real.** Each deposit carries Doily's mode: `simulated` (reaches nothing),
 `test` (Crossref's test system; the DOI never resolves) or `live`. Only a DOI registered in
-`live` mode goes into `preprint_versions.doi`, which the citation tags, the API and the exports
-read. A test or simulated DOI stays in `version_dois` and shows on the version page, the
+`live` mode goes into `preprint_versions.doi` (a base's into `preprints.base_doi`, the record's
+`baseDoi`), which the citation tags, the API and the exports read. A test or simulated DOI stays in `version_dois` and shows on the version page, the
 author's page and the staff panel as "Test DOI, does not resolve", without a link. Once the
 project goes live, an admin can use "Register again" on the preprint's DOIs panel to give a
 version that only has a test DOI a live one; it refuses a version that already has a live DOI.

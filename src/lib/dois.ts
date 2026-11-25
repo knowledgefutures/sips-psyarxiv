@@ -1,7 +1,7 @@
 /**
- * A preprint's version DOIs as they stand (`GET /api/dois/:id`), polled while one is being
- * registered and the tab is visible: every 3 s, backing off after two minutes. When one settles,
- * the cached record is refetched so the rest of the page (citation, exports) follows.
+ * A preprint's version DOIs and base DOI as they stand (`GET /api/dois/:id`), polled while one
+ * is being registered and the tab is visible: every 3 s, backing off after two minutes. When one
+ * settles, the cached record is refetched so the rest of the page (citation, exports) follows.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -20,7 +20,7 @@ export function useDoiStatus(preprintId: string | null | undefined, enabled = tr
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: (query) => {
-      if (!query.state.data?.versions.some((v) => v.state === 'pending')) return false
+      if (!pendingOf(query.state.data).size) return false
       since.current ??= Date.now()
       return pollDelay(Date.now() - since.current)
     },
@@ -29,7 +29,7 @@ export function useDoiStatus(preprintId: string | null | undefined, enabled = tr
   const pending = useRef<Set<number> | null>(null)
   useEffect(() => {
     if (!q.data) return
-    const now = new Set(q.data.versions.filter((v) => v.state === 'pending').map((v) => v.version))
+    const now = pendingOf(q.data)
     const before = pending.current
     pending.current = now
     if (!before) return
@@ -41,6 +41,12 @@ export function useDoiStatus(preprintId: string | null | undefined, enabled = tr
   }, [q.data, preprintId, qc])
 
   return q
+}
+
+/** The versions, and the base (version 0), whose DOI is on its way. */
+function pendingOf(data: DoiStatusResponse | undefined): Set<number> {
+  const all = [...(data?.versions ?? []), ...(data?.base ? [data.base] : [])]
+  return new Set(all.filter((v) => v.state === 'pending').map((v) => v.version))
 }
 
 /** The status by version number. */

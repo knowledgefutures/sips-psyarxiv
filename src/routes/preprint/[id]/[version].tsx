@@ -218,8 +218,15 @@ function RemovedTombstone({ p }: { p: PreprintRecord }) {
           <MetaRow label="Removed">{formatDate(p.removedAt)}</MetaRow>
           {p.doi ? (
             <MetaRow label="DOI">
-              <a className="link" href={doiUrl(p.doi)}>
-                {p.doi}
+              <a className="link break-all" href={doiUrl(p.doi)}>
+                {doiUrl(p.doi)}
+              </a>
+            </MetaRow>
+          ) : null}
+          {p.baseDoi ? (
+            <MetaRow label="DOI, all versions">
+              <a className="link break-all" href={doiUrl(p.baseDoi)}>
+                {doiUrl(p.baseDoi)}
               </a>
             </MetaRow>
           ) : null}
@@ -472,10 +479,15 @@ function VersionPage({
 }) {
   const { data: work, error, isLoading } = usePreprint(id)
   const { data: ctx } = useAppContext()
-  // A version accepted here without a real DOI may have one on its way, or a test one.
+  // A version accepted here without a real DOI, or a base DOI not yet real, may have one on its
+  // way, or a test one.
   const doiStatus = useDoiStatus(
     work?.id,
-    work?.source === 'native' && work.state !== 'removed' && work.versions.some((x) => !x.doi),
+    !!work &&
+      work.state !== 'removed' &&
+      ((work.source === 'native' && (work.versions.some((x) => !x.doi) || !work.baseDoi)) ||
+        work.versions.some((x) => x.doiPending) ||
+        !!work.baseDoiPending),
   )
   const liveDois = byVersion(doiStatus.data)
   // The page whose manuscript the reader asked to load; another page starts closed.
@@ -520,6 +532,11 @@ function VersionPage({
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
   const versionGone = v.state === 'removed'
   const shown = shownDoi(v, liveDois.get(v.version))
+  // The preprint's DOI, for every version: it resolves to the latest.
+  const shownBase = shownDoi(
+    { doi: work.baseDoi ?? null, doiPending: !!work.baseDoiPending },
+    doiStatus.data?.base ?? undefined,
+  )
   const viewing = sub ? subViewing(sub) : currentViewing(p)
 
   const moderatorBar = isModerator ? (
@@ -614,8 +631,13 @@ function VersionPage({
                   {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
                 {shown ? (
-                  <MetaRow label="DOI">
+                  <MetaRow label={shownBase ? 'DOI, this version' : 'DOI'}>
                     <DoiValue shown={shown} />
+                  </MetaRow>
+                ) : null}
+                {shownBase ? (
+                  <MetaRow label="DOI, all versions">
+                    <DoiValue shown={shownBase} />
                   </MetaRow>
                 ) : null}
                 {p.publicationDoi ? (

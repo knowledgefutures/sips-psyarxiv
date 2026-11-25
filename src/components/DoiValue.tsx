@@ -1,6 +1,7 @@
 /**
- * A version's DOI as a reader sees it: a link to doi.org once it is real; a test DOI as plain
- * text with a label, since it does not resolve; or a note that it is being registered.
+ * A version's or a preprint's DOI as a reader sees it: once it is real, a link written out in
+ * full (`https://doi.org/…`, as Crossref asks); a test DOI as plain text with a label, since it
+ * does not resolve; or a note that it is being registered.
  */
 import { doiUrl } from '~/lib/catalog'
 import type { ShownDoi } from '~/shared/dois'
@@ -23,7 +24,7 @@ export function DoiValue({
         rel="noreferrer"
         className={`link break-all ${className}`}
       >
-        {shown.doi}
+        {doiUrl(shown.doi)}
       </a>
     )
   }

@@ -1,5 +1,5 @@
 /**
- * Version DOIs that need a look: refused by Crossref or Doily, waiting to be sent again after an
+ * DOIs that need a look, versions' and preprints' base DOIs alike: refused by Crossref or Doily, waiting to be sent again after an
  * error (with the reason, at once), or still pending an hour after they were sent. A banner says
  * when the connection or the setup keeps every DOI from going. The sidebar counts them. "Send
  * again" resends one; the preprint's DOIs panel has the rest.
@@ -15,7 +15,9 @@ import { apiGet, apiPost } from '~/lib/api-client'
 
 interface Row {
   preprintId: string
+  /** 0 for a base DOI. */
   version: number
+  kind: 'version' | 'base'
   doi: string | null
   status: 'pending' | 'registered' | 'failed'
   mode: DoiMode | null
@@ -111,7 +113,7 @@ export default function DoiProblems() {
   return (
     <ModFrame
       title="DOIs"
-      subtitle="Version DOIs refused by Crossref or Doily, waiting to be sent again, or still pending an hour after they were sent."
+      subtitle="Version and preprint DOIs refused by Crossref or Doily, waiting to be sent again, or still pending an hour after they were sent."
     >
       {data ? <ProblemBanner health={data.health} /> : null}
       {data?.health.testMode ? (
@@ -125,8 +127,8 @@ export default function DoiProblems() {
       ) : !data?.dois.length ? (
         <Empty title="Nothing needs attention">
           {data?.health.problem
-            ? 'No version DOI has been refused.'
-            : 'Every version DOI is registered or on its way.'}
+            ? 'No DOI has been refused.'
+            : 'Every DOI is registered or on its way.'}
         </Empty>
       ) : (
         <RowList>
@@ -157,7 +159,7 @@ export default function DoiProblems() {
                       {r.title ?? r.preprintId}
                     </Link>
                     <div className="text-muted mt-0.5 text-xs">
-                      {r.preprintId} v{r.version}
+                      {r.preprintId} {r.kind === 'base' ? 'all versions' : `v${r.version}`}
                       {r.doi ? (
                         <>
                           {' · '}
