@@ -29,6 +29,7 @@ import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
 import { files } from '../storage'
+import { startViewAs } from '../view-as'
 
 const LabelBody = z.object({
   name: z.string().trim().min(1).max(40),
@@ -275,6 +276,12 @@ export const adminRoutes = new Hono<AppEnv>()
         invited: !u['lastSeenAt'],
       })),
     })
+  })
+
+  /** View the site as this person, read only, until stopped or for two hours (#150). */
+  .post('/users/:id/view-as', async (c) => {
+    await startViewAs(c, c.req.param('id'))
+    return c.json({ ok: true })
   })
 
   .post('/users', async (c) => {

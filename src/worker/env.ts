@@ -75,6 +75,8 @@ export interface AppEnv {
   Variables: {
     session: SessionUser
     user: UserRow
+    /** The admin viewing as `user`, read only (src/worker/view-as.ts). */
+    viewer?: UserRow
   }
 }
 

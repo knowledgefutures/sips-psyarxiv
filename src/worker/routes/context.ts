@@ -74,6 +74,8 @@ export const context = new Hono<AppEnv>()
         isBetaTester: !!user?.betaTester,
       },
       accountUrl: c.env.OIDC_ACCOUNT_URL,
+      /** An admin viewing as `user`, read only (#150): the page shows a banner to stop. */
+      viewingAs: c.get('viewer') && user ? { adminName: c.get('viewer')!.name } : null,
       /** Turnstile on the submit button (#152), when it is set up. */
       turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
       gaugeScript: gaugeScript(c.env),

@@ -292,6 +292,12 @@ export default function People() {
       return next
     })
 
+  /** Start viewing as this person (#150), then show their My preprints with a banner to stop. */
+  const viewAs = async (id: string) => {
+    await apiPost(`/api/admin/users/${id}/view-as`, {})
+    window.location.assign('/my')
+  }
+
   const patch = async (
     id: string,
     body: Partial<Pick<User, 'role' | 'status' | 'languages' | 'betaTester'>> & {
@@ -557,15 +563,25 @@ export default function People() {
                     {self ? (
                       <span className="text-muted text-xs">You</span>
                     ) : (
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${u.status === 'blocked' ? 'btn-secondary' : 'btn-ghost'}`}
-                        onClick={() =>
-                          patch(u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' })
-                        }
-                      >
-                        {u.status === 'blocked' ? 'Unblock' : 'Block'}
-                      </button>
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${u.status === 'blocked' ? 'btn-secondary' : 'btn-ghost'}`}
+                          onClick={() =>
+                            patch(u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' })
+                          }
+                        >
+                          {u.status === 'blocked' ? 'Unblock' : 'Block'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          title="See the site as this person does, read only"
+                          onClick={() => void viewAs(u.id)}
+                        >
+                          View as
+                        </button>
+                      </div>
                     )}
                     {u.status === 'blocked' ? (
                       <div className="mt-1">

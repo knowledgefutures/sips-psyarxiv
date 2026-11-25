@@ -34,6 +34,7 @@ import { sitemap } from './routes/sitemap'
 import { submissionRoutes } from './routes/submissions'
 import { v1 } from './routes/v1'
 import { recordUsage, refreshUsage } from './usage'
+import { stopViewAs, viewAs } from './view-as'
 
 const app = new Hono<AppEnv>()
 
@@ -81,6 +82,12 @@ app.use('/api/*', (c, next) =>
     ? next()
     : loadUser(c, next),
 )
+// An admin viewing as someone else sees their pages, read only (#150).
+app.use('/api/*', viewAs)
+app.delete('/api/view-as', async (c) => {
+  await stopViewAs(c)
+  return c.json({ ok: true })
+})
 /**
  * Manuscripts are readable from any origin, like the API, so a tool hosted elsewhere can fetch
  * a PDF in the browser. A wildcard origin never carries cookies, so cross-origin reads see only
@@ -103,6 +110,7 @@ app.use(
   }),
 )
 app.use('/files/*', loadUser)
+app.use('/files/*', viewAs)
 
 app.get('/api/health', (c) => c.json({ ok: true }))
 /**
