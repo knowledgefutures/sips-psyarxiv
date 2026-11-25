@@ -3,7 +3,8 @@
  * Doily's src/deposit/inputs.ts), which Doily writes as Crossref `posted_content type="preprint"`.
  *
  * Each version is its own record: its own title, abstract, authors and license from the
- * submission it came from (an imported version's from the catalog), its own page as the DOI's
+ * submission it came from (an imported version's from the import's record of it, or, for one
+ * imported before each version had one, the catalog's), its own page as the DOI's
  * target, `<id>_v<n>` as its item number, `version` (Crossref's `version_info`) its number, and
  * `isVersionOf` the base DOI and the version just before it. The base DOI (scheme.ts) carries the
  * latest public version's record, resolves to `/preprint/<id>` (which goes to the latest), has
@@ -255,7 +256,7 @@ interface Loaded {
   title: string
   abstract: string | null
   postedAt: string | null
-  /** Null for a version imported from OSF: its authors are the catalog's. */
+  /** Null for a version imported from OSF without a record of its own: its authors are the catalog's. */
   submissionId: string | null
   language: string | null
   licenseUrl: string | null
@@ -285,10 +286,12 @@ function takedownOf(s: States): Takedown | null {
 
 /**
  * A version, as `depositInput` takes it; null when there is no such version. One accepted here
- * reads its submission; one imported from OSF (whose DOI is deposited here once its preprint has
- * a base, scheme.ts) reads the catalog: its own title and abstract, the preprint's authors,
- * license and language. `mode` is the one Doily runs in now (null when unknown): DOIs deposited in
- * it are named, other modes' are not.
+ * reads its submission, and so does one imported from OSF with a record of its own (the import's
+ * `source = 'osf'` submission). One imported without (`HAS_OWN_RECORD` in sync.ts) reads the
+ * catalog: its own title and abstract, the preprint's authors, license and language. No new
+ * `_v<n>` DOI is made for such a version, since the preprint's authors may not be its: this is
+ * read for a base carrying it as the latest, and for a DOI made before that rule. `mode` is the one
+ * Doily runs in now (null when unknown): DOIs deposited in it are named, other modes' are not.
  *
  * A removed version reads only what its tombstone shows (the dates, the DOIs, the reason), all of
  * which a purge keeps: never its submission, whose title and authors the tombstone hides.
@@ -347,12 +350,15 @@ export async function loadVersionRecord(
 
 /**
  * The preprint's base DOI record: its latest version that is not removed (the latest, when all
- * are), with every version's DOI as `hasVersion`. Null when the preprint has no versions.
+ * are), with every version's DOI as `hasVersion`. Null when the preprint has no versions. `own`
+ * is the base's DOI when known before Doily has it (the first create names it): never listed as a
+ * version of itself, as an old OSF version 1's plain DOI would be.
  */
 export async function loadBaseRecord(
   db: D1Database,
   preprintId: string,
   mode: DoiMode | null,
+  own: string | null = null,
 ): Promise<VersionRecord | null> {
   const latest = await db
     .prepare(
@@ -362,7 +368,9 @@ export async function loadBaseRecord(
     .bind(preprintId)
     .first<{ id: string }>()
   const r = latest ? await loadVersionRecord(db, latest.id, mode) : null
-  return r ? { ...r, kind: 'base' } : null
+  if (!r) return null
+  const self = (own ?? r.baseDoi)?.toLowerCase()
+  return { ...r, kind: 'base', versionDois: r.versionDois.filter((d) => d.toLowerCase() !== self) }
 }
 
 interface RelatedRow {
@@ -471,7 +479,9 @@ async function withAuthors(
   mode: DoiMode | null,
 ): Promise<VersionRecord> {
   // An ORCID counts as authenticated when the author's account, or their OSF profile, signed in
-  // with that very ORCID. An imported version has the catalog's authors, the preprint's.
+  // with that very ORCID. An imported version without a record of its own has the catalog's
+  // authors, the preprint's, without the affiliation: the catalog's is the person's employer
+  // now, from their OSF profile, not one given for this paper.
   const authorsQuery = v.submissionId
     ? db
         .prepare(
@@ -487,7 +497,7 @@ async function withAuthors(
         .bind(v.submissionId)
     : db
         .prepare(
-          `SELECT pe.name, pe.given_name, pe.family_name, pe.orcid, pe.affiliation,
+          `SELECT pe.name, pe.given_name, pe.family_name, pe.orcid, NULL AS affiliation,
              NULL AS affiliationRor, pe.orcid_verified AS verified
            FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
            WHERE pa.preprint_id = ? ORDER BY pa.position`,

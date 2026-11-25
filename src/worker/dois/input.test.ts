@@ -442,7 +442,7 @@ describe('an OSF preprint read from the catalog', () => {
     return d1
   }
 
-  it("an imported version takes its own title and abstract, and the preprint's authors and license", async () => {
+  it("an imported version without a record takes its own title and abstract, and the preprint's authors and license", async () => {
     const r = await loadVersionRecord(setup(), 'osf-1', 'test')
     const input = depositInput(r!, 'https://x.org')
     expect(input).toMatchObject({
@@ -461,7 +461,7 @@ describe('an OSF preprint read from the catalog', () => {
         familyName: 'Lovelace',
         orcid: '0000-0002-1825-0097',
         orcidAuthenticated: true,
-        affiliations: ['Engine Co'],
+        // Not the employer on the OSF profile now: no affiliation given for this paper.
         role: 'author',
       },
       { kind: 'person', familyName: 'Plato', role: 'author' },
@@ -472,6 +472,45 @@ describe('an OSF preprint read from the catalog', () => {
         relationshipType: 'isVersionOf',
         identifierType: 'doi',
         identifier: '10.31234/osf.io/abcde',
+      },
+    ])
+  })
+
+  it("an imported version with a record of its own reads it: that version's authors, license and language", async () => {
+    const d1 = setup()
+    await d1.batch([
+      d1.prepare(
+        `INSERT INTO licenses (id, name, url) VALUES ('cc-by', 'CC BY', 'https://creativecommons.org/licenses/by/4.0/')`,
+      ),
+      d1.prepare(
+        `INSERT INTO submissions (id, preprint_id, version, submitter_id, state, title, abstract,
+           license_id, language, source, osf_id)
+         VALUES ('osf-abcde_v1', 'abcde', 1, 'osf:p1', 'accepted', 'From OSF', 'First.', 'cc-by',
+           'en', 'osf', 'abcde_v1')`,
+      ),
+      d1.prepare(
+        `INSERT INTO submission_authors (id, submission_id, position, name, given_name, family_name,
+           orcid, person_id)
+         VALUES ('osf-abcde_v1-0', 'osf-abcde_v1', 0, 'Ada Lovelace', 'Ada', 'Lovelace',
+           '0000-0002-1825-0097', 'osf:p1')`,
+      ),
+      d1.prepare(`UPDATE preprint_versions SET submission_id = 'osf-abcde_v1' WHERE id = 'osf-1'`),
+    ])
+    const input = depositInput((await loadVersionRecord(d1, 'osf-1', 'test'))!, 'https://x.org')
+    expect(input).toMatchObject({
+      title: 'From OSF',
+      language: 'en',
+      license: { url: 'https://creativecommons.org/licenses/by/4.0/' },
+    })
+    // Plato joined at v3: not an author of v1.
+    expect(input.contributors).toEqual([
+      {
+        kind: 'person',
+        givenName: 'Ada',
+        familyName: 'Lovelace',
+        orcid: '0000-0002-1825-0097',
+        orcidAuthenticated: true,
+        role: 'author',
       },
     ])
   })

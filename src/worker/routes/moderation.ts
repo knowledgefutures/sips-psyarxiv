@@ -27,13 +27,14 @@ import {
   registerAgain,
   retryDoi,
   sendDoisSoon,
+  versionsWithoutRecord,
 } from '../dois/sync'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
 import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
-import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
+import { ACTOR_JOINS, ACTOR_NAME, OSF_HISTORY, osfHistory } from '../moderation/osf'
 import {
   osfHistoryEnds,
   overviewModerators,
@@ -272,7 +273,7 @@ async function withdrawPreprint(
 /** The submission an accepted preprint came from, for telling all of its authors. */
 async function latestSubmissionFor(c: AppContext, preprintId: string): Promise<string | null> {
   const row = await c.env.DB.prepare(
-    `SELECT id FROM submissions WHERE preprint_id = ? AND state = 'accepted'
+    `SELECT id FROM submissions WHERE preprint_id = ? AND state = 'accepted' AND source = 'native'
      ORDER BY decided_at DESC LIMIT 1`,
   )
     .bind(preprintId)
@@ -479,7 +480,7 @@ export const moderationRoutes = new Hono<AppEnv>()
               WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL) AS flagged,
            (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
            (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
-           (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory`,
+           (SELECT count(*) FROM submissions s WHERE ${OSF_HISTORY}) AS osfHistory`,
       ),
       c.env.DB.prepare(
         `SELECT f.kind, count(DISTINCT f.submission_id) AS n FROM submission_flags f
@@ -723,18 +724,21 @@ export const moderationRoutes = new Hono<AppEnv>()
 
   /**
    * Each DOI from Doily, the base (version 0) first: pending, registered or failed, its mode, and
-   * why. The routes below take version 0 for the base.
+   * why. The routes below take version 0 for the base. `withoutRecord`: imported versions left
+   * without a DOI of their own, having no record of their own to send.
    */
   .get('/preprints/:id/dois', async (c) => {
+    const id = c.req.param('id')
+    const withoutRecord = await versionsWithoutRecord(c.env.DB, c.env, id)
     const { results } = await c.env.DB.prepare(
       `SELECT version, kind, doi, status, mode, stale, error, error_code AS errorCode,
          error_at AS errorAt, sent_at AS sentAt, registered_at AS registeredAt,
          checked_at AS checkedAt
        FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
-      .bind(c.req.param('id'))
+      .bind(id)
       .all()
-    return c.json({ dois: results })
+    return c.json({ dois: results, withoutRecord })
   })
 
   /**
@@ -1342,7 +1346,8 @@ export const moderationRoutes = new Hono<AppEnv>()
            (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
               AND e.entity_id = s.id AND e.kind IN ('osf_reject', 'reject', 'decline', 'request_revisions')
               ORDER BY e.created_at DESC LIMIT 1) AS decisionMessage
-         FROM submissions s WHERE s.preprint_id = ? AND s.state != 'draft' ORDER BY s.created_at DESC`,
+         FROM submissions s WHERE s.preprint_id = ? AND s.state != 'draft'
+           AND NOT (s.source = 'osf' AND s.state = 'accepted') ORDER BY s.created_at DESC`,
       ).bind(id),
       c.env.DB.prepare('SELECT osf_submitter_id FROM preprints WHERE id = ?').bind(id),
     ])
