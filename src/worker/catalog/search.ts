@@ -23,7 +23,7 @@ import {
   type SiteMetricRow,
   type VersionMetrics,
 } from '../usage'
-import { aggregate } from './aggregates'
+import { aggregate, storedAggregate } from './aggregates'
 import { HAS_OWN_RECORD } from './own-record'
 import { QuerySyntaxError, toFts } from './query'
 
@@ -406,8 +406,13 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
 
   // The whole published catalog is every page's starting point: its facets are stored.
   const whole = b.where.length === 1 && b.binds.length === 1 && b.binds[0] === 'published'
+  // So are a large subject's on its own (`subjectFacets`): its page is the heaviest cold read.
+  const subject = p.facets && !whole ? onlySubject(p) : null
+  const storedSubject = subject
+    ? ((await storedAggregate<SubjectFacets>(env.DB, 'subject_facets'))?.[subject] ?? null)
+    : null
   // Facets computed here already count the matches (`facetsAndTotal`): no second count.
-  const counted = !!p.facets && !whole
+  const counted = (!!p.facets && !whole) || !!storedSubject
 
   let list: D1Result<PreprintRow>
   let count: D1Result<{ n: number }> | undefined
@@ -430,7 +435,10 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
     results: await hydrate(env, list.results),
     interpreted: b.match,
   }
-  if (counted) {
+  if (storedSubject) {
+    result.total = storedSubject.total
+    result.facets = storedSubject.facets
+  } else if (counted) {
     const f = await facetsAndTotal(env, b)
     result.total = f.total
     result.facets = f.facets
@@ -443,6 +451,54 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
 /** Facets over every published preprint, for the stored aggregate. */
 export async function catalogFacets(env: WorkerEnv): Promise<Facets> {
   return (await facetsAndTotal(env, build({}))).facets
+}
+
+/**
+ * A subject has its facets stored when at least this many published preprints carry it: eight
+ * subjects in 2026-11, Social and Behavioral Sciences (49k) and the largest under it among them.
+ */
+export const STORED_SUBJECT_MIN = 5_000
+
+/** Stored facets and totals, by subject id. */
+export type SubjectFacets = Record<string, { total: number; facets: Facets }>
+
+/** The one subject a search filters by, when it filters by nothing else. */
+export function onlySubject(p: SearchParams): string | null {
+  const others =
+    p.q ||
+    p.license?.length ||
+    p.yearFrom ||
+    p.yearTo ||
+    p.from ||
+    p.to ||
+    p.hasData != null ||
+    p.hasPrereg != null ||
+    p.author ||
+    p.language ||
+    (p.state && p.state !== 'published')
+  return !others && p.subject?.length === 1 ? p.subject[0]! : null
+}
+
+/**
+ * The facets and total of each large subject's page (`STORED_SUBJECT_MIN`), for the stored
+ * aggregate. Social and Behavioral Sciences alone took about 4 s of D1 cold (D1 review
+ * 2026-11-25), and every data center computed its own copy; stored, its page costs the list
+ * query only. One subject at a time, so D1 is never held for long in one go.
+ */
+export async function subjectFacets(
+  env: WorkerEnv,
+  min = STORED_SUBJECT_MIN,
+): Promise<SubjectFacets> {
+  const { results } = await env.DB.prepare(
+    `SELECT ps.subject_id AS id FROM preprint_subjects ps
+     JOIN preprints p ON p.id = ps.preprint_id AND p.state = 'published'
+     GROUP BY ps.subject_id HAVING count(*) >= ?`,
+  )
+    .bind(min)
+    .all<{ id: string }>()
+  const out: SubjectFacets = {}
+  for (const { id } of results) out[id] = await facetsAndTotal(env, build({ subject: [id] }))
+  return out
 }
 
 /** One group of the matches: a year, a license and the two flags, and how many share them. */

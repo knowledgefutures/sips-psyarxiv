@@ -16,7 +16,14 @@
  */
 import { now } from '../http'
 
-export const AGGREGATE_KEYS = ['stats', 'facets', 'subject_counts', 'keywords', 'usage'] as const
+export const AGGREGATE_KEYS = [
+  'stats',
+  'facets',
+  'subject_facets',
+  'subject_counts',
+  'keywords',
+  'usage',
+] as const
 export type AggregateKey = (typeof AGGREGATE_KEYS)[number]
 
 /** The row whose `computed_at` is the last catalog change. */
@@ -25,6 +32,7 @@ const HOUR_MS = 60 * 60_000
 const MAX_AGE_MS: Record<AggregateKey, number> = {
   stats: 24 * HOUR_MS,
   facets: 24 * HOUR_MS,
+  subject_facets: 24 * HOUR_MS,
   subject_counts: 24 * HOUR_MS,
   keywords: 24 * HOUR_MS,
   usage: HOUR_MS,
@@ -60,6 +68,18 @@ export async function aggregate<T>(
   const value = await compute()
   await store(db, key, value, at)
   return value
+}
+
+/**
+ * The stored value under `key`, or null before the cron has stored one: for a value too costly
+ * to compute while a reader waits, whose caller has a cheaper way without it.
+ */
+export async function storedAggregate<T>(db: D1Database, key: AggregateKey): Promise<T | null> {
+  const row = await db
+    .prepare('SELECT value FROM catalog_aggregates WHERE key = ?')
+    .bind(key)
+    .first<{ value: string }>()
+  return row ? (JSON.parse(row.value) as T) : null
 }
 
 /** Something public changed (a preprint published, versioned or withdrawn). */

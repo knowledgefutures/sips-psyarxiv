@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
-import { build, catalogFacets, search } from './search'
+import { build, catalogFacets, search, subjectFacets } from './search'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -104,6 +104,51 @@ describe('facets', () => {
       { year: 2020, count: 2 },
       { year: 2021, count: 1 },
     ])
+  })
+})
+
+describe('stored subject facets', () => {
+  async function storeSubjectFacets(edit?: (v: Record<string, { total: number }>) => void) {
+    const value = await subjectFacets(env(), 1)
+    edit?.(value)
+    sqlite
+      .prepare(
+        `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES ('subject_facets', ?, '2026-11-25 00:00:00')`,
+      )
+      .run(JSON.stringify(value))
+  }
+
+  it('holds what a live search of the subject gives', async () => {
+    const stored = await subjectFacets(env(), 1)
+    expect(Object.keys(stored).sort()).toEqual(['s-cog', 's-mem', 's-soc'])
+    for (const id of Object.keys(stored)) {
+      const live = await search(env(), { subject: [id], facets: true })
+      expect(stored[id]).toEqual({ total: live.total, facets: live.facets })
+    }
+    // Only subjects with at least `min` published preprints.
+    expect(Object.keys(await subjectFacets(env(), 2))).toEqual(['s-mem'])
+  })
+
+  it("serves a subject's page from them, with the same list", async () => {
+    const live = await search(env(), { subject: ['s-cog'], facets: true, sort: 'oldest' })
+    await storeSubjectFacets((v) => (v['s-cog']!.total = 99))
+    const r = await search(env(), { subject: ['s-cog'], facets: true, sort: 'oldest' })
+    expect(r.total).toBe(99)
+    expect(r.facets).toEqual(live.facets)
+    expect(r.results).toEqual(live.results)
+  })
+
+  it('computes a subject with any other filter, or one not stored, as before', async () => {
+    await storeSubjectFacets((v) => {
+      for (const k of Object.keys(v)) v[k]!.total = 99
+    })
+    expect((await search(env(), { subject: ['s-cog'], facets: true, q: 'memory' })).total).toBe(2)
+    expect((await search(env(), { subject: ['s-cog'], facets: true, hasData: true })).total).toBe(2)
+    expect((await search(env(), { subject: ['s-cog', 's-soc'], facets: true })).total).toBe(3)
+    expect((await search(env(), { subject: ['s-cog'], state: 'all', facets: true })).total).toBe(3)
+    expect((await search(env(), { subject: ['nope'], facets: true })).total).toBe(0)
+    // Without facets the count is live too.
+    expect((await search(env(), { subject: ['s-cog'] })).total).toBe(2)
   })
 })
 
