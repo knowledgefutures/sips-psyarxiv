@@ -294,7 +294,7 @@ export function LicenseValue({ name }: { name: string | null }) {
       href={cc.deed}
       target="_blank"
       rel="noreferrer"
-      className="link inline-flex items-center gap-1.5 font-semibold"
+      className="link inline-flex h-5 items-center gap-1.5 align-top"
     >
       <span className="inline-flex gap-0.5">
         {cc.marks.map((m) => (
@@ -302,9 +302,9 @@ export function LicenseValue({ name }: { name: string | null }) {
             key={m}
             src={`/cc/${m}.svg`}
             alt=""
-            width={18}
-            height={18}
-            className="block h-[18px] w-[18px]"
+            width={16}
+            height={16}
+            className="block h-4 w-4"
           />
         ))}
       </span>
