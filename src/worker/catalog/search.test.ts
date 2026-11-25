@@ -18,6 +18,8 @@ const file = (v: number, rev = 1) => ({
 const version = (v: number, state: PreprintVersion['state']): PreprintVersion => ({
   version: v,
   title: 't',
+  abstract: null,
+  metadata: null,
   doi: null,
   doiPending: false,
   postedAt: null,

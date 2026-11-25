@@ -155,7 +155,8 @@ export const ASSERTION_STATES = ['available', 'no', 'not_applicable'] as const
 export type AssertionState = (typeof ASSERTION_STATES)[number]
 
 /**
- * A preprint: the work, carrying its current version's metadata.
+ * A preprint: the work, carrying its current version's metadata, a copy for search, facets and
+ * lists. Each version's own is its submission (`preprint_versions.submission_id`).
  *
  * Dates (crum Q1): `firstPostedAt` is when version 1 went public and never moves, so a 2024
  * paper versioned in 2026 still counts as 2024; `versionPostedAt` is the current version's.
@@ -254,7 +255,12 @@ export const preprintVersions = sqliteTable(
     /** The manuscript, for native versions: `files.hash`. */
     fileHash: text('file_hash'),
     fileName: text('file_name'),
-    /** The submission it came from, for native versions. */
+    /**
+     * The submission it came from, which is the version's own metadata (authors, affiliations,
+     * license, subjects, statements): every version accepted here, and each imported from OSF
+     * once the import writes its record (`osf-<version id>`). Null for an imported version
+     * without one, which shows the preprint's.
+     */
     submissionId: text('submission_id'),
     /** For imported versions: OSF's version id (`abc12_v2`), its file, and the download link. */
     osfId: text('osf_id'),
@@ -452,9 +458,11 @@ export const submissions = sqliteTable(
     claimedBy: text('claimed_by'),
     claimedAt: text('claimed_at'),
     /**
-     * `osf` — a submission imported from OSF's history (a rejected or pending version). Its
-     * `submitter_id` is the OSF user's `people` id (`osf:<guid>`), not an account here, and it
-     * is never in this site's queue: OSF's moderators decide those until cutover.
+     * `osf` — a version imported from OSF: a rejected or pending one (OSF's moderation history),
+     * or an accepted or withdrawn public one, in state `accepted`, kept as that version's own
+     * metadata and out of every moderation count (`OSF_HISTORY`). Its `submitter_id` is the OSF
+     * user's `people` id (`osf:<guid>`), not an account here, and it is never in this site's
+     * queue: OSF's moderators decide those until cutover.
      */
     source: text('source').notNull().$type<'native' | 'osf'>().default('native'),
     osfId: text('osf_id'),

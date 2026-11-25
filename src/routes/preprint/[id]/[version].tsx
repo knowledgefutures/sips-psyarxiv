@@ -1,6 +1,6 @@
 /**
- * One version of a preprint, at `/preprint/<id>/v<n>`: that version's title, DOI, date and file,
- * with the work's authors, abstract and metadata. An older version says a newer one exists;
+ * One version of a preprint, at `/preprint/<id>/v<n>`: that version's title, DOI, date, file,
+ * abstract, authors and metadata, as its submission gave them. An older version says a newer one exists;
  * `/preprint/<id>` goes to the latest (`index.tsx`). An earlier file of a pre-2025 version
  * (sub-version 2.1) is `/v2.1`. The address alone decides what the page shows: every version
  * and file is reached by its link, never swapped in place.
@@ -104,13 +104,17 @@ function LinkList({
 }
 
 /**
- * The record as of one version: its title, DOI, date and file. Authors, abstract and the rest
- * are the work's, which the catalog keeps once.
+ * The record as of one version: its title, abstract, DOI, date and file, and its own authors,
+ * license, subjects, keywords, language and statements. A version imported from OSF without a
+ * record of its own shows the preprint's. The work's (first posted, journal article, state,
+ * supplements) are the same on every version.
  */
 function atVersion(p: PreprintRecord, v: PreprintVersion): PreprintRecord {
   if (v.version === p.version) return p
   return {
     ...p,
+    ...(v.metadata ?? {}),
+    abstract: v.abstract === undefined ? p.abstract : v.abstract,
     title: v.title || p.title,
     doi: v.doi,
     version: v.version,
@@ -665,7 +669,7 @@ function VersionPage({
             />
             <Disclosures p={p} />
             <AuthorDetails p={p} />
-            <CiteBox p={p} />
+            <CiteBox p={p} latest={work.version} />
             <ShareLinks p={p} />
           </aside>
         </div>

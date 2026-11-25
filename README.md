@@ -28,6 +28,25 @@ The catalog is seeded from the OSF snapshot the demo used (`tools/import/`): 53,
 The full OSF scrape (every version, account ages, private moderation data once we have the
 role) replaces it before launch.
 
+### Each version's metadata
+
+A version's metadata is its submission (`preprint_versions.submission_id`), which nothing edits
+after Accept: its authors with the affiliations and ROR ids given for it, license, subjects,
+keywords, language, and the COI, data, preregistration and materials statements. The version
+page, the API's version records (`versions[].metadata`, `/api/v1/preprints/<id>/versions/<n>`),
+the exports, the bulk files, the citation tags and the DOI records read it. The journal article,
+the state, the first posted date, the supplements project and the base DOI are the work's. The
+`preprints` row is a copy of the latest version's, written at Accept, for search, filters,
+facets, lists and author pages, which all go by the latest version. A new version's form starts
+from the version before it (`submissions/new-version.ts`).
+
+OSF versions get theirs from the import (`tools/osf/build.mjs`): every public version becomes a
+`source = 'osf'` submission in state `accepted`, with that version's contributors (no affiliation:
+OSF has none per paper, and the profile's is the person's employer now), license, subjects,
+statements and keywords. These are left out of every queue, count and trust signal
+(`OSF_HISTORY`). A version imported before that has no record of its own and shows the
+preprint's.
+
 ### Roles
 
 `author` (anyone signed in) < `moderator` < `admin`. `BOOTSTRAP_ADMIN_EMAILS` promotes listed
@@ -130,9 +149,13 @@ version at Accept, and again when a version is accepted, the metadata changes (t
 article), or the preprint is withdrawn or removed. A preprint gets a base only when it gets a
 new version or an edit, never in bulk: the OSF preprints nobody touches have none. When one
 does, every version that is not removed and lacks its `<base>_v<n>` DOI gets one too, its record
-read from the catalog: an OSF preprint posted before 2025-01-27 had only its plain
-`10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1 gets
-`10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. Staff
+read from that version's own submission: an OSF preprint posted before 2025-01-27 had only its
+plain `10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1
+gets `10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. A
+version imported before the OSF import kept each version's own record (see "Each version's
+metadata") gets no new DOI, since its record would carry today's authors and license; the base
+still goes, and Staff sees why on the preprint's DOIs panel. Once the import is run again, the
+next new version or journal-article change gives it one. Staff
 see the base as "All versions" on the DOIs panel and under Staff → DOIs (version 0 in the
 routes), with "Send again" and "Register again" as for a version. Version pages show their own
 DOI and, once real, the base as "DOI, all versions", each as a full `https://doi.org/` link; the
@@ -209,7 +232,10 @@ Both are safe to stop and restart; each picks up where it stopped.
 skips what is already on disk; `version_actions` also refetches versions whose saved file
 records an error. `scrape.log` there records every request. After a scrape:
 `node tools/osf/build.mjs`, then `node tools/import/load.mjs --remote --dir data/import-osf`, then
-rebuild the search index from Staff → Bulk data if the load replaced it.
+rebuild the search index from Staff → Bulk data if the load replaced it, and rebuild the bulk files.
+Re-run the build after any change to it, too: it writes each public version's own record (the
+`osf-<version id>` submissions), which pages and DOI records read. `pnpm test` covers its
+transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped like the scrape.
 Each import file is one transaction, and the first ones only delete OSF rows, so a load that
 fails partway is fixed by running it again from the start. A production load pauses the copy
 job below while it runs (D1's file import fails alongside its writes) and resumes it after.

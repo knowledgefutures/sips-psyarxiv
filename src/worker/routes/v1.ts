@@ -24,6 +24,7 @@ import {
   getAuthor,
   getPreprint,
   publicRecord,
+  recordAtVersion,
   search,
   SORTS,
   subjectTree,
@@ -125,6 +126,7 @@ export const v1 = new Hono<AppEnv>()
       endpoints: {
         preprints: '/api/v1/preprints',
         preprint: '/api/v1/preprints/{id}',
+        version: '/api/v1/preprints/{id}/versions/{n}',
         author: '/api/v1/authors/{id}',
         subjects: '/api/v1/subjects',
         licenses: '/api/v1/licenses',
@@ -175,6 +177,24 @@ export const v1 = new Hono<AppEnv>()
       if (!found) throw new HttpError(404, 'No such preprint')
       const rec = publicRecord(found)
       return c.json({ id: rec.id, currentVersion: rec.version, versions: rec.versions })
+    }),
+  )
+
+  // One version's record: its own authors, license, statements and DOI. Exports cite it.
+  .get('/preprints/:id/versions/:n', (c) =>
+    edgeCached(c, POLICIES.record, async () => {
+      const n = Number(c.req.param('n').replace(/^v/i, ''))
+      const found = await getPreprint(readReplica(c.env), c.req.param('id'))
+      const rec = found && Number.isInteger(n) ? recordAtVersion(publicRecord(found), n) : null
+      if (!rec) throw new HttpError(404, found ? 'No such version' : 'No such preprint')
+      const format = exportFormat(c)
+      if (format)
+        return exportResponse(
+          format,
+          render(format, [rec], c.env.APP_URL),
+          `psyarxiv-${rec.id}-v${rec.version}`,
+        )
+      return c.json(rec)
     }),
   )
 

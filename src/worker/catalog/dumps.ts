@@ -1,12 +1,19 @@
+import type { PreprintState } from '~/db/schema'
 /**
  * Bulk data: the whole public catalog as gzipped JSON Lines, one file per first-posted year,
  * in the file store under `dumps/`. For metascientists who want everything rather than pages of an API
  * (crum Q10). Rebuilt by an admin (Staff → Bulk data) after an import; each year is its own
  * request so no single Worker invocation holds more than a year of records.
+ *
+ * Each line is a preprint as search lists it (its latest version), with `versions`: every
+ * public version's title, abstract, DOI, date and state, and its own metadata (`metadata`,
+ * null for an imported version without a record of its own).
  */
+import { displayTitle } from '~/shared/withdrawal'
+
 import type { WorkerEnv } from '../env'
 import { files } from '../storage'
-import { search } from './search'
+import { loadVersionMetadata, search, type VersionMetadata } from './search'
 
 export const DUMP_PREFIX = 'dumps/'
 
@@ -80,8 +87,20 @@ export async function buildDump(env: WorkerEnv, year: number, baseUrl: string): 
       page,
       perPage: 1000,
     })
+    const versions = await dumpVersions(
+      env,
+      r.results.map((row) => row.id),
+      baseUrl,
+    )
     for (const row of r.results) {
-      lines.push(JSON.stringify({ ...row, snippet: undefined, url: `${baseUrl}${row.url}` }))
+      lines.push(
+        JSON.stringify({
+          ...row,
+          snippet: undefined,
+          url: `${baseUrl}${row.url}`,
+          versions: versions.get(row.id) ?? [],
+        }),
+      )
     }
     if (page * 1000 >= r.total) break
   }
@@ -108,4 +127,67 @@ export async function buildDump(env: WorkerEnv, year: number, baseUrl: string): 
     builtAt,
     url: `/api/v1/dumps/${name}`,
   }
+}
+
+export interface DumpVersion {
+  version: number
+  title: string
+  abstract: string | null
+  doi: string | null
+  postedAt: string | null
+  state: PreprintState
+  withdrawnAt: string | null
+  url: string
+  metadata: VersionMetadata | null
+}
+
+/** Every public version of a page of preprints, oldest first, with each one's own metadata. */
+export async function dumpVersions(
+  env: WorkerEnv,
+  preprintIds: string[],
+  baseUrl: string,
+): Promise<Map<string, DumpVersion[]>> {
+  const out = new Map<string, DumpVersion[]>()
+  if (!preprintIds.length) return out
+  const { results } = await env.DB.prepare(
+    `SELECT v.preprint_id, v.version, v.title,
+       CASE WHEN v.abstract IS NULL AND v.version = p.current_version THEN p.abstract
+            ELSE v.abstract END AS abstract,
+       v.doi, v.posted_at, v.state, v.withdrawn_at, v.submission_id
+     FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
+     WHERE v.preprint_id IN (SELECT value FROM json_each(?)) AND v.state != 'removed'
+     ORDER BY v.preprint_id, v.version`,
+  )
+    .bind(JSON.stringify(preprintIds))
+    .all<{
+      preprint_id: string
+      version: number
+      title: string
+      abstract: string | null
+      doi: string | null
+      posted_at: string | null
+      state: PreprintState
+      withdrawn_at: string | null
+      submission_id: string | null
+    }>()
+  const metadata = await loadVersionMetadata(
+    env.DB,
+    results.map((v) => v.submission_id).filter((id): id is string => !!id),
+  )
+  for (const v of results) {
+    const list = out.get(v.preprint_id) ?? []
+    list.push({
+      version: v.version,
+      title: displayTitle(v.title, v.state),
+      abstract: v.abstract,
+      doi: v.doi,
+      postedAt: v.posted_at,
+      state: v.state,
+      withdrawnAt: v.withdrawn_at,
+      url: `${baseUrl}/preprint/${v.preprint_id}/v${v.version}`,
+      metadata: (v.submission_id && metadata.get(v.submission_id)) || null,
+    })
+    out.set(v.preprint_id, list)
+  }
+  return out
 }
