@@ -62,7 +62,8 @@ export async function previousVersion(
 export async function startNewVersion(
   db: D1Database,
   preprintId: string,
-  user: Pick<UserRow, 'id' | 'email' | 'orcid' | 'affiliation'>,
+  user: Pick<UserRow, 'id' | 'email' | 'orcid' | 'affiliation'> &
+    Partial<Pick<UserRow, 'givenName' | 'familyName'>>,
   id: string,
 ): Promise<{ from: string | null }> {
   const prev = await previousVersion(db, preprintId)
@@ -133,6 +134,11 @@ export async function startNewVersion(
     const isMe = a.user_id === user.id
     // The submitter's own entry fills what it lacks from their account.
     const affiliation = a.affiliation ?? (isMe ? user.affiliation : null)
+    // And its name parts, when the earlier version had none, from the account's (#178).
+    const parts =
+      !a.family_name && isMe && user.familyName
+        ? { given: user.givenName, family: user.familyName }
+        : { given: a.given_name, family: a.family_name }
     stmts.push(
       db
         .prepare(
@@ -145,8 +151,8 @@ export async function startNewVersion(
           id,
           i,
           a.name,
-          a.given_name,
-          a.family_name,
+          parts.given,
+          parts.family,
           a.email ?? (isMe ? user.email : null),
           a.orcid ?? (isMe ? user.orcid : null),
           affiliation,

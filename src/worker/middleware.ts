@@ -120,6 +120,8 @@ export async function findOrCreateUser(
       id: session.sub,
       email: session.email,
       name: session.name,
+      givenName: session.givenName ?? null,
+      familyName: session.familyName ?? null,
       role: (session.emailVerified && isBootstrapAdmin(c, email) ? 'admin' : 'author') as Role,
       lastSeenAt: now(),
     })
@@ -176,12 +178,27 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const seenRecently =
     existing.lastSeenAt != null &&
     Date.now() - new Date(existing.lastSeenAt.replace(' ', 'T') + 'Z').getTime() < 3_600_000
-  if (promote || !seenRecently || existing.email !== syncEmail || existing.name !== session.name) {
+  // Name parts too (#178), but only from a cookie that carries them: one from before they were
+  // read has neither key and leaves the row's parts alone.
+  const parts =
+    session.givenName !== undefined || session.familyName !== undefined
+      ? { givenName: session.givenName ?? null, familyName: session.familyName ?? null }
+      : { givenName: existing.givenName, familyName: existing.familyName }
+  const partsChanged =
+    parts.givenName !== existing.givenName || parts.familyName !== existing.familyName
+  if (
+    promote ||
+    !seenRecently ||
+    existing.email !== syncEmail ||
+    existing.name !== session.name ||
+    partsChanged
+  ) {
     await d
       .update(schema.users)
       .set({
         email: syncEmail,
         name: session.name,
+        ...parts,
         lastSeenAt: now(),
         role: promote ? 'admin' : existing.role,
         betaTester: existing.betaTester,
@@ -189,7 +206,7 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
       .where(eq(schema.users.id, existing.id))
   }
 
-  const user = { ...existing, email: syncEmail, name: session.name }
+  const user = { ...existing, email: syncEmail, name: session.name, ...parts }
   c.set('user', promote ? { ...user, role: 'admin' as Role } : user)
   return next()
 }

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { safeReturnTo } from './auth'
+import { namePart, safeReturnTo } from './auth'
+
+describe('namePart', () => {
+  it('keeps a stored part, trimmed', () => {
+    expect(namePart('  van der Berg ')).toBe('van der Berg')
+  })
+  it('is null for a part KF Auth did not send', () => {
+    for (const v of [undefined, null, '', '   ', 42]) expect(namePart(v)).toBeNull()
+  })
+})
 
 describe('safeReturnTo', () => {
   it('keeps a path on this site, with its query and fragment', () => {

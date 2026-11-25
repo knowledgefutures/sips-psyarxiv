@@ -205,7 +205,9 @@ function DataCard({ stats }: { stats: ReturnType<typeof useStats>['data'] }) {
         <dl className="mt-3 grid grid-cols-2 gap-3">
           <div>
             <dt className="text-muted text-xs">Preprints</dt>
-            <dd className="text-ink text-lg tabular-nums">{formatNumber(stats.totals.published)}</dd>
+            <dd className="text-ink text-lg tabular-nums">
+              {formatNumber(stats.totals.published)}
+            </dd>
           </div>
           <div>
             <dt className="text-muted text-xs">Posted in the last year</dt>

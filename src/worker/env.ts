@@ -55,6 +55,13 @@ export interface SessionUser {
    * only when this is true (audit 2026-10-20 §Security 1, beta feedback #157).
    */
   emailVerified?: boolean
+  /**
+   * KF Auth's `given_name` and `family_name`: the parts it stored, or null when it has none
+   * (beta feedback #178). Absent in cookies from before they were read, which leave the row as
+   * it is.
+   */
+  givenName?: string | null
+  familyName?: string | null
 }
 
 /**

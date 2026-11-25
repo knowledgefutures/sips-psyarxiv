@@ -425,7 +425,11 @@ export async function reviewPayload(
       history,
       priorWithdrawals: (withdrawnR!.results[0] as { n: number } | undefined)?.n ?? 0,
       otherPending: otherR!.results as { id: string; title: string; submittedAt: string | null }[],
-      priorDeclines: declinesR!.results as { id: string; title: string; decidedAt: string | null }[],
+      priorDeclines: declinesR!.results as {
+        id: string
+        title: string
+        decidedAt: string | null
+      }[],
       submitterBlocked: submitter?.status === 'blocked',
       osf,
       /** The submitter has linked an OSF account here (native submissions). */

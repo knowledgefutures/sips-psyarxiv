@@ -61,6 +61,12 @@ export const users = sqliteTable('users', {
   id: uuid(),
   email: text('email').notNull().unique(),
   name: text('name').notNull(),
+  /**
+   * The parts of the name KF Auth stored (from an ORCID or OSF sign-up, or the KF profile), kept
+   * in step at each sign-in like `name`; null when KF Auth has none (beta feedback #178).
+   */
+  givenName: text('given_name'),
+  familyName: text('family_name'),
   role: text('role').notNull().$type<Role>().default('author'),
   status: text('status').notNull().$type<UserStatus>().default('active'),
   /** ORCID iD, `0000-0000-0000-000X`. Required before submitting (crum S16). */

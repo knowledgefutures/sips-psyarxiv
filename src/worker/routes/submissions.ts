@@ -581,8 +581,13 @@ export const submissionRoutes = new Hono<AppEnv>()
       })
     } else {
       await d.insert(schema.submissions).values({ id, submitterId: user.id })
-      // The submitter's names come from their ORCID record when ORCID answers in time.
-      const own = user.orcid ? await orcidAuthor(user.orcid, 2500) : null
+      // The submitter's names: the parts KF Auth stored for the account (#178), else their ORCID
+      // record's when ORCID answers in time, else the one name with no parts.
+      const own = user.familyName
+        ? { givenName: user.givenName, familyName: user.familyName }
+        : user.orcid
+          ? await orcidAuthor(user.orcid, 2500)
+          : null
       await d.insert(schema.submissionAuthors).values({
         submissionId: id,
         position: 0,

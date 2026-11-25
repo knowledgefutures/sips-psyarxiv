@@ -142,6 +142,11 @@ export async function startLogin(c: AppContext): Promise<Response> {
   return c.redirect(url.toString(), 302)
 }
 
+/** A name claim as stored: trimmed, at most 200 characters, null when empty or absent. */
+export function namePart(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null
+}
+
 /** Back to the home page with a reason, and the reason in the logs: these never reach a person. */
 function failLogin(c: AppContext, reason: string, detail?: string): Response {
   console.error(`[auth] sign-in failed: ${reason}${detail ? ` — ${detail.slice(0, 300)}` : ''}`)
@@ -222,6 +227,10 @@ export async function completeLogin(c: AppContext): Promise<Response> {
     name,
     image,
     emailVerified: info['email_verified'] === true,
+    // The stored parts only: KF Auth sends nothing rather than guess from `name` (kf-console
+    // 097958d), so a missing part stays null here too.
+    givenName: namePart(info['given_name']),
+    familyName: namePart(info['family_name']),
   }
   const payload = JSON.stringify({ v: SESSION_VERSION, ...user })
   if (encodeURIComponent(payload).length > 3000) {
@@ -347,7 +356,15 @@ export async function devLogin(c: AppContext): Promise<Response> {
   const name = c.req.query('name')?.trim() || email.split('@')[0]!
   // `verified=0` tries an unverified address (the #157 check).
   const emailVerified = c.req.query('verified') !== '0'
-  const user: SessionUser = { sub: `dev:${email}`, email, name, emailVerified }
+  // `given=` and `family=` stand in for KF Auth's stored name parts (#178).
+  const user: SessionUser = {
+    sub: `dev:${email}`,
+    email,
+    name,
+    emailVerified,
+    givenName: namePart(c.req.query('given')),
+    familyName: namePart(c.req.query('family')),
+  }
   await setSignedCookie(
     c,
     SESSION_COOKIE,

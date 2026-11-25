@@ -28,7 +28,11 @@ const KINDS: { kind: string; label: string; hint: string; publicReason?: boolean
   { kind: 'accept', label: 'Accept', hint: 'Sent when a submission is accepted.' },
   { kind: 'revise', label: 'Request revisions', hint: 'The author fixes and resubmits.' },
   { kind: 'reject', label: 'Reject', hint: 'Not accepted; the author can appeal or submit again.' },
-  { kind: 'decline', label: 'Decline', hint: 'Final; no appeal and no resubmission. Also after a failed appeal.' },
+  {
+    kind: 'decline',
+    label: 'Decline',
+    hint: 'Final; no appeal and no resubmission. Also after a failed appeal.',
+  },
   {
     kind: 'withdraw',
     label: 'Withdraw (moderator)',

@@ -60,7 +60,8 @@ export const STATES: Record<SubmissionState, StateInfo> = {
   },
   declined: {
     label: 'Declined',
-    description: "Not accepted, and final: there is no appeal, and this work can't be submitted again.",
+    description:
+      "Not accepted, and final: there is no appeal, and this work can't be submitted again.",
     terminal: true,
   },
   canceled: {
