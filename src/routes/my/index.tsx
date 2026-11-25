@@ -18,6 +18,7 @@ import {
   PageHeader,
   StateBadge,
 } from '~/components/ui'
+import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import type { MyPreprintRow, MySubmissionRow, OsfClaimNotice } from '~/shared/submission'
 
@@ -125,7 +126,14 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         {p.currentVersion > 1
           ? ` · Version ${p.currentVersion} posted ${formatDate(p.versionPostedAt)}`
           : ''}
-        {p.doi ? ` · DOI ${p.doi}` : ''}
+        {p.doi ? (
+          <>
+            {' · DOI '}
+            <a href={doiUrl(p.doi)} target="_blank" rel="noreferrer" className="link break-all">
+              {doiUrl(p.doi)}
+            </a>
+          </>
+        ) : null}
       </div>
       {p.state === 'published' ? (
         <PublicationDoi

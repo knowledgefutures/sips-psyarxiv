@@ -20,6 +20,7 @@ import {
 } from '~/components/moderation/WithdrawForm'
 import { ErrorNote, formatDate, Loading, Notice, Page, PageHeader, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
+import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 
 interface Detail {
@@ -223,7 +224,19 @@ function WithdrawalScreen() {
                 </p>
                 <p className="text-muted mt-1 text-xs">
                   Version {p.version} · posted {formatDate(p.firstPostedAt)}
-                  {p.doi ? ` · ${p.doi}` : ''}
+                  {p.doi ? (
+                    <>
+                      {' · '}
+                      <a
+                        href={doiUrl(p.doi)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="link break-all"
+                      >
+                        {doiUrl(p.doi)}
+                      </a>
+                    </>
+                  ) : null}
                   {p.state === 'withdrawn' ? ` · withdrawn: ${p.withdrawalReason ?? ''}` : ''}
                 </p>
                 {p.fileUrl ? (

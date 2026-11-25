@@ -3,6 +3,7 @@ import { Check, Copy, Link2, Mail, Quote, Share2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { apaAuthors, doiUrl, type PreprintRecord } from '~/lib/catalog'
+import { citationDoi } from '~/shared/dois'
 import { preprintPath } from '~/shared/preprint-urls'
 
 import { SideCard } from './bits'
@@ -27,8 +28,9 @@ export function CiteBox({ p, latest }: { p: PreprintRecord; latest?: number }) {
       ? `/api/v1/preprints/${p.id}/versions/${p.version}`
       : `/api/v1/preprints/${p.id}`
   const year = p.firstPostedAt?.slice(0, 4) ?? 'n.d.'
-  // The version's DOI, or its page: a citation names one version.
-  const link = p.doi ? doiUrl(p.doi) : `${window.location.origin}${preprintPath(p.id, p.version)}`
+  // The latest version cites the base once it is real, an older one its own DOI, or else its page.
+  const doi = citationDoi(latest == null || p.version === latest, p.baseDoi, p.doi)
+  const link = doi ? doiUrl(doi) : `${window.location.origin}${preprintPath(p.id, p.version)}`
   const apa = `${apaAuthors(p.authors)} (${year}). ${p.title}${/[.?!]$/.test(p.title) ? '' : '.'} PsyArXiv. ${link}`
   return (
     <SideCard title="Cite" icon={<Quote className="text-brand-500 h-4 w-4" aria-hidden="true" />}>

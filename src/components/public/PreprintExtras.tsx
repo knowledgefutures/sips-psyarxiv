@@ -234,6 +234,7 @@ export function VersionHistory({
   shown,
   files = true,
   dois,
+  open,
 }: {
   p: PreprintRecord
   /** The address on screen; the others link to theirs. Omitted, nothing links. */
@@ -241,6 +242,8 @@ export function VersionHistory({
   files?: boolean
   /** The version DOIs as they stand now (`useDoiStatus`), over the record's. */
   dois?: Map<number, VersionDoiState> | undefined
+  /** Open from the start (an older version's page); by default only a single version is. */
+  open?: boolean | undefined
 }) {
   const subCount = p.versions.reduce((n, v) => n + (v.subVersions?.length ?? 0), 0)
   const items: ReactNode[] = []
@@ -274,7 +277,7 @@ export function VersionHistory({
     <SideSection
       title="Versions"
       summary={summary}
-      defaultOpen={p.versions.length === 1 && !subCount}
+      defaultOpen={open ?? (p.versions.length === 1 && !subCount)}
     >
       <ol className="space-y-3">{items}</ol>
       {subCount ? (

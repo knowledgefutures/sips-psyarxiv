@@ -29,9 +29,16 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
-import { DoiValue } from '~/components/DoiValue'
-import { AuthorLinks, DataBadge, MetaRow, PreregBadge, SideSection } from '~/components/public/bits'
+import {
+  AuthorLinks,
+  DataBadge,
+  LicenseValue,
+  MetaRow,
+  PreregBadge,
+  SideSection,
+} from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
+import { DoiCard } from '~/components/public/DoiCard'
 import {
   AuthorDetails,
   canView,
@@ -54,8 +61,9 @@ import {
 } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { byVersion, useDoiStatus } from '~/lib/dois'
+import { languageDisplay } from '~/lib/record-display'
 import { documentKind } from '~/shared/documents'
-import { shownDoi } from '~/shared/dois'
+import { shownDoi, sideBoxDoi } from '~/shared/dois'
 import {
   parseVersionSegment,
   preprintPath,
@@ -535,11 +543,16 @@ function VersionPage({
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
   const versionGone = v.state === 'removed'
-  const shown = shownDoi(v, liveDois.get(v.version))
-  // The preprint's DOI, for every version: it resolves to the latest.
-  const shownBase = shownDoi(
-    { doi: work.baseDoi ?? null, doiPending: !!work.baseDoiPending },
-    doiStatus.data?.base ?? undefined,
+  // The latest version's page shows the preprint's base DOI (it resolves to the latest), or the
+  // version's own; an older one links to the latest.
+  const latestPage = v.version === work.version && !sub
+  const sideDoi = sideBoxDoi(
+    latestPage,
+    shownDoi(
+      { doi: work.baseDoi ?? null, doiPending: !!work.baseDoiPending },
+      doiStatus.data?.base ?? undefined,
+    ),
+    shownDoi(v, liveDois.get(v.version)),
   )
   const viewing = sub ? subViewing(sub) : currentViewing(p)
 
@@ -627,6 +640,7 @@ function VersionPage({
           </article>
 
           <aside className="space-y-3">
+            <DoiCard p={work} doi={sideDoi} publicationDoi={p.publicationDoi} />
             <div className="card px-5 py-2">
               <dl>
                 <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
@@ -634,36 +648,18 @@ function VersionPage({
                   v{sub ? sub.label : p.version},{' '}
                   {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
-                {shown ? (
-                  <MetaRow label={shownBase ? 'DOI, this version' : 'DOI'}>
-                    <DoiValue shown={shown} />
-                  </MetaRow>
-                ) : null}
-                {shownBase ? (
-                  <MetaRow label="DOI, all versions">
-                    <DoiValue shown={shownBase} />
-                  </MetaRow>
-                ) : null}
-                {p.publicationDoi ? (
-                  <MetaRow label="Published as">
-                    <a
-                      href={doiUrl(p.publicationDoi)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="link"
-                    >
-                      {p.publicationDoi}
-                    </a>
-                  </MetaRow>
-                ) : null}
-                <MetaRow label="License">{p.license?.name ?? 'None'}</MetaRow>
-                <MetaRow label="Language">{p.language.toUpperCase()}</MetaRow>
+                <MetaRow label="License">
+                  <LicenseValue name={p.license?.name ?? null} />
+                </MetaRow>
+                <MetaRow label="Language">{languageDisplay(p.language)}</MetaRow>
               </dl>
               <UsageCounts p={work} />
             </div>
             <SubjectsAndKeywords p={p} />
             <VersionHistory
+              key={segment}
               p={work}
+              open={latestPage ? undefined : true}
               shown={{ version: v.version, sub: sub?.revision ?? null }}
               dois={liveDois}
             />
