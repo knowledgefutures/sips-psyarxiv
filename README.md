@@ -143,7 +143,7 @@ again with
 Crossref's `status` withdrawn, the date and the public reason, and the title as it reads off the
 site ("Withdrawn: …"); nothing else changes. Removing one sends each registered DOI one more
 record with `status` removed, the date, the reason and only what the tombstone shows: the title
-"Removed preprint" (Crossref requires one), no authors, abstract, licence or journal article.
+"Removed preprint" (Crossref requires one), no authors, abstract, license or journal article.
 A DOI the removed preprint never registered gets nothing. Both go through the sweep, so a Doily
 outage only delays them, and neither needs what a purge clears. A withdrawal cannot be undone.
 

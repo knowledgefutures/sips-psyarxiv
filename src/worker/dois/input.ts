@@ -2,7 +2,7 @@
  * A version, or a preprint's base DOI, as Doily's preprint input (`preprintInputSchema` in
  * Doily's src/deposit/inputs.ts), which Doily writes as Crossref `posted_content type="preprint"`.
  *
- * Each version is its own record: its own title, abstract, authors and licence from the
+ * Each version is its own record: its own title, abstract, authors and license from the
  * submission it came from (an imported version's from the catalog), its own page as the DOI's
  * target, `<id>_v<n>` as its item number, `version` (Crossref's `version_info`) its number, and
  * `isVersionOf` the base DOI and the version just before it. The base DOI (scheme.ts) carries the
@@ -134,7 +134,7 @@ export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositI
     ? unique(r.versionDois).map((identifier) => relation('hasVersion', identifier))
     : unique([r.baseDoi, r.previousDoi]).map((identifier) => relation('isVersionOf', identifier))
   if (r.takedown?.type === 'removed') {
-    // What the tombstone shows, and nothing it hides: no authors, abstract, licence, language or
+    // What the tombstone shows, and nothing it hides: no authors, abstract, license, language or
     // journal article. Crossref requires a title, so the tombstone's.
     return {
       url,

@@ -181,7 +181,7 @@ async function decide(
 
   const stamp = now()
   // Take the submission before anything else: the state guard in the WHERE makes a race lose
-  // cleanly — two moderators, or a moderator and an author cancelling — before anything is
+  // cleanly — two moderators, or a moderator and an author canceling — before anything is
   // published.
   const res = await c.env.DB.prepare(
     `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = NULL,

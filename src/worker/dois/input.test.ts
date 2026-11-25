@@ -131,7 +131,7 @@ describe('depositInput', () => {
     ])
   })
 
-  it('dates the licence from the posting', () => {
+  it('dates the license from the posting', () => {
     expect(input.license).toEqual({
       url: 'https://creativecommons.org/licenses/by/4.0/',
       startDate: '2026-11-19',

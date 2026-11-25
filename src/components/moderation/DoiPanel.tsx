@@ -2,7 +2,7 @@
  * Each version's DOI from Doily, for moderators: registered, being registered, or refused with
  * Crossref's reason and a way to send it again once fixed; a registered DOI whose update was
  * refused says so too, since Crossref then keeps the old record. A DOI registered in test or
- * simulated mode is labelled as one; admins can register such a version again for a live DOI.
+ * simulated mode is labeled as one; admins can register such a version again for a live DOI.
  * The preprint's base DOI, for all versions, is listed first, and goes the same way. Imported
  * versions keep OSF's DOIs and are not listed, until a base gives one its own `_v<n>`. Updates
  * itself while a DOI is on its way.

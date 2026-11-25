@@ -229,7 +229,7 @@ export function requestDoi(
 }
 
 /**
- * A published version's metadata changed (title, authors, abstract, licence, journal DOI): send
+ * A published version's metadata changed (title, authors, abstract, license, journal DOI): send
  * each of the preprint's deposits again. Call it from any edit of a published version.
  */
 export async function markDoisStale(db: D1Database, preprintId: string): Promise<number> {
