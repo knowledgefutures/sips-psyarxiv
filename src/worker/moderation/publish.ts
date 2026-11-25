@@ -8,10 +8,10 @@
  *
  * All catalog writes go in one D1 batch, which D1 runs as a transaction: a half-published
  * preprint (row but no authors, or no search entry) can't happen. The batch also asks for the
- * version's DOI, which Doily mints and Crossref registers after (src/worker/dois/): until then
- * the version has none.
+ * version's DOI and the preprint's base DOI, which Doily deposits and Crossref registers after
+ * (src/worker/dois/): until then the version has none.
  */
-import { requestDoi } from '../dois/sync'
+import { requestBaseDoi, requestDoi } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 
@@ -176,10 +176,11 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   let version: number
   const isNew = !sub.preprint_id
   let journalDoiChanged = false
+  let fromOsf = false
 
   if (sub.preprint_id) {
     const p = await env.DB.prepare(
-      'SELECT seq, state, current_version, publication_doi FROM preprints WHERE id = ?',
+      'SELECT seq, state, current_version, publication_doi, source FROM preprints WHERE id = ?',
     )
       .bind(sub.preprint_id)
       .first<{
@@ -187,6 +188,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
         state: string
         current_version: number
         publication_doi: string | null
+        source: string
       }>()
     if (!p) throw new HttpError(409, 'The preprint this version belongs to no longer exists')
     if (p.state !== 'published') {
@@ -194,6 +196,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     }
     preprintId = sub.preprint_id
     seq = p.seq
+    fromOsf = p.source === 'osf'
     journalDoiChanged = !!sub.publication_doi && sub.publication_doi !== p.publication_doi
     // Contiguous numbering (V2): the version fixed at submit, unless something else has been
     // accepted since, in which case this one follows it.
@@ -297,6 +300,8 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
       submissionId,
     ),
     requestDoi(env.DB, { versionId, preprintId, version }),
+    // The base DOI, new or sent again with this version as its latest (`series`).
+    ...requestBaseDoi(env.DB, env, { preprintId, fromOsf }),
     env.DB.prepare('DELETE FROM preprint_authors WHERE preprint_id = ?').bind(preprintId),
     env.DB.prepare('DELETE FROM preprint_subjects WHERE preprint_id = ?').bind(preprintId),
     // One statement per author keeps each well under D1's 100-parameter cap, whatever the

@@ -2,7 +2,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
-import { depositInput, submissionRecord, type VersionRecord } from './input'
+import {
+  depositInput,
+  loadBaseRecord,
+  loadVersionRecord,
+  submissionRecord,
+  type VersionRecord,
+} from './input'
 
 const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
   preprintId: 'abc23',
@@ -42,8 +48,10 @@ const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
       affiliationRor: null,
     },
   ],
-  earlierDois: ['10.31234/osf.io/abc23', '10.21428/k7f2m9qxa3'],
-  workDoi: null,
+  kind: 'version',
+  baseDoi: '10.31234/osf.io/abc23',
+  previousDoi: '10.31234/osf.io/abc23_v2',
+  versionDois: ['10.31234/osf.io/abc23_v1', '10.31234/osf.io/abc23_v2'],
   takedown: null,
   ...over,
 })
@@ -130,26 +138,35 @@ describe('depositInput', () => {
     })
   })
 
-  it('is a version of every earlier version, and a preprint of the article', () => {
+  it('is a version of the base and of the version before it, and a preprint of the article', () => {
     expect(input.relations).toEqual([
       {
         relationshipType: 'isVersionOf',
         identifierType: 'doi',
         identifier: '10.31234/osf.io/abc23',
       },
-      { relationshipType: 'isVersionOf', identifierType: 'doi', identifier: '10.21428/k7f2m9qxa3' },
+      {
+        relationshipType: 'isVersionOf',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abc23_v2',
+      },
       { relationshipType: 'isPreprintOf', identifierType: 'doi', identifier: '10.1037/abc0000123' },
     ])
   })
 
-  it('names the work too when versions sit under one', () => {
-    const child = depositInput(
-      record({ workDoi: '10.21428/w0rk', earlierDois: [], publicationDoi: null }),
+  it('names only the version before when there is no base (sibling), and each DOI once', () => {
+    const sibling = depositInput(
+      record({ baseDoi: null, previousDoi: '10.21428/k7f2m9qxa3', publicationDoi: null }),
       'https://x.org',
     )
-    expect(child.relations).toEqual([
-      { relationshipType: 'isVersionOf', identifierType: 'doi', identifier: '10.21428/w0rk' },
+    expect(sibling.relations).toEqual([
+      { relationshipType: 'isVersionOf', identifierType: 'doi', identifier: '10.21428/k7f2m9qxa3' },
     ])
+    const same = depositInput(
+      record({ previousDoi: '10.31234/OSF.IO/abc23', publicationDoi: null }),
+      'https://x.org',
+    )
+    expect(same.relations).toHaveLength(1)
   })
 
   it('leaves out what is empty or malformed', () => {
@@ -160,7 +177,8 @@ describe('depositInput', () => {
         language: 'eng',
         licenseUrl: null,
         publicationDoi: 'not a doi',
-        earlierDois: [],
+        baseDoi: null,
+        previousDoi: null,
       }),
       'https://x.org',
     )
@@ -234,7 +252,7 @@ describe('a removed version', () => {
         {
           relationshipType: 'isVersionOf',
           identifierType: 'doi',
-          identifier: '10.21428/k7f2m9qxa3',
+          identifier: '10.31234/osf.io/abc23_v2',
         },
       ],
       postedDate: '2026-11-19',
@@ -243,6 +261,68 @@ describe('a removed version', () => {
       version: '3',
       status: { type: 'removed', date: '2026-11-25', description: 'Removed for legal reasons' },
     })
+  })
+})
+
+describe('a base DOI', () => {
+  const base = (over: Partial<VersionRecord> = {}) =>
+    depositInput(
+      record({
+        kind: 'base',
+        versionDois: [
+          '10.31234/osf.io/abc23_v1',
+          '10.31234/osf.io/abc23_v2',
+          '10.31234/osf.io/abc23_v3',
+        ],
+        ...over,
+      }),
+      'https://next.psyarxiv.org/',
+    )
+
+  it("resolves to the preprint's page, carries the latest version, and has no version number", () => {
+    const input = base()
+    expect(input.url).toBe('https://next.psyarxiv.org/preprint/abc23')
+    expect(input.itemNumber).toBe('abc23')
+    expect(input).not.toHaveProperty('version')
+    expect(input.title).toBe('Fear & loathing in labs')
+    expect(input.contributors).toHaveLength(3)
+  })
+
+  it('lists every version as hasVersion, and names no base or previous version', () => {
+    expect(base().relations).toEqual([
+      {
+        relationshipType: 'hasVersion',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abc23_v1',
+      },
+      {
+        relationshipType: 'hasVersion',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abc23_v2',
+      },
+      {
+        relationshipType: 'hasVersion',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abc23_v3',
+      },
+      { relationshipType: 'isPreprintOf', identifierType: 'doi', identifier: '10.1037/abc0000123' },
+    ])
+  })
+
+  it('withdrawn or removed, it says so as the versions do', () => {
+    const withdrawn = base({ takedown: { type: 'withdrawn', at: null, reason: 'An error' } })
+    expect(withdrawn.title).toBe('Withdrawn: Fear & loathing in labs')
+    expect(withdrawn.status).toEqual({ type: 'withdrawn', description: 'An error' })
+    const removed = base({ takedown: { type: 'removed', at: null, reason: null } })
+    expect(removed).toMatchObject({
+      url: 'https://next.psyarxiv.org/preprint/abc23',
+      title: 'Removed preprint',
+      itemNumber: 'abc23',
+      status: { type: 'removed' },
+    })
+    expect(removed).not.toHaveProperty('version')
+    expect(removed).not.toHaveProperty('contributors')
+    expect(removed.relations).toHaveLength(3)
   })
 })
 
@@ -330,6 +410,107 @@ describe('submissionRecord', () => {
       { kind: 'person', givenName: 'Old Row', familyName: 'van Dijk', role: 'author' },
       // The submitter's iD picked from a search for another row is not that row's to authenticate.
       { kind: 'person', givenName: 'Second', familyName: 'Anna', orcid: ORCID, role: 'author' },
+    ])
+  })
+})
+
+describe('an OSF preprint read from the catalog', () => {
+  /**
+   * Posted on OSF before versions had DOIs of their own (its plain DOI was v1's), then v2 there,
+   * and v3 accepted here. The base row and v1's new `_v1` are minted in test mode.
+   */
+  const setup = () => {
+    const { d1, sqlite } = createTestD1()
+    sqlite.exec(`
+      INSERT INTO licenses (id, name, url) VALUES ('cc0', 'CC0', 'https://creativecommons.org/publicdomain/zero/1.0/');
+      INSERT INTO preprints (id, seq, title, state, current_version, source, license_id, language)
+        VALUES ('abcde', 900, 'From OSF, v3', 'published', 3, 'osf', 'cc0', 'nl');
+      INSERT INTO people (id, name, given_name, family_name, orcid, orcid_verified, affiliation)
+        VALUES ('osf:p1', 'Ada Lovelace', 'Ada', 'Lovelace', '0000-0002-1825-0097', 1, 'Engine Co'),
+               ('osf:p2', 'Plato', NULL, NULL, NULL, 0, NULL);
+      INSERT INTO preprint_authors (preprint_id, person_id, position)
+        VALUES ('abcde', 'osf:p1', 0), ('abcde', 'osf:p2', 1);
+      INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at, osf_id)
+        VALUES ('osf-1', 'abcde', 1, 'From OSF', 'First.', '10.31234/osf.io/abcde', '2024-05-01 10:00:00', 'abcde_v1'),
+               ('osf-2', 'abcde', 2, 'From OSF, v2', 'Second.', '10.31234/osf.io/abcde_v2', '2025-03-01 10:00:00', 'abcde_v2'),
+               ('v-3', 'abcde', 3, 'From OSF, v3', 'Third.', NULL, '2026-11-25 10:00:00', NULL);
+      INSERT INTO version_dois (version_id, preprint_id, version, kind, doi, mode, status)
+        VALUES ('base:abcde', 'abcde', 0, 'base', '10.31234/osf.io/abcde', 'test', 'pending'),
+               ('osf-1', 'abcde', 1, 'version', '10.31234/osf.io/abcde_v1', 'test', 'pending'),
+               ('v-3', 'abcde', 3, 'version', NULL, NULL, 'pending');
+    `)
+    return d1
+  }
+
+  it("an imported version takes its own title and abstract, and the preprint's authors and licence", async () => {
+    const r = await loadVersionRecord(setup(), 'osf-1', 'test')
+    const input = depositInput(r!, 'https://x.org')
+    expect(input).toMatchObject({
+      url: 'https://x.org/preprint/abcde/v1',
+      title: 'From OSF',
+      abstract: 'First.',
+      language: 'nl',
+      license: { url: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+      itemNumber: 'abcde_v1',
+      version: '1',
+    })
+    expect(input.contributors).toEqual([
+      {
+        kind: 'person',
+        givenName: 'Ada',
+        familyName: 'Lovelace',
+        orcid: '0000-0002-1825-0097',
+        orcidAuthenticated: true,
+        affiliations: ['Engine Co'],
+        role: 'author',
+      },
+      { kind: 'person', familyName: 'Plato', role: 'author' },
+    ])
+    // Version 1 names the base, its old plain DOI, and nothing before it.
+    expect(input.relations).toEqual([
+      {
+        relationshipType: 'isVersionOf',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abcde',
+      },
+    ])
+  })
+
+  it('v2 names v1 by its new _v1, never by the plain DOI that is now the base', async () => {
+    const r = await loadVersionRecord(setup(), 'osf-2', 'test')
+    expect(r).toMatchObject({
+      baseDoi: '10.31234/osf.io/abcde',
+      previousDoi: '10.31234/osf.io/abcde_v1',
+    })
+    // In live mode the test DOIs are not real ones to name: until a live base takes it, the
+    // plain DOI is still v1's.
+    expect(await loadVersionRecord(setup(), 'osf-2', 'live')).toMatchObject({
+      baseDoi: null,
+      previousDoi: '10.31234/osf.io/abcde',
+    })
+  })
+
+  it('the base carries the latest version and lists every version minted so far', async () => {
+    const r = await loadBaseRecord(setup(), 'abcde', 'test')
+    const input = depositInput(r!, 'https://x.org')
+    expect(input).toMatchObject({
+      url: 'https://x.org/preprint/abcde',
+      title: 'From OSF, v3',
+      itemNumber: 'abcde',
+    })
+    expect(input).not.toHaveProperty('version')
+    // v3 is not minted yet; it is added once it registers (sync.ts).
+    expect(input.relations).toEqual([
+      {
+        relationshipType: 'hasVersion',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abcde_v1',
+      },
+      {
+        relationshipType: 'hasVersion',
+        identifierType: 'doi',
+        identifier: '10.31234/osf.io/abcde_v2',
+      },
     ])
   })
 })

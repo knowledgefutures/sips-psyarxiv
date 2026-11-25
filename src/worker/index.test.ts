@@ -39,6 +39,7 @@ describe('DOI routes with a wrong DOI setting', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
       versions: [{ version: 1, state: 'pending', doi: null, test: false }],
+      base: null,
     })
   })
 

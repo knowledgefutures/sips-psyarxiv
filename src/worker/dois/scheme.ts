@@ -1,18 +1,21 @@
 /**
- * How a version's DOI is formed. Not settled with SIPS yet, so it is two settings
- * (wrangler.jsonc `vars`): `DOI_PREFIX`, the prefix every version DOI is under, and `DOI_SCHEME`,
- * the DOI's shape:
+ * How PsyArXiv's DOIs are formed: two settings (wrangler.jsonc `vars`). `DOI_PREFIX` is the
+ * prefix every new DOI is under, and `DOI_SCHEME` the DOI's shape:
  *
- *  - `sibling` (the default): Doily mints each version its own opaque DOI, `<prefix>/<random>`,
- *    which lists every earlier version's DOI as `isVersionOf`. What OSF did with `_v<n>`, without
- *    the pattern in the DOI.
- *  - `series`: PsyArXiv names each version's DOI from the preprint's id and version number,
- *    continuing OSF's `10.31234/osf.io/<id>_v<n>` (`seriesDoi`), with the same `isVersionOf`.
- *  - `child`: the work has a DOI, and each version is minted under it, `<work DOI>/<random>`,
- *    with `isVersionOf` the work. Needs the work's own deposit (one per preprint, carrying the
- *    latest version), which is not built: `loadVersionRecord` returns no `workDoi` yet.
+ *  - `series` (the default), as OSF deposits since 2026-11-03: each preprint has a base DOI,
+ *    `<prefix>/<id>` for one begun here and `<prefix>/osf.io/<id>` for one from OSF (OSF's plain
+ *    DOI, under 10.31234), resolving to the latest version and listing every version as
+ *    `hasVersion`; each version is `<base>_v<n>` (`seriesDoi`), `isVersionOf` the base and the
+ *    version before it. PsyArXiv names both; Doily only checks the name is free.
+ *  - `sibling`: Doily mints each version an opaque `<prefix>/<random>`, `isVersionOf` the
+ *    version before it, and there is no base. For a copy that shares a test Doily project with
+ *    another, where named DOIs would collide.
+ *
+ * A base is asked for when a preprint gets a new version or an edit under `series`
+ * (`requestBaseDoi`), never in bulk: an old OSF preprint keeps its plain DOI as version 1's until
+ * then.
  */
-export const DOI_SCHEMES = ['sibling', 'child', 'series'] as const
+export const DOI_SCHEMES = ['series', 'sibling'] as const
 export type VersionDoiScheme = (typeof DOI_SCHEMES)[number]
 
 export interface DoiSettings {
@@ -21,7 +24,7 @@ export interface DoiSettings {
 }
 
 /** wrangler.jsonc's values, for a setting that is absent or empty. */
-export const DEFAULT_DOI_SETTINGS: DoiSettings = { prefix: '10.21428', scheme: 'sibling' }
+export const DEFAULT_DOI_SETTINGS: DoiSettings = { prefix: '10.21428', scheme: 'series' }
 
 /** A DOI prefix: `10.` and 4 to 9 digits, as Doily and the manifest have it. */
 const DOI_PREFIX = /^10\.\d{4,9}$/
@@ -37,37 +40,39 @@ export function doiSettings(env: {
     throw new Error(`DOI_PREFIX must be a DOI prefix (10. and 4 to 9 digits), not "${prefix}"`)
   }
   if (!DOI_SCHEMES.includes(scheme as VersionDoiScheme)) {
-    throw new Error(`DOI_SCHEME must be ${DOI_SCHEMES.join(', ')}, not "${scheme}"`)
+    throw new Error(`DOI_SCHEME must be ${DOI_SCHEMES.join(' or ')}, not "${scheme}"`)
   }
   return { prefix, scheme: scheme as VersionDoiScheme }
 }
 
-/** Where a new DOI is minted: under a prefix, or under a DOI we own (a child of it). */
-export type MintTarget = { prefix: string } | { mintUnder: string }
+/** What a create asks Doily for: a DOI it mints under a prefix, or the one PsyArXiv names. */
+export type DoiTarget = { prefix: string } | { doi: string }
 
-/** What a create asks Doily for: a DOI it mints, or the one PsyArXiv names. */
-export type DoiTarget = MintTarget | { doi: string }
-
-/** A version, as its DOI is formed from it. */
-export interface VersionName {
+/** A preprint, as its DOIs are named from it. */
+export interface PreprintName {
   preprintId: string
-  version: number
   /** The preprint came from OSF (`preprints.source`). */
   fromOsf: boolean
-  /** The work's DOI, for `child`; null otherwise. */
-  workDoi: string | null
+}
+
+/** A version, as its DOI is formed from it. */
+export interface VersionName extends PreprintName {
+  version: number
 }
 
 export function doiTarget(settings: DoiSettings, v: VersionName): DoiTarget {
   if (settings.scheme === 'sibling') return { prefix: settings.prefix }
-  if (settings.scheme === 'series') return { doi: seriesDoi(settings.prefix, v) }
-  if (!v.workDoi) throw new Error('A version DOI under its work needs the work DOI first')
-  return { mintUnder: v.workDoi }
+  return { doi: seriesDoi(settings.prefix, v) }
 }
 
-/** `series`: OSF's form, `osf.io/<id>_v<n>`, for a preprint from OSF; `<id>_v<n>` for one begun here. */
-export function seriesDoi(prefix: string, v: Omit<VersionName, 'workDoi'>): string {
-  return `${prefix}/${v.fromOsf ? 'osf.io/' : ''}${v.preprintId}_v${v.version}`
+/** The preprint's base DOI: `<prefix>/<id>`, or OSF's plain `<prefix>/osf.io/<id>` for one from OSF. */
+export function baseDoi(prefix: string, p: PreprintName): string {
+  return `${prefix}/${p.fromOsf ? 'osf.io/' : ''}${p.preprintId}`
+}
+
+/** A version's DOI under `series`: the base DOI and `_v<n>`. */
+export function seriesDoi(prefix: string, v: VersionName): string {
+  return `${baseDoi(prefix, v)}_v${v.version}`
 }
 
 /** Whether a preprint came from OSF, whose DOIs `series` continues. */

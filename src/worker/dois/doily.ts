@@ -2,9 +2,9 @@
  * The one place PsyArXiv calls Doily, KF's DOI service (`kf/doily@1` in kf.project.jsonc).
  * Everything else goes through `Registrar`, so a change of client is a change here.
  *
- * Doily mints: a create without a DOI gets `<prefix>/<ten random characters>`, or
- * `<mintUnder>/<…>` under a DOI the project may change. A create naming a DOI makes its deposit,
- * or updates the one the project holds. An `idempotencyKey` makes a retry of the same create
+ * Doily mints: a create without a DOI gets `<prefix>/<ten random characters>` (`sibling`). A
+ * create naming a DOI (`series`: every base and version DOI) makes its deposit, or updates the
+ * one the project holds. An `idempotencyKey` makes a retry of the same create
  * answer the deposit, and DOI, the first one made.
  *
  * The types below are those of the SDK with minting (kf-console#127). The published SDK
@@ -75,7 +75,7 @@ function remoteDoily(url: string, prefix: string): Registrar {
   let known: { mode: DoilyMode | null; at: number } | null = null
   return {
     create(input, { idempotencyKey, ...target }) {
-      // A named DOI goes in the input, as Doily takes any DOI; `prefix` or `mintUnder` mints one.
+      // A named DOI goes in the input, as Doily takes any DOI; `prefix` mints one.
       const call =
         'doi' in target
           ? { input: { ...input, doi: target.doi }, options: { idempotencyKey } }

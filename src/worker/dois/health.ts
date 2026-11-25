@@ -27,7 +27,7 @@ export const REFUSED = new Set([
 /** Doily or the registrar did not answer, or could not this time: try again. */
 const CONNECTION = new Set(['unavailable', 'doi_check_unavailable', 'mint_failed'])
 
-/** Ours, for an error that is not Doily's (a version that is gone, a scheme not built). */
+/** Ours, for an error that is not Doily's (a version, or its submission, that is gone). */
 export const OWN_ERROR = 'error'
 
 export type ErrorKind = 'refused' | 'connection' | 'setup' | 'record'

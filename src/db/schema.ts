@@ -185,6 +185,11 @@ export const preprints = sqliteTable(
     licenseId: text('license_id'),
     /** DOI of the journal article this became, when known. */
     publicationDoi: text('publication_doi'),
+    /**
+     * The base DOI, for every version (dois/scheme.ts): set once Doily registers it in `live`
+     * mode, as `preprint_versions.doi` is for a version. Null for most imported preprints.
+     */
+    baseDoi: text('base_doi'),
     hasCoi: integer('has_coi', { mode: 'boolean' }),
     coiStatement: text('coi_statement'),
     dataStatus: text('data_status').$type<AssertionState>(),
@@ -280,11 +285,16 @@ export const DOI_MODES = ['simulated', 'test', 'live'] as const
 export type DoiMode = (typeof DOI_MODES)[number]
 export type DepositStatus = 'draft' | 'queued' | 'registered' | 'failed'
 
+export type DoiKind = 'version' | 'base'
+
 /**
- * A version's DOI from Doily, KF's DOI service (src/worker/dois/): one row per version accepted
- * here. Doily mints the DOI; it goes into `preprint_versions.doi`, and so onto the public page,
- * the API, the exports and the citation tags, only once Crossref has registered it in `live`
- * mode. A test or simulated DOI stays here. Imported versions keep OSF's DOIs and have no row.
+ * A DOI deposited through Doily, KF's DOI service (src/worker/dois/): one row per version accepted
+ * here, and one per preprint for its base DOI (`kind` `base`, `version_id` `base:<preprint id>`,
+ * version 0). Doily mints or takes the DOI; a version's goes into `preprint_versions.doi` (a
+ * base's into `preprints.base_doi`), and so onto the public page, the API, the exports and the
+ * citation tags, only once Crossref has registered it in `live` mode. A test or simulated DOI
+ * stays here. Imported versions keep OSF's DOIs and have no row, until their preprint gets a base
+ * and a version lacks its `_v<n>` DOI.
  *
  * `status` is the DOI's own: once registered it stays so, whatever later updates do. `stale`
  * says the metadata changed since it was last sent; the sweep sends it.
@@ -294,7 +304,9 @@ export const versionDois = sqliteTable(
   {
     versionId: text('version_id').primaryKey(),
     preprintId: text('preprint_id').notNull(),
+    /** 0 for a base. */
     version: integer('version').notNull(),
+    kind: text('kind').notNull().$type<DoiKind>().default('version'),
     /** Null until Doily mints it. */
     doi: text('doi'),
     depositId: text('deposit_id'),
@@ -317,7 +329,10 @@ export const versionDois = sqliteTable(
     /** Doily's code for that error (or ours), and when it happened; null once something goes. */
     errorCode: text('error_code'),
     errorAt: text('error_at'),
-    /** JSON: the earlier versions' DOIs the last record sent named as `isVersionOf`. */
+    /**
+     * JSON: the DOIs the last record sent named: a version's `isVersionOf` (the base and the
+     * version before), a base's `hasVersion`.
+     */
     versionOf: text('version_of'),
     sentAt: text('sent_at'),
     registeredAt: text('registered_at'),

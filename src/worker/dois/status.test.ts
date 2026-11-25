@@ -69,6 +69,22 @@ describe('doiStatus', () => {
         { version: 3, state: 'failed', doi: null, test: false },
         { version: 4, state: 'pending', doi: null, test: false },
       ],
+      base: null,
+    })
+  })
+
+  it('answers the base DOI on its own, apart from the versions', async () => {
+    row(1, { doi: '10.21428/abc23_v1', status: 'registered', mode: 'test' })
+    row(0, {
+      version_id: 'base:abc23',
+      kind: 'base',
+      doi: '10.21428/abc23',
+      status: 'registered',
+      mode: 'live',
+    })
+    expect(await status()).toEqual({
+      versions: [{ version: 1, state: 'registered', doi: '10.21428/abc23_v1', test: true }],
+      base: { version: 0, state: 'registered', doi: '10.21428/abc23', test: false },
     })
   })
 

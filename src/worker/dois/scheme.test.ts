@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_DOI_SETTINGS, doiSettings, doiTarget, seriesDoi } from './scheme'
+import { baseDoi, DEFAULT_DOI_SETTINGS, doiSettings, doiTarget, seriesDoi } from './scheme'
 
 describe('doiSettings', () => {
   it('reads DOI_PREFIX and DOI_SCHEME', () => {
@@ -11,14 +11,14 @@ describe('doiSettings', () => {
       prefix: '10.31234',
       scheme: 'series',
     })
-    expect(doiSettings({ DOI_PREFIX: ' 10.31234 ', DOI_SCHEME: 'child\n' })).toEqual({
+    expect(doiSettings({ DOI_PREFIX: ' 10.31234 ', DOI_SCHEME: 'sibling\n' })).toEqual({
       prefix: '10.31234',
-      scheme: 'child',
+      scheme: 'sibling',
     })
   })
 
-  it('falls back to the defaults when a setting is absent or empty', () => {
-    expect(doiSettings({})).toEqual({ prefix: '10.21428', scheme: 'sibling' })
+  it('falls back to the defaults when a setting is absent or empty: a base and _v<n>', () => {
+    expect(doiSettings({})).toEqual({ prefix: '10.21428', scheme: 'series' })
     expect(doiSettings({ DOI_PREFIX: '', DOI_SCHEME: ' ' })).toEqual(DEFAULT_DOI_SETTINGS)
   })
 
@@ -29,9 +29,9 @@ describe('doiSettings', () => {
     },
   )
 
-  it.each(['serie', 'Series', 'minted'])('refuses %s as a scheme', (scheme) => {
+  it.each(['serie', 'Series', 'minted', 'child'])('refuses %s as a scheme', (scheme) => {
     expect(() => doiSettings({ DOI_SCHEME: scheme })).toThrow(
-      'DOI_SCHEME must be sibling, child, series',
+      'DOI_SCHEME must be series or sibling',
     )
   })
 
@@ -45,7 +45,7 @@ describe('doiSettings', () => {
 })
 
 describe('doiTarget', () => {
-  const v1 = { preprintId: 'k7f2m', version: 1, fromOsf: false, workDoi: null }
+  const v1 = { preprintId: 'k7f2m', version: 1, fromOsf: false }
 
   it('sibling: Doily mints under the prefix', () => {
     expect(doiTarget({ prefix: '10.31234', scheme: 'sibling' }, v1)).toEqual({ prefix: '10.31234' })
@@ -58,18 +58,17 @@ describe('doiTarget', () => {
       doi: '10.31234/osf.io/abcde_v3',
     })
   })
-
-  it('child: minted under the work DOI, which is not built yet', () => {
-    const child = { prefix: '10.31234', scheme: 'child' } as const
-    expect(() => doiTarget(child, v1)).toThrow('needs the work DOI first')
-    expect(doiTarget(child, { ...v1, workDoi: '10.31234/work' })).toEqual({
-      mintUnder: '10.31234/work',
-    })
-  })
 })
 
-describe('seriesDoi', () => {
-  it("continues OSF's series for a preprint from OSF, and drops osf.io/ for one begun here", () => {
+describe('baseDoi and seriesDoi', () => {
+  it("a preprint begun here is <prefix>/<id>; one from OSF keeps OSF's plain DOI", () => {
+    expect(baseDoi('10.31234', { preprintId: 'k7f2m', fromOsf: false })).toBe('10.31234/k7f2m')
+    expect(baseDoi('10.31234', { preprintId: 'abcde', fromOsf: true })).toBe(
+      '10.31234/osf.io/abcde',
+    )
+  })
+
+  it('a version is its base and _v<n>; only OSF preprints carry osf.io/', () => {
     expect(seriesDoi('10.31234', { preprintId: 'abcde', version: 2, fromOsf: true })).toBe(
       '10.31234/osf.io/abcde_v2',
     )

@@ -316,10 +316,10 @@ export const moderationRoutes = new Hono<AppEnv>()
   .get('/dois', async (c) => {
     const [{ results }, health] = await Promise.all([
       c.env.DB.prepare(
-        `SELECT d.preprint_id AS preprintId, d.version, d.doi, d.status, d.mode, d.stale,
+        `SELECT d.preprint_id AS preprintId, d.version, d.kind, d.doi, d.status, d.mode, d.stale,
            d.error, d.error_code AS errorCode, d.error_at AS errorAt,
-           datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since, v.title,
-           p.state AS preprintState
+           datetime(coalesce(d.sent_at, d.changed_at, d.created_at)) AS since,
+           coalesce(v.title, p.title) AS title, p.state AS preprintState
          FROM version_dois d LEFT JOIN preprint_versions v ON v.id = d.version_id
            LEFT JOIN preprints p ON p.id = d.preprint_id
          WHERE ${doiTrouble('d')}
@@ -721,10 +721,13 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json(depositInput(record, c.env.APP_URL))
   })
 
-  /** Each version's DOI from Doily: pending, registered or failed, its mode, and why. */
+  /**
+   * Each DOI from Doily, the base (version 0) first: pending, registered or failed, its mode, and
+   * why. The routes below take version 0 for the base.
+   */
   .get('/preprints/:id/dois', async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT version, doi, status, mode, stale, error, error_code AS errorCode,
+      `SELECT version, kind, doi, status, mode, stale, error, error_code AS errorCode,
          error_at AS errorAt, sent_at AS sentAt, registered_at AS registeredAt,
          checked_at AS checkedAt
        FROM version_dois WHERE preprint_id = ? ORDER BY version`,
