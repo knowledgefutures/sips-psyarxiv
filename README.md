@@ -243,7 +243,8 @@ state go back in the same file as the rows, so a removed preprint is never publi
 runs; a version accepted here becomes the current one again at the end. A purged preprint comes
 back unpurged, for Staff → Removed to purge again. `pnpm test` covers its
 transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped like the scrape.
-Each import file is one transaction, and the first ones only delete OSF rows, so a load that
+Each import file is one transaction, and the first ones only delete OSF rows, a table at a time
+and in pieces: D1 gives up on a transaction that rewrites most of the database. A load that
 fails partway is fixed by running it again from the start: what the first run kept of this
 site's changes stays until a load finishes. A production load pauses the copy
 job below while it runs (D1's file import fails alongside its writes) and resumes it after.

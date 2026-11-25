@@ -376,36 +376,113 @@ export const PEOPLE_UPSERT = `ON CONFLICT(id) DO UPDATE SET name = excluded.name
 const NATIVE_VERSION = `EXISTS (SELECT 1 FROM preprint_versions nv
   WHERE nv.preprint_id = preprints.id AND nv.osf_id IS NULL)`
 
-/** The import's first statements: keep what was done here, then clear the previous import. */
-export const CLEAR_IMPORT = [
-  `CREATE TABLE IF NOT EXISTS import_keep (preprint_id TEXT PRIMARY KEY, submitter_id TEXT,
+/**
+ * A table's clear in pieces: `times` deletes of at most `rows` rows each (`piece(n)` is the n-th),
+ * two to a file, then `all`, the whole delete, which finds nothing left unless the table outgrew
+ * the pieces. D1 runs a file as one transaction and gives up on one that rewrites most of the
+ * database ("storage operation exceeded timeout", 2026-11-25, with the whole clear in one file),
+ * so no file deletes more than about one file of the load inserts.
+ */
+function inPieces(times, piece, all) {
+  const files = []
+  for (let n = 0; n < times; n += 2) {
+    files.push([piece(n), ...(n + 1 < times ? [piece(n + 1)] : [])])
+  }
+  files.at(-1).push(all)
+  return files
+}
+
+/** At most `rows` rows of `table` matching `where` (over the table as `t`). */
+const some = (table, where, rows) => () =>
+  `DELETE FROM ${table} WHERE rowid IN (SELECT t.rowid FROM ${table} t ${where} LIMIT ${rows});`
+
+const OSF_PREPRINT = `JOIN preprints p ON p.id = t.preprint_id WHERE p.source = 'osf'`
+const OSF_VERSION = `JOIN preprint_versions v ON v.id = t.version_id WHERE v.osf_id IS NOT NULL`
+/** OSF's people (as `t`, a table alias with its dot, or none) that no account has claimed. */
+const osfPeople = (t = '') =>
+  `(${t}id LIKE 'osf:%' OR ${t}id LIKE 'name:%') AND ${t}user_id IS NULL`
+
+/**
+ * The import's first files, each a list of statements: keep what was done here, then clear the
+ * previous import, a table at a time and in pieces (`inPieces`), children before the rows they
+ * are found by. The counts leave room over the catalog of 2026-11 (57k preprints, 67k versions,
+ * 276k version authors, 171k events, 102k people); a table that outgrows them is still cleared,
+ * by its last file. Every file is safe to run again.
+ */
+export const CLEAR_FILES = [
+  [
+    `CREATE TABLE IF NOT EXISTS import_keep (preprint_id TEXT PRIMARY KEY, submitter_id TEXT,
   base_doi TEXT, publication_doi TEXT, state TEXT, withdrawn_at TEXT, withdrawal_reason TEXT,
   removed_at TEXT, removal_reason TEXT, purged_at TEXT);`,
-  `INSERT OR IGNORE INTO import_keep SELECT id, submitter_id, base_doi,
+    `INSERT OR IGNORE INTO import_keep SELECT id, submitter_id, base_doi,
   CASE WHEN submitter_id IS NOT NULL OR ${NATIVE_VERSION} THEN publication_doi END,
   state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at
 FROM preprints WHERE source = 'osf' AND (submitter_id IS NOT NULL OR base_doi IS NOT NULL
   OR state IN ('withdrawn', 'removed') OR ${NATIVE_VERSION});`,
-  // Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
-  `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
-  `UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`,
-  `DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'osf');`,
-  `DELETE FROM preprint_authors WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-  `DELETE FROM preprint_subjects WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
+    // Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
+    `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
+    `UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`,
+  ],
+  // The search entries go by their preprints' seqs, so while every preprint is still there.
+  ...inPieces(
+    18,
+    (n) =>
+      `DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'osf' ORDER BY seq LIMIT 5000 OFFSET ${n * 5000});`,
+    `DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'osf');`,
+  ),
+  ...inPieces(
+    6,
+    some('preprint_authors', OSF_PREPRINT, 60000),
+    `DELETE FROM preprint_authors WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
+  ),
+  ...inPieces(
+    6,
+    some('preprint_subjects', OSF_PREPRINT, 60000),
+    `DELETE FROM preprint_subjects WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
+  ),
   // Only the versions that came from OSF: one accepted here stays, with its own metadata.
-  `DELETE FROM version_authors WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL);`,
-  `DELETE FROM version_subjects WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL);`,
-  `DELETE FROM preprint_versions WHERE osf_id IS NOT NULL;`,
-  `DELETE FROM preprints WHERE source = 'osf';`,
-  `DELETE FROM submission_authors WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
-  `DELETE FROM submission_subjects WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
-  `DELETE FROM submissions WHERE source = 'osf';`,
-  `DELETE FROM withdrawal_requests WHERE source = 'osf';`,
-  `DELETE FROM events WHERE json_extract(data, '$.source') = 'osf';`,
-  `DELETE FROM message_templates WHERE id LIKE 'osf-tpl-%';`,
-  `DELETE FROM osf_records;`,
-  `DELETE FROM people WHERE (id LIKE 'osf:%' OR id LIKE 'name:%') AND user_id IS NULL;`,
+  ...inPieces(
+    8,
+    some('version_authors', OSF_VERSION, 60000),
+    `DELETE FROM version_authors WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL);`,
+  ),
+  ...inPieces(
+    8,
+    some('version_subjects', OSF_VERSION, 60000),
+    `DELETE FROM version_subjects WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL);`,
+  ),
+  ...inPieces(
+    10,
+    some('preprint_versions', `WHERE t.osf_id IS NOT NULL`, 10000),
+    `DELETE FROM preprint_versions WHERE osf_id IS NOT NULL;`,
+  ),
+  ...inPieces(
+    10,
+    some('preprints', `WHERE t.source = 'osf'`, 10000),
+    `DELETE FROM preprints WHERE source = 'osf';`,
+  ),
+  [
+    `DELETE FROM submission_authors WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
+    `DELETE FROM submission_subjects WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
+    `DELETE FROM submissions WHERE source = 'osf';`,
+    `DELETE FROM withdrawal_requests WHERE source = 'osf';`,
+    `DELETE FROM message_templates WHERE id LIKE 'osf-tpl-%';`,
+    `DELETE FROM osf_records;`,
+  ],
+  ...inPieces(
+    10,
+    some('events', `WHERE json_extract(t.data, '$.source') = 'osf'`, 30000),
+    `DELETE FROM events WHERE json_extract(data, '$.source') = 'osf';`,
+  ),
+  ...inPieces(
+    8,
+    some('people', `WHERE ${osfPeople('t.')}`, 20000),
+    `DELETE FROM people WHERE ${osfPeople()};`,
+  ),
 ]
+
+/** The clear's statements in order, as one list. */
+export const CLEAR_IMPORT = CLEAR_FILES.flat()
 
 /** An imported preprint whose latest version was accepted here, as `p`. */
 const LATEST_IS_NATIVE = `SELECT p.id FROM preprints p

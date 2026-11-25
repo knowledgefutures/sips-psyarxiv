@@ -51,7 +51,7 @@ import {
   assertion,
   base,
   clean,
-  CLEAR_IMPORT,
+  CLEAR_FILES,
   currentAffiliation,
   groupWorks,
   HOLD_LOCAL,
@@ -287,7 +287,11 @@ const downloadOf = (v) => (v.links?.html ? `${v.links.html.replace(/\/$/, '')}/d
 
 // What this site changed on imported preprints is kept, and put back as the rows load
 // (`HOLD_LOCAL`) and at the end (`RESTORE_LOCAL`).
-for (const sql of CLEAR_IMPORT) stmt(sql)
+// Each of the clear's files is its own transaction, small enough for D1 (`CLEAR_FILES`).
+for (const file of CLEAR_FILES) {
+  for (const sql of file) stmt(sql)
+  flush()
+}
 
 // --- Vocabularies ----------------------------------------------------------------
 
