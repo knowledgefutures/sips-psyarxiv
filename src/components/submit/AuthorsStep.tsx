@@ -15,7 +15,12 @@ import { apiGet } from '~/lib/api-client'
 import { connectOrcidUrl } from '~/lib/context'
 import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
-import type { AuthorSuggestion, SubmissionAuthor, SubmissionDetail } from '~/shared/submission'
+import {
+  correspondingIndex,
+  type AuthorSuggestion,
+  type SubmissionAuthor,
+  type SubmissionDetail,
+} from '~/shared/submission'
 
 import { AffiliationField, type RorOrg } from './AffiliationField'
 import { StepIntro } from './fields'
@@ -210,6 +215,7 @@ export function AuthorsStep({
 
   const list = rows.map((r) => r.a)
   const problems = authorProblems(list)
+  const corresponding = correspondingIndex(list)
   const toSave = list.filter((a) => !isBlankAuthor(a))
   const unsaved = dirty && problems.length > 0
 
@@ -231,6 +237,9 @@ export function AuthorsStep({
           : r,
       ),
     )
+  /** One corresponding author (#179): marking one unmarks the rest. */
+  const setCorresponding = (k: number) =>
+    update(rows.map((r) => ({ ...r, a: { ...r.a, corresponding: r.k === k } })))
   const setAffiliation = (k: number, affiliation: string, ror: string | null) =>
     update(
       rows.map((r) => (r.k === k ? { ...r, a: { ...r.a, affiliation, affiliationRor: ror } } : r)),
@@ -447,8 +456,9 @@ export function AuthorsStep({
   return (
     <div>
       <StepIntro title="Authors">
-        List all authors in the same order as on the manuscript. Each author needs an email address:
-        authors are notified of the submission and of each decision on it.
+        List all authors in the same order as on the manuscript. The corresponding author, the first
+        author unless you choose another, needs an email address; the others are optional. Every
+        author with an email is notified of the submission and of each decision on it.
       </StepIntro>
 
       {sub.missing.some((m) => m.key === 'orcid') ? (
@@ -577,6 +587,19 @@ export function AuthorsStep({
                   <span className="badge border-brand-200 bg-brand-50 text-brand-700">You</span>
                 ) : null}
                 {editable ? (
+                  <label className="text-ink-soft inline-flex items-center gap-1.5 text-sm">
+                    <input
+                      type="radio"
+                      name="corresponding-author"
+                      checked={i === corresponding}
+                      onChange={() => setCorresponding(r.k)}
+                    />
+                    Corresponding author
+                  </label>
+                ) : i === corresponding ? (
+                  <span className="badge">Corresponding author</span>
+                ) : null}
+                {editable ? (
                   <div className="ml-auto flex flex-wrap items-center gap-1">
                     <PositionInput
                       key={`${r.k}-${n}`}
@@ -639,7 +662,7 @@ export function AuthorsStep({
                   [
                     ['givenName', 'Given names', 'As in the manuscript'],
                     ['familyName', 'Family name', 'Or the only name, if just one'],
-                    ['email', 'Email', 'For notifications'],
+                    ['email', 'Email', i === corresponding ? 'Required' : 'Optional'],
                     ['orcid', 'ORCID iD', '0000-0000-0000-0000'],
                     ['affiliation', 'Affiliation', 'Institution'],
                   ] as const
@@ -651,8 +674,8 @@ export function AuthorsStep({
                       ? 'This ORCID iD is not valid.'
                       : field === 'email' && emailBad(a.email)
                         ? 'This email address is not valid.'
-                        : field === 'email' && started && !filled(a.email)
-                          ? 'Needed before you submit.'
+                        : field === 'email' && started && i === corresponding && !filled(a.email)
+                          ? "The corresponding author's email is needed before you submit."
                           : field === 'familyName' && started && !filled(a.familyName)
                             ? 'Each author needs a family name.'
                             : field === 'familyName' && r.split
@@ -666,7 +689,7 @@ export function AuthorsStep({
                     <div key={field}>
                       <label htmlFor={id} className="label text-xs">
                         {label}
-                        {field === 'familyName' || field === 'email' ? (
+                        {field === 'familyName' || (field === 'email' && i === corresponding) ? (
                           <span className="text-accent-600 ml-1" aria-hidden="true">
                             *
                           </span>
@@ -688,7 +711,9 @@ export function AuthorsStep({
                           value={a[field] ?? ''}
                           placeholder={ph}
                           disabled={!editable}
-                          required={field === 'familyName' || field === 'email'}
+                          required={
+                            field === 'familyName' || (field === 'email' && i === corresponding)
+                          }
                           aria-invalid={bad}
                           aria-describedby={message ? `${id}-hint` : undefined}
                           onChange={(e) => edit(r.k, field, e.target.value)}

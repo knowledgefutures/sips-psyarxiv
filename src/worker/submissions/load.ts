@@ -7,6 +7,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import * as schema from '~/db/schema'
 import { splitFullName } from '~/shared/names'
 import {
+  correspondingIndex,
   missingRequirements,
   type PublicDecision,
   type SubmissionDetail,
@@ -141,7 +142,7 @@ export async function detail(
     materialsStatus: row.materialsStatus,
     materialsLinks: row.materialsLinks,
     authorCount: authors.length,
-    authorsWithoutEmail: authors.filter((a) => !a.email?.trim()).length,
+    correspondingWithoutEmail: !authors[correspondingIndex(authors)]?.email?.trim(),
     subjectCount: subjects.length,
     submitterHasOrcid,
     previousLicenseId: preprint?.licenseId,
@@ -178,13 +179,14 @@ export async function detail(
             url: fileUrl(row.fileHash, row.fileName),
           }
         : null,
-    authors: authors.map((a) => ({
+    authors: authors.map((a, i) => ({
       name: a.name,
       ...nameFields(a),
       email: a.email,
       orcid: a.orcid,
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,
+      corresponding: i === correspondingIndex(authors),
       userId: a.userId,
       personId: a.personId,
     })),

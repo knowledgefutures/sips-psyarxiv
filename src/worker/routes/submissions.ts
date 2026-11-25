@@ -15,6 +15,7 @@ import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
 import {
+  correspondingIndex,
   LANGUAGE_CODES,
   licenseAllowedAfter,
   MAX_SUBJECTS,
@@ -89,6 +90,7 @@ const AuthorsBody = z.object({
           .or(z.literal('')),
         orcid: z.string().max(60).nullable().optional(),
         affiliation: z.string().max(300).nullable().optional(),
+        corresponding: z.boolean().optional(),
         affiliationRor: z
           .string()
           .regex(ROR_ID, 'Unknown ROR id')
@@ -719,6 +721,8 @@ export const submissionRoutes = new Hono<AppEnv>()
     const row = await loadOwned(d, c.req.param('id'), user.id)
     requireEditable(row)
     const body = await readBody(c, AuthorsBody)
+    // One corresponding author: the first marked, else the first author (#179).
+    const corresponding = correspondingIndex(body.authors)
 
     const rows = body.authors.map((a, i) => {
       const familyName = a.familyName || null
@@ -742,6 +746,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         affiliation: a.affiliation?.trim() || null,
         // A ROR id only goes with an affiliation it names.
         affiliationRor: a.affiliation?.trim() ? a.affiliationRor || null : null,
+        corresponding: i === corresponding,
         userId: email === user.email.toLowerCase() ? user.id : null,
       }
     })

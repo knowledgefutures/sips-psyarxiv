@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import { authorProblems, moveItem, parseAuthorLines } from '~/components/submit/AuthorsStep'
 
-import { CC0_LICENSE_ID, missingRequirements, type SubmissionDraft } from './submission'
+import {
+  CC0_LICENSE_ID,
+  correspondingIndex,
+  missingRequirements,
+  type SubmissionDraft,
+} from './submission'
 
 const complete: SubmissionDraft = {
   title: 'A title',
@@ -18,7 +23,7 @@ const complete: SubmissionDraft = {
   materialsStatus: 'not_applicable',
   materialsLinks: [],
   authorCount: 1,
-  authorsWithoutEmail: 0,
+  correspondingWithoutEmail: false,
   subjectCount: 2,
   submitterHasOrcid: true,
 }
@@ -66,11 +71,17 @@ describe('missingRequirements', () => {
     ])
   })
 
-  it('requires an email for each author', () => {
-    expect(keys({ authorsWithoutEmail: 1 })).toEqual(['author_emails'])
-    expect(missingRequirements({ ...complete, authorsWithoutEmail: 3 })[0]?.label).toBe(
-      'Add email addresses for 3 authors',
+  it("requires the corresponding author's email only (#179)", () => {
+    expect(keys({ correspondingWithoutEmail: true })).toEqual(['author_emails'])
+    expect(missingRequirements({ ...complete, correspondingWithoutEmail: true })[0]?.label).toBe(
+      'Add an email address for the corresponding author',
     )
+  })
+
+  it('takes the marked corresponding author, else the first', () => {
+    expect(correspondingIndex([{}, { corresponding: true }, {}])).toBe(1)
+    expect(correspondingIndex([{ corresponding: false }, {}])).toBe(0)
+    expect(correspondingIndex([])).toBe(0)
   })
 
   it('bounds subjects', () => {
