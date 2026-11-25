@@ -451,7 +451,7 @@ function ReviewScreen() {
     }
   }, [id, r?.submission.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Prefetch the neighbours so next and previous open instantly, without the skeleton.
+  // Prefetch the neighbors so next and previous open instantly, without the skeleton.
   useEffect(() => {
     for (const other of [r?.queue.nextId, r?.queue.prevId]) {
       if (other)
@@ -528,7 +528,7 @@ function ReviewScreen() {
       const published = res.published
       void qc.invalidateQueries({ queryKey: ['mod-queue'] })
       void qc.invalidateQueries({ queryKey: ['mod-summary'] })
-      // Prefetched neighbours carry queue positions from before this decision: shown at once,
+      // Prefetched neighbors carry queue positions from before this decision: shown at once,
       // then refreshed.
       void qc.invalidateQueries({ queryKey: ['review'] })
       if (res.nextId) {

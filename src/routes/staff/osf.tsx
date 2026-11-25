@@ -180,7 +180,7 @@ function rangeDates(
 
 /**
  * The rows for a range: weekly when it spans about six months or less, monthly otherwise. A
- * week is labelled by its Monday and kept when any of its days falls in the range.
+ * week is labeled by its Monday and kept when any of its days falls in the range.
  */
 function rowsFor(data: OsfImport, start: string | null, end: string | null) {
   const span =

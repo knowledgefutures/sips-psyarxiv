@@ -17,7 +17,7 @@ import { shownDoi } from '~/shared/dois'
 import { authorActions, STATES } from '~/shared/workflow'
 
 /**
- * The accepted version's DOI: being registered, then the DOI (a test one labelled so). One that
+ * The accepted version's DOI: being registered, then the DOI (a test one labeled so). One that
  * was refused is "not registered yet": staff see why and send it again.
  */
 function VersionDoi({ preprintId, version }: { preprintId: string; version: number }) {

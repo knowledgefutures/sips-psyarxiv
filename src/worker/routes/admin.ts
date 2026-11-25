@@ -613,7 +613,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  /** Rename or recolour. Notes link by id, so a rename reaches every note. */
+  /** Rename or recolor. Notes link by id, so a rename reaches every note. */
   .patch('/feedback-labels/:id', async (c) => {
     const body = await readBody(c, LabelBody.partial())
     if (body.name) await assertLabelNameFree(c.env.DB, body.name, c.req.param('id'))

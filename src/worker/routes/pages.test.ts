@@ -76,7 +76,7 @@ describe('preprint redirects', () => {
     expect(getPreprint).not.toHaveBeenCalled()
   })
 
-  it('normalises the version segment', async () => {
+  it('normalizes the version segment', async () => {
     const res = await get('/preprint/7hcjw/2')
     expect(res.status).toBe(301)
     expect(res.headers.get('Location')).toBe('/preprint/7hcjw/v2')
@@ -150,7 +150,7 @@ describe('sub-versions', () => {
     expect((await get('/preprint/tekq2/v2.1')).status).toBe(404)
   })
 
-  it('normalises the segment', async () => {
+  it('normalizes the segment', async () => {
     const res = await get('/preprint/tekq2/1.2')
     expect(res.status).toBe(301)
     expect(res.headers.get('Location')).toBe('/preprint/tekq2/v1.2')

@@ -1018,7 +1018,7 @@ function FeedbackList() {
                       key={l.id}
                       label={l}
                       onClick={() => setLabelFilter(l.id)}
-                      title={`Show only notes labelled ${l.name}`}
+                      title={`Show only notes labeled ${l.name}`}
                     />
                   ))}
                 </p>

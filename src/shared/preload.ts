@@ -23,7 +23,7 @@ export const preloadKey = {
   preprint: (id: string) => ['preprint', id] as const,
 }
 
-/** Serialise for a `<script type="application/json">`: nothing in it can close the tag. */
+/** Serialize for a `<script type="application/json">`: nothing in it can close the tag. */
 export function serialisePreload(entries: PreloadEntry[]): string {
   return JSON.stringify(entries).replace(/</g, '\\u003c')
 }

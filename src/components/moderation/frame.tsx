@@ -71,7 +71,7 @@ export function Segmented<K extends string>({
   )
 }
 
-/** The filter row above a list: every control labelled, all aligned on their bottom edge. */
+/** The filter row above a list: every control labeled, all aligned on their bottom edge. */
 export function FilterBar({ children }: { children: ReactNode }) {
   // Two to a row on a phone (the search takes a full row), one line on wider screens.
   return (
@@ -83,7 +83,7 @@ export function FilterBar({ children }: { children: ReactNode }) {
   )
 }
 
-/** One labelled control in a FilterBar. `grow` lets the search field take the free space. */
+/** One labeled control in a FilterBar. `grow` lets the search field take the free space. */
 export function Field({
   id,
   label,

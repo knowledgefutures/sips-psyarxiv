@@ -3,7 +3,7 @@
  *
  * `/stats`, the unfiltered facets, the subject counts and the keyword list each read every
  * published preprint: 0.6–1.7 s of D1 apiece, measured 2026-10-29. The edge cache is per data
- * centre, so behind it each busy colo recomputed them about once a minute, and D1 runs one
+ * center, so behind it each busy colo recomputed them about once a minute, and D1 runs one
  * query at a time: thirty or forty colos would have spent all of its time on the home page.
  * Now the cron recomputes them (`refresh.ts`) and a reader's miss costs one primary-key read.
  *

@@ -1,6 +1,6 @@
 /**
  * Admins' labels on beta feedback ("Tabled", "Aspirational"): a chip, the toggles on an open
- * note, and the panel where labels are added, renamed, recoloured, reordered and deleted.
+ * note, and the panel where labels are added, renamed, recolored, reordered and deleted.
  * Labels sit beside the status; testers never see them.
  */
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
@@ -200,7 +200,7 @@ function NewLabelForm({
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      {compact ? null : <ColorSelect value={color} onChange={setColor} label="New label colour" />}
+      {compact ? null : <ColorSelect value={color} onChange={setColor} label="New label color" />}
       <button
         type="submit"
         className="btn btn-secondary btn-sm gap-1"
@@ -302,7 +302,7 @@ export function NoteLabels({
   )
 }
 
-/** One label in the manager: rename in place, recolour, move up or down, delete. */
+/** One label in the manager: rename in place, recolor, move up or down, delete. */
 function LabelRow({
   label,
   first,
@@ -360,7 +360,7 @@ function LabelRow({
       <ColorSelect
         value={label.color}
         onChange={(color) => void save({ color })}
-        label={`Colour of label ${label.name}`}
+        label={`Color of label ${label.name}`}
       />
       <span className="text-muted w-16 text-xs tabular-nums">
         {label.count} note{label.count === 1 ? '' : 's'}

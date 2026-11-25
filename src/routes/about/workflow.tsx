@@ -140,7 +140,7 @@ export default function Workflow() {
               over.
             </li>
             <li>
-              <strong>Cancelling is not withdrawing.</strong> An author can cancel a submission any
+              <strong>Canceling is not withdrawing.</strong> An author can cancel a submission any
               time before it is decided. Nothing was posted, so nothing is withdrawn.
             </li>
             <li>
