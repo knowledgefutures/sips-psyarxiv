@@ -3,6 +3,8 @@
  * (crum A5), CSV for spreadsheets, JSON Lines for scripts. Pure functions over summaries, so
  * one search result page or a single record exports the same way.
  */
+import { familyFirst, nameParts } from '~/shared/names'
+
 import type { PreprintSummary } from './search'
 
 export const EXPORT_FORMATS = ['ris', 'bibtex', 'csv', 'jsonl'] as const
@@ -18,21 +20,13 @@ export const EXPORT_TYPES: Record<ExportFormat, { mime: string; ext: string }> =
 const year = (d: string | null) => (d ? d.slice(0, 4) : '')
 const ymd = (d: string | null) => (d ? d.slice(0, 10) : '')
 
-/** "Jane Q. Smith" → "Smith, Jane Q." — reference managers expect family name first. */
-export function invertName(name: string): string {
-  const parts = name.trim().split(/\s+/)
-  if (parts.length < 2) return name.trim()
-  const last = parts.pop()!
-  return `${last}, ${parts.join(' ')}`
-}
-
 export function toRis(rows: PreprintSummary[], baseUrl: string): string {
   return rows
     .map((r) => {
       const lines = [
         'TY  - UNPB',
         `TI  - ${oneLine(r.title)}`,
-        ...r.authors.map((a) => `AU  - ${invertName(a.name)}`),
+        ...r.authors.map((a) => `AU  - ${familyFirst(a)}`),
         `PY  - ${year(r.firstPostedAt)}`,
         `DA  - ${ymd(r.versionPostedAt).replace(/-/g, '/')}`,
         'PB  - PsyArXiv',
@@ -55,7 +49,7 @@ function bibEscape(s: string): string {
 }
 
 export function bibKey(r: PreprintSummary): string {
-  const first = r.authors[0]?.name.trim().split(/\s+/).pop() ?? 'anon'
+  const first = r.authors[0] ? nameParts(r.authors[0]).familyName : 'anon'
   const ascii = first.normalize('NFKD').replace(/[^A-Za-z]/g, '') || 'anon'
   return `${ascii.toLowerCase()}${year(r.firstPostedAt)}${r.id}`
 }
@@ -65,7 +59,7 @@ export function toBibtex(rows: PreprintSummary[], baseUrl: string): string {
     .map((r) => {
       const fields: [string, string | null][] = [
         ['title', `{${bibEscape(oneLine(r.title))}}`],
-        ['author', `{${r.authors.map((a) => bibEscape(invertName(a.name))).join(' and ')}}`],
+        ['author', `{${r.authors.map((a) => bibEscape(familyFirst(a))).join(' and ')}}`],
         ['year', year(r.firstPostedAt) || null],
         ['publisher', '{PsyArXiv}'],
         ['doi', r.doi ? `{${r.doi}}` : null],

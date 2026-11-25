@@ -13,13 +13,22 @@ import { Link } from 'react-router'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
+import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import type { AuthorSuggestion, SubmissionAuthor, SubmissionDetail } from '~/shared/submission'
 
 import { AffiliationField, type RorOrg } from './AffiliationField'
 import { StepIntro } from './fields'
+import { FindAuthor, type FoundAuthor } from './FindAuthor'
 
-const blank = (): SubmissionAuthor => ({ name: '', email: '', orcid: '', affiliation: '' })
+const blank = (): SubmissionAuthor => ({
+  name: '',
+  givenName: '',
+  familyName: '',
+  email: '',
+  orcid: '',
+  affiliation: '',
+})
 
 /** "Name, email, ORCID, affiliation" per line; commas or tabs; header row ignored. */
 export function parseAuthorLines(text: string): SubmissionAuthor[] {
@@ -56,10 +65,26 @@ function splitCsv(line: string): string[] {
   return out
 }
 
+/** A pasted line's name as given and family names; a guessed split keeps the name it came from. */
+export function fromFullName(a: SubmissionAuthor): SubmissionAuthor {
+  if (a.familyName?.trim()) return a
+  const s = splitFullName(a.name)
+  return {
+    ...a,
+    givenName: s?.givenName ?? '',
+    familyName: s?.familyName ?? '',
+    splitFrom: s?.guessed ? a.name.trim() : null,
+  }
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const filled = (v: string | null | undefined) => !!v?.trim()
 export const isBlankAuthor = (a: SubmissionAuthor) =>
-  !filled(a.name) && !filled(a.email) && !filled(a.orcid) && !filled(a.affiliation)
+  !filled(a.givenName) &&
+  !filled(a.familyName) &&
+  !filled(a.email) &&
+  !filled(a.orcid) &&
+  !filled(a.affiliation)
 export const emailBad = (v: string | null | undefined) => filled(v) && !EMAIL.test(v!.trim())
 export const orcidBad = (v: string | null | undefined) => filled(v) && !normalizeOrcid(v!)
 
@@ -73,7 +98,7 @@ export function authorProblems(list: SubmissionAuthor[]): string[] {
   list.forEach((a, i) => {
     if (isBlankAuthor(a)) return
     const what = [
-      !filled(a.name) && 'a name',
+      !filled(a.familyName) && 'a family name',
       emailBad(a.email) && 'a valid email address',
       orcidBad(a.orcid) && 'a valid ORCID iD',
     ].filter(Boolean)
@@ -92,16 +117,35 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   return next
 }
 
+/** Whether a person picked in the search brings an affiliation other than the row's. */
+export const newAffiliation = (f: FoundAuthor, a: SubmissionAuthor) =>
+  !!f.affiliation && f.affiliation.trim() !== (a.affiliation ?? '').trim()
+
+/**
+ * A person picked in the search: their names, iD, and affiliation; the email stays the row's. A
+ * different affiliation drops the ROR id, which named the old text.
+ */
+export const foundFields = (f: FoundAuthor, a: SubmissionAuthor): SubmissionAuthor => ({
+  ...a,
+  ...(f.familyName ? { givenName: f.givenName ?? '', familyName: f.familyName } : {}),
+  orcid: f.orcid ?? a.orcid,
+  ...(newAffiliation(f, a) ? { affiliation: f.affiliation, affiliationRor: null } : {}),
+})
+
 interface Row {
   /** A stable key, so inputs keep focus and drag works while rows move. */
   k: number
   a: SubmissionAuthor
   /** A note under the ORCID field after a lookup. */
   note?: string | undefined
+  /** The full name the two names were split from, until the author edits them. */
+  split?: string | undefined
 }
 
 let nextKey = 1
-const toRows = (list: SubmissionAuthor[]): Row[] => list.map((a) => ({ k: nextKey++, a }))
+const toRows = (list: SubmissionAuthor[]): Row[] =>
+  list.map(fromFullName).map((a) => ({ k: nextKey++, a, split: a.splitFrom || undefined }))
+const splitNote = (from: string) => `Split from “${from}”. Check where the family name starts.`
 const draftKey = (id: string) => `psyarxiv:authors-draft:${id}`
 
 function readDraft(id: string): SubmissionAuthor[] | null {
@@ -144,7 +188,8 @@ export function AuthorsStep({
   const [seen, setSeen] = useState(sub.authors)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [bulk, setBulk] = useState<string | null>(null)
-  const [finding, setFinding] = useState(false)
+  /** Where the search is open: `new` adds an author, a row key fills that row. */
+  const [finding, setFinding] = useState<'new' | number | null>(null)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   /** The gap a dragged card would land in: 0 is above the first card, n below the last. */
   const [dragOver, setDragOver] = useState<number | null>(null)
@@ -153,8 +198,8 @@ export function AuthorsStep({
   // A fresh list from the server replaces ours only when we have nothing unsaved.
   if (sub.authors !== seen) {
     setSeen(sub.authors)
-    // The same number of authors keeps each card's key, so the field being typed in keeps its
-    // focus (and the affiliation its ROR suggestions) when a save comes back.
+    // The same number of authors keeps each card's key and notes, so the field being typed in
+    // keeps its focus (and the affiliation its ROR suggestions) when a save comes back.
     if (!dirty)
       setRows((cur) =>
         cur.length === sub.authors.length
@@ -177,7 +222,12 @@ export function AuthorsStep({
     update(
       rows.map((r) =>
         r.k === k
-          ? { ...r, a: { ...r.a, [field]: v }, note: field === 'orcid' ? undefined : r.note }
+          ? {
+              ...r,
+              a: { ...r.a, [field]: v },
+              note: field === 'orcid' ? undefined : r.note,
+              split: field === 'givenName' || field === 'familyName' ? undefined : r.split,
+            }
           : r,
       ),
     )
@@ -269,7 +319,7 @@ export function AuthorsStep({
   const lookUpOrcid = async (k: number) => {
     const row = rows.find((r) => r.k === k)
     const id = row && normalizeOrcid(row.a.orcid ?? '')
-    if (!row || !id || (filled(row.a.name) && filled(row.a.affiliation))) return
+    if (!row || !id || (filled(row.a.familyName) && filled(row.a.affiliation))) return
     let rec: AuthorSuggestion
     try {
       rec = await apiGet<AuthorSuggestion>(`/api/submissions/orcid/${id}`)
@@ -279,19 +329,76 @@ export function AuthorsStep({
     setRows((cur) =>
       cur.map((r) => {
         if (r.k !== k || normalizeOrcid(r.a.orcid ?? '') !== id) return r
-        const name = filled(r.a.name) ? r.a.name : (rec.name ?? r.a.name)
+        const names =
+          filled(r.a.familyName) || !rec.familyName
+            ? null
+            : { givenName: rec.givenName ?? '', familyName: rec.familyName }
         const affiliation = filled(r.a.affiliation)
           ? r.a.affiliation
           : (rec.affiliation ?? r.a.affiliation)
-        const changed = name !== r.a.name || affiliation !== r.a.affiliation
-        if (!changed) return r
+        if (!names && affiliation === r.a.affiliation) return r
         edits.current++
-        return { ...r, a: { ...r.a, name, affiliation }, note: 'Filled in from ORCID.' }
+        const split = names ? undefined : r.split
+        return { ...r, a: { ...r.a, ...names, affiliation }, note: 'Filled in from ORCID.', split }
       }),
     )
     setDirty(true)
     if (!filled(row.a.affiliation) && rec.affiliation)
       void matchAffiliations([{ k, affiliation: rec.affiliation }])
+  }
+
+  const note = (f: FoundAuthor) =>
+    f.source === 'orcid' ? 'Filled in from ORCID.' : 'Filled in from PsyArXiv.'
+  // ORCID's search names past and present institutions; the record says which is current.
+  const fillAffiliation = async (k: number, orcid: string, before: string | null) => {
+    let rec: AuthorSuggestion
+    try {
+      rec = await apiGet<AuthorSuggestion>(`/api/submissions/orcid/${orcid}`)
+    } catch {
+      return
+    }
+    if (!rec.affiliation || rec.affiliation.trim() === (before ?? '').trim()) return
+    edits.current++
+    setRows((cur) =>
+      cur.map((r) =>
+        r.k === k && r.a.orcid === orcid && (r.a.affiliation ?? '') === (before ?? '')
+          ? { ...r, a: { ...r.a, affiliation: rec.affiliation, affiliationRor: null } }
+          : r,
+      ),
+    )
+    setDirty(true)
+    void matchAffiliations([{ k, affiliation: rec.affiliation }])
+  }
+  const fillRow = (k: number, f: FoundAuthor) => {
+    const row = rows.find((r) => r.k === k)
+    if (!row) return
+    const a = foundFields(f, row.a)
+    const changed = newAffiliation(f, row.a)
+    update(
+      rows.map((r) =>
+        r.k === k ? { ...r, a, note: note(f), split: f.familyName ? f.split : r.split } : r,
+      ),
+    )
+    setFinding(null)
+    focusField(k, 'givenName')
+    if (changed) void matchAffiliations([{ k, affiliation: a.affiliation }])
+    if (f.source === 'orcid' && f.orcid) void fillAffiliation(k, f.orcid, a.affiliation)
+  }
+  const addFound = (f: FoundAuthor) => {
+    const keep = rows.filter((r) => !isBlankAuthor(r.a))
+    const a = foundFields(f, blank())
+    const [added] = toRows([a])
+    update([...keep, { ...added!, note: note(f), split: f.split }])
+    focusField(added!.k, 'email')
+    if (a.affiliation) void matchAffiliations([{ k: added!.k, affiliation: a.affiliation }])
+    if (f.source === 'orcid' && f.orcid) void fillAffiliation(added!.k, f.orcid, a.affiliation)
+  }
+  const closeFind = () => {
+    const at = finding
+    setFinding(null)
+    requestAnimationFrame(() =>
+      document.getElementById(at === 'new' ? 'find-author-toggle' : `author-${at}-find`)?.focus(),
+    )
   }
 
   // Drag and drop, by the grip on each card.
@@ -335,7 +442,7 @@ export function AuthorsStep({
     setSelected(new Set())
   }
 
-  const preview = bulk ? parseAuthorLines(bulk) : []
+  const preview = bulk ? parseAuthorLines(bulk).map(fromFullName) : []
 
   return (
     <div>
@@ -496,9 +603,20 @@ export function AuthorsStep({
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                     <button
+                      id={`author-${r.k}-find`}
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => focusField(insertAt(i, [blank()])[0]!.k, 'name')}
+                      onClick={() => setFinding(finding === r.k ? null : r.k)}
+                      aria-expanded={finding === r.k}
+                      aria-label={`Find author ${n} on PsyArXiv or in ORCID`}
+                      title="Find on PsyArXiv or in ORCID"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => focusField(insertAt(i, [blank()])[0]!.k, 'givenName')}
                       aria-label={`Insert an author above author ${n}`}
                       title="Insert an author above"
                     >
@@ -519,7 +637,8 @@ export function AuthorsStep({
               <div className="grid gap-3 sm:grid-cols-2">
                 {(
                   [
-                    ['name', 'Full name', 'As it appears in the manuscript'],
+                    ['givenName', 'Given names', 'As in the manuscript'],
+                    ['familyName', 'Family name', 'Or the only name, if just one'],
                     ['email', 'Email', 'For notifications'],
                     ['orcid', 'ORCID iD', '0000-0000-0000-0000'],
                     ['affiliation', 'Affiliation', 'Institution'],
@@ -534,17 +653,20 @@ export function AuthorsStep({
                         ? 'This email address is not valid.'
                         : field === 'email' && started && !filled(a.email)
                           ? 'Needed before you submit.'
-                          : field === 'name' && started && !filled(a.name)
-                            ? 'Each author needs a name.'
-                            : field === 'orcid' && r.note
-                              ? r.note
-                              : null
-                  const bad = !!message && message !== r.note
+                          : field === 'familyName' && started && !filled(a.familyName)
+                            ? 'Each author needs a family name.'
+                            : field === 'familyName' && r.split
+                              ? splitNote(r.split)
+                              : field === 'orcid' && r.note
+                                ? r.note
+                                : null
+                  const bad =
+                    !!message && message !== r.note && !(r.split && message === splitNote(r.split))
                   return (
                     <div key={field}>
                       <label htmlFor={id} className="label text-xs">
                         {label}
-                        {field === 'name' || field === 'email' ? (
+                        {field === 'familyName' || field === 'email' ? (
                           <span className="text-accent-600 ml-1" aria-hidden="true">
                             *
                           </span>
@@ -566,7 +688,7 @@ export function AuthorsStep({
                           value={a[field] ?? ''}
                           placeholder={ph}
                           disabled={!editable}
-                          required={field === 'name' || field === 'email'}
+                          required={field === 'familyName' || field === 'email'}
                           aria-invalid={bad}
                           aria-describedby={message ? `${id}-hint` : undefined}
                           onChange={(e) => edit(r.k, field, e.target.value)}
@@ -585,6 +707,16 @@ export function AuthorsStep({
                   )
                 })}
               </div>
+              {finding === r.k ? (
+                <FindAuthor
+                  className="border-line mt-3 rounded-md border p-3"
+                  id={`author-${r.k}-search`}
+                  label={`Find author ${n}`}
+                  initial={joinName(a.givenName, a.familyName)}
+                  onPick={(f) => fillRow(r.k, f)}
+                  onClose={closeFind}
+                />
+              ) : null}
             </li>
           )
         })}
@@ -595,20 +727,21 @@ export function AuthorsStep({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => focusField(insertAt(rows.length, [blank()])[0]!.k, 'name')}
+            onClick={() => focusField(insertAt(rows.length, [blank()])[0]!.k, 'givenName')}
           >
             <Plus className="h-4 w-4" aria-hidden="true" /> Add an author
           </button>
           <button
+            id="find-author-toggle"
             type="button"
             className="btn btn-ghost"
-            aria-expanded={finding}
+            aria-expanded={finding === 'new'}
             onClick={() => {
-              setFinding(!finding)
+              setFinding(finding === 'new' ? null : 'new')
               setBulk(null)
             }}
           >
-            <Search className="h-4 w-4" aria-hidden="true" /> Find on PsyArXiv
+            <Search className="h-4 w-4" aria-hidden="true" /> Find an author
           </button>
           <button
             type="button"
@@ -616,7 +749,7 @@ export function AuthorsStep({
             aria-expanded={bulk != null}
             onClick={() => {
               setBulk(bulk == null ? '' : null)
-              setFinding(false)
+              setFinding(null)
             }}
           >
             <Users className="h-4 w-4" aria-hidden="true" /> Paste a list
@@ -649,21 +782,15 @@ export function AuthorsStep({
         </p>
       ) : null}
 
-      {finding ? (
-        <FindPerson
-          onPick={(p) => {
-            const keep = rows.filter((r) => !isBlankAuthor(r.a))
-            const added = toRows([
-              {
-                name: p.name ?? '',
-                email: '',
-                orcid: p.orcid ?? '',
-                affiliation: p.affiliation ?? '',
-              },
-            ])
-            update([...keep, ...added])
-            focusField(added[0]!.k, 'email')
+      {finding === 'new' ? (
+        <FindAuthor
+          id="find-author"
+          label="Find an author"
+          onPick={(f) => {
+            addFound(f)
+            setFinding(null)
           }}
+          onClose={closeFind}
         />
       ) : null}
 
@@ -675,6 +802,8 @@ export function AuthorsStep({
           <p className="hint mb-2">
             Name, email, ORCID, and affiliation, separated by commas or tabs (rows copied from a
             spreadsheet also work). Name and email are required; ORCID and affiliation are optional.
+            Write a name as Given Family, or as "Family, Given" in double quotes, which leaves no
+            doubt about where the family name starts.
           </p>
           <textarea
             id="bulk-authors"
@@ -682,7 +811,7 @@ export function AuthorsStep({
             className="input font-mono text-sm"
             value={bulk}
             placeholder={
-              'Jane Smith, jane@uni.edu, 0000-0002-1825-0097, University of Somewhere\nRaj Patel, raj@inst.org'
+              'Jane Smith, jane@uni.edu, 0000-0002-1825-0097, University of Somewhere\n"van der Berg, Anna", anna@inst.org'
             }
             onChange={(e) => setBulk(e.target.value)}
           />
@@ -694,7 +823,8 @@ export function AuthorsStep({
               <table className="mt-2 w-full text-left text-xs">
                 <thead className="text-muted">
                   <tr>
-                    <th className="py-1 pr-2 font-medium">Name</th>
+                    <th className="py-1 pr-2 font-medium">Given names</th>
+                    <th className="py-1 pr-2 font-medium">Family name</th>
                     <th className="py-1 pr-2 font-medium">Email</th>
                     <th className="py-1 pr-2 font-medium">ORCID</th>
                     <th className="py-1 font-medium">Affiliation</th>
@@ -703,7 +833,15 @@ export function AuthorsStep({
                 <tbody>
                   {preview.slice(0, 50).map((a, i) => (
                     <tr key={i} className="border-line border-t">
-                      <td className="py-1 pr-2">{a.name}</td>
+                      <td className="py-1 pr-2">{a.givenName || '–'}</td>
+                      <td className="py-1 pr-2">
+                        {a.familyName}
+                        {a.splitFrom ? (
+                          <span className="text-accent-700 ml-1" title="Guessed from word order">
+                            (check)
+                          </span>
+                        ) : null}
+                      </td>
                       <td className={`py-1 pr-2 ${emailBad(a.email) ? 'text-accent-700' : ''}`}>
                         {a.email || '–'}
                       </td>
@@ -713,6 +851,12 @@ export function AuthorsStep({
                   ))}
                 </tbody>
               </table>
+              {preview.some((a) => a.splitFrom) ? (
+                <p className="hint text-muted">
+                  (check) marks a family name guessed from the word order. Correct it in the list
+                  after adding, if it is wrong.
+                </p>
+              ) : null}
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
@@ -780,78 +924,5 @@ function PositionInput({
       aria-label={`Position of author ${n} (1 to ${max})`}
       title="Position"
     />
-  )
-}
-
-/** Search the catalog's people by name or ORCID iD and add one as an author. */
-function FindPerson({ onPick }: { onPick: (p: AuthorSuggestion) => void }) {
-  const [q, setQ] = useState('')
-  const [found, setFound] = useState<{ term: string; people: AuthorSuggestion[] } | null>(null)
-  const term = q.trim()
-  // Results show only for what is typed now, so a slow answer never shows for an old search.
-  const results = term.length >= 3 && found?.term === term ? found.people : null
-  useEffect(() => {
-    if (term.length < 3) return
-    let live = true
-    const t = setTimeout(() => {
-      apiGet<{ people: AuthorSuggestion[] }>(
-        `/api/submissions/people?q=${encodeURIComponent(term)}`,
-      ).then(
-        (r) => live && setFound({ term, people: r.people }),
-        () => live && setFound({ term, people: [] }),
-      )
-    }, 300)
-    return () => {
-      live = false
-      clearTimeout(t)
-    }
-  }, [term])
-  return (
-    <div className="card mt-4 p-4">
-      <label htmlFor="find-author" className="label">
-        Find an author on PsyArXiv
-      </label>
-      <p className="hint mb-2">
-        Search people who are authors of PsyArXiv preprints, by name or ORCID iD. Their email
-        address isn't stored, so add it after choosing them.
-      </p>
-      <input
-        id="find-author"
-        className="input"
-        type="search"
-        value={q}
-        placeholder="Name or ORCID iD"
-        onChange={(e) => setQ(e.target.value)}
-        aria-describedby="find-author-status"
-      />
-      <p id="find-author-status" className="sr-only" aria-live="polite">
-        {results == null ? '' : `${results.length} found`}
-      </p>
-      {results?.length ? (
-        <ul className="divide-line mt-2 divide-y">
-          {results.map((p, i) => (
-            <li key={`${p.name}-${p.orcid}-${i}`}>
-              <button
-                type="button"
-                className="hover:bg-brand-50 w-full rounded px-2 py-2 text-left text-sm"
-                onClick={() => {
-                  onPick(p)
-                  setQ('')
-                }}
-              >
-                <span className="text-ink font-medium">{p.name}</span>
-                <span className="text-muted">
-                  {[p.orcid, p.affiliation].filter(Boolean).length
-                    ? ` · ${[p.orcid, p.affiliation].filter(Boolean).join(' · ')}`
-                    : ''}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : results ? (
-        <p className="text-muted mt-2 text-sm">No one found. Add them with Add an author.</p>
-      ) : null}
-    </div>
   )
 }

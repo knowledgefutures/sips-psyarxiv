@@ -83,7 +83,8 @@ export function useSubmissionWrite(id: string) {
         method: 'PUT',
         body: {
           authors: list.map((a) => ({
-            name: a.name,
+            givenName: a.givenName?.trim() || null,
+            familyName: a.familyName?.trim() || null,
             email: a.email || null,
             orcid: a.orcid || null,
             affiliation: a.affiliation || null,

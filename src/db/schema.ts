@@ -126,6 +126,9 @@ export const people = sqliteTable(
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
+    /** From the person's last accepted submission, or OSF's names for its users; often null. */
+    givenName: text('given_name'),
+    familyName: text('family_name'),
     orcid: text('orcid'),
     userId: text('user_id'),
     /** When the OSF account was created, from the scrape. Null until then. */
@@ -452,7 +455,12 @@ export const submissionAuthors = sqliteTable(
     id: uuid(),
     submissionId: text('submission_id').notNull(),
     position: integer('position').notNull(),
+    /** As the site shows it, written from the two parts below (`joinName`). */
     name: text('name').notNull(),
+    /** Optional, as in Crossref; sent to Crossref as stored. */
+    givenName: text('given_name'),
+    /** Required by the form; null on rows saved before it asked, which the DOI record splits. */
+    familyName: text('family_name'),
     email: text('email'),
     orcid: text('orcid'),
     affiliation: text('affiliation'),

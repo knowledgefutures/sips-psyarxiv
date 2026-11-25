@@ -193,6 +193,14 @@ function currentAffiliation(employment) {
   return latest ? clean(latest.institution) : null
 }
 
+/** OSF's citation names for a user: given and middle names, and family name with any suffix. */
+function osfNames(a) {
+  const family = [clean(a.family_name), clean(a.suffix)].filter(Boolean).join(' ')
+  if (!family) return { givenName: null, familyName: null }
+  const given = [clean(a.given_name), clean(a.middle_names)].filter(Boolean).join(' ')
+  return { givenName: given || null, familyName: family }
+}
+
 function slimSocial(social) {
   if (!social) return undefined
   const out = {}
@@ -220,6 +228,7 @@ function contributor(c) {
       people.set(id, {
         id,
         name: clean(a.full_name) || name,
+        ...osfNames(a),
         orcid: oi?.id ?? null,
         orcidVerified: oi?.status === 'VERIFIED',
         createdAt: ts(a.date_registered),
@@ -244,6 +253,8 @@ function contributor(c) {
       people.set(id, {
         id,
         name,
+        givenName: null,
+        familyName: null,
         orcid: null,
         orcidVerified: false,
         createdAt: null,
@@ -272,6 +283,7 @@ for (const m of moderators) {
     people.set(id, {
       id,
       name: clean(a.full_name) || clean(m.attributes.full_name),
+      ...osfNames(a),
       orcid: a.external_identity?.ORCID?.id ?? null,
       orcidVerified: a.external_identity?.ORCID?.status === 'VERIFIED',
       createdAt: ts(a.date_registered),
@@ -684,11 +696,13 @@ for (const r of requests) {
 // --- People out -------------------------------------------------------------------
 
 insertRows(
-  'INSERT OR REPLACE INTO people (id, name, orcid, osf_created_at, orcid_verified, affiliation, profile)',
+  'INSERT OR REPLACE INTO people (id, name, given_name, family_name, orcid, osf_created_at, orcid_verified, affiliation, profile)',
   [...people.values()].map((p) =>
     row(
       q(p.id),
       q(p.name),
+      q(p.givenName),
+      q(p.familyName),
       q(p.orcid),
       q(p.createdAt),
       p.orcidVerified ? 1 : 0,
