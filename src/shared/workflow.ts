@@ -55,13 +55,12 @@ export const STATES: Record<SubmissionState, StateInfo> = {
   },
   rejected: {
     label: 'Rejected',
-    description: 'Not accepted. You can appeal the decision or submit again.',
+    description: 'Not accepted to the service. Decision open to appeal.',
     terminal: true,
   },
   declined: {
     label: 'Declined',
-    description:
-      "Not accepted, and final: there is no appeal, and this work can't be submitted again.",
+    description: 'Not accepted to the service. Not eligible for appeal.',
     terminal: true,
   },
   canceled: {
@@ -144,7 +143,7 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     from: ['pending'],
     to: 'rejected',
     template: 'reject',
-    hint: 'Not accepted. The author can appeal or submit again.',
+    hint: 'Not accepted to the service. Decision open to appeal.',
   },
   decline: {
     label: 'Decline, no resubmission',
@@ -152,7 +151,7 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     from: ['pending'],
     to: 'declined',
     template: 'decline',
-    hint: "Final. No appeal, and this work can't be submitted again. Also used after an appeal fails.",
+    hint: 'Not accepted to the service. Not eligible for appeal.',
   },
   reopen: {
     label: 'Reopen after appeal',

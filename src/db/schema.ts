@@ -581,7 +581,15 @@ export const submissionSubjects = sqliteTable(
 
 /** Triage flags on a submission in the queue (M1, M7, M11). */
 /** `appeal`: an author appealed a rejection or decline; set when an admin reopens it (#96). */
-export const FLAG_KINDS = ['tricky', 'language', 'second_opinion', 'spam', 'appeal'] as const
+/** `training`: a case to keep for training and calibrating moderators (beta feedback #183). */
+export const FLAG_KINDS = [
+  'tricky',
+  'language',
+  'second_opinion',
+  'spam',
+  'appeal',
+  'training',
+] as const
 export type FlagKind = (typeof FLAG_KINDS)[number]
 
 export const submissionFlags = sqliteTable(

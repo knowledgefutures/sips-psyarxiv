@@ -27,11 +27,15 @@ interface Template {
 const KINDS: { kind: string; label: string; hint: string; publicReason?: boolean }[] = [
   { kind: 'accept', label: 'Accept', hint: 'Sent when a submission is accepted.' },
   { kind: 'revise', label: 'Request revisions', hint: 'The author fixes and resubmits.' },
-  { kind: 'reject', label: 'Reject', hint: 'Not accepted; the author can appeal or submit again.' },
+  {
+    kind: 'reject',
+    label: 'Reject',
+    hint: 'Not accepted to the service. Decision open to appeal.',
+  },
   {
     kind: 'decline',
     label: 'Decline',
-    hint: 'Final; no appeal and no resubmission. Also after a failed appeal.',
+    hint: 'Not accepted to the service. Not eligible for appeal.',
   },
   {
     kind: 'withdraw',
