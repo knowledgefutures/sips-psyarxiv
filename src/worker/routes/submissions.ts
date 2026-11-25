@@ -37,6 +37,7 @@ import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
+import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE } from '../submissions/access'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
@@ -330,17 +331,25 @@ export const submissionRoutes = new Hono<AppEnv>()
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
-         (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at)
+         (SELECT s.submitter_id = ?1 FROM submissions s WHERE s.preprint_id = p.id
+            AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionMine,
+         (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at,
+            'mine', w.requester_id = ?1)
             FROM withdrawal_requests w WHERE w.preprint_id = p.id
-            ORDER BY w.created_at DESC LIMIT 1) AS withdrawal
-       FROM preprints p WHERE p.submitter_id = ? ORDER BY p.version_posted_at DESC`,
+            ORDER BY w.created_at DESC LIMIT 1) AS withdrawal,
+         ${MY_ROLE} AS role
+       FROM preprints p WHERE ${MY_PREPRINTS_WHERE} ORDER BY p.version_posted_at DESC`,
     )
       .bind(user.id)
       .all<Omit<MyPreprintRow, 'withdrawal'> & { withdrawal: string | null }>()
-    const preprints: MyPreprintRow[] = results.map((r) => ({
-      ...r,
-      withdrawal: r.withdrawal ? JSON.parse(r.withdrawal) : null,
-    }))
+    const preprints: MyPreprintRow[] = results.map((r) => {
+      const w = r.withdrawal ? JSON.parse(r.withdrawal) : null
+      return {
+        ...r,
+        openSubmissionMine: !!r.openSubmissionMine,
+        withdrawal: w ? { ...w, mine: !!w.mine } : null,
+      }
+    })
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
   })
 
@@ -363,7 +372,8 @@ export const submissionRoutes = new Hono<AppEnv>()
         source: string
         state: string
       }>()
-    const mayEdit = p && (p.submitterId === user.id || atLeast(user.role, 'moderator'))
+    const mayEdit =
+      p && (atLeast(user.role, 'moderator') || (await managesPreprint(c.env.DB, user.id, id)))
     if (!mayEdit) throw new HttpError(404, 'No such preprint of yours')
     const doi = normalizeDoi(body.publicationDoi)
     if (doi === p.publicationDoi) return c.json({ publicationDoi: doi })
@@ -402,7 +412,8 @@ export const submissionRoutes = new Hono<AppEnv>()
       .select()
       .from(schema.preprints)
       .where(eq(schema.preprints.id, body.preprintId))
-    if (!p || p.submitterId !== user.id) {
+    // The submitter, or an admin or editor of it on OSF (#128, #146).
+    if (!p || !(await managesPreprint(c.env.DB, user.id, p.id))) {
       throw new HttpError(404, 'No such preprint of yours')
     }
     if (p.state !== 'published') throw new HttpError(409, 'This preprint is already withdrawn.')
@@ -569,8 +580,12 @@ export const submissionRoutes = new Hono<AppEnv>()
           'Preprints from OSF are claimed at launch. Until then, new versions of this preprint are made on OSF.',
         )
       }
-      if (p.submitterId !== user.id) {
-        throw new HttpError(403, 'Only the submitter of this preprint can submit a new version.')
+      // The submitter, or an admin or editor of it on OSF (#128, #146).
+      if (!(await managesPreprint(c.env.DB, user.id, p.id))) {
+        throw new HttpError(
+          403,
+          'Only the submitter of this preprint, or someone who could edit it on OSF, can submit a new version.',
+        )
       }
       if (p.state !== 'published')
         throw new HttpError(409, 'A withdrawn preprint cannot be versioned.')

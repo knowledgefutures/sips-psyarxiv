@@ -137,6 +137,32 @@ export function peopleRegistry() {
 
 export const PUBLIC = new Set(['accepted', 'withdrawn'])
 
+const PERMISSION_RANK = { read: 1, write: 2, admin: 3 }
+
+/**
+ * Who could edit each catalog work on OSF (#128, #146): every contributor with an OSF account on
+ * its current version, bibliographic or not, with their permission (`admin`, `write`, `read`);
+ * the highest if they are listed twice. `[{ preprintId, personId, permission }]`.
+ */
+export function permissionRows(catalog, extraContributors) {
+  const out = []
+  for (const w of catalog) {
+    const v = w.current
+    const list = extraContributors?.get(v.id) ?? v.embeds?.contributors?.data ?? []
+    const best = new Map()
+    for (const c of list) {
+      const user = c.relationships?.users?.data?.id ?? c.embeds?.users?.data?.id
+      const permission = c.attributes?.permission
+      if (!user || !PERMISSION_RANK[permission] || c.attributes?.unregistered_contributor) continue
+      const id = `osf:${user}`
+      if ((PERMISSION_RANK[best.get(id)] ?? 0) < PERMISSION_RANK[permission])
+        best.set(id, permission)
+    }
+    for (const [personId, permission] of best) out.push({ preprintId: w.id, personId, permission })
+  }
+  return out
+}
+
 /**
  * Versions by work: `catalog` (works with a public version: `{ id, versions, current }`, the
  * public versions oldest first, `current` the highest accepted, or the highest withdrawn if none

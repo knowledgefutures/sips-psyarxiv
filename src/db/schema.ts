@@ -393,6 +393,27 @@ export const versionDois = sqliteTable(
   ],
 )
 
+export const OSF_PERMISSIONS = ['admin', 'write', 'read'] as const
+export type OsfPermission = (typeof OSF_PERMISSIONS)[number]
+
+/**
+ * Who could edit an imported preprint on OSF (beta feedback #128, #146): each contributor with an
+ * OSF account, as a catalog person, and their permission there. `admin` and `write` may do what
+ * the submitter may here; `read` lists it under My preprints. Loaded by tools/osf/permissions.mjs.
+ */
+export const preprintPermissions = sqliteTable(
+  'preprint_permissions',
+  {
+    preprintId: text('preprint_id').notNull(),
+    personId: text('person_id').notNull(),
+    permission: text('permission').notNull().$type<OsfPermission>(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.preprintId, t.personId] }),
+    index('preprint_permissions_person_idx').on(t.personId),
+  ],
+)
+
 export const preprintAuthors = sqliteTable(
   'preprint_authors',
   {
