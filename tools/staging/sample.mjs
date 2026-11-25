@@ -159,11 +159,21 @@ const TABLES = [
     blank: ['submitter_id', 'osf_submitter_id', 'removal_reason'],
   },
   { table: 'preprint_versions', where: `preprint_id IN ${IN_SAMPLE}`, blank: ['submission_id'] },
+  {
+    table: 'version_authors',
+    where: `version_id IN (SELECT id FROM preprint_versions WHERE preprint_id IN ${IN_SAMPLE})`,
+  },
+  {
+    table: 'version_subjects',
+    where: `version_id IN (SELECT id FROM preprint_versions WHERE preprint_id IN ${IN_SAMPLE})`,
+  },
   { table: 'preprint_authors', where: `preprint_id IN ${IN_SAMPLE}` },
   { table: 'preprint_subjects', where: `preprint_id IN ${IN_SAMPLE}` },
   {
     table: 'people',
-    where: `id IN (SELECT person_id FROM preprint_authors WHERE preprint_id IN ${IN_SAMPLE})`,
+    where: `id IN (SELECT person_id FROM preprint_authors WHERE preprint_id IN ${IN_SAMPLE}
+      UNION SELECT a.person_id FROM version_authors a JOIN preprint_versions v ON v.id = a.version_id
+      WHERE v.preprint_id IN ${IN_SAMPLE})`,
     // The account link, and OSF's profile (employment, education, links): not needed to test.
     blank: ['user_id', 'profile'],
   },

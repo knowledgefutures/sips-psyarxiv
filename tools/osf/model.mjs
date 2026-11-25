@@ -164,28 +164,102 @@ export function groupWorks(versions) {
   return { works, catalog, history }
 }
 
-// --- A version as a submission --------------------------------------------------------
+// --- A version's own metadata, and OSF's moderation history ------------------------------
 
-/** The `submissions` row an OSF version is kept as. */
+/**
+ * A version's contributors as printed on it: the names typed on the paper, and their parts (OSF's
+ * citation names for the account) only where that is the same name. No affiliation: OSF records
+ * none per paper, and a person's employer on their profile now is not where they were when they
+ * wrote it. `o`: `{ authors (`authorsOf`), people }`.
+ */
+function authorEntries(o) {
+  return o.authors.map((au, position) => {
+    const p = o.people.get(au.personId)
+    const sameName = p && p.name === au.name
+    return {
+      position,
+      name: au.name,
+      givenName: sameName ? p.givenName : null,
+      familyName: sameName ? p.familyName : null,
+      orcid: p?.orcid ?? null,
+      affiliation: null,
+      personId: au.personId,
+    }
+  })
+}
+
+/**
+ * One public (accepted or withdrawn) OSF version's own metadata, as the catalog keeps every
+ * version's (schema `preprint_versions`): its abstract, license, statements and keywords for its
+ * row, its contributors for `version_authors`, its subjects for `version_subjects`. OSF has no
+ * materials statement or language per version; those keep the columns' defaults.
+ *
+ * `o`: `{ authors (`authorsOf`), subjects (ids), people }`.
+ */
+export function versionRecord(v, o) {
+  const a = v.attributes
+  return {
+    metadata: {
+      abstract: clean(a.description) || null,
+      licenseId: v.relationships?.license?.data?.id ?? null,
+      hasCoi: a.has_coi ?? null,
+      coiStatement: clean(a.conflict_of_interest_statement) || null,
+      dataStatus: assertion(a.has_data_links),
+      dataLinks: a.data_links ?? [],
+      preregStatus: assertion(a.has_prereg_links),
+      preregLinks: a.prereg_links ?? [],
+      tags: a.tags ?? [],
+    },
+    authors: authorEntries(o).map((x) => ({ versionId: v.id, ...x })),
+    subjects: [...new Set(o.subjects)].map((subjectId) => ({ versionId: v.id, subjectId })),
+  }
+}
+
+/** `versionRecord`'s metadata as SQL values, in the order of `VERSION_METADATA_COLUMNS`. */
+export const VERSION_METADATA_COLUMNS =
+  'abstract, license_id, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags'
+export const versionMetadataSql = (m) => [
+  q(m.abstract),
+  q(m.licenseId),
+  q(m.hasCoi),
+  q(m.coiStatement),
+  q(m.dataStatus),
+  json(m.dataLinks),
+  q(m.preregStatus),
+  json(m.preregLinks),
+  json(m.tags),
+]
+export const VERSION_AUTHOR_INSERT = `INSERT INTO version_authors (version_id, position, person_id, name, given_name, family_name, orcid, affiliation)`
+export const VERSION_SUBJECT_INSERT = `INSERT OR IGNORE INTO version_subjects (version_id, subject_id)`
+
+/** `versionRecord`'s authors and subjects as SQL value tuples, in the columns above. */
+export function versionRecordSql({ authors, subjects }) {
+  return {
+    authors: authors.map((a) =>
+      row(
+        q(a.versionId),
+        a.position,
+        q(a.personId),
+        q(a.name),
+        q(a.givenName),
+        q(a.familyName),
+        q(a.orcid),
+        q(a.affiliation),
+      ),
+    ),
+    subjects: subjects.map((x) => row(q(x.versionId), q(x.subjectId))),
+  }
+}
+
+/** The `submissions` row a rejected or pending OSF version is kept as. */
 export const submissionId = (versionId) => `osf-${versionId}`
 
 /**
- * One OSF version as a `source = 'osf'` submission, with its authors and subjects, as OSF had
- * them for that version.
+ * A rejected or pending OSF version as a `source = 'osf'` submission, with its authors and
+ * subjects: OSF's moderation history, which feeds the moderators' trust signals. Never in this
+ * site's queue. Public versions are not submissions here (`versionRecord`).
  *
- *  - A rejected or pending version (`history`): OSF's moderation history, which feeds the
- *    moderators' trust signals. Never in this site's queue.
- *  - An accepted or withdrawn public version (`accepted`): the version's own metadata, which its
- *    page, the API, the exports and its DOI record read (`preprint_versions.submission_id`). In
- *    state `accepted` and out of every queue, count and trust signal (`OSF_HISTORY` in
- *    src/worker/moderation/osf.ts): no moderator here decided it. Its abstract stays where the
- *    import keeps it (the version row, or the preprint for the current one), not a third time.
- *
- * Authors carry no affiliation: OSF records none per paper, and a person's employer on their
- * profile now is not where they were when they wrote it. Their names are the ones typed on the
- * paper; the parts, OSF's citation names for the account, only where that is the same name.
- *
- * `o`: `{ kind: 'history' | 'accepted', preprintId, submitter, actions (the version's, oldest
+ * `o`: `{ preprintId (the work, when it is public), submitter, actions (the version's, oldest
  * first), authors (`authorsOf`), subjects (ids), people }`.
  */
 export function versionSubmission(v, o) {
@@ -196,21 +270,15 @@ export function versionSubmission(v, o) {
     .reverse()
     .find((x) => ['reject', 'accept'].includes(x.attributes.trigger))
   const submit = acts.find((x) => x.attributes.trigger === 'submit')
-  const accepted = o.kind === 'accepted'
-  const decidedAt = decision
-    ? ts(decision.attributes.date_created)
-    : accepted
-      ? ts(a.date_published ?? a.date_created)
-      : null
   return {
     submission: {
       id,
       preprintId: o.preprintId,
       version: a.version,
       submitterId: o.submitter ?? 'osf:unknown',
-      state: accepted ? 'accepted' : a.reviews_state === 'rejected' ? 'rejected' : 'pending',
+      state: a.reviews_state === 'rejected' ? 'rejected' : 'pending',
       title: clean(a.title) || '',
-      abstract: accepted ? '' : clean(a.description) || '',
+      abstract: clean(a.description) || '',
       licenseId: v.relationships?.license?.data?.id ?? null,
       hasCoi: a.has_coi ?? null,
       coiStatement: clean(a.conflict_of_interest_statement) || null,
@@ -220,27 +288,13 @@ export function versionSubmission(v, o) {
       preregLinks: a.prereg_links ?? [],
       tags: a.tags ?? [],
       submittedAt: ts(submit?.attributes.date_created ?? a.date_created),
-      decidedAt,
+      decidedAt: decision ? ts(decision.attributes.date_created) : null,
       decidedBy: decision ? `osf:${decision.relationships.creator.data.id}` : null,
       osfId: v.id,
       createdAt: ts(a.date_created),
       updatedAt: ts(a.date_modified),
     },
-    authors: o.authors.map((au, position) => {
-      const p = o.people.get(au.personId)
-      const sameName = p && p.name === au.name
-      return {
-        id: `${id}-${position}`,
-        submissionId: id,
-        position,
-        name: au.name,
-        givenName: sameName ? p.givenName : null,
-        familyName: sameName ? p.familyName : null,
-        orcid: p?.orcid ?? null,
-        affiliation: null,
-        personId: au.personId,
-      }
-    }),
+    authors: authorEntries(o).map((x) => ({ id: `${id}-${x.position}`, submissionId: id, ...x })),
     subjects: [...new Set(o.subjects)].map((subjectId) => ({ submissionId: id, subjectId })),
   }
 }
@@ -292,3 +346,124 @@ export function submissionSql({ submission: s, authors, subjects }) {
     subjects: subjects.map((x) => row(q(x.submissionId), q(x.subjectId))),
   }
 }
+
+// --- People ---------------------------------------------------------------------------
+
+/**
+ * OSF's people, written over the previous import's, except one claimed here (`user_id`): the
+ * clear step keeps those, and the person keeps their account and the name and ORCID iD they
+ * gave here. (A plain replace would drop the claim with the row.)
+ */
+export const PEOPLE_INSERT =
+  'INSERT INTO people (id, name, given_name, family_name, orcid, osf_created_at, orcid_verified, affiliation, profile)'
+export const PEOPLE_UPSERT = `ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+  given_name = excluded.given_name, family_name = excluded.family_name, orcid = excluded.orcid,
+  osf_created_at = excluded.osf_created_at, orcid_verified = excluded.orcid_verified,
+  affiliation = excluded.affiliation, profile = excluded.profile
+  WHERE people.user_id IS NULL`
+
+// --- Clearing the previous import, and keeping what was done here ----------------------
+
+/**
+ * Preprints imported from OSF that this site has since changed: a version accepted here, a claim
+ * (`submitter_id`), a base DOI, a journal article named here, a withdrawal or removal. Kept in
+ * `import_keep` before the clear and put back after the load (`RESTORE_LOCAL`). A table, not a
+ * temporary one: each file of the load is its own transaction, and a load that fails is run
+ * again from the start, so the first run's copy stays until the restore drops it.
+ */
+const NATIVE_VERSION = `EXISTS (SELECT 1 FROM preprint_versions nv
+  WHERE nv.preprint_id = preprints.id AND nv.osf_id IS NULL)`
+
+/** The import's first statements: keep what was done here, then clear the previous import. */
+export const CLEAR_IMPORT = [
+  `CREATE TABLE IF NOT EXISTS import_keep (preprint_id TEXT PRIMARY KEY, submitter_id TEXT,
+  base_doi TEXT, publication_doi TEXT, state TEXT, withdrawn_at TEXT, withdrawal_reason TEXT,
+  removed_at TEXT, removal_reason TEXT, purged_at TEXT);`,
+  `INSERT OR REPLACE INTO import_keep SELECT id, submitter_id, base_doi,
+  CASE WHEN submitter_id IS NOT NULL OR ${NATIVE_VERSION} THEN publication_doi END,
+  state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at
+FROM preprints WHERE source = 'osf' AND (submitter_id IS NOT NULL OR base_doi IS NOT NULL
+  OR state IN ('withdrawn', 'removed') OR ${NATIVE_VERSION});`,
+  // Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
+  `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
+  `UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`,
+  `DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'osf');`,
+  `DELETE FROM preprint_authors WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
+  `DELETE FROM preprint_subjects WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
+  // Only the versions that came from OSF: one accepted here stays, with its own metadata.
+  `DELETE FROM version_authors WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL);`,
+  `DELETE FROM version_subjects WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL);`,
+  `DELETE FROM preprint_versions WHERE osf_id IS NOT NULL;`,
+  `DELETE FROM preprints WHERE source = 'osf';`,
+  `DELETE FROM submission_authors WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
+  `DELETE FROM submission_subjects WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
+  `DELETE FROM submissions WHERE source = 'osf';`,
+  `DELETE FROM withdrawal_requests WHERE source = 'osf';`,
+  `DELETE FROM events WHERE json_extract(data, '$.source') = 'osf';`,
+  `DELETE FROM message_templates WHERE id LIKE 'osf-tpl-%';`,
+  `DELETE FROM osf_records;`,
+  `DELETE FROM people WHERE (id LIKE 'osf:%' OR id LIKE 'name:%') AND user_id IS NULL;`,
+]
+
+/** An imported preprint whose latest version was accepted here, as `p`. */
+const LATEST_IS_NATIVE = `SELECT p.id FROM preprints p
+  JOIN preprint_versions v ON v.preprint_id = p.id AND v.version = p.current_version
+  WHERE p.source = 'osf' AND v.osf_id IS NULL`
+
+/**
+ * The import's last statements: put back what `CLEAR_IMPORT` kept. A preprint with a version
+ * accepted here after OSF's latest takes that version as its current one again, its row, authors,
+ * subjects and search entry rebuilt from the version's own metadata, as Accept wrote them.
+ */
+export const RESTORE_LOCAL = [
+  `UPDATE preprints SET submitter_id = coalesce(k.submitter_id, preprints.submitter_id),
+  base_doi = coalesce(k.base_doi, preprints.base_doi),
+  publication_doi = coalesce(k.publication_doi, preprints.publication_doi)
+FROM import_keep k WHERE k.preprint_id = preprints.id;`,
+  `UPDATE preprints SET title = v.title, abstract = v.abstract, current_version = v.version,
+  version_posted_at = v.posted_at, modified_at = v.posted_at, license_id = v.license_id,
+  has_coi = v.has_coi, coi_statement = v.coi_statement, data_status = v.data_status,
+  data_links = v.data_links, prereg_status = v.prereg_status, prereg_links = v.prereg_links,
+  materials_status = v.materials_status, materials_links = v.materials_links, tags = v.tags,
+  language = v.language,
+  author_count = (SELECT count(*) FROM version_authors a WHERE a.version_id = v.id),
+  first_author = (SELECT a.name FROM version_authors a WHERE a.version_id = v.id ORDER BY a.position LIMIT 1)
+FROM preprint_versions v
+WHERE v.preprint_id = preprints.id AND preprints.source = 'osf' AND v.osf_id IS NULL
+  AND v.version = (SELECT max(x.version) FROM preprint_versions x WHERE x.preprint_id = preprints.id)
+  AND v.version > preprints.current_version;`,
+  `DELETE FROM preprint_authors WHERE preprint_id IN (${LATEST_IS_NATIVE});`,
+  `INSERT OR IGNORE INTO preprint_authors (preprint_id, person_id, position)
+SELECT v.preprint_id, a.person_id, a.position FROM version_authors a
+JOIN preprint_versions v ON v.id = a.version_id
+JOIN preprints p ON p.id = v.preprint_id AND p.current_version = v.version
+WHERE p.id IN (${LATEST_IS_NATIVE});`,
+  `DELETE FROM preprint_subjects WHERE preprint_id IN (${LATEST_IS_NATIVE});`,
+  `INSERT OR IGNORE INTO preprint_subjects (preprint_id, subject_id)
+SELECT v.preprint_id, vs.subject_id FROM version_subjects vs
+JOIN preprint_versions v ON v.id = vs.version_id
+JOIN preprints p ON p.id = v.preprint_id AND p.current_version = v.version
+WHERE p.id IN (${LATEST_IS_NATIVE});`,
+  `DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE id IN (${LATEST_IS_NATIVE}));`,
+  `INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject)
+SELECT p.seq, v.title, v.abstract,
+  (SELECT group_concat(name, '; ') FROM (SELECT a.name FROM version_authors a WHERE a.version_id = v.id ORDER BY a.position)),
+  (SELECT group_concat(value, '; ') FROM json_each(v.tags)),
+  (SELECT group_concat(name, '; ') FROM (SELECT s.name FROM version_subjects vs JOIN subjects s ON s.id = vs.subject_id WHERE vs.version_id = v.id ORDER BY s.name))
+FROM preprints p JOIN preprint_versions v ON v.preprint_id = p.id AND v.version = p.current_version
+WHERE p.id IN (${LATEST_IS_NATIVE});`,
+  // A withdrawal or removal made here stands, whatever OSF still shows (as withdrawal.ts and
+  // removal.ts write them). A purged preprint comes back unpurged: the import brought its
+  // metadata back, so Staff → Removed purges it again.
+  `UPDATE preprints SET state = k.state, withdrawn_at = k.withdrawn_at,
+  withdrawal_reason = k.withdrawal_reason, removed_at = k.removed_at,
+  removal_reason = k.removal_reason, purged_at = NULL
+FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state IN ('withdrawn', 'removed');`,
+  `UPDATE preprint_versions SET state = 'withdrawn',
+  withdrawn_at = coalesce(withdrawn_at, (SELECT k.withdrawn_at FROM import_keep k WHERE k.preprint_id = preprint_versions.preprint_id))
+WHERE state = 'published'
+  AND preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'withdrawn');`,
+  `UPDATE preprint_versions SET state = 'removed'
+WHERE preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'removed');`,
+  `DROP TABLE import_keep;`,
+]

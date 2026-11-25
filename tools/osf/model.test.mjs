@@ -5,13 +5,23 @@ import { createTestD1 } from '../../src/test/d1-sqlite'
 import { getPreprint } from '../../src/worker/catalog/search'
 import { osfHistory } from '../../src/worker/moderation/osf'
 import {
+  CLEAR_IMPORT,
   groupWorks,
+  PEOPLE_INSERT,
+  PEOPLE_UPSERT,
   peopleRegistry,
-  submissionId,
+  q,
+  RESTORE_LOCAL,
+  row,
   submissionSql,
   SUBMISSION_AUTHOR_INSERT,
   SUBMISSION_INSERT,
-  SUBMISSION_SUBJECT_INSERT,
+  VERSION_AUTHOR_INSERT,
+  VERSION_METADATA_COLUMNS,
+  VERSION_SUBJECT_INSERT,
+  versionMetadataSql,
+  versionRecord,
+  versionRecordSql,
   versionSubmission,
 } from './model.mjs'
 
@@ -147,23 +157,32 @@ const actions = {
 function build() {
   const registry = peopleRegistry()
   const { catalog, history } = groupWorks(versions)
-  const subs = []
-  const of = (v, kind, preprintId) =>
-    versionSubmission(v, {
-      kind,
-      preprintId,
+  const subjectsOf = (v) => v.attributes.subjects.flat().map((s) => s.id)
+  const records = catalog.flatMap((w) =>
+    w.versions.map((v) => ({
+      work: w,
+      v,
+      record: versionRecord(v, {
+        authors: registry.authorsOf(v),
+        subjects: subjectsOf(v),
+        people: registry.people,
+      }),
+    })),
+  )
+  const subs = history.map((h) =>
+    versionSubmission(h.v, {
+      preprintId: h.workIsPublic ? 'abc12' : null,
       submitter: 'osf:ada01',
-      actions: actions[v.id],
-      authors: registry.authorsOf(v),
-      subjects: v.attributes.subjects.flat().map((s) => s.id),
+      actions: actions[h.v.id],
+      authors: registry.authorsOf(h.v),
+      subjects: subjectsOf(h.v),
       people: registry.people,
-    })
-  for (const w of catalog) for (const v of w.versions) subs.push(of(v, 'accepted', w.id))
-  for (const h of history) subs.push(of(h.v, 'history', h.workIsPublic ? 'abc12' : null))
-  return { registry, catalog, history, subs }
+    }),
+  )
+  return { registry, catalog, history, records, subs }
 }
 
-describe('each OSF version as a submission', () => {
+describe('each OSF version', () => {
   it('groups public versions by work and keeps the rest as history', () => {
     const { catalog, history } = build()
     expect(catalog.map((w) => [w.id, w.versions.map((v) => v.id), w.current.id])).toEqual([
@@ -173,106 +192,225 @@ describe('each OSF version as a submission', () => {
     expect(history.map((h) => [h.v.id, h.workIsPublic])).toEqual([['abc12_v3', true]])
   })
 
-  it('an accepted version is accepted, with its own contributors, license, subjects and statements', () => {
-    const { subs } = build()
-    const [v1, v2] = subs
-    expect(v1.submission).toMatchObject({
-      id: 'osf-abc12_v1',
-      preprintId: 'abc12',
-      version: 1,
-      state: 'accepted',
-      title: 'First',
-      // The abstract stays on the version row; not stored a third time.
-      abstract: '',
+  it('a public version keeps its own abstract, contributors, license, subjects and statements', () => {
+    const { records } = build()
+    const [v1, v2] = records.map((r) => r.record)
+    expect(v1.metadata).toEqual({
+      abstract: 'First abstract.',
       licenseId: 'lic-by',
       hasCoi: false,
+      coiStatement: null,
       dataStatus: 'available',
       dataLinks: ['https://data.example/1'],
+      preregStatus: 'not_applicable',
+      preregLinks: [],
       tags: ['one'],
-      submittedAt: '2024-04-30 09:00:00',
-      decidedAt: '2024-05-01 10:00:00',
-      decidedBy: 'osf:mod01',
-      osfId: 'abc12_v1',
     })
     expect(
-      v1.authors.map((a) => [a.name, a.givenName, a.familyName, a.orcid, a.affiliation]),
+      v1.authors.map((a) => [a.versionId, a.position, a.name, a.givenName, a.familyName, a.orcid]),
     ).toEqual([
-      ['Ada Lovelace', 'Ada', 'Lovelace', '0000-0002-1825-0097', null],
+      ['abc12_v1', 0, 'Ada Lovelace', 'Ada', 'Lovelace', '0000-0002-1825-0097'],
       // The name typed on the paper; no parts are known for it.
-      ['Bob Typed', null, null, null, null],
+      ['abc12_v1', 1, 'Bob Typed', null, null, null],
     ])
-    expect(v1.subjects).toEqual([{ submissionId: 'osf-abc12_v1', subjectId: 'sub-a' }])
-    expect(v2.submission).toMatchObject({
+    expect(v1.subjects).toEqual([{ versionId: 'abc12_v1', subjectId: 'sub-a' }])
+    expect(v2.metadata).toMatchObject({
+      abstract: 'Second abstract.',
       licenseId: 'lic-cc0',
       hasCoi: true,
       coiStatement: 'Funded by B.',
       tags: ['two'],
-      // No accept action scraped: the version's posting date.
-      decidedAt: '2025-03-01 10:00:00',
-      decidedBy: null,
     })
     expect(v2.authors.map((a) => a.personId)).toEqual(['osf:ada01', 'osf:cyy03'])
   })
 
-  it('a withdrawn public version is kept the same way; a rejected one is history, with its abstract', () => {
+  it('a rejected version is history, with its abstract; no public version is a submission', () => {
     const { subs } = build()
-    expect(subs.find((s) => s.submission.id === 'osf-xyz99_v1').submission.state).toBe('accepted')
-    expect(subs.find((s) => s.submission.id === 'osf-abc12_v3').submission).toMatchObject({
+    expect(subs.map((s) => s.submission.id)).toEqual(['osf-abc12_v3'])
+    expect(subs[0].submission).toMatchObject({
       state: 'rejected',
       abstract: 'Third abstract.',
+      decidedAt: '2025-09-02 10:00:00',
       decidedBy: 'osf:mod01',
     })
   })
 
   it("never takes an affiliation from the person's profile", () => {
-    const { registry, subs } = build()
+    const { registry, records, subs } = build()
     expect(registry.people.get('osf:ada01').affiliation).toBe('Employer Now')
-    expect(subs.flatMap((s) => s.authors).every((a) => a.affiliation === null)).toBe(true)
+    const authors = [...records.flatMap((r) => r.record.authors), ...subs.flatMap((s) => s.authors)]
+    expect(authors.every((a) => a.affiliation === null)).toBe(true)
   })
 })
 
+// --- Loading it, as load.mjs does --------------------------------------------------------
+
+const VOCABULARY = `
+  INSERT OR REPLACE INTO licenses (id, name, short_name) VALUES ('lic-by', 'CC BY 4.0', 'CC BY 4.0'), ('lic-cc0', 'CC0 1.0', 'CC0 1.0');
+  INSERT OR IGNORE INTO subjects (id, name, depth, position) VALUES ('sub-a', 'A', 0, 0), ('sub-b', 'B', 0, 1);
+`
+
+/** The fixture's rows, as build.mjs writes them (only `abc12`, the work with history). */
+function importSql() {
+  const { records, subs } = build()
+  const mine = records.filter((r) => r.work.id === 'abc12')
+  const recordRows = mine.map((r) => versionRecordSql(r.record))
+  const subRows = subs.map(submissionSql)
+  const versionRows = mine.map(({ v, record }) =>
+    row(
+      q(v.id),
+      q('abc12'),
+      v.attributes.version,
+      q(v.attributes.title),
+      q(v.id),
+      ...versionMetadataSql(record.metadata),
+    ),
+  )
+  return `
+    ${PEOPLE_INSERT} VALUES
+      ('osf:ada01', 'Ada Lovelace', 'Ada', 'Lovelace', '0000-0002-1825-0097', NULL, 1, 'Employer Now', NULL),
+      ('osf:bob02', 'Bob Typed', NULL, NULL, NULL, NULL, 0, NULL, NULL),
+      ('osf:cyy03', 'Cy Young', NULL, NULL, NULL, NULL, 0, NULL, NULL)
+      ${PEOPLE_UPSERT};
+    INSERT INTO preprints (id, seq, title, abstract, state, current_version, license_id, source, osf_submitter_id)
+      VALUES ('abc12', 1, 'Second', 'Second abstract.', 'published', 2, 'lic-cc0', 'osf', 'osf:ada01');
+    INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('abc12', 'osf:ada01', 0), ('abc12', 'osf:cyy03', 1);
+    INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject) VALUES (1, 'Second', 'Second abstract.', 'Ada Lovelace; Cy Young', 'two', 'B');
+    INSERT INTO preprint_versions (id, preprint_id, version, title, osf_id, ${VERSION_METADATA_COLUMNS})
+      VALUES ${versionRows.join(',\n')};
+    ${VERSION_AUTHOR_INSERT} VALUES ${recordRows.flatMap((r) => r.authors).join(',\n')};
+    ${VERSION_SUBJECT_INSERT} VALUES ${recordRows.flatMap((r) => r.subjects).join(',\n')};
+    ${SUBMISSION_INSERT} VALUES ${subRows.map((r) => r.submission).join(',\n')};
+    ${SUBMISSION_AUTHOR_INSERT} VALUES ${subRows.flatMap((r) => r.authors).join(',\n')};
+  `
+}
+
+/** One run of the load: the clear, the import's rows, the restore. */
+function runImport(sqlite) {
+  for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
+  sqlite.exec(importSql())
+  for (const sql of RESTORE_LOCAL) sqlite.exec(sql)
+}
+
 describe('the import, loaded', () => {
-  /** The fixture's SQL, as build.mjs writes it, into a database with every migration. */
-  async function load() {
+  function load() {
     const { d1, sqlite } = createTestD1()
-    const { subs } = build()
-    const rows = subs.map(submissionSql)
-    sqlite.exec(`
-      INSERT OR REPLACE INTO licenses (id, name, short_name) VALUES ('lic-by', 'CC BY 4.0', 'CC BY 4.0'), ('lic-cc0', 'CC0 1.0', 'CC0 1.0');
-      INSERT INTO subjects (id, name, depth, position) VALUES ('sub-a', 'A', 0, 0), ('sub-b', 'B', 0, 1);
-      INSERT INTO people (id, name, given_name, family_name, orcid, orcid_verified, affiliation)
-        VALUES ('osf:ada01', 'Ada Lovelace', 'Ada', 'Lovelace', '0000-0002-1825-0097', 1, 'Employer Now'),
-               ('osf:cyy03', 'Cy Young', NULL, NULL, NULL, 0, NULL);
-      INSERT INTO preprints (id, seq, title, abstract, state, current_version, license_id, source, osf_submitter_id)
-        VALUES ('abc12', 1, 'Second', 'Second abstract.', 'published', 2, 'lic-cc0', 'osf', 'osf:ada01');
-      INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('abc12', 'osf:ada01', 0), ('abc12', 'osf:cyy03', 1);
-      INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, osf_id, submission_id)
-        VALUES ('abc12_v1', 'abc12', 1, 'First', 'First abstract.', 'abc12_v1', '${submissionId('abc12_v1')}'),
-               ('abc12_v2', 'abc12', 2, 'Second', NULL, 'abc12_v2', '${submissionId('abc12_v2')}');
-      ${SUBMISSION_INSERT} VALUES ${rows.map((r) => r.submission).join(',\n')};
-      ${SUBMISSION_AUTHOR_INSERT} VALUES ${rows.flatMap((r) => r.authors).join(',\n')};
-      ${SUBMISSION_SUBJECT_INSERT} VALUES ${rows.flatMap((r) => r.subjects).join(',\n')};
-    `)
-    return d1
+    sqlite.exec(VOCABULARY)
+    runImport(sqlite)
+    return { d1, sqlite }
   }
 
   it("each version's page reads its own record", async () => {
-    const db = await load()
-    const rec = await getPreprint({ DB: db }, 'abc12')
-    const v1 = rec.versions.find((v) => v.version === 1).metadata
-    expect(v1.authors.map((a) => [a.id, a.name, a.affiliation])).toEqual([
-      ['osf:ada01', 'Ada Lovelace', null],
-      ['osf:bob02', 'Bob Typed', null],
+    const { d1 } = load()
+    const rec = await getPreprint({ DB: d1 }, 'abc12')
+    const v1 = rec.versions.find((v) => v.version === 1)
+    expect(v1.abstract).toBe('First abstract.')
+    expect(v1.metadata.authors.map((a) => [a.id, a.name, a.affiliation, a.orcidVerified])).toEqual([
+      ['osf:ada01', 'Ada Lovelace', null, true],
+      ['osf:bob02', 'Bob Typed', null, false],
     ])
-    expect(v1.license).toEqual({ id: 'lic-by', name: 'CC BY 4.0' })
-    expect(v1.subjects).toEqual([{ id: 'sub-a', name: 'A' }])
+    expect(v1.metadata.license).toEqual({ id: 'lic-by', name: 'CC BY 4.0' })
+    expect(v1.metadata.subjects).toEqual([{ id: 'sub-a', name: 'A' }])
     expect(rec.authors.map((a) => a.name)).toEqual(['Ada Lovelace', 'Cy Young'])
   })
 
-  it('accepted OSF versions change no trust signal: only the rejection counts', async () => {
-    const db = await load()
-    const h = await osfHistory({ DB: db }, 'osf:ada01', 'osf-submitter')
+  it('history feeds the trust signals: the rejection counts', async () => {
+    const { d1 } = load()
+    const h = await osfHistory({ DB: d1 }, 'osf:ada01', 'osf-submitter')
     expect(h).toMatchObject({ rejected: 1, pendingOnOsf: 0 })
     expect(h.recent.filter((r) => r.kind === 'rejected').map((r) => r.id)).toEqual(['osf-abc12_v3'])
+  })
+})
+
+describe('a re-import keeps what was done here', () => {
+  /**
+   * After a first import: Ada claimed `abc12` and posted v3 here (by her and Dee, at Uni Z, under
+   * CC BY, with a journal article), and staff removed `rm001`, another imported preprint.
+   */
+  function afterLocalChanges() {
+    const { d1, sqlite } = createTestD1()
+    sqlite.exec(VOCABULARY)
+    runImport(sqlite)
+    sqlite.exec(`
+      INSERT INTO users (id, email, name) VALUES ('u-ada', 'ada@example.org', 'Ada');
+      INSERT INTO people (id, name, user_id) VALUES ('p-dee', 'Dee Day', NULL);
+      UPDATE people SET user_id = 'u-ada' WHERE id = 'osf:ada01';
+      UPDATE preprints SET submitter_id = 'u-ada', publication_doi = '10.9999/journal',
+        base_doi = '10.31234/abc12', title = 'Third, here', abstract = 'Third abstract, here.',
+        current_version = 3, license_id = 'lic-by', author_count = 2, first_author = 'Ada Lovelace'
+        WHERE id = 'abc12';
+      INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, posted_at, license_id, tags)
+        VALUES ('v-here', 'abc12', 3, 'Third, here', 'Third abstract, here.', '2026-11-20 10:00:00', 'lic-by', '["three"]');
+      INSERT INTO version_authors (version_id, position, person_id, name, affiliation)
+        VALUES ('v-here', 0, 'osf:ada01', 'Ada Lovelace', 'Uni Z'), ('v-here', 1, 'p-dee', 'Dee Day', 'Uni Z');
+      INSERT INTO version_subjects (version_id, subject_id) VALUES ('v-here', 'sub-a');
+      INSERT INTO preprints (id, seq, title, state, current_version, source, removed_at, removal_reason, purged_at)
+        VALUES ('rm001', 2, 'Removed preprint', 'removed', 1, 'osf', '2026-11-01 10:00:00', 'Court order', '2026-11-02 10:00:00');
+    `)
+    return { d1, sqlite }
+  }
+
+  it('a version accepted here stays the current one, with its own authors and search entry', async () => {
+    const { d1, sqlite } = afterLocalChanges()
+    runImport(sqlite)
+    const rec = await getPreprint({ DB: d1 }, 'abc12')
+    expect(rec.versions.map((v) => v.version)).toEqual([3, 2, 1])
+    expect(rec).toMatchObject({
+      version: 3,
+      title: 'Third, here',
+      license: { id: 'lic-by' },
+      publicationDoi: '10.9999/journal',
+      baseDoi: '10.31234/abc12',
+    })
+    expect(rec.authors.map((a) => [a.name, a.affiliation])).toEqual([
+      ['Ada Lovelace', 'Uni Z'],
+      ['Dee Day', 'Uni Z'],
+    ])
+    expect(
+      sqlite.prepare(`SELECT author, tag, subject FROM preprints_fts WHERE rowid = 1`).all(),
+    ).toEqual([{ author: 'Ada Lovelace; Dee Day', tag: 'three', subject: 'A' }])
+    expect(sqlite.prepare(`SELECT submitter_id FROM preprints WHERE id = 'abc12'`).get()).toEqual({
+      submitter_id: 'u-ada',
+    })
+  })
+
+  it('runs again the same way, and leaves no table behind', () => {
+    const { sqlite } = afterLocalChanges()
+    runImport(sqlite)
+    runImport(sqlite)
+    expect(
+      sqlite
+        .prepare(`SELECT current_version, submitter_id FROM preprints WHERE id = 'abc12'`)
+        .get(),
+    ).toEqual({ current_version: 3, submitter_id: 'u-ada' })
+    // The person keeps their account: a claim is not undone.
+    expect(sqlite.prepare(`SELECT user_id FROM people WHERE id = 'osf:ada01'`).get()).toEqual({
+      user_id: 'u-ada',
+    })
+    expect(
+      sqlite.prepare(`SELECT name FROM sqlite_master WHERE name = 'import_keep'`).all(),
+    ).toEqual([])
+  })
+
+  it('a removal made here stands, unpurged for staff to purge again', () => {
+    const { sqlite } = afterLocalChanges()
+    for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
+    // OSF still lists it, so the import brings it back as published.
+    sqlite.exec(importSql())
+    sqlite.exec(`
+      INSERT INTO preprints (id, seq, title, state, current_version, source)
+        VALUES ('rm001', 2, 'Back from OSF', 'published', 1, 'osf');
+      INSERT INTO preprint_versions (id, preprint_id, version, title, osf_id)
+        VALUES ('rm001_v1', 'rm001', 1, 'Back from OSF', 'rm001_v1');
+    `)
+    for (const sql of RESTORE_LOCAL) sqlite.exec(sql)
+    expect(
+      sqlite
+        .prepare(`SELECT state, removal_reason, purged_at FROM preprints WHERE id = 'rm001'`)
+        .get(),
+    ).toEqual({ state: 'removed', removal_reason: 'Court order', purged_at: null })
+    expect(
+      sqlite.prepare(`SELECT state FROM preprint_versions WHERE preprint_id = 'rm001'`).get(),
+    ).toEqual({ state: 'removed' })
   })
 })

@@ -6,8 +6,10 @@
  *   node tools/import/load.mjs --local --dir data/import-osf      # then --remote
  *
  * Replaces everything imported from OSF — the demo snapshot's rows too (`source = 'osf'`,
- * `osf:`/`name:` people) — and leaves anything submitted here alone. Re-run it as later
- * scrape phases land (file revisions fill in `preprint_versions.file_revisions`).
+ * `osf:`/`name:` people) — and leaves anything submitted here alone. What this site changed on
+ * an imported preprint is kept and put back (`CLEAR_IMPORT`, `RESTORE_LOCAL` in model.mjs): a
+ * version accepted here, a claim, a base or journal-article DOI, a withdrawal or removal. Re-run
+ * it as later scrape phases land (file revisions fill in `preprint_versions.file_revisions`).
  *
  * What goes where:
  *
@@ -21,13 +23,13 @@
  *    ORCID (and whether OSF verified it), affiliation and profile; unregistered contributors
  *    by their (unclaimed) OSF user id with the name the submitter typed. Only bibliographic
  *    contributors are authors.
- *  - **Submissions**: every version, as `source = 'osf'` submissions (tools/osf/model.mjs,
- *    `versionSubmission`; submitter = the OSF user who submitted). Rejected and pending ones are
- *    OSF's moderation history: they feed the moderators' trust signals ("2 prior rejections").
- *    Accepted and withdrawn public ones, in state `accepted`, are each version's own metadata
- *    (`preprint_versions.submission_id`): its contributors, license, subjects, statements and
- *    keywords, read by its page, the API, the exports and its DOI record. Neither kind enters
- *    this site's queue, and the accepted ones count in no moderation figure.
+ *  - **Version metadata**: each public version's own (tools/osf/model.mjs, `versionRecord`):
+ *    its abstract, license, statements and keywords on its row, its contributors in
+ *    `version_authors` (no affiliation: OSF has none per paper), its subjects in
+ *    `version_subjects`, read by its page, the API, the exports and its DOI record.
+ *  - **Submissions**: rejected and pending versions, as `source = 'osf'` history (`versionSubmission`;
+ *    submitter = the OSF user who submitted). They feed the moderators' trust signals ("2 prior
+ *    rejections"); they never enter this site's queue.
  *  - **Events**: every review action (submit, accept, reject, withdraw, comment edits) on its
  *    preprint or submission, and every withdrawal request's actions, with the comments.
  *  - **Withdrawal requests**: all of them, with the author's reason, whatever the outcome.
@@ -46,12 +48,16 @@ import {
   assertion,
   base,
   clean,
+  CLEAR_IMPORT,
   currentAffiliation,
   groupWorks,
   json,
   osfNames,
+  PEOPLE_INSERT,
+  PEOPLE_UPSERT,
   peopleRegistry,
   q,
+  RESTORE_LOCAL,
   row,
   submissionId,
   submissionSql,
@@ -59,6 +65,12 @@ import {
   SUBMISSION_INSERT,
   SUBMISSION_SUBJECT_INSERT,
   ts,
+  VERSION_AUTHOR_INSERT,
+  VERSION_METADATA_COLUMNS,
+  VERSION_SUBJECT_INSERT,
+  versionMetadataSql,
+  versionRecord,
+  versionRecordSql,
   versionSubmission,
 } from './model.mjs'
 
@@ -98,19 +110,21 @@ const stmt = (s) => {
   bufBytes += s.length
   if (bufBytes > FILE_BYTES) flush()
 }
-function insertRows(head, rows) {
+/** `tail`: what follows the values, such as an upsert clause. */
+function insertRows(head, rows, tail = '') {
+  const end = tail ? `\n${tail};` : ';'
   let batch = []
-  let size = head.length
+  let size = head.length + end.length
   for (const r of rows) {
     if (batch.length && size + r.length > STATEMENT_BYTES) {
-      stmt(`${head} VALUES\n${batch.join(',\n')};`)
+      stmt(`${head} VALUES\n${batch.join(',\n')}${end}`)
       batch = []
-      size = head.length
+      size = head.length + end.length
     }
     batch.push(r)
     size += r.length + 2
   }
-  if (batch.length) stmt(`${head} VALUES\n${batch.join(',\n')};`)
+  if (batch.length) stmt(`${head} VALUES\n${batch.join(',\n')}${end}`)
 }
 
 // --- Load the scrape ------------------------------------------------------------
@@ -261,34 +275,8 @@ const downloadOf = (v) => (v.links?.html ? `${v.links.html.replace(/\/$/, '')}/d
 
 // --- Emit: clear the previous import ---------------------------------------------
 
-// Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
-stmt(
-  `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
-)
-stmt(`UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`)
-stmt(`DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'osf');`)
-stmt(
-  `DELETE FROM preprint_authors WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-)
-stmt(
-  `DELETE FROM preprint_subjects WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-)
-stmt(
-  `DELETE FROM preprint_versions WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-)
-stmt(`DELETE FROM preprints WHERE source = 'osf';`)
-stmt(
-  `DELETE FROM submission_authors WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
-)
-stmt(
-  `DELETE FROM submission_subjects WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
-)
-stmt(`DELETE FROM submissions WHERE source = 'osf';`)
-stmt(`DELETE FROM withdrawal_requests WHERE source = 'osf';`)
-stmt(`DELETE FROM events WHERE json_extract(data, '$.source') = 'osf';`)
-stmt(`DELETE FROM message_templates WHERE id LIKE 'osf-tpl-%';`)
-stmt(`DELETE FROM osf_records;`)
-stmt(`DELETE FROM people WHERE (id LIKE 'osf:%' OR id LIKE 'name:%') AND user_id IS NULL;`)
+// What this site changed on imported preprints is kept, and put back at the end (`RESTORE_LOCAL`).
+for (const sql of CLEAR_IMPORT) stmt(sql)
 
 // --- Vocabularies ----------------------------------------------------------------
 
@@ -329,8 +317,9 @@ const versionRows = []
 const authorRows = []
 const subjectRows = []
 const ftsRows = []
-// Every version as a submission: accepted and withdrawn public ones as their own metadata,
-// rejected and pending ones as OSF's history (below).
+const versionAuthorRows = []
+const versionSubjectRows = []
+// Rejected and pending versions, as OSF's history (below).
 const submissionRows = []
 const submissionAuthorRows = []
 const submissionSubjectRows = []
@@ -388,14 +377,16 @@ catalog.forEach((w, i) => {
   for (const v of w.versions) {
     const va = v.attributes
     const vw = va.reviews_state === 'withdrawn'
+    const record = versionRecord(v, { authors: authorsOf(v), subjects: subjectIds(v), people })
+    const recordSql = versionRecordSql(record)
+    versionAuthorRows.push(...recordSql.authors)
+    versionSubjectRows.push(...recordSql.subjects)
     versionRows.push(
       row(
         q(v.id),
         q(w.id),
         va.version,
         q(clean(va.title) || '(untitled)'),
-        // The current version's abstract is the preprint's; storing it twice costs ~80 MB.
-        v === c ? 'NULL' : q(clean(va.description) || null),
         q(doiOf(v)),
         q(ts(va.date_published ?? va.date_created)),
         q(vw ? 'withdrawn' : 'published'),
@@ -406,19 +397,8 @@ catalog.forEach((w, i) => {
         q(downloadOf(v)),
         q(fileRevisions.get(v.id) ?? null),
         fileHistory.has(v.id) ? json(fileHistory.get(v.id)) : 'NULL',
-        q(submissionId(v.id)),
+        ...versionMetadataSql(record.metadata),
       ),
-    )
-    addSubmission(
-      versionSubmission(v, {
-        kind: 'accepted',
-        preprintId: w.id,
-        submitter: submitterOf(v.id),
-        actions: actionsByVersion.get(v.id),
-        authors: authorsOf(v),
-        subjects: subjectIds(v),
-        people,
-      }),
     )
   }
   authors.forEach((au, pos) => authorRows.push(row(q(w.id), q(au.personId), pos)))
@@ -442,7 +422,6 @@ for (const { v, workIsPublic } of historySubmissions) {
   submissionIdOf.set(v.id, submissionId(v.id))
   addSubmission(
     versionSubmission(v, {
-      kind: 'history',
       preprintId: workIsPublic ? base(v.id) : null,
       submitter: submitterOf(v.id),
       actions: actionsByVersion.get(v.id),
@@ -576,7 +555,7 @@ for (const r of requests) {
 // --- People out -------------------------------------------------------------------
 
 insertRows(
-  'INSERT OR REPLACE INTO people (id, name, given_name, family_name, orcid, osf_created_at, orcid_verified, affiliation, profile)',
+  PEOPLE_INSERT,
   [...people.values()].map((p) =>
     row(
       q(p.id),
@@ -590,15 +569,18 @@ insertRows(
       p.profile ? q(JSON.stringify(p.profile)) : 'NULL',
     ),
   ),
+  PEOPLE_UPSERT,
 )
 insertRows(
   `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at, version_posted_at, modified_at, withdrawn_at, withdrawal_reason, license_id, publication_doi, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, author_count, first_author, source, osf_url, osf_download_url, osf_submitter_id, osf_node_id, osf_node_status)`,
   preprintRows,
 )
 insertRows(
-  'INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at, state, withdrawn_at, withdrawal_reason, osf_id, osf_file_id, osf_download_url, file_revisions, file_history, submission_id)',
+  `INSERT INTO preprint_versions (id, preprint_id, version, title, doi, posted_at, state, withdrawn_at, withdrawal_reason, osf_id, osf_file_id, osf_download_url, file_revisions, file_history, ${VERSION_METADATA_COLUMNS})`,
   versionRows,
 )
+insertRows(VERSION_AUTHOR_INSERT, versionAuthorRows)
+insertRows(VERSION_SUBJECT_INSERT, versionSubjectRows)
 insertRows('INSERT OR IGNORE INTO preprint_authors (preprint_id, person_id, position)', authorRows)
 insertRows('INSERT OR IGNORE INTO preprint_subjects (preprint_id, subject_id)', subjectRows)
 insertRows('INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject)', ftsRows)
@@ -795,8 +777,9 @@ const summary = {
     rejected: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'rejected').length,
     pending: historySubmissions.filter((h) => h.v.attributes.reviews_state !== 'rejected').length,
   },
-  // Each public version's own record (`preprint_versions.submission_id`).
-  versionRecords: versionRows.length,
+  // Each public version's own authors and subjects (`version_authors`, `version_subjects`).
+  versionAuthors: versionAuthorRows.length,
+  versionSubjects: versionSubjectRows.length,
   people: people.size,
   peopleWithOrcid: [...people.values()].filter((p) => p.orcid).length,
   peopleWithVerifiedOrcid: [...people.values()].filter((p) => p.orcidVerified).length,
@@ -836,6 +819,11 @@ insertRows(
   'INSERT OR REPLACE INTO osf_records (key, value)',
   Object.entries(records).map(([k, v]) => row(q(k), q(JSON.stringify(v)))),
 )
+flush()
+
+// --- Put back what this site changed (kept by the clear step) ----------------------------
+
+for (const sql of RESTORE_LOCAL) stmt(sql)
 flush()
 
 console.log(JSON.stringify(summary, null, 1))
