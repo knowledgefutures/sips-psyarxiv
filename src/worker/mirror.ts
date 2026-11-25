@@ -1,7 +1,8 @@
 /**
  * Copies imported manuscripts off OSF into the file store, a batch each minute from the Worker's cron
  * trigger. The queue is `osf_files`: one row per file revision of a public version, seeded
- * from `preprint_versions.file_history` (and re-seeded hourly, so a re-import adds new files).
+ * from `preprint_versions.file_history` (and re-seeded daily, so a re-import adds new files; an
+ * import also clears the job's state, which seeds it on the next run).
  * The current file of each version goes first, newest versions first.
  *
  * Each copy is `osf/<OSF version id>/r<revision>` in the file store (`storage.ts`), with the original file
@@ -24,6 +25,12 @@ import { files } from './storage'
 const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
 /** Stop starting new copies after this long, so a run ends well inside the minute. */
 const BUDGET_MS = 45_000
+/**
+ * How often the queue is seeded again. Seeding reads every published version's file history
+ * (540k rows, about a second of D1 on the primary), which hourly came to 13M rows a day once the
+ * copying was done (2026-11-17).
+ */
+const SEED_EVERY_MS = 24 * 3_600_000
 /** A run that died without releasing its lease frees it after this long. */
 const LEASE_MS = 5 * 60_000
 const MAX_ATTEMPTS = 5
@@ -58,6 +65,9 @@ const SEED = `
   FROM preprint_versions v, json_each(v.file_history) r
   WHERE v.file_history IS NOT NULL AND v.osf_id IS NOT NULL AND v.state = 'published'
     AND json_extract(r.value, '$.url') IS NOT NULL`
+
+/** Whether any file waits to be copied (`osf_files_queue_idx`). */
+const PENDING = `SELECT 1 FROM osf_files WHERE status = 'pending' LIMIT 1`
 
 export async function readMirrorState(db: D1Database): Promise<MirrorState> {
   const r = await db
@@ -193,8 +203,12 @@ export async function mirrorBatch(env: WorkerEnv): Promise<void> {
   const state = await readMirrorState(db)
   const now = Date.now()
   if (state.manualPause || (state.pausedUntil ?? 0) > now || (state.leaseUntil ?? 0) > now) return
+  const seedDue = !state.seededAt || now - Date.parse(state.seededAt) > SEED_EVERY_MS
+  // Nothing to seed and nothing waiting: no lease to take, so no write. With every file copied,
+  // the two state writes a minute were most of the job's cost.
+  if (!seedDue && !(await db.prepare(PENDING).first())) return
   state.leaseUntil = now + LEASE_MS
-  if (!state.seededAt || now - Date.parse(state.seededAt) > 3_600_000) {
+  if (seedDue) {
     await db.prepare(SEED).run()
     state.seededAt = new Date().toISOString()
   }
