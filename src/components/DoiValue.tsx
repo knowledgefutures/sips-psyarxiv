@@ -3,26 +3,23 @@
  * (`https://doi.org/…`, as Crossref asks): once it is real, a link; a test DOI as plain text
  * with a label, since it does not resolve; or a note that it is being registered.
  */
-import { Fragment } from 'react'
-
 import { doiUrl } from '~/lib/catalog'
 import type { ShownDoi } from '~/shared/dois'
 
 /**
- * A DOI's address that wraps after a slash rather than mid-name (`…/osf.io/` then `cn59h_v2`);
- * only a part too long for the line on its own breaks inside.
+ * A DOI's address that may break only after `https://doi.org/`, never inside the DOI, unless
+ * the DOI alone is longer than the line. The DOI is an inline block that keeps the link's
+ * underline (decorations do not reach into inline blocks by themselves).
  */
 export function DoiText({ doi }: { doi: string }) {
-  const parts = doiUrl(doi).split(/(?<=\/)(?!\/)/)
   return (
-    <span className="break-words">
-      {parts.map((part, i) => (
-        <Fragment key={i}>
-          {part}
-          {i < parts.length - 1 ? <wbr /> : null}
-        </Fragment>
-      ))}
-    </span>
+    <>
+      https://doi.org/
+      <wbr />
+      <span className="inline-block max-w-full [overflow-wrap:anywhere] [text-decoration:inherit]">
+        {doi}
+      </span>
+    </>
   )
 }
 
@@ -46,9 +43,11 @@ export function DoiValue({
   if (shown.kind === 'test') {
     return (
       <span className={className}>
-        <DoiText doi={shown.doi} />{' '}
-        <span className="badge border-line bg-surface text-ink-soft whitespace-nowrap">
-          Test DOI, does not resolve
+        <DoiText doi={shown.doi} />
+        <span className="mt-1 block">
+          <span className="badge border-line bg-surface text-ink-soft whitespace-nowrap">
+            Test DOI, does not resolve
+          </span>
         </span>
       </span>
     )

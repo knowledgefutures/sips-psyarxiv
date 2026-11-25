@@ -29,15 +29,21 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
-import { DoiValue } from '~/components/DoiValue'
-import { AuthorLinks, DataBadge, MetaRow, PreregBadge, SideSection } from '~/components/public/bits'
+import {
+  AuthorLinks,
+  DataBadge,
+  LicenseValue,
+  MetaRow,
+  PreregBadge,
+  SideSection,
+} from '~/components/public/bits'
 import { CiteBox, ShareLinks } from '~/components/public/CiteShare'
+import { DoiCard } from '~/components/public/DoiCard'
 import {
   AuthorDetails,
   canView,
   currentViewing,
   isOwnFile,
-  SideBoxDoiRow,
   subViewing,
   UsageCounts,
   Supplements,
@@ -55,6 +61,7 @@ import {
 } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { byVersion, useDoiStatus } from '~/lib/dois'
+import { languageDisplay } from '~/lib/record-display'
 import { documentKind } from '~/shared/documents'
 import { shownDoi, sideBoxDoi } from '~/shared/dois'
 import {
@@ -633,21 +640,18 @@ function VersionPage({
           </article>
 
           <aside className="space-y-3">
+            <DoiCard p={work} doi={sideDoi} publicationDoi={p.publicationDoi} />
             <div className="card px-5 py-2">
               <dl>
-                <SideBoxDoiRow p={work} doi={sideDoi} />
                 <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
                 <MetaRow label="This version">
                   v{sub ? sub.label : p.version},{' '}
                   {formatDate(sub ? sub.postedAt : p.versionPostedAt)}
                 </MetaRow>
-                {p.publicationDoi ? (
-                  <MetaRow label="Published as">
-                    <DoiValue shown={{ kind: 'real', doi: p.publicationDoi }} />
-                  </MetaRow>
-                ) : null}
-                <MetaRow label="License">{p.license?.name ?? 'None'}</MetaRow>
-                <MetaRow label="Language">{p.language.toUpperCase()}</MetaRow>
+                <MetaRow label="License">
+                  <LicenseValue name={p.license?.name ?? null} />
+                </MetaRow>
+                <MetaRow label="Language">{languageDisplay(p.language)}</MetaRow>
               </dl>
               <UsageCounts p={work} />
             </div>
