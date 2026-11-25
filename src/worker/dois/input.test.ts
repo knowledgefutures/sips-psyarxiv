@@ -483,18 +483,13 @@ describe('an OSF preprint read from the catalog', () => {
         `INSERT INTO licenses (id, name, url) VALUES ('cc-by', 'CC BY', 'https://creativecommons.org/licenses/by/4.0/')`,
       ),
       d1.prepare(
-        `INSERT INTO submissions (id, preprint_id, version, submitter_id, state, title, abstract,
-           license_id, language, source, osf_id)
-         VALUES ('osf-abcde_v1', 'abcde', 1, 'osf:p1', 'accepted', 'From OSF', 'First.', 'cc-by',
-           'en', 'osf', 'abcde_v1')`,
+        `UPDATE preprint_versions SET license_id = 'cc-by', language = 'en' WHERE id = 'osf-1'`,
       ),
       d1.prepare(
-        `INSERT INTO submission_authors (id, submission_id, position, name, given_name, family_name,
-           orcid, person_id)
-         VALUES ('osf-abcde_v1-0', 'osf-abcde_v1', 0, 'Ada Lovelace', 'Ada', 'Lovelace',
-           '0000-0002-1825-0097', 'osf:p1')`,
+        `INSERT INTO version_authors (version_id, position, person_id, name, given_name,
+           family_name, orcid)
+         VALUES ('osf-1', 0, 'osf:p1', 'Ada Lovelace', 'Ada', 'Lovelace', '0000-0002-1825-0097')`,
       ),
-      d1.prepare(`UPDATE preprint_versions SET submission_id = 'osf-abcde_v1' WHERE id = 'osf-1'`),
     ])
     const input = depositInput((await loadVersionRecord(d1, 'osf-1', 'test'))!, 'https://x.org')
     expect(input).toMatchObject({

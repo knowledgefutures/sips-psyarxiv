@@ -27,6 +27,7 @@ import type { DepositStatus, DoiKind, DoiMode, DoiStatus } from '~/db/schema'
 
 import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
+import { HAS_OWN_RECORD } from '../catalog/own-record'
 import type { WorkerEnv } from '../env'
 import { now } from '../http'
 import { registrarFor, type Deposit, type Registrar } from './doily'
@@ -173,15 +174,6 @@ const FRESH_MINT = `
 
 /** The row a preprint's base DOI is kept on. */
 export const baseRowId = (preprintId: string) => `base:${preprintId}`
-
-/**
- * SQL: the version (`pv`, a `preprint_versions` alias) has a record of its own, the submission it
- * came from. Every version accepted here has one; one imported from OSF has one once the import
- * writes it (tools/osf/build.mjs). Without it, a record for the version would carry the
- * preprint's current authors and license, so it gets no `_v<n>` DOI of its own. (A submission
- * named but gone is a fault, which the send reports.)
- */
-export const HAS_OWN_RECORD = (pv = 'pv') => `${pv}.submission_id IS NOT NULL`
 
 /**
  * The statements that ask for the preprint's base DOI: a new base row, or the base sent again (a
@@ -519,7 +511,7 @@ async function loadRecord(
     row.kind === 'base'
       ? await loadBaseRecord(db, row.preprint_id, mode, doi)
       : await loadVersionRecord(db, row.version_id, mode)
-  if (!record) throw new Error('The version, or the submission it came from, is gone')
+  if (!record) throw new Error('The version is gone')
   return record
 }
 

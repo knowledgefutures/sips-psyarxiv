@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 // @vitest-environment node
 import type { DatabaseSync } from 'node:sqlite'
 
@@ -14,9 +16,23 @@ let sqlite: DatabaseSync
 const env = () => ({ DB: db }) as unknown as WorkerEnv
 
 /**
+ * Migration 0034's statements that fill the versions accepted before it from their submissions:
+ * the seed's native versions get their metadata that way, as production's did.
+ */
+const BACKFILL = readFileSync(
+  join(import.meta.dirname, '../../db/migrations/0034_version_metadata.sql'),
+  'utf8',
+)
+  .split('--> statement-breakpoint')
+  .map((x) => x.replace(/^(\s*--.*\n)*/, '').trim())
+  .filter((x) => /^(UPDATE|INSERT)/.test(x))
+
+/**
  * `abcde`, posted here: v1 by Ada alone at Uni A under CC BY, v2 by Ada (now at Uni B) and Bob
  * under CC0, with other keywords, subjects and statements. The preprint row is v2's, as Accept
- * leaves it. `osf01`, from OSF: v1 imported without a record of its own, v2 with one.
+ * leaves it; each version's own metadata is copied from its submission, as migration 0034 did
+ * for versions accepted before Accept wrote it. `osf01`, from OSF: v1 imported before versions
+ * kept their own, v2 with its own (and its abstract still only on the preprint).
  */
 function seed() {
   sqlite.exec(`
@@ -62,16 +78,13 @@ function seed() {
       VALUES ('osf01', 2, 'OSF v2', 'OSF abstract v2.', 'published', 2, 'cc0', '["osf-now"]', 1,
         'osf', 'u-ada');
     INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('osf01', 'osf:old', 0);
-    INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, osf_id, submission_id)
-      VALUES ('osf01_v1', 'osf01', 1, 'OSF v1', 'OSF abstract v1.', 'osf01_v1', NULL),
-             ('osf01_v2', 'osf01', 2, 'OSF v2', NULL, 'osf01_v2', 'osf-osf01_v2');
-    INSERT INTO submissions (id, preprint_id, version, submitter_id, state, title, abstract,
-        license_id, tags, language, source, osf_id)
-      VALUES ('osf-osf01_v2', 'osf01', 2, 'osf:old', 'accepted', 'OSF v2', 'OSF abstract v2.',
-        'cc0', '["osf-now"]', 'en', 'osf', 'osf01_v2');
-    INSERT INTO submission_authors (id, submission_id, position, name, given_name, family_name, person_id)
-      VALUES ('osf-osf01_v2-0', 'osf-osf01_v2', 0, 'Olga Old', 'Olga', 'Old', 'osf:old');
+    INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, osf_id, license_id, tags)
+      VALUES ('osf01_v1', 'osf01', 1, 'OSF v1', 'OSF abstract v1.', 'osf01_v1', NULL, '[]'),
+             ('osf01_v2', 'osf01', 2, 'OSF v2', NULL, 'osf01_v2', 'cc0', '["osf-now"]');
+    INSERT INTO version_authors (version_id, position, person_id, name, given_name, family_name)
+      VALUES ('osf01_v2', 0, 'osf:old', 'Olga Old', 'Olga', 'Old');
   `)
+  for (const stmt of BACKFILL) sqlite.exec(stmt)
 }
 
 beforeEach(() => {
@@ -79,7 +92,50 @@ beforeEach(() => {
   seed()
 })
 
-describe('a version reads its own submission', () => {
+describe('a version reads its own metadata', () => {
+  it('versions accepted before Accept copied it get theirs from their submissions (0034)', () => {
+    expect(
+      sqlite
+        .prepare(
+          `SELECT v.id, v.license_id, v.tags, v.language, v.prereg_status,
+             (SELECT json_group_array(a.affiliation) FROM version_authors a WHERE a.version_id = v.id) AS affiliations,
+             (SELECT json_group_array(subject_id) FROM version_subjects s WHERE s.version_id = v.id) AS subjects
+           FROM preprint_versions v WHERE v.preprint_id = 'abcde' ORDER BY v.version`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: 'v-1',
+        license_id: 'cc-by',
+        tags: '["one"]',
+        language: 'en',
+        prereg_status: 'available',
+        affiliations: '["Uni A"]',
+        subjects: '["s-cog"]',
+      },
+      {
+        id: 'v-2',
+        license_id: 'cc0',
+        tags: '["two"]',
+        language: 'nl',
+        prereg_status: null,
+        affiliations: '["Uni B","Institute D"]',
+        subjects: '["s-soc"]',
+      },
+    ])
+  })
+
+  it('a later edit of the submission changes nothing public', async () => {
+    sqlite.exec(`
+      UPDATE submissions SET license_id = 'cc0', tags = '["edited"]' WHERE id = 'sub-1';
+      UPDATE submission_authors SET affiliation = 'Edited' WHERE id = 'a-1';
+    `)
+    const v1 = recordAtVersion((await getPreprint(env(), 'abcde'))!, 1)!
+    expect(v1.license?.id).toBe('cc-by')
+    expect(v1.tags).toEqual(['one'])
+    expect(v1.authors[0]!.affiliation).toBe('Uni A')
+  })
+
   it('the record is the latest version: its authors and affiliations as given for it', async () => {
     const rec = (await getPreprint(env(), 'abcde'))!
     expect(rec.version).toBe(2)
@@ -232,7 +288,7 @@ describe('a new version starts from the version before it', () => {
 
   it("from an imported version's record, the claimed author is the submitter, with their email", async () => {
     sqlite.exec(`UPDATE people SET user_id = 'u-ada' WHERE id = 'osf:old'`)
-    expect(await startNewVersion(db, 'osf01', ada, 'next')).toEqual({ from: 'osf-osf01_v2' })
+    expect(await startNewVersion(db, 'osf01', ada, 'next')).toEqual({ from: null })
     expect(authorsOf('next')).toEqual([
       expect.objectContaining({
         name: 'Olga Old',
@@ -247,7 +303,7 @@ describe('a new version starts from the version before it', () => {
 
   it('from an imported version without a record, the preprint row, as before', async () => {
     sqlite.exec(`
-      UPDATE preprint_versions SET submission_id = NULL WHERE id = 'osf01_v2';
+      DELETE FROM version_authors WHERE version_id = 'osf01_v2';
       UPDATE people SET user_id = 'u-ada' WHERE id = 'osf:old';
     `)
     expect(await startNewVersion(db, 'osf01', ada, 'next')).toEqual({ from: null })

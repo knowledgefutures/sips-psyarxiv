@@ -30,9 +30,12 @@ role) replaces it before launch.
 
 ### Each version's metadata
 
-A version's metadata is its submission (`preprint_versions.submission_id`), which nothing edits
-after Accept: its authors with the affiliations and ROR ids given for it, license, subjects,
-keywords, language, and the COI, data, preregistration and materials statements. The version
+A version's metadata is its own and never changes once public; a change is a new version
+(planning: `sips/psyarxiv/version-model.md`). Accept copies it from the submission onto the
+`preprint_versions` row (title, abstract, license, keywords, language, and the COI, data,
+preregistration and materials statements), `version_authors` (the authors as printed, with the
+affiliations and ROR ids given for that version) and `version_subjects`. The submission stays
+the moderation record, and alone holds the authors' emails and accounts. The version
 page, the API's version records (`versions[].metadata`, `/api/v1/preprints/<id>/versions/<n>`),
 the exports, the bulk files, the citation tags and the DOI records read it. The journal article,
 the state, the first posted date, the supplements project and the base DOI are the work's. The
@@ -40,11 +43,10 @@ the state, the first posted date, the supplements project and the base DOI are t
 facets, lists and author pages, which all go by the latest version. A new version's form starts
 from the version before it (`submissions/new-version.ts`).
 
-OSF versions get theirs from the import (`tools/osf/build.mjs`): every public version becomes a
-`source = 'osf'` submission in state `accepted`, with that version's contributors (no affiliation:
-OSF has none per paper, and the profile's is the person's employer now), license, subjects,
-statements and keywords. These are left out of every queue, count and trust signal
-(`OSF_HISTORY`). A version imported before that has no record of its own and shows the
+OSF versions get theirs from the import (`tools/osf/build.mjs`): every public version's abstract,
+contributors (no affiliation: OSF has none per paper, and the profile's is the person's employer
+now), license, subjects, statements and keywords go to the same tables. A version imported
+before that has no record of its own (`HAS_OWN_RECORD`, `catalog/own-record.ts`) and shows the
 preprint's.
 
 ### Roles
@@ -149,7 +151,7 @@ version at Accept, and again when a version is accepted, the metadata changes (t
 article), or the preprint is withdrawn or removed. A preprint gets a base only when it gets a
 new version or an edit, never in bulk: the OSF preprints nobody touches have none. When one
 does, every version that is not removed and lacks its `<base>_v<n>` DOI gets one too, its record
-read from that version's own submission: an OSF preprint posted before 2025-01-27 had only its
+read from that version's own metadata: an OSF preprint posted before 2025-01-27 had only its
 plain `10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1
 gets `10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. A
 version imported before the OSF import kept each version's own record (see "Each version's
@@ -233,8 +235,11 @@ skips what is already on disk; `version_actions` also refetches versions whose s
 records an error. `scrape.log` there records every request. After a scrape:
 `node tools/osf/build.mjs`, then `node tools/import/load.mjs --remote --dir data/import-osf`, then
 rebuild the search index from Staff → Bulk data if the load replaced it, and rebuild the bulk files.
-Re-run the build after any change to it, too: it writes each public version's own record (the
-`osf-<version id>` submissions), which pages and DOI records read. `pnpm test` covers its
+Re-run the build after any change to it, too: it writes each public version's own record
+(`version_authors`, `version_subjects` and the version row), which pages and DOI records read.
+The load keeps what this site changed on an imported preprint (a version accepted here, a
+claim, a base or journal-article DOI, a withdrawal or removal) and puts it back at the end; a
+purged preprint comes back unpurged, for Staff → Removed to purge again. `pnpm test` covers its
 transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped like the scrape.
 Each import file is one transaction, and the first ones only delete OSF rows, so a load that
 fails partway is fixed by running it again from the start. A production load pauses the copy

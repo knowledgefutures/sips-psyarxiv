@@ -65,7 +65,7 @@ export interface SearchResult {
   links?: { next: string | null; prev: string | null }
 }
 
-/** What a version says of itself, from its submission (src/worker/catalog/search.ts). */
+/** What a version says of itself, never changed once public (src/worker/catalog/search.ts). */
 export interface VersionMetadata {
   authors: AuthorRef[]
   authorCount: number

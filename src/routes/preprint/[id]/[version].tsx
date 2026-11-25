@@ -1,6 +1,6 @@
 /**
  * One version of a preprint, at `/preprint/<id>/v<n>`: that version's title, DOI, date, file,
- * abstract, authors and metadata, as its submission gave them. An older version says a newer one exists;
+ * abstract, authors and metadata, its own since it went public. An older version says a newer one exists;
  * `/preprint/<id>` goes to the latest (`index.tsx`). An earlier file of a pre-2025 version
  * (sub-version 2.1) is `/v2.1`. The address alone decides what the page shows: every version
  * and file is reached by its link, never swapped in place.

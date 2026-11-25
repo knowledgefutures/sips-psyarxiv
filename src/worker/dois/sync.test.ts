@@ -797,22 +797,16 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
   })
 
   /** The import's record of an OSF version (tools/osf/build.mjs): its own authors and license. */
-  function osfRecord(versionId: string, version: number) {
-    const id = `osf-abcde_v${version}`
+  function osfRecord(versionId: string) {
+    sqlite
+      .prepare(`UPDATE preprint_versions SET license_id = 'cc-by', language = 'en' WHERE id = ?`)
+      .run(versionId)
     sqlite
       .prepare(
-        `INSERT INTO submissions (id, preprint_id, version, submitter_id, state, title, abstract,
-           license_id, language, source, osf_id)
-         VALUES (?, 'abcde', ?, 'osf:p1', 'accepted', 'From OSF', 'First.', 'cc-by', 'en', 'osf', ?)`,
+        `INSERT INTO version_authors (version_id, position, person_id, name)
+         VALUES (?, 0, 'osf:p1', 'Grace Hopper')`,
       )
-      .run(id, version, `abcde_v${version}`)
-    sqlite
-      .prepare(
-        `INSERT INTO submission_authors (id, submission_id, position, name, person_id)
-         VALUES (?, ?, 0, 'Grace Hopper', 'osf:p1')`,
-      )
-      .run(`${id}-0`, id)
-    sqlite.prepare('UPDATE preprint_versions SET submission_id = ? WHERE id = ?').run(id, versionId)
+      .run(versionId)
   }
 
   it('an OSF preprint from before version DOIs: its plain DOI becomes the base, and v1 is left as it is', async () => {
@@ -849,7 +843,7 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
   it('once the import gives v1 a record of its own, v1 gets _v1 from it', async () => {
     doily.o.mode = 'live'
     osfPreprint()
-    osfRecord('osf-1', 1)
+    osfRecord('osf-1')
     const v3 = await accept('s3', { preprintId: 'abcde', version: 3 })
     expect(rowsOf('abcde')).toEqual([
       { version_id: 'base:abcde', version: 0, kind: 'base' },
@@ -916,7 +910,7 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
 
   it('an edit asks for the base once, and sends it again each time after', async () => {
     osfPreprint()
-    osfRecord('osf-1', 1)
+    osfRecord('osf-1')
     const env = { DOI_PREFIX: '10.31234' }
     const edit = async () => {
       await db.batch(requestBaseDoi(db, env, { preprintId: 'abcde', fromOsf: true }))
@@ -1348,9 +1342,9 @@ describe('trouble staff can see', () => {
 
   it('a record problem shows on its row, without a banner', async () => {
     const p = await accept('s1')
-    sqlite.prepare("DELETE FROM submissions WHERE id = 's1'").run()
+    sqlite.prepare('DELETE FROM preprint_versions WHERE id = ?').run(p.versionId)
     await syncDois(deps)
-    expect(errorOf(p.versionId).error).toMatch(/the submission it came from, is gone/)
+    expect(errorOf(p.versionId).error).toMatch(/The version is gone/)
     // The base carries that version, so it waits too.
     expect(trouble()).toEqual(
       expect.arrayContaining([{ version_id: p.versionId }, { version_id: base(p.preprintId) }]),

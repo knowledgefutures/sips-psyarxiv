@@ -1,14 +1,16 @@
 /**
- * A new version's draft starts as a copy of the version before it: that version's submission, its
- * metadata as accepted (license, statements, keywords, language, subjects) and its authors as they
- * were entered (affiliations, ROR ids, emails, ORCID iDs, and the accounts and catalog people they
- * are). The title and abstract are the latest version's on the preprint row (the import keeps an
- * OSF version's abstract there, not on its record), and the journal article is the work's.
+ * A new version's draft starts as a copy of the version before it, as it was made public
+ * (schema `preprint_versions`): its license, statements, keywords, language and subjects, and
+ * its authors as printed (names, ORCID iDs, affiliations, ROR ids, catalog people). Emails and
+ * accounts are not part of a version; they come from the submission it was accepted from, when
+ * it was accepted here, matched by catalog person. The title and abstract are the latest
+ * version's on the preprint row, and the journal article is the work's.
  *
- * A version imported from OSF without a record of its own has only the preprint row to copy:
+ * A version imported from OSF before versions kept their own has only the preprint row to copy:
  * its authors' names and ORCID iDs, with the submitter's own affiliation and email from their
  * account.
  */
+import { HAS_OWN_RECORD } from '../catalog/own-record'
 import type { UserRow } from '../env'
 
 interface PreviousAuthor {
@@ -23,7 +25,7 @@ interface PreviousAuthor {
   person_id: string | null
 }
 
-/** What a version's submission and the preprint row both carry, copied as is. */
+/** What a version and the preprint row both carry, copied as is. */
 const COPIED = [
   'license_id',
   'has_coi',
@@ -38,21 +40,19 @@ const COPIED = [
   'language',
 ]
 
-/** The submission the preprint's latest version came from, when it has one. */
-export async function previousSubmission(
+/** The preprint's latest version, when it has its own metadata to copy. */
+export async function previousVersion(
   db: D1Database,
   preprintId: string,
-): Promise<string | null> {
-  const row = await db
+): Promise<{ id: string; submission_id: string | null } | null> {
+  return db
     .prepare(
-      `SELECT s.id FROM preprints p
+      `SELECT pv.id, pv.submission_id FROM preprints p
        JOIN preprint_versions pv ON pv.preprint_id = p.id AND pv.version = p.current_version
-       JOIN submissions s ON s.id = pv.submission_id AND s.state = 'accepted'
-       WHERE p.id = ?`,
+       WHERE p.id = ? AND ${HAS_OWN_RECORD()}`,
     )
     .bind(preprintId)
-    .first<{ id: string }>()
-  return row?.id ?? null
+    .first<{ id: string; submission_id: string | null }>()
 }
 
 /**
@@ -65,37 +65,42 @@ export async function startNewVersion(
   user: Pick<UserRow, 'id' | 'email' | 'orcid' | 'affiliation'>,
   id: string,
 ): Promise<{ from: string | null }> {
-  const from = await previousSubmission(db, preprintId)
+  const prev = await previousVersion(db, preprintId)
   const stmts: D1PreparedStatement[] = []
   let authors: PreviousAuthor[]
   const into = `INSERT INTO submissions (id, preprint_id, submitter_id, title, abstract,
     ${COPIED.join(', ')}, publication_doi)`
-  if (from) {
+  if (prev) {
     stmts.push(
       db
         .prepare(
           `${into} SELECT ?, p.id, ?, p.title, coalesce(p.abstract, ''),
-             ${COPIED.map((c) => `s.${c}`).join(', ')}, p.publication_doi
-           FROM preprints p, submissions s WHERE p.id = ? AND s.id = ?`,
+             ${COPIED.map((c) => `v.${c}`).join(', ')}, p.publication_doi
+           FROM preprints p, preprint_versions v WHERE p.id = ? AND v.id = ?`,
         )
-        .bind(id, user.id, preprintId, from),
+        .bind(id, user.id, preprintId, prev.id),
       db
         .prepare(
           `INSERT INTO submission_subjects (submission_id, subject_id)
-           SELECT ?, subject_id FROM submission_subjects WHERE submission_id = ?`,
+           SELECT ?, subject_id FROM version_subjects WHERE version_id = ?`,
         )
-        .bind(id, from),
+        .bind(id, prev.id),
     )
-    // An author's account: the one on the entry, else the one their catalog person is claimed by
-    // (an imported version's authors are people, not accounts).
+    // Each author's email and account from the submission the version was accepted from (the
+    // same catalog person), else the account their catalog person is claimed by.
     ;({ results: authors } = await db
       .prepare(
-        `SELECT a.name, a.given_name, a.family_name, a.email, a.orcid, a.affiliation,
-           a.affiliation_ror, coalesce(a.user_id, pe.user_id) AS user_id, a.person_id
-         FROM submission_authors a LEFT JOIN people pe ON pe.id = a.person_id
-         WHERE a.submission_id = ? ORDER BY a.position`,
+        `SELECT a.name, a.given_name, a.family_name, sa.email, a.orcid, a.affiliation,
+           a.affiliation_ror, coalesce(sa.user_id, pe.user_id) AS user_id, a.person_id
+         FROM version_authors a
+         LEFT JOIN people pe ON pe.id = a.person_id
+         LEFT JOIN submission_authors sa ON sa.id = (
+           SELECT x.id FROM submission_authors x
+           WHERE x.submission_id = ? AND x.person_id = a.person_id
+           ORDER BY x.position LIMIT 1)
+         WHERE a.version_id = ? ORDER BY a.position`,
       )
-      .bind(from)
+      .bind(prev.submission_id, prev.id)
       .all<PreviousAuthor>())
   } else {
     stmts.push(
@@ -152,5 +157,5 @@ export async function startNewVersion(
     )
   })
   await db.batch(stmts)
-  return { from }
+  return { from: prev?.submission_id ?? null }
 }

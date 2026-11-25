@@ -4,7 +4,8 @@
  * A new paper gets a new preprint (an OSF-style 5-character id) at version 1. A new version of
  * an existing paper updates the preprint in place — current version, its metadata, the version
  * date — and leaves `first_posted_at` alone, so year counts keep the paper where it started
- * (crum Q1). Either way a `preprint_versions` row records the version with its own DOI (V1).
+ * (crum Q1). Either way a `preprint_versions` row records the version with its own DOI (V1),
+ * and it, `version_authors` and `version_subjects` keep the version's metadata as accepted.
  *
  * All catalog writes go in one D1 batch, which D1 runs as a transaction: a half-published
  * preprint (row but no authors, or no search entry) can't happen. The batch also asks for the
@@ -59,6 +60,8 @@ interface AuthorRow {
   family_name: string | null
   email: string | null
   orcid: string | null
+  affiliation: string | null
+  affiliation_ror: string | null
   user_id: string | null
   person_id: string | null
 }
@@ -213,6 +216,17 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   const versionId = crypto.randomUUID()
   const { ids: personIds, inserts: personStmts } = await resolvePeople(env, authors)
   const stmts: D1PreparedStatement[] = [...personStmts]
+  if (!isNew) {
+    // The version this one follows keeps its own abstract: an imported version that was current
+    // may have had it only on the preprint row, which is about to be replaced.
+    stmts.push(
+      env.DB.prepare(
+        `UPDATE preprint_versions SET abstract = (SELECT abstract FROM preprints WHERE id = ?1)
+         WHERE preprint_id = ?1 AND abstract IS NULL
+           AND version = (SELECT current_version FROM preprints WHERE id = ?1)`,
+      ).bind(preprintId),
+    )
+  }
 
   if (isNew) {
     stmts.push(
@@ -284,10 +298,13 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   }
 
   stmts.push(
+    // The version's own metadata, as accepted, never to change (schema `preprint_versions`).
     env.DB.prepare(
       `INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at,
-         state, file_hash, file_name, submission_id)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, 'published', ?, ?, ?)`,
+         state, file_hash, file_name, submission_id, license_id, has_coi, coi_statement,
+         data_status, data_links, prereg_status, prereg_links, materials_status, materials_links,
+         tags, language)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       versionId,
       preprintId,
@@ -298,6 +315,39 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
       sub.file_hash,
       sub.file_name,
       submissionId,
+      sub.license_id,
+      sub.has_coi,
+      sub.coi_statement,
+      sub.data_status,
+      sub.data_links,
+      sub.prereg_status,
+      sub.prereg_links,
+      sub.materials_status,
+      sub.materials_links,
+      sub.tags,
+      sub.language,
+    ),
+    ...authors.map((a, i) =>
+      env.DB.prepare(
+        `INSERT INTO version_authors (version_id, position, person_id, name, given_name,
+           family_name, orcid, affiliation, affiliation_ror)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        versionId,
+        i,
+        personIds[i],
+        a.name,
+        a.given_name,
+        a.family_name,
+        a.orcid,
+        a.affiliation,
+        a.affiliation ? a.affiliation_ror : null,
+      ),
+    ),
+    ...subjects.map((s) =>
+      env.DB.prepare(
+        'INSERT OR IGNORE INTO version_subjects (version_id, subject_id) VALUES (?, ?)',
+      ).bind(versionId, s.id),
     ),
     requestDoi(env.DB, { versionId, preprintId, version }),
     // The base DOI, new or sent again with this version as its latest (`series`).

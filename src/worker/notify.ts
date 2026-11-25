@@ -90,7 +90,7 @@ export async function notifyPreprintAuthors(
   also: string | null,
 ): Promise<number> {
   const sub = await env.DB.prepare(
-    `SELECT id FROM submissions WHERE preprint_id = ? AND state = 'accepted' AND source = 'native'
+    `SELECT id FROM submissions WHERE preprint_id = ? AND state = 'accepted'
      ORDER BY decided_at DESC LIMIT 1`,
   )
     .bind(preprintId)

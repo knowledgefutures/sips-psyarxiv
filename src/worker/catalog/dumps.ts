@@ -153,7 +153,7 @@ export async function dumpVersions(
     `SELECT v.preprint_id, v.version, v.title,
        CASE WHEN v.abstract IS NULL AND v.version = p.current_version THEN p.abstract
             ELSE v.abstract END AS abstract,
-       v.doi, v.posted_at, v.state, v.withdrawn_at, v.submission_id
+       v.doi, v.posted_at, v.state, v.withdrawn_at, v.id
      FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
      WHERE v.preprint_id IN (SELECT value FROM json_each(?)) AND v.state != 'removed'
      ORDER BY v.preprint_id, v.version`,
@@ -168,11 +168,11 @@ export async function dumpVersions(
       posted_at: string | null
       state: PreprintState
       withdrawn_at: string | null
-      submission_id: string | null
+      id: string
     }>()
   const metadata = await loadVersionMetadata(
     env.DB,
-    results.map((v) => v.submission_id).filter((id): id is string => !!id),
+    results.map((v) => v.id),
   )
   for (const v of results) {
     const list = out.get(v.preprint_id) ?? []
@@ -185,7 +185,7 @@ export async function dumpVersions(
       state: v.state,
       withdrawnAt: v.withdrawn_at,
       url: `${baseUrl}/preprint/${v.preprint_id}/v${v.version}`,
-      metadata: (v.submission_id && metadata.get(v.submission_id)) || null,
+      metadata: metadata.get(v.id) ?? null,
     })
     out.set(v.preprint_id, list)
   }
