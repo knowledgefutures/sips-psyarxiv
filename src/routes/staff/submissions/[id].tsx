@@ -46,6 +46,7 @@ import { TrustPanel } from '~/components/moderation/TrustPanel'
 import type { Review } from '~/components/moderation/types'
 import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
+import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { checkNotes, type ChecklistValue, type ModerationCheck } from '~/shared/checks'
 import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
@@ -301,7 +302,16 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
           {s.publicationDoi ? (
             <>
               <dt className="text-muted">Published as</dt>
-              <dd className="text-ink">{s.publicationDoi}</dd>
+              <dd className="text-ink">
+                <a
+                  href={doiUrl(s.publicationDoi)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="link break-all"
+                >
+                  {doiUrl(s.publicationDoi)}
+                </a>
+              </dd>
             </>
           ) : null}
         </dl>

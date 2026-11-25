@@ -159,9 +159,12 @@ metadata") gets no new DOI, since its record would carry today's authors and lic
 still goes, and Staff sees why on the preprint's DOIs panel. Once the import is run again, the
 next new version or journal-article change gives it one. Staff
 see the base as "All versions" on the DOIs panel and under Staff → DOIs (version 0 in the
-routes), with "Send again" and "Register again" as for a version. Version pages show their own
-DOI and, once real, the base as "DOI, all versions", each as a full `https://doi.org/` link; the
-citation tags name the version's DOI.
+routes), with "Send again" and "Register again" as for a version. The latest version's page
+shows one DOI, the base, or the version's own while the preprint has none (`sideBoxDoi`); an
+older version's page links to the latest instead, and the version history lists each version's
+own. Every DOI is written as `https://doi.org/…`, a link once real. The citation tags, the Cite
+box and the work's RIS and BibTeX name the base on the latest version once it is real, and the
+version's own DOI otherwise (`citationDoi`).
 
 **Withdrawn and removed.** Withdrawing a preprint sends each version's record (and the base's)
 again with
@@ -200,7 +203,7 @@ cutover.
 `test` (Crossref's test system; the DOI never resolves) or `live`. Only a DOI registered in
 `live` mode goes into `preprint_versions.doi` (a base's into `preprints.base_doi`, the record's
 `baseDoi`), which the citation tags, the API and the exports read. A test or simulated DOI stays in `version_dois` and shows on the version page, the
-author's page and the staff panel as "Test DOI, does not resolve", without a link. Once the
+author's page and the staff panel as "Test DOI, does not resolve", in full but without a link. Once the
 project goes live, an admin can use "Register again" on the preprint's DOIs panel to give a
 version that only has a test DOI a live one; it refuses a version that already has a live DOI.
 

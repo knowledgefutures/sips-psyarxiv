@@ -12,6 +12,7 @@ import { Badge, ModFrame, RowList, RowMeta } from '~/components/moderation/frame
 import { Empty, ErrorNote, Loading, Notice, timeAgo } from '~/components/ui'
 import type { DoiMode } from '~/db/schema'
 import { apiGet, apiPost } from '~/lib/api-client'
+import { doiUrl } from '~/lib/catalog'
 
 interface Row {
   preprintId: string
@@ -163,7 +164,7 @@ export default function DoiProblems() {
                       {r.doi ? (
                         <>
                           {' · '}
-                          <span className="font-mono">{r.doi}</span>
+                          <span className="font-mono break-all">{doiUrl(r.doi)}</span>
                         </>
                       ) : null}
                     </div>

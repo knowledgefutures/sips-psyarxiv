@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import type { AuthorRef } from '~/lib/catalog'
+import { ccLicense } from '~/lib/record-display'
 
 export function SectionTitle({
   title,
@@ -276,6 +277,39 @@ export function Pagination({
         Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </button>
     </nav>
+  )
+}
+
+/**
+ * A license by its short name: a Creative Commons one with its marks (decorative: the name says
+ * it), linking to its deed; any other as text; none muted.
+ */
+export function LicenseValue({ name }: { name: string | null }) {
+  if (!name || name === 'No license')
+    return <span className="text-muted font-normal">{name ?? 'None'}</span>
+  const cc = ccLicense(name)
+  if (!cc) return <>{name}</>
+  return (
+    <a
+      href={cc.deed}
+      target="_blank"
+      rel="noreferrer"
+      className="link inline-flex h-5 items-center gap-1.5 align-top"
+    >
+      <span className="inline-flex gap-0.5">
+        {cc.marks.map((m) => (
+          <img
+            key={m}
+            src={`/cc/${m}.svg`}
+            alt=""
+            width={16}
+            height={16}
+            className="block h-4 w-4"
+          />
+        ))}
+      </span>
+      {name}
+    </a>
   )
 }
 

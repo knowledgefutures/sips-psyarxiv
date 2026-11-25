@@ -116,7 +116,9 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
                       {doiUrl(d.doi!)}
                     </a>
                   ) : (
-                    <span className="font-mono text-xs">{d.doi ?? 'not sent yet'}</span>
+                    <span className="font-mono text-xs break-all">
+                      {d.doi ? doiUrl(d.doi) : 'not sent yet'}
+                    </span>
                   )}{' '}
                   <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>{' '}
                   {updateRefused(d) ? (
@@ -161,7 +163,7 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
                   <p className="text-ink">
                     Register {d.kind === 'base' ? 'the DOI for all versions' : `v${d.version}`}{' '}
                     again in the mode Doily runs in now?
-                    {d.doi ? ` ${d.doi} will no longer be shown.` : ''}
+                    {d.doi ? ` ${doiUrl(d.doi)} will no longer be shown.` : ''}
                   </p>
                   <div className="mt-2 flex gap-2">
                     <button

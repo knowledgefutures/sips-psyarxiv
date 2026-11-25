@@ -5,7 +5,7 @@ import { api } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
 
 /**
- * The DOI of the journal article a preprint became. The submitter adds or changes it on My
+ * The DOI of the published version a preprint became (a journal article, a chapter, a report). The submitter adds or changes it on My
  * preprints without moderation, and moderators can correct it; it shows on the preprint page
  * and in the API.
  */
@@ -41,8 +41,13 @@ export function PublicationDoi({
         {publicationDoi ? (
           <>
             Published as{' '}
-            <a className="link" href={doiUrl(publicationDoi)} target="_blank" rel="noreferrer">
-              {publicationDoi}
+            <a
+              className="link break-all"
+              href={doiUrl(publicationDoi)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {doiUrl(publicationDoi)}
             </a>{' '}
             <button
               type="button"
@@ -52,12 +57,12 @@ export function PublicationDoi({
                 setEditing(true)
               }}
             >
-              Change<span className="sr-only"> the journal article DOI</span>
+              Change<span className="sr-only"> the DOI of the published version</span>
             </button>
           </>
         ) : (
           <button type="button" className="btn-link" onClick={() => setEditing(true)}>
-            Published in a journal? Add the article's DOI
+            Published elsewhere? Add its DOI
           </button>
         )}
       </p>

@@ -16,6 +16,7 @@
 import { Hono, type Context } from 'hono'
 
 import { documentKind } from '~/shared/documents'
+import { citationDoi } from '~/shared/dois'
 import {
   HOME_RECENT_QUERY,
   PRELOAD_ELEMENT_ID,
@@ -218,6 +219,8 @@ export const pages = new Hono<AppEnv>()
     const shown = recordAtVersion(rec, n) ?? rec
     const title = v.title || rec.title
     const file = sub ?? v
+    // The latest version cites the base once it is real; an older one its own DOI.
+    const doi = citationDoi(n === rec.version, rec.baseDoi, v.doi)
     // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable).
     const pdf =
       rec.state !== 'removed' &&
@@ -243,7 +246,7 @@ export const pages = new Hono<AppEnv>()
       ['citation_publisher', 'PsyArXiv'],
       ['citation_technical_report_institution', 'PsyArXiv'],
       ['citation_abstract_html_url', url],
-      ...(v.doi ? [['citation_doi', v.doi] as [string, string]] : []),
+      ...(doi ? [['citation_doi', doi] as [string, string]] : []),
       ...(pdf
         ? [['citation_pdf_url', pdf.startsWith('/') ? base + pdf : pdf] as [string, string]]
         : []),
