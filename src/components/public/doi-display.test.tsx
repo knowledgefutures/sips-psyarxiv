@@ -71,7 +71,7 @@ describe('DoiCard', () => {
       ),
     )
     expect(html).toContain('>https://doi.org/10.31234/osf.io/abc12_v2</a>')
-    expect(html).toContain('>Published in a journal</dt>')
+    expect(html).toContain('>Published as</dt>')
     expect(html).toContain('>https://doi.org/10.1177/0956797625</a>')
     expect(html.match(/aria-label="Copy DOI"/g)).toHaveLength(2)
   })
@@ -99,7 +99,7 @@ describe('DoiCard', () => {
     expect(html).toContain('href="/preprint/abc12/v2"')
     expect(html).toContain('Go to the latest version (version 2)')
     expect(html).toContain('DOI is under Versions')
-    expect(html).toContain('Published in a journal')
+    expect(html).toContain('Published as')
   })
 })
 

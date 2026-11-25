@@ -94,7 +94,7 @@ export function DoiCard({
     entries.push(
       <Entry
         key="journal"
-        label="Published in a journal"
+        label="Published as"
         shown={{ kind: 'real', doi: publicationDoi }}
       />,
     )
