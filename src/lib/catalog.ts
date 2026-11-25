@@ -51,6 +51,8 @@ export interface PreprintSummary {
 export interface Facets {
   years: { year: number; count: number }[]
   subjects: { id: string; name: string; parentId: string | null; count: number }[]
+  /** False when the search was too broad to count by subject: `subjects` is then empty. */
+  subjectsCounted?: boolean
   licenses: { id: string; name: string; count: number }[]
   hasData: number
   hasPrereg: number

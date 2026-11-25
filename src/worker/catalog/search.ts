@@ -101,7 +101,13 @@ export interface PreprintSummary {
 
 export interface Facets {
   years: { year: number; count: number }[]
+  /**
+   * Empty, with `subjectsCounted` false, when the search matches more than
+   * `SUBJECT_FACET_MAX` preprints: counting each one's subjects is the costliest part of a
+   * broad search.
+   */
   subjects: { id: string; name: string; parentId: string | null; count: number }[]
+  subjectsCounted?: boolean
   licenses: { id: string; name: string; count: number }[]
   hasData: number
   hasPrereg: number
@@ -391,7 +397,11 @@ function safeJson(s: string | null): string[] {
   }
 }
 
-export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchResult> {
+export async function search(
+  env: WorkerEnv,
+  p: SearchParams,
+  limits: { subjectFacetMax?: number } = {},
+): Promise<SearchResult> {
   const b = build(p)
   const perPage = Math.min(Math.max(p.perPage ?? 20, 1), 1000)
   const page = Math.max(p.page ?? 1, 1)
@@ -407,10 +417,13 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
 
   // The whole published catalog is every page's starting point: its facets are stored.
   const whole = b.where.length === 1 && b.binds.length === 1 && b.binds[0] === 'published'
-  // So are a large subject's on its own (`subjectFacets`): its page is the heaviest cold read.
+  // So are a large subject's on its own (refresh.ts): its page is the heaviest cold read.
   const subject = p.facets && !whole ? onlySubject(p) : null
   const storedSubject = subject
-    ? ((await storedAggregate<SubjectFacets>(env.DB, 'subject_facets'))?.[subject] ?? null)
+    ? await storedAggregate<{ total: number; facets: Facets }>(
+        env.DB,
+        `${SUBJECT_FACETS_PREFIX}${subject}`,
+      )
     : null
   // Facets computed here already count the matches (`facetsAndTotal`): no second count.
   const counted = (!!p.facets && !whole) || !!storedSubject
@@ -440,7 +453,7 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
     result.total = storedSubject.total
     result.facets = storedSubject.facets
   } else if (counted) {
-    const f = await facetsAndTotal(env, b)
+    const f = await facetsAndTotal(env, b, limits)
     result.total = f.total
     result.facets = f.facets
   } else if (p.facets) {
@@ -451,8 +464,16 @@ export async function search(env: WorkerEnv, p: SearchParams): Promise<SearchRes
 
 /** Facets over every published preprint, for the stored aggregate. */
 export async function catalogFacets(env: WorkerEnv): Promise<Facets> {
-  return (await facetsAndTotal(env, build({}))).facets
+  return (await facetsAndTotal(env, build({}), { allSubjects: true })).facets
 }
+
+/**
+ * Above this many matches a search's facets leave out the subjects. Counting them joins every
+ * match to its subjects, five or so each since OSF tagged every level: for `social` (35k
+ * matches) 785k rows and 0.7 s of D1, the most of the search; for `memory` (5k) 75 ms
+ * (production, 2026-11-25). The sidebar then lists every subject, without numbers.
+ */
+export const SUBJECT_FACET_MAX = 10_000
 
 /**
  * A subject has its facets stored when at least this many published preprints carry it: eight
@@ -460,8 +481,8 @@ export async function catalogFacets(env: WorkerEnv): Promise<Facets> {
  */
 export const STORED_SUBJECT_MIN = 5_000
 
-/** Stored facets and totals, by subject id. */
-export type SubjectFacets = Record<string, { total: number; facets: Facets }>
+/** Where each large subject's stored facets and total are kept, by subject id. */
+export const SUBJECT_FACETS_PREFIX = 'subject_facets:'
 
 /** The one subject a search filters by, when it filters by nothing else. */
 export function onlySubject(p: SearchParams): string | null {
@@ -481,25 +502,15 @@ export function onlySubject(p: SearchParams): string | null {
 }
 
 /**
- * The facets and total of each large subject's page (`STORED_SUBJECT_MIN`), for the stored
- * aggregate. Social and Behavioral Sciences alone took about 4 s of D1 cold (D1 review
- * 2026-11-25), and every data center computed its own copy; stored, its page costs the list
- * query only. One subject at a time, so D1 is never held for long in one go.
+ * One subject's facets and total, for the stored aggregate (refresh.ts, one subject a cron run).
+ * Social and Behavioral Sciences alone takes about 2.5 s of D1, and every data center computed
+ * its own copy; stored, its page costs the list query only.
  */
-export async function subjectFacets(
+export function subjectFacets(
   env: WorkerEnv,
-  min = STORED_SUBJECT_MIN,
-): Promise<SubjectFacets> {
-  const { results } = await env.DB.prepare(
-    `SELECT ps.subject_id AS id FROM preprint_subjects ps
-     JOIN preprints p ON p.id = ps.preprint_id AND p.state = 'published'
-     GROUP BY ps.subject_id HAVING count(*) >= ?`,
-  )
-    .bind(min)
-    .all<{ id: string }>()
-  const out: SubjectFacets = {}
-  for (const { id } of results) out[id] = await facetsAndTotal(env, build({ subject: [id] }))
-  return out
+  subjectId: string,
+): Promise<{ total: number; facets: Facets }> {
+  return facetsAndTotal(env, build({ subject: [subjectId] }), { allSubjects: true })
 }
 
 /** One group of the matches: a year, a license and the two flags, and how many share them. */
@@ -515,27 +526,30 @@ interface FacetGroup {
  * The facets of a search, and how many preprints match it. One pass over the matches gives the
  * total, the years, the licenses and both flags: grouped by all four (a few hundred rows at
  * most) and summed here. As four scans they read 1.17M rows in 3.7 s of D1 for the largest
- * subject (production, 2026-11-25); as one, 305k in 0.9 s. Subjects need the join, so their own.
+ * subject (production, 2026-11-25); as one, 305k in 0.9 s. Subjects need the join, so their own
+ * query, after it and only for a narrow search (`SUBJECT_FACET_MAX`); `allSubjects` counts them
+ * whatever the size, in the same round trip, for the stored aggregates.
  */
 async function facetsAndTotal(
   env: WorkerEnv,
   b: Built,
+  opts: { allSubjects?: boolean; subjectFacetMax?: number | undefined } = {},
 ): Promise<{ facets: Facets; total: number }> {
   const w = whereSql(b.where)
-  const [grouped, subjects, licenseNames] = await env.DB.batch([
+  const subjectSql = `SELECT s.id, s.name, s.parent_id AS parentId, count(*) AS count
+       FROM ${b.from} JOIN preprint_subjects ps ON ps.preprint_id = p.id
+       JOIN subjects s ON s.id = ps.subject_id ${w}
+       GROUP BY s.id ORDER BY count DESC`
+  const [grouped, licenseNames, allSubjects] = await env.DB.batch([
     env.DB.prepare(
       `SELECT CAST(substr(p.first_posted_at, 1, 4) AS INTEGER) AS year, p.license_id AS license,
          p.data_status = 'available' AS hasData, p.prereg_status = 'available' AS hasPrereg,
          count(*) AS n
        FROM ${b.from} ${w} GROUP BY 1, 2, 3, 4`,
     ).bind(...b.binds),
-    env.DB.prepare(
-      `SELECT s.id, s.name, s.parent_id AS parentId, count(*) AS count
-       FROM ${b.from} JOIN preprint_subjects ps ON ps.preprint_id = p.id
-       JOIN subjects s ON s.id = ps.subject_id ${w}
-       GROUP BY s.id ORDER BY count DESC`,
-    ).bind(...b.binds),
     env.DB.prepare('SELECT id, short_name AS name FROM licenses'),
+    // The stored aggregates always count subjects, in the same round trip.
+    ...(opts.allSubjects ? [env.DB.prepare(subjectSql).bind(...b.binds)] : []),
   ])
   const names = new Map(
     (licenseNames!.results as { id: string; name: string }[]).map((l) => [l.id, l.name]),
@@ -555,11 +569,22 @@ async function facetsAndTotal(
     if (g.hasData === 1) hasData += g.n
     if (g.hasPrereg === 1) hasPrereg += g.n
   }
+  // A search counts subjects only when it is narrow enough (`SUBJECT_FACET_MAX`), which the
+  // grouped pass above has just told us.
+  const counted = opts.allSubjects || total <= (opts.subjectFacetMax ?? SUBJECT_FACET_MAX)
+  const subjects = opts.allSubjects
+    ? allSubjects
+    : counted
+      ? await env.DB.prepare(subjectSql)
+          .bind(...b.binds)
+          .all()
+      : null
   return {
     total,
     facets: {
       years: [...years].map(([year, count]) => ({ year, count })).sort((x, y) => x.year - y.year),
-      subjects: subjects!.results as Facets['subjects'],
+      subjects: (subjects?.results ?? []) as Facets['subjects'],
+      ...(counted ? {} : { subjectsCounted: false }),
       licenses: [...licenses]
         .map(([id, count]) => ({ id, name: names.get(id)!, count }))
         .sort((x, y) => y.count - x.count || (x.id < y.id ? -1 : 1)),

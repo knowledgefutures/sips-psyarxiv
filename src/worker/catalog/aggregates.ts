@@ -16,23 +16,15 @@
  */
 import { now } from '../http'
 
-export const AGGREGATE_KEYS = [
-  'stats',
-  'facets',
-  'subject_facets',
-  'subject_counts',
-  'keywords',
-  'usage',
-] as const
+export const AGGREGATE_KEYS = ['stats', 'facets', 'subject_counts', 'keywords', 'usage'] as const
 export type AggregateKey = (typeof AGGREGATE_KEYS)[number]
 
 /** The row whose `computed_at` is the last catalog change. */
-const CHANGED = 'changed'
+export const CHANGED = 'changed'
 const HOUR_MS = 60 * 60_000
 const MAX_AGE_MS: Record<AggregateKey, number> = {
   stats: 24 * HOUR_MS,
   facets: 24 * HOUR_MS,
-  subject_facets: 24 * HOUR_MS,
   subject_counts: 24 * HOUR_MS,
   keywords: 24 * HOUR_MS,
   usage: HOUR_MS,
@@ -40,7 +32,12 @@ const MAX_AGE_MS: Record<AggregateKey, number> = {
 /** A change waits until the stored value is at least this old. */
 const MIN_AGE_MS = HOUR_MS
 
-async function store(db: D1Database, key: string, value: unknown, at: string): Promise<void> {
+export async function store(
+  db: D1Database,
+  key: string,
+  value: unknown,
+  at: string,
+): Promise<void> {
   await db
     .prepare(
       `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES (?, ?, ?)
@@ -74,7 +71,7 @@ export async function aggregate<T>(
  * The stored value under `key`, or null before the cron has stored one: for a value too costly
  * to compute while a reader waits, whose caller has a cheaper way without it.
  */
-export async function storedAggregate<T>(db: D1Database, key: AggregateKey): Promise<T | null> {
+export async function storedAggregate<T>(db: D1Database, key: string): Promise<T | null> {
   const row = await db
     .prepare('SELECT value FROM catalog_aggregates WHERE key = ?')
     .bind(key)
@@ -90,6 +87,22 @@ export async function markCatalogChanged(db: D1Database): Promise<void> {
 /** `YYYY-MM-DD HH:MM:SS` UTC to milliseconds. */
 const ms = (at: string) => new Date(at.replace(' ', 'T') + 'Z').getTime()
 
+/**
+ * Whether a value computed `at` is due: never computed, computed before the last change (and at
+ * least `MIN_AGE_MS` ago), or older than `maxAgeMs`.
+ */
+export function isDue(
+  at: string | undefined,
+  changed: string | undefined,
+  nowMs: number,
+  maxAgeMs = 24 * HOUR_MS,
+): boolean {
+  if (!at) return true
+  const age = nowMs - ms(at)
+  // `>=`: a change in the same second as the computation may not be in it.
+  return (changed != null && changed >= at && age >= MIN_AGE_MS) || age > maxAgeMs
+}
+
 /** Which keys are due: never computed, computed before the last change, or too old. */
 export function dueKeys(
   computedAt: Map<string, string>,
@@ -97,13 +110,7 @@ export function dueKeys(
   keys: readonly AggregateKey[] = AGGREGATE_KEYS,
 ): AggregateKey[] {
   const changed = computedAt.get(CHANGED)
-  return keys.filter((k) => {
-    const at = computedAt.get(k)
-    if (!at) return true
-    const age = nowMs - ms(at)
-    // `>=`: a change in the same second as the computation may not be in it.
-    return (changed != null && changed >= at && age >= MIN_AGE_MS) || age > MAX_AGE_MS[k]
-  })
+  return keys.filter((k) => isDue(computedAt.get(k), changed, nowMs, MAX_AGE_MS[k]))
 }
 
 /**

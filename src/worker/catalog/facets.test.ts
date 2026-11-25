@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
+import { refreshSubjectFacets } from './refresh'
 import { build, catalogFacets, search, subjectFacets } from './search'
 
 let db: D1Database
@@ -108,30 +109,24 @@ describe('facets', () => {
 })
 
 describe('stored subject facets', () => {
-  async function storeSubjectFacets(edit?: (v: Record<string, { total: number }>) => void) {
-    const value = await subjectFacets(env(), 1)
-    edit?.(value)
+  function storeRow(key: string, value: unknown, at = '2026-11-25 00:00:00') {
     sqlite
       .prepare(
-        `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES ('subject_facets', ?, '2026-11-25 00:00:00')`,
+        'INSERT OR REPLACE INTO catalog_aggregates (key, value, computed_at) VALUES (?, ?, ?)',
       )
-      .run(JSON.stringify(value))
+      .run(key, JSON.stringify(value), at)
   }
 
   it('holds what a live search of the subject gives', async () => {
-    const stored = await subjectFacets(env(), 1)
-    expect(Object.keys(stored).sort()).toEqual(['s-cog', 's-mem', 's-soc'])
-    for (const id of Object.keys(stored)) {
+    for (const id of ['s-cog', 's-mem', 's-soc']) {
       const live = await search(env(), { subject: [id], facets: true })
-      expect(stored[id]).toEqual({ total: live.total, facets: live.facets })
+      expect(await subjectFacets(env(), id)).toEqual({ total: live.total, facets: live.facets })
     }
-    // Only subjects with at least `min` published preprints.
-    expect(Object.keys(await subjectFacets(env(), 2))).toEqual(['s-mem'])
   })
 
   it("serves a subject's page from them, with the same list", async () => {
     const live = await search(env(), { subject: ['s-cog'], facets: true, sort: 'oldest' })
-    await storeSubjectFacets((v) => (v['s-cog']!.total = 99))
+    storeRow('subject_facets:s-cog', { ...(await subjectFacets(env(), 's-cog')), total: 99 })
     const r = await search(env(), { subject: ['s-cog'], facets: true, sort: 'oldest' })
     expect(r.total).toBe(99)
     expect(r.facets).toEqual(live.facets)
@@ -139,9 +134,9 @@ describe('stored subject facets', () => {
   })
 
   it('computes a subject with any other filter, or one not stored, as before', async () => {
-    await storeSubjectFacets((v) => {
-      for (const k of Object.keys(v)) v[k]!.total = 99
-    })
+    for (const id of ['s-cog', 's-mem', 's-soc']) {
+      storeRow(`subject_facets:${id}`, { ...(await subjectFacets(env(), id)), total: 99 })
+    }
     expect((await search(env(), { subject: ['s-cog'], facets: true, q: 'memory' })).total).toBe(2)
     expect((await search(env(), { subject: ['s-cog'], facets: true, hasData: true })).total).toBe(2)
     expect((await search(env(), { subject: ['s-cog', 's-soc'], facets: true })).total).toBe(3)
@@ -149,6 +144,70 @@ describe('stored subject facets', () => {
     expect((await search(env(), { subject: ['nope'], facets: true })).total).toBe(0)
     // Without facets the count is live too.
     expect((await search(env(), { subject: ['s-cog'] })).total).toBe(2)
+  })
+
+  it('refreshes one large subject a run, the never-computed first, and drops small ones', async () => {
+    // Stored counts say s-cog and s-mem are large; s-soc has an old row but is not.
+    storeRow('subject_counts', [
+      { id: 's-cog', n: 9000 },
+      { id: 's-mem', n: 6000 },
+      { id: 's-soc', n: 10 },
+    ])
+    storeRow('subject_facets:s-soc', { total: 1 })
+    storeRow('subject_facets:s-mem', { total: 1 }, '2026-01-01 00:00:00')
+    const keys = () =>
+      (
+        sqlite
+          .prepare(
+            "SELECT key FROM catalog_aggregates WHERE key LIKE 'subject_facets:%' ORDER BY key",
+          )
+          .all() as { key: string }[]
+      ).map((r) => r.key)
+
+    await refreshSubjectFacets(env(), env())
+    expect(keys()).toEqual(['subject_facets:s-cog', 'subject_facets:s-mem'])
+    const row = (k: string) =>
+      JSON.parse(
+        (
+          sqlite.prepare('SELECT value FROM catalog_aggregates WHERE key = ?').get(k) as {
+            value: string
+          }
+        ).value,
+      )
+    expect(row('subject_facets:s-cog')).toEqual(await subjectFacets(env(), 's-cog'))
+    // s-mem, months old, waited for the next run.
+    expect(row('subject_facets:s-mem')).toEqual({ total: 1 })
+
+    await refreshSubjectFacets(env(), env())
+    expect(row('subject_facets:s-mem')).toEqual(await subjectFacets(env(), 's-mem'))
+
+    // Both current: nothing to do.
+    const before = sqlite.prepare('SELECT count(*) AS n FROM catalog_aggregates').get()
+    await refreshSubjectFacets(env(), env())
+    expect(sqlite.prepare('SELECT count(*) AS n FROM catalog_aggregates').get()).toEqual(before)
+  })
+})
+
+describe('subjects in the facets of a broad search', () => {
+  it('are left out above the limit, and say so', async () => {
+    const r = await search(env(), { q: 'memory', facets: true }, { subjectFacetMax: 1 })
+    expect(r.total).toBe(2)
+    expect(r.facets!.subjects).toEqual([])
+    expect(r.facets!.subjectsCounted).toBe(false)
+    // Everything else is still counted.
+    expect(r.facets!.years).toEqual([{ year: 2020, count: 2 }])
+    expect(r.facets!.hasData).toBe(2)
+  })
+
+  it('are counted at or under it', async () => {
+    const r = await search(env(), { q: 'memory', facets: true }, { subjectFacetMax: 2 })
+    expect(r.facets!.subjects.map((s) => s.id).sort()).toEqual(['s-cog', 's-mem'])
+    expect(r.facets!.subjectsCounted).toBeUndefined()
+  })
+
+  it('are always counted for the stored catalog facets', async () => {
+    const f = await catalogFacets(env())
+    expect(f.subjects.length).toBe(3)
   })
 })
 

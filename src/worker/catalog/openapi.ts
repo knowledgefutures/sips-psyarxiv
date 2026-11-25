@@ -3,7 +3,7 @@
  * generate a client, or load it into Swagger UI / Postman, without reading our docs page.
  * Kept by hand next to routes/v1.ts; a test checks the two list the same paths.
  */
-import { BM25_WEIGHTS, SORTS } from './search'
+import { BM25_WEIGHTS, SORTS, SUBJECT_FACET_MAX } from './search'
 
 const str = { type: 'string' } as const
 const strN = { type: ['string', 'null'] } as const
@@ -69,7 +69,12 @@ const searchParameters = [
     description: 'Up to 100 for JSON; up to 1000 with format=.',
     schema: { type: 'integer', minimum: 1, maximum: 1000 },
   },
-  { name: 'facets', in: 'query', description: 'Include facet counts.', schema: bool },
+  {
+    name: 'facets',
+    in: 'query',
+    description: `Include facet counts. For a search matching more than ${SUBJECT_FACET_MAX.toLocaleString('en-US')} preprints, subjects are not counted: \`facets.subjects\` is empty and \`facets.subjectsCounted\` is false.`,
+    schema: bool,
+  },
   {
     name: 'format',
     in: 'query',

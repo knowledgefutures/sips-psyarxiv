@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import type { Facets as FacetData } from '~/lib/catalog'
-import { formatNumber } from '~/lib/catalog'
+import { formatNumber, useSubjects } from '~/lib/catalog'
 
 type Setter = (key: string, values: string[] | string | null) => void
 
@@ -86,9 +86,12 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
   const selected = params.getAll('subject').flatMap((s) => s.split(','))
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [all, setAll] = useState(false)
+  // A search too broad to count by subject: every subject, in catalog order, without numbers.
+  const uncounted = facets?.subjectsCounted === false
+  const tree = useSubjects()
 
   const { roots, children } = useMemo(() => {
-    const list = facets?.subjects ?? []
+    const list = uncounted ? (tree.data ?? []).filter((s) => s.active) : (facets?.subjects ?? [])
     const ids = new Set(list.map((s) => s.id))
     const children = new Map<string, typeof list>()
     const roots: typeof list = []
@@ -102,7 +105,7 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
     for (const arr of children.values()) arr.sort((a, b) => b.count - a.count)
     roots.sort((a, b) => b.count - a.count)
     return { roots, children }
-  }, [facets])
+  }, [facets, uncounted, tree.data])
 
   const toggle = (id: string, on: boolean) =>
     set('subject', on ? [...selected, id] : selected.filter((s) => s !== id))
@@ -138,7 +141,7 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
           <div className="min-w-0 flex-1">
             <CheckRow
               label={s.name}
-              count={s.count}
+              count={uncounted ? undefined : s.count}
               checked={selected.includes(s.id)}
               onChange={(on) => toggle(s.id, on)}
             />
@@ -149,10 +152,13 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
     )
   }
 
-  if (!facets) return <FacetSkeleton rows={6} />
+  if (!facets || (uncounted && !tree.data)) return <FacetSkeleton rows={6} />
   if (!roots.length) return <p className="text-muted text-sm">No subjects for this search.</p>
   return (
     <>
+      {uncounted ? (
+        <p className="text-muted mb-1 text-xs">Too many results to count by subject.</p>
+      ) : null}
       <ul>{shown.map((s) => render(s, 0))}</ul>
       {roots.length > 10 ? (
         <button type="button" className="btn-link mt-1 text-xs" onClick={() => setAll((a) => !a)}>
