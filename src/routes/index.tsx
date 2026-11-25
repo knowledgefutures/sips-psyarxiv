@@ -200,7 +200,7 @@ function SubmitCard() {
 function DataCard({ stats }: { stats: ReturnType<typeof useStats>['data'] }) {
   return (
     <div className="card p-5">
-      <h2 className="text-xl">The catalog</h2>
+      <h2 className="text-xl">Data and statistics</h2>
       {stats ? (
         <dl className="mt-3 grid grid-cols-2 gap-3">
           <div>

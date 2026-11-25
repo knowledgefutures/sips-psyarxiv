@@ -23,7 +23,6 @@ export interface AppContext {
   capabilities: { isModerator: boolean; isAdmin: boolean; isBetaTester?: boolean }
   accountUrl?: string
   /** KF's page for connecting OSF to this account; null once it is connected. */
-  connectOsfUrl?: string | null
   /** Turnstile on the submit button, when the site has it set up (#152). */
   turnstileSiteKey?: string | null
   /** Gauge's page script for readers' pages (src/lib/gauge.ts); null when off. */
@@ -104,14 +103,13 @@ export function safeReturnPath(value: string | null | undefined): string | null 
 }
 
 /**
- * Connect ORCID on KF by signing in to it, coming back to `returnTo` with the iD verified
- * (submitting needs that, beta feedback #158).
+ * Connect a login (OSF, ORCID) on KF and come back to `returnTo`: the one way any page links to
+ * it. The Worker's `/auth/connect/:provider` sends the person to KF's Logins page and back
+ * through a silent sign-in, which reads the new identity (a verified ORCID, the OSF account).
  */
-export function connectOrcidUrl(returnTo = window.location.pathname + window.location.search) {
-  return `/auth/connect/orcid?returnTo=${encodeURIComponent(returnTo)}`
-}
-
-/** The profile page, coming back to the current page after saving. */
-export function profileUrl(returnTo = window.location.pathname + window.location.search) {
-  return `/account?return=${encodeURIComponent(returnTo)}`
+export function connectUrl(
+  provider: 'orcid' | 'osf',
+  returnTo = window.location.pathname + window.location.search,
+) {
+  return `/auth/connect/${provider}?returnTo=${encodeURIComponent(returnTo)}`
 }

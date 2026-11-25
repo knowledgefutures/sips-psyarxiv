@@ -14,7 +14,9 @@ export type Connectable = (typeof CONNECTABLE)[number]
 /**
  * KF's Logins page, asked to connect a login (OSF, ORCID) for this app and come back through a
  * silent sign-in that reads the new identity and claims (planning: osf-login-plan.md §Connect
- * OSF). `returnTo` is a path here, already checked with `safeReturnTo`.
+ * OSF). `returnTo` is a path here, already checked with `safeReturnTo`. Only `/auth/connect/:provider`
+ * (index.ts) calls this: pages link there through `connectUrl` (src/lib/context.ts), so every
+ * login is connected the same way.
  */
 export function connectLoginUrl(
   env: Pick<WorkerEnv, 'OIDC_ISSUER_URL' | 'OIDC_CLIENT_ID' | 'APP_URL'>,
@@ -27,12 +29,6 @@ export function connectLoginUrl(
   url.searchParams.set('app', env.OIDC_CLIENT_ID)
   url.searchParams.set('return_to', back)
   return url.toString()
-}
-
-export function connectOsfUrl(
-  env: Pick<WorkerEnv, 'OIDC_ISSUER_URL' | 'OIDC_CLIENT_ID' | 'APP_URL'>,
-): string {
-  return connectLoginUrl(env, 'osf', '/my')
 }
 
 /** Gauge's page script from GAUGE_SCRIPT_URL; null when that is empty or the site runs locally. */
@@ -78,7 +74,6 @@ export const context = new Hono<AppEnv>()
         isBetaTester: !!user?.betaTester,
       },
       accountUrl: c.env.OIDC_ACCOUNT_URL,
-      connectOsfUrl: user && !user.osfGuid ? connectOsfUrl(c.env) : null,
       /** Turnstile on the submit button (#152), when it is set up. */
       turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
       gaugeScript: gaugeScript(c.env),

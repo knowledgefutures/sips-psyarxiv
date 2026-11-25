@@ -1,10 +1,13 @@
-/** Signed-in account: profile (ORCID, affiliation, languages). Name and email come from KF. */
+/**
+ * Signed-in account: profile (affiliation, languages). Name, email and the person's own ORCID
+ * come from KF: an ORCID is connected through KF's Logins page (`/auth/connect/orcid`), never
+ * typed here.
+ */
 import { eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
-import { normalizeOrcid } from '~/shared/orcid'
 import { isAdmin } from '~/shared/roles'
 import { LANGUAGE_CODES } from '~/shared/submission'
 
@@ -14,8 +17,6 @@ import type { AppEnv, UserRow } from '../env'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { files } from '../storage'
-import { fillOwnOrcid } from '../submissions/orcid'
-import { orcidAuthor } from '../submissions/people'
 
 const FeedbackBody = z.object({
   path: z.string().trim().min(1).max(500),
@@ -64,26 +65,14 @@ export const meRoutes = new Hono<AppEnv>()
     const user = c.get('user')
     const patch: Partial<typeof schema.users.$inferInsert> = { updatedAt: now() }
 
-    // An ORCID from the person's ORCID login is theirs by proof; the form can't replace it.
-    if (body.orcid !== undefined && user.orcidVerified && (body.orcid ?? null) !== user.orcid) {
+    // The person's own ORCID comes only from connecting ORCID on KF (`/auth/connect/orcid`), which
+    // proves it is theirs. A page loaded before the form lost its ORCID field still sends the
+    // stored value; anything else is refused.
+    if (body.orcid !== undefined && (body.orcid ?? null) !== user.orcid) {
       throw new HttpError(
         400,
-        'Your ORCID iD comes from your ORCID login on Knowledge Futures, so it can’t be changed here.',
+        'Your ORCID iD comes from connecting ORCID, so it can’t be typed here. Use Connect ORCID.',
       )
-    }
-    if (body.orcid !== undefined && !user.orcidVerified) {
-      if (body.orcid === null || !body.orcid.trim()) {
-        patch.orcid = null
-      } else {
-        const id = normalizeOrcid(body.orcid)
-        if (!id) {
-          throw new HttpError(
-            422,
-            'That ORCID iD is not valid. Check the 16 digits, e.g. 0000-0002-1825-0097.',
-          )
-        }
-        patch.orcid = id
-      }
     }
     if (body.affiliation !== undefined) patch.affiliation = body.affiliation?.trim() || null
     if (body.languages !== undefined) {
@@ -95,13 +84,6 @@ export const meRoutes = new Hono<AppEnv>()
 
     const d = db(c)
     await d.update(schema.users).set(patch).where(eq(schema.users.id, user.id))
-    if (patch.orcid) {
-      const rec = await orcidAuthor(patch.orcid, 2500)
-      const names = rec.familyName
-        ? { givenName: rec.givenName ?? null, familyName: rec.familyName }
-        : null
-      await fillOwnOrcid(c.env.DB, user.id, patch.orcid, undefined, names)
-    }
     const [fresh] = await d.select().from(schema.users).where(eq(schema.users.id, user.id))
     return c.json(profile(fresh!))
   })

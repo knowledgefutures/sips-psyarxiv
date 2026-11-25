@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
-import { connectOrcidUrl } from '~/lib/context'
+import { connectUrl } from '~/lib/context'
 import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import {
@@ -468,7 +468,7 @@ export function AuthorsStep({
           className="mb-4"
           action={
             <a
-              href={connectOrcidUrl(location.pathname + location.search)}
+              href={connectUrl('orcid', location.pathname + location.search)}
               className="btn btn-secondary btn-sm"
             >
               Connect ORCID

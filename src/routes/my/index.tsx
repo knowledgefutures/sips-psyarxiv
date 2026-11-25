@@ -18,7 +18,7 @@ import {
   PageHeader,
   StateBadge,
 } from '~/components/ui'
-import { useAppContext } from '~/lib/context'
+import { connectUrl, useAppContext } from '~/lib/context'
 import type { MyPreprintRow, MySubmissionRow, OsfClaimNotice } from '~/shared/submission'
 
 const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] }[] = [
@@ -276,10 +276,10 @@ export default function MyPreprints() {
               ))}
             </Section>
           ) : null}
-          {ctx?.connectOsfUrl ? (
+          {ctx?.user && !ctx.user.osfGuid ? (
             <p className="text-muted text-xs">
               Posted preprints on OSF?{' '}
-              <a href={ctx.connectOsfUrl} className="link">
+              <a href={connectUrl('osf', '/my')} className="link">
                 Connect your OSF account
               </a>{' '}
               and the ones you submitted there are listed here.

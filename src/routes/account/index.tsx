@@ -1,7 +1,8 @@
 /**
- * Profile: name and email come from the KF account; ORCID, affiliation and (for moderators)
- * languages are PsyArXiv's. ORCID is required to submit (crum S16): moderators use the record to confirm an
- * author is who they say, so it is checked here as you type.
+ * Profile: name and email come from the KF account, and so does the person's ORCID: it is
+ * connected by signing in to ORCID through KF (`connectUrl('orcid')`), never typed, because
+ * submitting needs one that is proven theirs (crum S16, beta feedback #158). OSF is connected
+ * the same way. Affiliation and (for moderators) languages are PsyArXiv's.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink } from 'lucide-react'
@@ -12,8 +13,7 @@ import { PageLoading, SignInRequired } from '~/components/public/states'
 import { formatDate, Page, PageHeader } from '~/components/ui'
 import { Avatar } from '~/components/UserMenu'
 import { api } from '~/lib/api-client'
-import { connectOrcidUrl, safeReturnPath, useAppContext, type AppContext } from '~/lib/context'
-import { normalizeOrcid } from '~/shared/orcid'
+import { connectUrl, safeReturnPath, useAppContext, type AppContext } from '~/lib/context'
 import { atLeast, ROLE_LABELS } from '~/shared/roles'
 import { LANGUAGES } from '~/shared/submission'
 
@@ -23,7 +23,7 @@ export default function Account() {
   if (!ctx?.user) {
     return (
       <SignInRequired title="Profile" returnTo="/account">
-        <p>Sign in to add your ORCID iD and affiliation.</p>
+        <p>Sign in to connect your ORCID iD and add your affiliation.</p>
       </SignInRequired>
     )
   }
@@ -32,7 +32,6 @@ export default function Account() {
 
 function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppContext['user']> }) {
   const qc = useQueryClient()
-  const [orcid, setOrcid] = useState(user.orcid ?? '')
   const [affiliation, setAffiliation] = useState(user.affiliation ?? '')
   const [languages, setLanguages] = useState<string[]>(user.languages ?? [])
   const [saved, setSaved] = useState(false)
@@ -45,13 +44,10 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
     mutationFn: () =>
       api('/api/me', {
         method: 'PUT',
-        body: { orcid: orcid.trim() || null, affiliation: affiliation.trim() || null, languages },
+        body: { affiliation: affiliation.trim() || null, languages },
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['context'] })
-      // Saving an ORCID fills it in on drafts (src/worker/submissions/orcid.ts).
-      void qc.invalidateQueries({ queryKey: ['submission'] })
-      void qc.invalidateQueries({ queryKey: ['my-submissions'] })
       if (returnTo) {
         void navigate(returnTo)
         return
@@ -60,9 +56,6 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
       setTimeout(() => setSaved(false), 2500)
     },
   })
-
-  const normalized = orcid.trim() ? normalizeOrcid(orcid) : null
-  const orcidState = !orcid.trim() ? 'empty' : normalized ? 'valid' : 'invalid'
 
   return (
     <Page width="narrow">
@@ -101,6 +94,53 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         ) : null}
       </section>
 
+      <section className="card mb-6 p-5" aria-labelledby="orcid-heading">
+        <h2 id="orcid-heading" className="text-lg">
+          ORCID iD
+        </h2>
+        {user.orcid && user.orcidVerified ? (
+          <p className="text-ink-soft mt-1 flex flex-wrap items-center gap-1 text-sm">
+            <CheckCircle2 className="h-4 w-4 text-emerald-700" aria-hidden="true" /> Connected:{' '}
+            <a
+              href={`https://orcid.org/${user.orcid}`}
+              target="_blank"
+              rel="noreferrer"
+              className="link font-mono"
+            >
+              {user.orcid}
+            </a>
+          </p>
+        ) : (
+          <>
+            <p className="text-ink-soft mt-1 text-sm">
+              {user.orcid ? (
+                <>
+                  Your profile lists <span className="font-mono">{user.orcid}</span>, typed in
+                  before ORCID had to be connected. Connect ORCID to confirm it is yours.
+                </>
+              ) : (
+                'Not connected yet.'
+              )}{' '}
+              Submitting needs an iD you have signed in to ORCID with, which shows it is yours.
+            </p>
+            <a
+              href={connectUrl('orcid', returnTo ?? '/account')}
+              className="btn btn-secondary btn-sm mt-3"
+            >
+              Connect ORCID
+            </a>
+          </>
+        )}
+        <p className="hint mt-3">
+          Moderators consult your ORCID record to confirm authorship, so please keep the works
+          listed on it up to date. If you do not have an iD,{' '}
+          <a href="https://orcid.org/register" target="_blank" rel="noreferrer" className="link">
+            register at orcid.org
+          </a>{' '}
+          (free).
+        </p>
+      </section>
+
       <section className="card mb-6 p-5" aria-labelledby="osf-heading">
         <h2 id="osf-heading" className="text-lg">
           OSF account
@@ -132,11 +172,9 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
                 ? ' If you moderated PsyArXiv on OSF, your decisions there count toward your moderation history here.'
                 : ''}
             </p>
-            {ctx.connectOsfUrl ? (
-              <a href={ctx.connectOsfUrl} className="btn btn-secondary btn-sm mt-3">
-                Connect OSF account
-              </a>
-            ) : null}
+            <a href={connectUrl('osf', '/my')} className="btn btn-secondary btn-sm mt-3">
+              Connect OSF account
+            </a>
           </>
         )}
       </section>
@@ -148,75 +186,6 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
           save.mutate()
         }}
       >
-        <div>
-          <label htmlFor="orcid" className="label">
-            ORCID iD
-          </label>
-          <input
-            id="orcid"
-            className="input max-w-sm font-mono"
-            value={orcid}
-            placeholder="0000-0002-1825-0097"
-            readOnly={user.orcidVerified}
-            onChange={(e) => setOrcid(e.target.value)}
-            aria-invalid={orcidState === 'invalid'}
-            aria-describedby="orcid-hint"
-          />
-          <div id="orcid-hint" className="hint space-y-1">
-            {orcidState === 'valid' ? (
-              <p className="flex items-center gap-1 text-emerald-800">
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {normalized} ·{' '}
-                <a
-                  href={`https://orcid.org/${normalized}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="link"
-                >
-                  check the record
-                </a>
-              </p>
-            ) : orcidState === 'invalid' ? (
-              <p className="text-accent-700 font-medium">
-                This is not a valid ORCID iD. An ORCID iD has 16 digits (the last may be X), for
-                example 0000-0002-1825-0097.
-              </p>
-            ) : null}
-            {user.orcidVerified ? (
-              <p>From your ORCID login on Knowledge Futures, so it can’t be edited here.</p>
-            ) : (
-              <p>
-                Not connected yet. Submitting needs an iD you have signed in to ORCID with, which
-                shows it is yours.{' '}
-                <a href={connectOrcidUrl('/account')} className="link font-medium">
-                  Connect ORCID
-                </a>
-              </p>
-            )}
-            <p>
-              Required to submit. Moderators consult your ORCID record to confirm authorship, so
-              please keep the works listed on it up to date. If you do not have an iD,{' '}
-              <a
-                href="https://orcid.org/register"
-                target="_blank"
-                rel="noreferrer"
-                className="link"
-              >
-                register at orcid.org
-              </a>{' '}
-              (free), or{' '}
-              <a
-                href="https://orcid.org/orcid-search/search"
-                target="_blank"
-                rel="noreferrer"
-                className="link"
-              >
-                search for an existing one
-              </a>
-              .
-            </p>
-          </div>
-        </div>
-
         <div>
           <label htmlFor="affiliation" className="label">
             Affiliation
@@ -260,11 +229,7 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
         ) : null}
 
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={orcidState === 'invalid' || save.isPending}
-          >
+          <button type="submit" className="btn btn-primary" disabled={save.isPending}>
             {save.isPending ? 'Saving…' : returnTo ? 'Save and go back' : 'Save profile'}
           </button>
           <span role="status" aria-live="polite" className="text-sm text-emerald-800">

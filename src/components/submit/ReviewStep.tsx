@@ -5,7 +5,7 @@
 import { CheckCircle2, Circle } from 'lucide-react'
 import { useState } from 'react'
 
-import { connectOrcidUrl, useAppContext } from '~/lib/context'
+import { connectUrl, useAppContext } from '~/lib/context'
 import { languageName, type EditorStep, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro } from './fields'
@@ -67,7 +67,7 @@ export function ReviewStep({
                 <li key={m.key} className="flex items-center gap-2 text-sm">
                   <Circle className="text-accent-500 h-4 w-4 shrink-0" aria-hidden="true" />
                   {m.key === 'orcid' ? (
-                    <a href={connectOrcidUrl()} className="link">
+                    <a href={connectUrl('orcid')} className="link">
                       {m.label}
                     </a>
                   ) : (
