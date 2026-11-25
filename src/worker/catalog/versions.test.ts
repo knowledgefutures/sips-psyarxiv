@@ -2,13 +2,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 // @vitest-environment node
 import type { DatabaseSync } from 'node:sqlite'
+import { gunzipSync } from 'node:zlib'
 
+import { memoryStorage } from '@knowledgefutures/sdk/storage/testing'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
+import { setStorageForTests } from '../storage'
 import { startNewVersion } from '../submissions/new-version'
-import { dumpVersions } from './dumps'
+import { buildDump, dumpVersions } from './dumps'
 import { getPreprint, publicRecord, recordAtVersion } from './search'
 
 let db: D1Database
@@ -206,6 +209,31 @@ describe('a version reads its own metadata', () => {
       [1, 'OSF abstract v1.', false],
       [2, 'OSF abstract v2.', true],
     ])
+  })
+
+  it("a year's bulk file is gzipped JSON Lines, one preprint a line, with its versions", async () => {
+    const store = memoryStorage()
+    setStorageForTests(store)
+    try {
+      const built = await buildDump(env(), 2026, 'https://x.org')
+      expect(built).toMatchObject({ name: 'psyarxiv-2026.jsonl.gz', year: 2026, records: 1 })
+      const gz = await (await store.get('dumps/psyarxiv-2026.jsonl.gz'))!.arrayBuffer()
+      expect(built.size).toBe(gz.byteLength)
+      const text = gunzipSync(new Uint8Array(gz)).toString('utf8')
+      expect(text.endsWith('\n')).toBe(true)
+      const lines = text
+        .trimEnd()
+        .split('\n')
+        .map((l) => JSON.parse(l))
+      expect(lines.map((l) => [l.id, l.url, l.versions.length])).toEqual([
+        ['abcde', 'https://x.org/preprint/abcde', 2],
+      ])
+      expect(lines[0].versions[0].metadata.authors[0].affiliation).toBe('Uni A')
+      const manifest = JSON.parse(await (await store.get('dumps/manifest.json'))!.text())
+      expect(manifest['psyarxiv-2026.jsonl.gz'].records).toBe(1)
+    } finally {
+      setStorageForTests(undefined)
+    }
   })
 })
 

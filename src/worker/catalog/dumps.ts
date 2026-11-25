@@ -3,7 +3,7 @@ import type { PreprintState } from '~/db/schema'
  * Bulk data: the whole public catalog as gzipped JSON Lines, one file per first-posted year,
  * in the file store under `dumps/`. For metascientists who want everything rather than pages of an API
  * (crum Q10). Rebuilt by an admin (Staff → Bulk data) after an import; each year is its own
- * request so no single Worker invocation holds more than a year of records.
+ * request, written through gzip a page at a time (`buildDump`).
  *
  * Each line is a preprint as search lists it (its latest version), with `versions`: every
  * public version's title, abstract, DOI, date and state, and its own metadata (`metadata`,
@@ -75,55 +75,74 @@ export async function dumpYears(env: WorkerEnv): Promise<number[]> {
   return results.map((r) => r.y)
 }
 
-/** Build one year's dump: every published and withdrawn preprint first posted that year. */
+/** Records written to the gzip stream at a time: a few megabytes of text at most. */
+const DUMP_CHUNK = 200
+
+/**
+ * Build one year's dump: every published and withdrawn preprint first posted that year. Each
+ * page of records goes through gzip as it is read, so the year is only ever held compressed: as
+ * text, a year with every version's own metadata is more than a Worker's memory.
+ */
 export async function buildDump(env: WorkerEnv, year: number, baseUrl: string): Promise<DumpFile> {
-  const lines: string[] = []
-  for (let page = 1; ; page++) {
-    const r = await search(env, {
-      yearFrom: year,
-      yearTo: year,
-      state: 'all',
-      sort: 'oldest',
-      page,
-      perPage: 1000,
-    })
-    const versions = await dumpVersions(
-      env,
-      r.results.map((row) => row.id),
-      baseUrl,
-    )
-    for (const row of r.results) {
-      lines.push(
-        JSON.stringify({
-          ...row,
-          snippet: undefined,
-          url: `${baseUrl}${row.url}`,
-          versions: versions.get(row.id) ?? [],
-        }),
+  const gzip = new CompressionStream('gzip')
+  const compressed = new Response(gzip.readable).arrayBuffer()
+  // A failed build is thrown from the loop below; this copy of the failure is not the one read.
+  compressed.catch(() => {})
+  const writer = gzip.writable.getWriter()
+  const encoder = new TextEncoder()
+  let records = 0
+  try {
+    for (let page = 1; ; page++) {
+      const r = await search(env, {
+        yearFrom: year,
+        yearTo: year,
+        state: 'all',
+        sort: 'oldest',
+        page,
+        perPage: 1000,
+      })
+      const versions = await dumpVersions(
+        env,
+        r.results.map((row) => row.id),
+        baseUrl,
       )
+      for (let i = 0; i < r.results.length; i += DUMP_CHUNK) {
+        let text = ''
+        for (const row of r.results.slice(i, i + DUMP_CHUNK)) {
+          text += `${JSON.stringify({
+            ...row,
+            snippet: undefined,
+            url: `${baseUrl}${row.url}`,
+            versions: versions.get(row.id) ?? [],
+          })}\n`
+        }
+        await writer.write(encoder.encode(text))
+      }
+      records += r.results.length
+      if (page * 1000 >= r.total) break
     }
-    if (page * 1000 >= r.total) break
+    await writer.close()
+  } catch (err) {
+    await writer.abort(err).catch(() => {})
+    throw err
   }
-  const body = new Blob([lines.join('\n') + '\n'])
-    .stream()
-    .pipeThrough(new CompressionStream('gzip'))
-  const gz = await new Response(body).arrayBuffer()
+  const gz = await compressed
   const name = `psyarxiv-${year}.jsonl.gz`
   const builtAt = new Date().toISOString()
   await files(env).put(DUMP_PREFIX + name, gz, {
     contentType: 'application/gzip',
-    metadata: { year: String(year), records: String(lines.length), 'built-at': builtAt },
+    metadata: { year: String(year), records: String(records), 'built-at': builtAt },
   })
   // Years are rebuilt one request at a time (Staff → Bulk data), so this read-and-write races
   // with nothing but a second admin rebuilding the same moment.
   const manifest = await readManifest(env)
-  manifest[name] = { records: lines.length, builtAt }
+  manifest[name] = { records, builtAt }
   await files(env).put(MANIFEST_KEY, JSON.stringify(manifest), { contentType: 'application/json' })
   return {
     name,
     year,
     size: gz.byteLength,
-    records: lines.length,
+    records,
     builtAt,
     url: `/api/v1/dumps/${name}`,
   }
