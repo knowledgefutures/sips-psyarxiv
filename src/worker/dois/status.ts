@@ -1,6 +1,6 @@
 /**
- * `GET /api/dois/:id`: where each of a preprint's version DOIs stands, for the pages that poll
- * while one is being registered. Uncached and public: version, state, the DOI once registered,
+ * `GET /api/dois/:id`: where each of a preprint's version DOIs, and its base DOI, stands, for the
+ * pages that poll while one is being registered. Uncached and public: version, state, the DOI once registered,
  * and whether it is a test DOI; nothing of Doily's errors.
  *
  * A reader's poll is also a nudge: a queued deposit not asked about for `CHECK_SECONDS` is
@@ -17,6 +17,7 @@ type StatusRow = Pick<
   Row,
   | 'version_id'
   | 'version'
+  | 'kind'
   | 'doi'
   | 'status'
   | 'mode'
@@ -34,7 +35,7 @@ export async function doiStatus(
 ): Promise<DoiStatusResponse> {
   const { results } = await deps.db
     .prepare(
-      `SELECT version_id, version, doi, status, mode, deposit_id, deposit_status, checked_at,
+      `SELECT version_id, version, kind, doi, status, mode, deposit_id, deposit_status, checked_at,
          sent_at,
          status = 'pending' AND deposit_status = 'queued'
            AND coalesce(checked_at, sent_at, '') < datetime('now', ?) AS due,
@@ -51,7 +52,11 @@ export async function doiStatus(
   if (results.some((r) => r.fresh)) {
     ctx.waitUntil(purge(env, catalogPathsFor(preprintId)).catch(logError))
   }
-  return { versions: results.map(publicDoiState) }
+  const base = results.find((r) => r.kind === 'base')
+  return {
+    versions: results.filter((r) => r.kind !== 'base').map(publicDoiState),
+    base: base ? publicDoiState(base) : null,
+  }
 }
 
 const logError = (err: unknown) => console.error('[dois] status', err)

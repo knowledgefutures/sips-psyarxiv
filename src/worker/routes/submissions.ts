@@ -28,18 +28,13 @@ import { canTake, type SubmissionAction } from '~/shared/workflow'
 import { catalogPathsFor, edgeCachedJson, POLICIES, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
 import { db, type Db } from '../db'
-import { markDoisStale, sendDoisSoon } from '../dois/sync'
+import { markDoisStale, requestBaseDoi, sendDoisSoon } from '../dois/sync'
 import type { AppEnv, UserRow } from '../env'
 import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import {
-  notifyAuthors,
-  notifyModerators,
-  notifyPreprintAuthors,
-  systemNotice,
-} from '../notify'
+import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
@@ -341,10 +336,16 @@ export const submissionRoutes = new Hono<AppEnv>()
     const body = await readBody(c, PublicationDoiBody)
     const id = c.req.param('id')
     const p = await c.env.DB.prepare(
-      'SELECT submitter_id AS submitterId, publication_doi AS publicationDoi FROM preprints WHERE id = ?',
+      `SELECT submitter_id AS submitterId, publication_doi AS publicationDoi, source, state
+       FROM preprints WHERE id = ?`,
     )
       .bind(id)
-      .first<{ submitterId: string | null; publicationDoi: string | null }>()
+      .first<{
+        submitterId: string | null
+        publicationDoi: string | null
+        source: string
+        state: string
+      }>()
     const mayEdit = p && (p.submitterId === user.id || atLeast(user.role, 'moderator'))
     if (!mayEdit) throw new HttpError(404, 'No such preprint of yours')
     const doi = normalizeDoi(body.publicationDoi)
@@ -364,7 +365,12 @@ export const submissionRoutes = new Hono<AppEnv>()
     })
     await purge(c.env, catalogPathsFor(id))
     await markCatalogChanged(c.env.DB)
-    // Each version's DOI record carries the article as `isPreprintOf`.
+    // Each DOI record carries the article as `isPreprintOf`. An edit gives the preprint its base
+    // DOI if it has none yet (`series`), and its versions their `_v<n>` ones.
+    if (p.state !== 'removed') {
+      const base = requestBaseDoi(c.env.DB, c.env, { preprintId: id, fromOsf: p.source === 'osf' })
+      if (base.length) await c.env.DB.batch(base)
+    }
     if (await markDoisStale(c.env.DB, id)) sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ publicationDoi: doi })
   })

@@ -153,6 +153,13 @@ export interface PreprintRecord extends PreprintSummary {
   supplements: Supplements | null
   /** Views and downloads of the work, all versions. Absent in older records. */
   metrics?: PreprintMetrics
+  /**
+   * The preprint's DOI for all versions, resolving to the latest, once registered in live mode.
+   * Absent in older records.
+   */
+  baseDoi?: string | null
+  /** The base DOI on its way (`/api/dois/:id` has the rest). Absent in older records. */
+  baseDoiPending?: boolean
 }
 
 /** An entry in an OSF profile's employment or education history, as OSF returns it. */

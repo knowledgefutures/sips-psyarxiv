@@ -104,12 +104,10 @@
     "MIRROR_BATCH": "90",
     "MIRROR_CONCURRENCY": "3",
 
-    // Version DOIs (src/worker/dois/scheme.ts, README "DOIs"). DOI_PREFIX is the prefix they are
-    // under: 10.21428, KF's, is the only one the test Doily project is approved for. DOI_SCHEME
-    // is their shape: `sibling` (Doily mints an opaque DOI per version), `series` (PsyArXiv
-    // names it, continuing OSF's `<prefix>/osf.io/<id>_v<n>`) or `child` (not built).
+    // DOIs (src/worker/dois/scheme.ts, README "DOIs"): a base DOI per preprint, `<prefix>/<id>`,
+    // and `<base>_v<n>` per version, named by PsyArXiv as OSF does. DOI_PREFIX is the prefix they
+    // are under: 10.21428, KF's, is the only one the test Doily project is approved for.
     "DOI_PREFIX": "10.21428",
-    "DOI_SCHEME": "sibling",
   },
 
   "triggers": { "crons": ["* * * * *"] },

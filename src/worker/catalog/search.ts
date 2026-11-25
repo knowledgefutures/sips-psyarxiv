@@ -578,6 +578,13 @@ export interface PreprintRecord extends PreprintSummary {
    * site's (src/worker/usage.ts).
    */
   metrics: PreprintMetrics
+  /**
+   * The preprint's base DOI, which resolves to the latest version, once registered with Crossref
+   * in live mode (dois/scheme.ts); null until then, and for most preprints from OSF.
+   */
+  baseDoi: string | null
+  /** A base DOI on its way; false once registered, or if it was refused. */
+  baseDoiPending: boolean
 }
 
 export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintRecord | null> {
@@ -585,7 +592,11 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     `SELECT ${SUMMARY_COLUMNS}, p.modified_at, p.withdrawn_at, p.withdrawal_reason, p.removed_at,
        p.removal_reason, p.purged_at, p.has_coi,
        p.coi_statement, p.data_links, p.prereg_links, p.materials_status, p.materials_links,
-       p.source, p.osf_url, p.osf_download_url, p.submitter_id, p.osf_node_id, p.osf_node_status
+       p.source, p.osf_url, p.osf_download_url, p.submitter_id, p.osf_node_id, p.osf_node_status,
+       p.base_doi,
+       EXISTS (SELECT 1 FROM version_dois d
+               WHERE d.preprint_id = p.id AND d.kind = 'base' AND d.status = 'pending')
+         AS base_doi_pending
      FROM preprints p LEFT JOIN licenses l ON l.id = p.license_id WHERE p.id = ?`,
   )
     .bind(id)
@@ -609,6 +620,8 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
         submitter_id: string | null
         osf_node_id: string | null
         osf_node_status: string | null
+        base_doi: string | null
+        base_doi_pending: number
       }
     >()
   if (!row) return null
@@ -742,6 +755,8 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       ? { url: `https://osf.io/${row.osf_node_id}/`, status: row.osf_node_status }
       : null,
     metrics: metrics.total,
+    baseDoi: row.base_doi,
+    baseDoiPending: !row.base_doi && !!row.base_doi_pending,
   }
 }
 

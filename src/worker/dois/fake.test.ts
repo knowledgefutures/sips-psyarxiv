@@ -21,7 +21,7 @@ describe('the stand-in Doily and status', () => {
     const doily = new FakeDoily({ prefixes: ['10.21428'], mode: 'simulated' })
     const d = await doily.create(
       withStatus({ type: 'withdrawn', date: '2026-11-24', description: 'An error.' }),
-      { prefix: '10.21428', idempotencyKey: 'a' },
+      { doi: '10.21428/abcde_v1', idempotencyKey: 'a' },
     )
     expect(doily.inputs.get(d.id)!).toMatchObject({ status: { type: 'withdrawn' } })
     const removed = await doily.update(
@@ -40,14 +40,14 @@ describe('the stand-in Doily and status', () => {
   ])('refuses %j as Doily would', async (status, issue) => {
     const doily = new FakeDoily({ prefixes: ['10.21428'], mode: 'simulated' })
     await expect(
-      doily.create(withStatus(status), { prefix: '10.21428', idempotencyKey: 'a' }),
+      doily.create(withStatus(status), { doi: '10.21428/abcde_v1', idempotencyKey: 'a' }),
     ).rejects.toMatchObject({ code: 'invalid_input', message: expect.stringMatching(issue) })
   })
 
   it('refuses a record without a title', async () => {
     const doily = new FakeDoily({ prefixes: ['10.21428'], mode: 'simulated' })
     await expect(
-      doily.create({ ...input, title: '' }, { prefix: '10.21428', idempotencyKey: 'a' }),
+      doily.create({ ...input, title: '' }, { doi: '10.21428/abcde_v1', idempotencyKey: 'a' }),
     ).rejects.toMatchObject({ code: 'invalid_input' })
   })
 })

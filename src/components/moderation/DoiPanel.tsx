@@ -3,7 +3,9 @@
  * Crossref's reason and a way to send it again once fixed; a registered DOI whose update was
  * refused says so too, since Crossref then keeps the old record. A DOI registered in test or
  * simulated mode is labelled as one; admins can register such a version again for a live DOI.
- * Imported versions keep OSF's DOIs and are not listed. Updates itself while a DOI is on its way.
+ * The preprint's base DOI, for all versions, is listed first, and goes the same way. Imported
+ * versions keep OSF's DOIs and are not listed, until a base gives one its own `_v<n>`. Updates
+ * itself while a DOI is on its way.
  */
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -17,7 +19,9 @@ import { useAppContext } from '~/lib/context'
 import { useDoiStatus } from '~/lib/dois'
 
 interface DoiRow {
+  /** 0 for the base. */
   version: number
+  kind: 'version' | 'base'
   doi: string | null
   status: 'pending' | 'registered' | 'failed'
   mode: DoiMode | null
@@ -42,7 +46,11 @@ const MODE: Record<DoiMode, string> = {
   simulated: 'Simulated',
 }
 
-/** A live DOI, registered or on its way, stays; anything else can be minted again. */
+/** "All versions" for the base DOI, `v<n>` for a version's. */
+const label = (d: Pick<DoiRow, 'kind' | 'version'>) =>
+  d.kind === 'base' ? 'All versions' : `v${d.version}`
+
+/** A live DOI, registered or on its way, stays; anything else can be deposited again. */
 const canRegisterAgain = (d: DoiRow) => !(d.mode === 'live' && d.doi && d.status !== 'failed')
 
 /** Registered, and the last update was not taken: nothing will send it again by itself. */
@@ -57,7 +65,7 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
   })
   // The public status polls (and nudges Doily) while a DOI is on its way; follow its changes.
   const live = useDoiStatus(preprintId, !!data?.dois.length)
-  const signature = JSON.stringify(live.data?.versions ?? null)
+  const signature = JSON.stringify(live.data ?? null)
   useEffect(() => {
     if (signature !== 'null') void refetch()
   }, [signature, refetch])
@@ -93,7 +101,7 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
             <li key={d.version} className="py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <strong>v{d.version}</strong> ·{' '}
+                  <strong>{label(d)}</strong> ·{' '}
                   {real ? (
                     <a
                       href={doiUrl(d.doi!)}
@@ -101,10 +109,10 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
                       rel="noreferrer"
                       className="link font-mono text-xs"
                     >
-                      {d.doi}
+                      {doiUrl(d.doi!)}
                     </a>
                   ) : (
-                    <span className="font-mono text-xs">{d.doi ?? 'not minted yet'}</span>
+                    <span className="font-mono text-xs">{d.doi ?? 'not sent yet'}</span>
                   )}{' '}
                   <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>{' '}
                   {updateRefused(d) ? (
@@ -147,7 +155,8 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
               {confirming === d.version ? (
                 <div className="bg-brand-50 mt-2 rounded px-3 py-2 text-xs">
                   <p className="text-ink">
-                    Mint a new DOI for v{d.version} in the mode Doily runs in now?
+                    Register {d.kind === 'base' ? 'the DOI for all versions' : `v${d.version}`}{' '}
+                    again in the mode Doily runs in now?
                     {d.doi ? ` ${d.doi} will no longer be shown.` : ''}
                   </p>
                   <div className="mt-2 flex gap-2">

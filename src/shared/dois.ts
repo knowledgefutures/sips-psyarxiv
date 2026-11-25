@@ -1,8 +1,9 @@
 /**
- * Version DOIs as the public sees them, for the Worker's status endpoint (`GET /api/dois/:id`)
- * and the pages that poll it. A DOI is real only when Doily registered it in `live` mode; a
- * `test` or `simulated` one is shown as a test DOI that does not resolve, and never reaches
- * `preprint_versions.doi`, the API, the exports or the citation tags.
+ * Version and base DOIs as the public sees them, for the Worker's status endpoint
+ * (`GET /api/dois/:id`) and the pages that poll it. A DOI is real only when Doily registered it in
+ * `live` mode; a `test` or `simulated` one is shown as a test DOI that does not resolve, and never
+ * reaches `preprint_versions.doi` (or `preprints.base_doi`), the API, the exports or the citation
+ * tags.
  */
 import type { DoiMode, DoiStatus } from '~/db/schema'
 
@@ -17,6 +18,8 @@ export interface VersionDoiState {
 
 export interface DoiStatusResponse {
   versions: VersionDoiState[]
+  /** The preprint's base DOI (version 0), resolving to the latest version; null when it has none. */
+  base: VersionDoiState | null
 }
 
 export function isRealDoi(row: { status: DoiStatus; mode: DoiMode | null }): boolean {

@@ -28,7 +28,6 @@ describe('DOI routes with a wrong DOI setting', () => {
       KF_DOILY_URL: 'https://inst:secret@doily.example/',
       KF_DOILY_WEBHOOK_SECRET: 'hook',
       DOI_PREFIX: '10.31234/',
-      DOI_SCHEME: 'serie',
     } as unknown as Env
     return { e, sqlite }
   }
@@ -39,6 +38,7 @@ describe('DOI routes with a wrong DOI setting', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({
       versions: [{ version: 1, state: 'pending', doi: null, test: false }],
+      base: null,
     })
   })
 

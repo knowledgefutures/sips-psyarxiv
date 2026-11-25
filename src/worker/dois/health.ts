@@ -20,14 +20,13 @@ export const REFUSED = new Set([
   'unknown_deposit',
   'doi_taken',
   'doi_exists_elsewhere',
-  'cannot_mint_under',
   'idempotency_key_reused',
 ])
 
 /** Doily or the registrar did not answer, or could not this time: try again. */
-const CONNECTION = new Set(['unavailable', 'doi_check_unavailable', 'mint_failed'])
+const CONNECTION = new Set(['unavailable', 'doi_check_unavailable'])
 
-/** Ours, for an error that is not Doily's (a version that is gone, a scheme not built). */
+/** Ours, for an error that is not Doily's (a version, or its submission, that is gone). */
 export const OWN_ERROR = 'error'
 
 export type ErrorKind = 'refused' | 'connection' | 'setup' | 'record'
@@ -125,8 +124,6 @@ const TITLES: Record<string, string> = {
   prefix_not_declared: 'The DOI prefix is not set up in Doily',
   prefix_mismatch: 'The DOI prefix is not set up in Doily',
   prefix_existing_only: 'The DOI prefix takes no new DOIs',
-  no_prefix: 'No DOI prefix is set up in Doily',
-  ambiguous_prefix: 'Several DOI prefixes are set up in Doily',
   daily_cap: "Doily's daily limit is reached",
   live_off: 'This Doily makes no live DOIs',
   no_credential: 'No Crossref account reaches the DOI prefix',

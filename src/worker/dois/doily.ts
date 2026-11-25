@@ -2,36 +2,35 @@
  * The one place PsyArXiv calls Doily, KF's DOI service (`kf/doily@1` in kf.project.jsonc).
  * Everything else goes through `Registrar`, so a change of client is a change here.
  *
- * Doily mints: a create without a DOI gets `<prefix>/<ten random characters>`, or
- * `<mintUnder>/<…>` under a DOI the project may change. A create naming a DOI makes its deposit,
- * or updates the one the project holds. An `idempotencyKey` makes a retry of the same create
- * answer the deposit, and DOI, the first one made.
+ * PsyArXiv names every DOI (scheme.ts). A create naming a DOI makes its deposit, or updates the
+ * one the project holds; Doily refuses a name Crossref has from someone else (live mode). An
+ * `idempotencyKey` makes a retry of the same create answer the deposit the first one made.
  *
- * The types below are those of the SDK with minting (kf-console#127). The published SDK
- * (0.2.2) doesn't have them yet; its HTTP client sends the options it is given as they are, so
- * the casts reach a Doily that mints. Drop them, and these types, when the SDK is released.
+ * The published SDK's options have no `idempotencyKey` yet (kf-console#127); its HTTP client
+ * sends the options it is given as they are, so the cast reaches Doily. Drop it when the SDK has
+ * the key.
  */
 import {
   doily,
   type CreateDepositOptions,
   type Deposit as SdkDeposit,
-  type DepositInput,
   type Doi,
   type DoilyMode,
 } from '@knowledgefutures/sdk/doily'
 
 import { FakeDoily } from './fake'
 import type { PreprintDepositInput } from './input'
-import type { DoiTarget } from './scheme'
 
-/** A deposit, with whether Doily minted its DOI (kf-console#127). */
-export type Deposit = SdkDeposit & { doiMinted?: boolean }
+export type Deposit = SdkDeposit
 
-/** What a first create sends besides its input: the DOI it asks for, and its key. */
-export type CreateOptions = DoiTarget & { idempotencyKey: string }
+/** What a first create sends besides its input: the DOI it names, and its key. */
+export interface CreateOptions {
+  doi: string
+  idempotencyKey: string
+}
 
 export interface Registrar {
-  /** A draft deposit of a minted or named DOI; the same key and request answer the same one. */
+  /** A draft deposit of the named DOI; the same key and request answer the same one. */
   create(input: PreprintDepositInput, options: CreateOptions): Promise<Deposit>
   /** New metadata for the deposit of `doi`: a draft again until submitted. */
   update(doi: string, input: PreprintDepositInput): Promise<Deposit>
@@ -74,18 +73,11 @@ function remoteDoily(url: string, prefix: string): Registrar {
   const client = doily({ env: url, prefixes: [prefix] })
   let known: { mode: DoilyMode | null; at: number } | null = null
   return {
-    create(input, { idempotencyKey, ...target }) {
-      // A named DOI goes in the input, as Doily takes any DOI; `prefix` or `mintUnder` mints one.
-      const call =
-        'doi' in target
-          ? { input: { ...input, doi: target.doi }, options: { idempotencyKey } }
-          : { input, options: { ...target, idempotencyKey } }
-      return client.createDeposit(
-        'preprints',
-        call.input as unknown as DepositInput<Doi>,
-        call.options as CreateDepositOptions,
-      )
-    },
+    // The DOI goes in the input, as Doily takes any DOI under the project's prefix.
+    create: (input, { doi, idempotencyKey }) =>
+      client.createDeposit('preprints', { ...input, doi: doi as Doi }, {
+        idempotencyKey,
+      } as CreateDepositOptions),
     update: (doi, input) => client.createDeposit('preprints', { ...input, doi: doi as Doi }),
     submit: (id) => client.submitDeposit(id),
     get: (id) => client.getDeposit(id),

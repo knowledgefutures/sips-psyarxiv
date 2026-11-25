@@ -38,7 +38,7 @@ describe('registrarFor', () => {
 
     const bare = registrarFor({ KF_DOILY_URL: 'memory://' }, '10.31234')!
     const d = await bare.create(input, { doi: '10.31234/osf.io/abcde_v3', idempotencyKey: 'c' })
-    expect(d).toMatchObject({ doi: '10.31234/osf.io/abcde_v3', doiMinted: false })
+    expect(d).toMatchObject({ doi: '10.31234/osf.io/abcde_v3' })
   })
 })
 
@@ -59,7 +59,7 @@ describe('the remote registrar', () => {
           prefixes: declared.map((prefix) => ({ prefix, approved: true, credentials: [] })),
         })
       }
-      const doi = body.input.doi ?? `${body.prefix}/k7f2m9qxa3`
+      const doi = body.input.doi
       return Response.json({ id: 'dep_1', doi, mode: 'test', status: 'draft' }, { status: 201 })
     })
   })
@@ -72,18 +72,13 @@ describe('the remote registrar', () => {
   const remote = (n: number, prefix = '10.31234') =>
     registrarFor({ KF_DOILY_URL: `https://kf_${n}:secret@doily.test/` }, prefix)!
 
-  it('sends a named DOI in the input, with the key and without prefix or mintUnder', async () => {
+  it('sends the named DOI in the input, with the key, and never asks Doily to mint', async () => {
     await remote(1).create(input, { doi: '10.31234/osf.io/abcde_v3', idempotencyKey: 'ver-3' })
     expect(sent.at(-1)).toEqual({
       method: 'POST',
       path: '/v1/deposits/preprints',
       body: { input: { ...input, doi: '10.31234/osf.io/abcde_v3' }, idempotencyKey: 'ver-3' },
     })
-  })
-
-  it('asks Doily to mint under the prefix', async () => {
-    await remote(2).create(input, { prefix: '10.31234', idempotencyKey: 'ver-1' })
-    expect(sent.at(-1)!.body).toEqual({ input, prefix: '10.31234', idempotencyKey: 'ver-1' })
   })
 
   it('refuses to send when the environment declares another prefix than DOI_PREFIX', async () => {
