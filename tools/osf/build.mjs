@@ -7,9 +7,11 @@
  *
  * Replaces everything imported from OSF — the demo snapshot's rows too (`source = 'osf'`,
  * `osf:`/`name:` people) — and leaves anything submitted here alone. What this site changed on
- * an imported preprint is kept and put back (`CLEAR_IMPORT`, `RESTORE_LOCAL` in model.mjs): a
- * version accepted here, a claim, a base or journal-article DOI, a withdrawal or removal. Re-run
- * it as later scrape phases land (file revisions fill in `preprint_versions.file_revisions`).
+ * an imported preprint is kept and put back (`CLEAR_IMPORT`, `HOLD_LOCAL`, `RESTORE_LOCAL` in
+ * model.mjs): a version accepted here, a claim, a base or journal-article DOI, a withdrawal or
+ * removal. The claim, the DOIs and the state go back in the same file as the rows, so a removed
+ * preprint is never public while the load runs. Re-run it as later scrape phases land (file
+ * revisions fill in `preprint_versions.file_revisions`).
  *
  * What goes where:
  *
@@ -25,8 +27,9 @@
  *    contributors are authors.
  *  - **Version metadata**: each public version's own (tools/osf/model.mjs, `versionRecord`):
  *    its abstract, license, statements and keywords on its row, its contributors in
- *    `version_authors` (no affiliation: OSF has none per paper), its subjects in
- *    `version_subjects`, read by its page, the API, the exports and its DOI record.
+ *    `version_authors` (with the institution on their OSF profile: OSF has none per paper),
+ *    its subjects in `version_subjects`, read by its page, the API, the exports and its DOI
+ *    record.
  *  - **Submissions**: rejected and pending versions, as `source = 'osf'` history (`versionSubmission`;
  *    submitter = the OSF user who submitted). They feed the moderators' trust signals ("2 prior
  *    rejections"); they never enter this site's queue.
@@ -51,6 +54,7 @@ import {
   CLEAR_IMPORT,
   currentAffiliation,
   groupWorks,
+  HOLD_LOCAL,
   json,
   osfNames,
   PEOPLE_INSERT,
@@ -98,14 +102,20 @@ mkdirSync(OUT, { recursive: true })
 let fileNo = 0
 let buf = []
 let bufBytes = 0
+// The file being written inserts preprints or versions: it ends with `HOLD_LOCAL`, so a claim, a
+// withdrawal or a removal made here is on those rows when the file's transaction commits.
+let hold = false
 const flush = () => {
   if (!buf.length) return
+  if (hold) buf.push(...HOLD_LOCAL)
+  hold = false
   writeFileSync(join(OUT, `${String(fileNo).padStart(3, '0')}.sql`), buf.join('\n') + '\n')
   fileNo++
   buf = []
   bufBytes = 0
 }
 const stmt = (s) => {
+  if (/^INSERT INTO (preprints|preprint_versions) /.test(s)) hold = true
   buf.push(s)
   bufBytes += s.length
   if (bufBytes > FILE_BYTES) flush()
@@ -275,7 +285,8 @@ const downloadOf = (v) => (v.links?.html ? `${v.links.html.replace(/\/$/, '')}/d
 
 // --- Emit: clear the previous import ---------------------------------------------
 
-// What this site changed on imported preprints is kept, and put back at the end (`RESTORE_LOCAL`).
+// What this site changed on imported preprints is kept, and put back as the rows load
+// (`HOLD_LOCAL`) and at the end (`RESTORE_LOCAL`).
 for (const sql of CLEAR_IMPORT) stmt(sql)
 
 // --- Vocabularies ----------------------------------------------------------------

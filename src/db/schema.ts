@@ -408,7 +408,8 @@ export const preprintSubjects = sqliteTable(
 
 /**
  * A version's authors as printed on it, in order (`preprint_versions`): the name, its parts and
- * the ORCID iD and affiliation given for that version. `person_id` is the catalog person, for
+ * the ORCID iD and affiliation given for that version (for a version imported from OSF, the
+ * institution on the author's OSF profile at the import). `person_id` is the catalog person, for
  * author pages and claims; whether the ORCID iD is verified is read from the person and their
  * account. No account ids or emails: those stay on the submission.
  */

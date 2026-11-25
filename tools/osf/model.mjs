@@ -58,8 +58,8 @@ function slimSocial(social) {
 /**
  * The catalog's people, as contributor entries name them: `people` (id → row) and
  * `contributor(entry)`, which registers the person and returns `{ personId, name, bibliographic }`.
- * A person's `affiliation` is their employer now, from their OSF profile: the person's, never
- * a paper's.
+ * A person's `affiliation` is their employer now, from their OSF profile; an imported version's
+ * authors are given it (`authorEntries`).
  */
 export function peopleRegistry() {
   const people = new Map()
@@ -168,9 +168,10 @@ export function groupWorks(versions) {
 
 /**
  * A version's contributors as printed on it: the names typed on the paper, and their parts (OSF's
- * citation names for the account) only where that is the same name. No affiliation: OSF records
- * none per paper, and a person's employer on their profile now is not where they were when they
- * wrote it. `o`: `{ authors (`authorsOf`), people }`.
+ * citation names for the account) only where that is the same name. The affiliation is the
+ * institution on the person's OSF profile when it was scraped, on every version: OSF records none
+ * per paper, and its pages show the profile's (Travis, 2026-11-25). `o`: `{ authors (`authorsOf`),
+ * people }`.
  */
 function authorEntries(o) {
   return o.authors.map((au, position) => {
@@ -182,7 +183,7 @@ function authorEntries(o) {
       givenName: sameName ? p.givenName : null,
       familyName: sameName ? p.familyName : null,
       orcid: p?.orcid ?? null,
-      affiliation: null,
+      affiliation: p?.affiliation ?? null,
       personId: au.personId,
     }
   })
@@ -367,9 +368,10 @@ export const PEOPLE_UPSERT = `ON CONFLICT(id) DO UPDATE SET name = excluded.name
 /**
  * Preprints imported from OSF that this site has since changed: a version accepted here, a claim
  * (`submitter_id`), a base DOI, a journal article named here, a withdrawal or removal. Kept in
- * `import_keep` before the clear and put back after the load (`RESTORE_LOCAL`). A table, not a
- * temporary one: each file of the load is its own transaction, and a load that fails is run
- * again from the start, so the first run's copy stays until the restore drops it.
+ * `import_keep` before the clear and put back as the rows load (`HOLD_LOCAL`, `RESTORE_LOCAL`).
+ * A table, not a temporary one: each file of the load is its own transaction, and a load that
+ * fails is run again from the start. The first run's copy is the one that stays (`INSERT OR
+ * IGNORE`): by the second run the rows are OSF's again, with none of what was done here.
  */
 const NATIVE_VERSION = `EXISTS (SELECT 1 FROM preprint_versions nv
   WHERE nv.preprint_id = preprints.id AND nv.osf_id IS NULL)`
@@ -379,7 +381,7 @@ export const CLEAR_IMPORT = [
   `CREATE TABLE IF NOT EXISTS import_keep (preprint_id TEXT PRIMARY KEY, submitter_id TEXT,
   base_doi TEXT, publication_doi TEXT, state TEXT, withdrawn_at TEXT, withdrawal_reason TEXT,
   removed_at TEXT, removal_reason TEXT, purged_at TEXT);`,
-  `INSERT OR REPLACE INTO import_keep SELECT id, submitter_id, base_doi,
+  `INSERT OR IGNORE INTO import_keep SELECT id, submitter_id, base_doi,
   CASE WHEN submitter_id IS NOT NULL OR ${NATIVE_VERSION} THEN publication_doi END,
   state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at
 FROM preprints WHERE source = 'osf' AND (submitter_id IS NOT NULL OR base_doi IS NOT NULL
@@ -411,15 +413,39 @@ const LATEST_IS_NATIVE = `SELECT p.id FROM preprints p
   WHERE p.source = 'osf' AND v.osf_id IS NULL`
 
 /**
+ * What `CLEAR_IMPORT` kept that is the preprint's alone, put back on the rows loaded so far: the
+ * claim, the base and journal-article DOIs, and a withdrawal or removal. build.mjs ends every
+ * file that inserts preprints or versions with these, so a row is never committed without them:
+ * a removed preprint is not public while the load runs, and a claimed one stays its submitter's.
+ * Safe to run any number of times.
+ */
+export const HOLD_LOCAL = [
+  `UPDATE preprints SET submitter_id = coalesce(k.submitter_id, preprints.submitter_id),
+  base_doi = coalesce(k.base_doi, preprints.base_doi),
+  publication_doi = coalesce(k.publication_doi, preprints.publication_doi)
+FROM import_keep k WHERE k.preprint_id = preprints.id;`,
+  // A withdrawal or removal made here stands, whatever OSF still shows (as withdrawal.ts and
+  // removal.ts write them). A purged preprint comes back unpurged: the import brought its
+  // metadata back, so Staff → Removed purges it again.
+  `UPDATE preprints SET state = k.state, withdrawn_at = k.withdrawn_at,
+  withdrawal_reason = k.withdrawal_reason, removed_at = k.removed_at,
+  removal_reason = k.removal_reason, purged_at = NULL
+FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state IN ('withdrawn', 'removed');`,
+  `UPDATE preprint_versions SET state = 'withdrawn',
+  withdrawn_at = coalesce(withdrawn_at, (SELECT k.withdrawn_at FROM import_keep k WHERE k.preprint_id = preprint_versions.preprint_id))
+WHERE state = 'published'
+  AND preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'withdrawn');`,
+  `UPDATE preprint_versions SET state = 'removed'
+WHERE preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'removed');`,
+]
+
+/**
  * The import's last statements: put back what `CLEAR_IMPORT` kept. A preprint with a version
  * accepted here after OSF's latest takes that version as its current one again, its row, authors,
  * subjects and search entry rebuilt from the version's own metadata, as Accept wrote them.
  */
 export const RESTORE_LOCAL = [
-  `UPDATE preprints SET submitter_id = coalesce(k.submitter_id, preprints.submitter_id),
-  base_doi = coalesce(k.base_doi, preprints.base_doi),
-  publication_doi = coalesce(k.publication_doi, preprints.publication_doi)
-FROM import_keep k WHERE k.preprint_id = preprints.id;`,
+  ...HOLD_LOCAL,
   `UPDATE preprints SET title = v.title, abstract = v.abstract, current_version = v.version,
   version_posted_at = v.posted_at, modified_at = v.posted_at, license_id = v.license_id,
   has_coi = v.has_coi, coi_statement = v.coi_statement, data_status = v.data_status,
@@ -452,18 +478,5 @@ SELECT p.seq, v.title, v.abstract,
   (SELECT group_concat(name, '; ') FROM (SELECT s.name FROM version_subjects vs JOIN subjects s ON s.id = vs.subject_id WHERE vs.version_id = v.id ORDER BY s.name))
 FROM preprints p JOIN preprint_versions v ON v.preprint_id = p.id AND v.version = p.current_version
 WHERE p.id IN (${LATEST_IS_NATIVE});`,
-  // A withdrawal or removal made here stands, whatever OSF still shows (as withdrawal.ts and
-  // removal.ts write them). A purged preprint comes back unpurged: the import brought its
-  // metadata back, so Staff → Removed purges it again.
-  `UPDATE preprints SET state = k.state, withdrawn_at = k.withdrawn_at,
-  withdrawal_reason = k.withdrawal_reason, removed_at = k.removed_at,
-  removal_reason = k.removal_reason, purged_at = NULL
-FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state IN ('withdrawn', 'removed');`,
-  `UPDATE preprint_versions SET state = 'withdrawn',
-  withdrawn_at = coalesce(withdrawn_at, (SELECT k.withdrawn_at FROM import_keep k WHERE k.preprint_id = preprint_versions.preprint_id))
-WHERE state = 'published'
-  AND preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'withdrawn');`,
-  `UPDATE preprint_versions SET state = 'removed'
-WHERE preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'removed');`,
   `DROP TABLE import_keep;`,
 ]

@@ -44,8 +44,8 @@ facets, lists and author pages, which all go by the latest version. A new versio
 from the version before it (`submissions/new-version.ts`).
 
 OSF versions get theirs from the import (`tools/osf/build.mjs`): every public version's abstract,
-contributors (no affiliation: OSF has none per paper, and the profile's is the person's employer
-now), license, subjects, statements and keywords go to the same tables. A version imported
+contributors (each with the institution on their OSF profile when it was scraped: OSF has none
+per paper), license, subjects, statements and keywords go to the same tables. A version imported
 before that has no record of its own (`HAS_OWN_RECORD`, `catalog/own-record.ts`) and shows the
 preprint's.
 
@@ -238,11 +238,14 @@ rebuild the search index from Staff → Bulk data if the load replaced it, and r
 Re-run the build after any change to it, too: it writes each public version's own record
 (`version_authors`, `version_subjects` and the version row), which pages and DOI records read.
 The load keeps what this site changed on an imported preprint (a version accepted here, a
-claim, a base or journal-article DOI, a withdrawal or removal) and puts it back at the end; a
-purged preprint comes back unpurged, for Staff → Removed to purge again. `pnpm test` covers its
+claim, a base or journal-article DOI, a withdrawal or removal). The claim, the DOIs, and the
+state go back in the same file as the rows, so a removed preprint is never public while the load
+runs; a version accepted here becomes the current one again at the end. A purged preprint comes
+back unpurged, for Staff → Removed to purge again. `pnpm test` covers its
 transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped like the scrape.
 Each import file is one transaction, and the first ones only delete OSF rows, so a load that
-fails partway is fixed by running it again from the start. A production load pauses the copy
+fails partway is fixed by running it again from the start: what the first run kept of this
+site's changes stays until a load finishes. A production load pauses the copy
 job below while it runs (D1's file import fails alongside its writes) and resumes it after.
 
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is

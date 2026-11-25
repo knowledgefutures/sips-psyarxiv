@@ -7,6 +7,7 @@ import { osfHistory } from '../../src/worker/moderation/osf'
 import {
   CLEAR_IMPORT,
   groupWorks,
+  HOLD_LOCAL,
   PEOPLE_INSERT,
   PEOPLE_UPSERT,
   peopleRegistry,
@@ -235,11 +236,17 @@ describe('each OSF version', () => {
     })
   })
 
-  it("never takes an affiliation from the person's profile", () => {
+  it('gives each author the institution on their OSF profile, on every version', () => {
     const { registry, records, subs } = build()
     expect(registry.people.get('osf:ada01').affiliation).toBe('Employer Now')
     const authors = [...records.flatMap((r) => r.record.authors), ...subs.flatMap((s) => s.authors)]
-    expect(authors.every((a) => a.affiliation === null)).toBe(true)
+    const adas = authors.filter((a) => a.personId === 'osf:ada01')
+    expect(adas.length).toBeGreaterThan(1)
+    expect(adas.every((a) => a.affiliation === 'Employer Now')).toBe(true)
+    // No profile, or none on it: no affiliation.
+    expect(
+      authors.filter((a) => a.personId !== 'osf:ada01').every((a) => a.affiliation === null),
+    ).toBe(true)
   })
 })
 
@@ -306,7 +313,7 @@ describe('the import, loaded', () => {
     const v1 = rec.versions.find((v) => v.version === 1)
     expect(v1.abstract).toBe('First abstract.')
     expect(v1.metadata.authors.map((a) => [a.id, a.name, a.affiliation, a.orcidVerified])).toEqual([
-      ['osf:ada01', 'Ada Lovelace', null, true],
+      ['osf:ada01', 'Ada Lovelace', 'Employer Now', true],
       ['osf:bob02', 'Bob Typed', null, false],
     ])
     expect(v1.metadata.license).toEqual({ id: 'lic-by', name: 'CC BY 4.0' })
@@ -390,6 +397,60 @@ describe('a re-import keeps what was done here', () => {
     expect(
       sqlite.prepare(`SELECT name FROM sqlite_master WHERE name = 'import_keep'`).all(),
     ).toEqual([])
+  })
+
+  it('a load that fails partway and is run again keeps them all the same', () => {
+    const { sqlite } = afterLocalChanges()
+    // The first run stops after the rows are in, before the restore; then a whole second run.
+    for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
+    sqlite.exec(importSql())
+    sqlite.exec(`INSERT INTO preprints (id, seq, title, state, current_version, source)
+      VALUES ('rm001', 2, 'Back from OSF', 'published', 1, 'osf');`)
+    for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
+    sqlite.exec(importSql())
+    sqlite.exec(`INSERT INTO preprints (id, seq, title, state, current_version, source)
+      VALUES ('rm001', 2, 'Back from OSF', 'published', 1, 'osf');`)
+    for (const sql of RESTORE_LOCAL) sqlite.exec(sql)
+    expect(
+      sqlite
+        .prepare(
+          `SELECT current_version, submitter_id, base_doi, publication_doi FROM preprints WHERE id = 'abc12'`,
+        )
+        .get(),
+    ).toEqual({
+      current_version: 3,
+      submitter_id: 'u-ada',
+      base_doi: '10.31234/abc12',
+      publication_doi: '10.9999/journal',
+    })
+    expect(
+      sqlite.prepare(`SELECT state, removal_reason FROM preprints WHERE id = 'rm001'`).get(),
+    ).toEqual({ state: 'removed', removal_reason: 'Court order' })
+  })
+
+  it('while the load runs, a removed preprint is not public and a claim stays', () => {
+    const { sqlite } = afterLocalChanges()
+    for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
+    // One file of the load, as build.mjs writes it: rows from OSF, then `HOLD_LOCAL`.
+    sqlite.exec(importSql())
+    sqlite.exec(`
+      INSERT INTO preprints (id, seq, title, state, current_version, source)
+        VALUES ('rm001', 2, 'Back from OSF', 'published', 1, 'osf');
+      INSERT INTO preprint_versions (id, preprint_id, version, title, osf_id)
+        VALUES ('rm001_v1', 'rm001', 1, 'Back from OSF', 'rm001_v1');
+    `)
+    for (const sql of HOLD_LOCAL) sqlite.exec(sql)
+    expect(sqlite.prepare(`SELECT state FROM preprints WHERE id = 'rm001'`).get()).toEqual({
+      state: 'removed',
+    })
+    expect(
+      sqlite.prepare(`SELECT state FROM preprint_versions WHERE preprint_id = 'rm001'`).get(),
+    ).toEqual({ state: 'removed' })
+    expect(
+      sqlite.prepare(`SELECT submitter_id, base_doi FROM preprints WHERE id = 'abc12'`).get(),
+    ).toEqual({ submitter_id: 'u-ada', base_doi: '10.31234/abc12' })
+    // The rest of the load is still to come: the kept copy is there for it.
+    expect(sqlite.prepare(`SELECT count(*) AS n FROM import_keep`).get()).toEqual({ n: 2 })
   })
 
   it('a removal made here stands, unpurged for staff to purge again', () => {

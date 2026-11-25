@@ -68,8 +68,7 @@ export interface AuthorRef {
   orcidVerified: boolean
   /**
    * In a version's record, the affiliation as the authors gave it for that version. In lists,
-   * and for an imported version without a record of its own, the current institution on the
-   * person's OSF profile.
+   * and for a version imported from OSF, the institution on the person's OSF profile.
    */
   affiliation: string | null
   /** The affiliation's ROR id (`https://ror.org/…`), when given for the version. */

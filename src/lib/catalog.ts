@@ -17,8 +17,8 @@ export interface AuthorRef {
   /** OSF verified the ORCID (the person signed in with it). */
   orcidVerified: boolean
   /**
-   * In a version's record, as the authors gave it for that version; in lists, and for an imported
-   * version without a record of its own, the current institution on the OSF profile.
+   * In a version's record, as the authors gave it for that version; in lists, and for a version
+   * imported from OSF, the institution on the OSF profile.
    */
   affiliation: string | null
   /** The affiliation's ROR id, when given for the version. Absent in older records. */
