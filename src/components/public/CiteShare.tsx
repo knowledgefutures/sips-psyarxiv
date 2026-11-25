@@ -19,8 +19,13 @@ function useCopy() {
   }
 }
 
-export function CiteBox({ p }: { p: PreprintRecord }) {
+/** `latest`: the preprint's latest version; an older one exports its own record. */
+export function CiteBox({ p, latest }: { p: PreprintRecord; latest?: number }) {
   const { copied, copy } = useCopy()
+  const record =
+    latest != null && p.version !== latest
+      ? `/api/v1/preprints/${p.id}/versions/${p.version}`
+      : `/api/v1/preprints/${p.id}`
   const year = p.firstPostedAt?.slice(0, 4) ?? 'n.d.'
   // The version's DOI, or its page: a citation names one version.
   const link = p.doi ? doiUrl(p.doi) : `${window.location.origin}${preprintPath(p.id, p.version)}`
@@ -33,24 +38,16 @@ export function CiteBox({ p }: { p: PreprintRecord }) {
           {copied === 'apa' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
           {copied === 'apa' ? 'Copied' : 'Copy APA'}
         </button>
-        <a
-          className="btn btn-secondary btn-sm"
-          href={`/api/v1/preprints/${p.id}?format=ris`}
-          download
-        >
+        <a className="btn btn-secondary btn-sm" href={`${record}?format=ris`} download>
           RIS
         </a>
-        <a
-          className="btn btn-secondary btn-sm"
-          href={`/api/v1/preprints/${p.id}?format=bibtex`}
-          download
-        >
+        <a className="btn btn-secondary btn-sm" href={`${record}?format=bibtex`} download>
           BibTeX
         </a>
       </div>
       <a
         className="link text-muted mt-3 inline-block text-xs"
-        href={`/api/v1/preprints/${p.id}`}
+        href={record}
         target="_blank"
         rel="noreferrer"
       >

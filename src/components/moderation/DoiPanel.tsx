@@ -2,10 +2,11 @@
  * Each version's DOI from Doily, for moderators: registered, being registered, or refused with
  * Crossref's reason and a way to send it again once fixed; a registered DOI whose update was
  * refused says so too, since Crossref then keeps the old record. A DOI registered in test or
- * simulated mode is labelled as one; admins can register such a version again for a live DOI.
+ * simulated mode is labeled as one; admins can register such a version again for a live DOI.
  * The preprint's base DOI, for all versions, is listed first, and goes the same way. Imported
- * versions keep OSF's DOIs and are not listed, until a base gives one its own `_v<n>`. Updates
- * itself while a DOI is on its way.
+ * versions keep OSF's DOIs and are not listed, until a base gives one its own `_v<n>`; one
+ * imported without a record of its own gets none, which the panel says. Updates itself while a
+ * DOI is on its way.
  */
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -61,7 +62,10 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
   const isAdmin = !!ctx?.capabilities.isAdmin
   const { data, error, refetch } = useQuery({
     queryKey: ['mod-preprint-dois', preprintId],
-    queryFn: () => apiGet<{ dois: DoiRow[] }>(`/api/moderation/preprints/${preprintId}/dois`),
+    queryFn: () =>
+      apiGet<{ dois: DoiRow[]; withoutRecord?: number[] }>(
+        `/api/moderation/preprints/${preprintId}/dois`,
+      ),
   })
   // The public status polls (and nudges Doily) while a DOI is on its way; follow its changes.
   const live = useDoiStatus(preprintId, !!data?.dois.length)
@@ -191,6 +195,17 @@ export function DoiPanel({ preprintId }: { preprintId: string }) {
           )
         })}
       </ul>
+      {data?.withoutRecord?.length ? (
+        <p className="text-muted border-line mt-2 border-t pt-2 text-xs">
+          {data.withoutRecord.map((v) => `v${v}`).join(', ')}: no DOI of{' '}
+          {data.withoutRecord.length > 1 ? 'their' : 'its'} own yet. Imported from OSF without{' '}
+          {data.withoutRecord.length > 1 ? 'records' : 'a record'} of{' '}
+          {data.withoutRecord.length > 1 ? 'their' : 'its'} own, so a new DOI would carry the latest
+          version&rsquo;s authors and license. Once the OSF import is run again, the next new
+          version or journal-article change gives {data.withoutRecord.length > 1 ? 'them' : 'it'}{' '}
+          one.
+        </p>
+      ) : null}
       {err ? <ErrorNote error={err} /> : null}
     </Panel>
   )

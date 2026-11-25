@@ -2,8 +2,9 @@
  * A version, or a preprint's base DOI, as Doily's preprint input (`preprintInputSchema` in
  * Doily's src/deposit/inputs.ts), which Doily writes as Crossref `posted_content type="preprint"`.
  *
- * Each version is its own record: its own title, abstract, authors and licence from the
- * submission it came from (an imported version's from the catalog), its own page as the DOI's
+ * Each version is its own record: its own title, abstract, authors and license from the
+ * submission it came from (an imported version's from the import's record of it, or, for one
+ * imported before each version had one, the catalog's), its own page as the DOI's
  * target, `<id>_v<n>` as its item number, `version` (Crossref's `version_info`) its number, and
  * `isVersionOf` the base DOI and the version just before it. The base DOI (scheme.ts) carries the
  * latest public version's record, resolves to `/preprint/<id>` (which goes to the latest), has
@@ -18,6 +19,8 @@
 import type { DoiMode } from '~/db/schema'
 import { nameParts } from '~/shared/names'
 import { displayTitle, REMOVED_TITLE } from '~/shared/withdrawal'
+
+import { HAS_OWN_RECORD } from '../catalog/own-record'
 
 export interface PreprintContributor {
   kind: 'person'
@@ -134,7 +137,7 @@ export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositI
     ? unique(r.versionDois).map((identifier) => relation('hasVersion', identifier))
     : unique([r.baseDoi, r.previousDoi]).map((identifier) => relation('isVersionOf', identifier))
   if (r.takedown?.type === 'removed') {
-    // What the tombstone shows, and nothing it hides: no authors, abstract, licence, language or
+    // What the tombstone shows, and nothing it hides: no authors, abstract, license, language or
     // journal article. Crossref requires a title, so the tombstone's.
     return {
       url,
@@ -248,15 +251,19 @@ const relation = (
 
 // --- Reading a version ------------------------------------------------------
 
-/** What the version and its submission say, before authors and related DOIs are read. */
+/** What the version (or a submission, for the preview) says, before authors and related DOIs. */
 interface Loaded {
   preprintId: string
   version: number
   title: string
   abstract: string | null
   postedAt: string | null
-  /** Null for a version imported from OSF: its authors are the catalog's. */
-  submissionId: string | null
+  /**
+   * Where the authors are read: the version's own (`version_authors`), a submission's (the
+   * moderators' preview), or the preprint's, for a version imported from OSF before versions
+   * kept their own.
+   */
+  authorsOf: { versionId: string } | { submissionId: string } | { preprintId: string }
   language: string | null
   licenseUrl: string | null
   publicationDoi: string | null
@@ -284,14 +291,16 @@ function takedownOf(s: States): Takedown | null {
 }
 
 /**
- * A version, as `depositInput` takes it; null when there is no such version. One accepted here
- * reads its submission; one imported from OSF (whose DOI is deposited here once its preprint has
- * a base, scheme.ts) reads the catalog: its own title and abstract, the preprint's authors,
- * license and language. `mode` is the one Doily runs in now (null when unknown): DOIs deposited in
- * it are named, other modes' are not.
+ * A version, as `depositInput` takes it; null when there is no such version. It reads the
+ * version's own metadata (schema `preprint_versions`), as accepted or imported. One imported from
+ * OSF before versions kept their own (`HAS_OWN_RECORD`) reads the catalog: its own title and
+ * abstract, the preprint's authors, license and language. No new `_v<n>` DOI is made for such a
+ * version, since the preprint's authors may not be its: this is read for a base carrying it as
+ * the latest, and for a DOI made before that rule. `mode` is the one
+ * Doily runs in now (null when unknown): DOIs deposited in it are named, other modes' are not.
  *
  * A removed version reads only what its tombstone shows (the dates, the DOIs, the reason), all of
- * which a purge keeps: never its submission, whose title and authors the tombstone hides.
+ * which a purge keeps: never its title, authors or abstract, which the tombstone hides.
  */
 export async function loadVersionRecord(
   db: D1Database,
@@ -331,28 +340,37 @@ export async function loadVersionRecord(
   }
   const v = await db
     .prepare(
-      `SELECT v.preprint_id AS preprintId, v.version, v.title, v.abstract, v.posted_at AS postedAt,
-         v.submission_id AS submissionId, coalesce(s.language, p.language) AS language,
+      `SELECT v.preprint_id AS preprintId, v.version, v.title,
+         CASE WHEN v.abstract IS NULL AND v.version = p.current_version THEN p.abstract
+              ELSE v.abstract END AS abstract,
+         v.posted_at AS postedAt, ${HAS_OWN_RECORD('v')} AS own,
+         CASE WHEN ${HAS_OWN_RECORD('v')} THEN v.language ELSE p.language END AS language,
          l.url AS licenseUrl, p.publication_doi AS publicationDoi
        FROM preprint_versions v
        JOIN preprints p ON p.id = v.preprint_id
-       LEFT JOIN submissions s ON s.id = v.submission_id
-       LEFT JOIN licenses l ON l.id = coalesce(s.license_id, p.license_id)
-       WHERE v.id = ? AND (v.submission_id IS NULL OR s.id IS NOT NULL)`,
+       LEFT JOIN licenses l
+         ON l.id = CASE WHEN ${HAS_OWN_RECORD('v')} THEN v.license_id ELSE p.license_id END
+       WHERE v.id = ?`,
     )
     .bind(versionId)
-    .first<Omit<Loaded, 'takedown'>>()
-  return v ? withAuthors(db, { ...v, takedown }, mode) : null
+    .first<Omit<Loaded, 'takedown' | 'authorsOf'> & { own: number }>()
+  if (!v) return null
+  const { own, ...rest } = v
+  const authorsOf = own ? { versionId } : { preprintId: v.preprintId }
+  return withAuthors(db, { ...rest, authorsOf, takedown }, mode)
 }
 
 /**
  * The preprint's base DOI record: its latest version that is not removed (the latest, when all
- * are), with every version's DOI as `hasVersion`. Null when the preprint has no versions.
+ * are), with every version's DOI as `hasVersion`. Null when the preprint has no versions. `own`
+ * is the base's DOI when known before Doily has it (the first create names it): never listed as a
+ * version of itself, as an old OSF version 1's plain DOI would be.
  */
 export async function loadBaseRecord(
   db: D1Database,
   preprintId: string,
   mode: DoiMode | null,
+  own: string | null = null,
 ): Promise<VersionRecord | null> {
   const latest = await db
     .prepare(
@@ -362,7 +380,9 @@ export async function loadBaseRecord(
     .bind(preprintId)
     .first<{ id: string }>()
   const r = latest ? await loadVersionRecord(db, latest.id, mode) : null
-  return r ? { ...r, kind: 'base' } : null
+  if (!r) return null
+  const self = (own ?? r.baseDoi)?.toLowerCase()
+  return { ...r, kind: 'base', versionDois: r.versionDois.filter((d) => d.toLowerCase() !== self) }
 }
 
 interface RelatedRow {
@@ -455,7 +475,7 @@ export async function submissionRecord(
       title: s.title,
       abstract: s.abstract,
       postedAt: s.state === 'accepted' ? s.decided_at : null,
-      submissionId,
+      authorsOf: { submissionId },
       language: s.language,
       licenseUrl: s.license_url,
       publicationDoi: s.publication_doi,
@@ -471,11 +491,27 @@ async function withAuthors(
   mode: DoiMode | null,
 ): Promise<VersionRecord> {
   // An ORCID counts as authenticated when the author's account, or their OSF profile, signed in
-  // with that very ORCID. An imported version has the catalog's authors, the preprint's.
-  const authorsQuery = v.submissionId
-    ? db
-        .prepare(
-          `SELECT a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
+  // with that very ORCID. An imported version without a record of its own has the catalog's
+  // authors, the preprint's, without the affiliation: the catalog's is the person's employer
+  // now, from their OSF profile, not one given for this paper.
+  const of = v.authorsOf
+  const authorsQuery =
+    'versionId' in of
+      ? db
+          .prepare(
+            `SELECT a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
+               a.affiliation_ror AS affiliationRor,
+               EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
+                       WHERE pe.id = a.person_id
+                         AND ((pe.orcid_verified = 1 AND pe.orcid = a.orcid)
+                           OR (u.orcid_verified = 1 AND u.orcid = a.orcid))) AS verified
+             FROM version_authors a WHERE a.version_id = ? ORDER BY a.position`,
+          )
+          .bind(of.versionId)
+      : 'submissionId' in of
+        ? db
+            .prepare(
+              `SELECT a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
              a.affiliation_ror AS affiliationRor,
              (EXISTS (SELECT 1 FROM users u
                       WHERE u.id = a.user_id AND u.orcid_verified = 1 AND u.orcid = a.orcid)
@@ -483,16 +519,16 @@ async function withAuthors(
                       WHERE pe.id = a.person_id AND pe.orcid_verified = 1 AND pe.orcid = a.orcid))
                AS verified
            FROM submission_authors a WHERE a.submission_id = ? ORDER BY a.position`,
-        )
-        .bind(v.submissionId)
-    : db
-        .prepare(
-          `SELECT pe.name, pe.given_name, pe.family_name, pe.orcid, pe.affiliation,
+            )
+            .bind(of.submissionId)
+        : db
+            .prepare(
+              `SELECT pe.name, pe.given_name, pe.family_name, pe.orcid, NULL AS affiliation,
              NULL AS affiliationRor, pe.orcid_verified AS verified
            FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
            WHERE pa.preprint_id = ? ORDER BY pa.position`,
-        )
-        .bind(v.preprintId)
+            )
+            .bind(of.preprintId)
   const [authors, related] = await db.batch([
     authorsQuery,
     relatedDoisQuery(db, v.preprintId, mode),

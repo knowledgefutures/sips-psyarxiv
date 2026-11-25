@@ -21,7 +21,11 @@ const ENDPOINTS: [string, string][] = [
   ],
   [
     '/api/v1/preprints/{id}/versions',
-    "Version history; each version has its own DOI (OSF's, unchanged), date, and file link.",
+    "Version history; each version has its own DOI (OSF's, unchanged), date, file link, and metadata.",
+  ],
+  [
+    '/api/v1/preprints/{id}/versions/{n}',
+    'One version: the record as of that version, with its own authors, affiliations, license, subjects, keywords, and statements. Add ?format=ris|bibtex|csv|jsonl to export it.',
   ],
   [
     '/api/v1/authors/{id}',
@@ -443,7 +447,21 @@ df <- jsonlite::stream_in(gzfile(tmp))`
       "fileRevisions": 1,
       "viewUrl": "/files/osf/pr4u6_v7/1/manuscript.pdf",
       "subVersions": [],
-      "withdrawalReason": null
+      "withdrawalReason": null,
+      "abstract": "…",
+      "metadata": {
+        "authors": [{ "id": "osf:ph9rr", "name": "…", "affiliation": null, "affiliationRor": null, … }],
+        "authorCount": 3,
+        "license": { "id": "…", "name": "CC BY 4.0" },
+        "subjects": [{ "id": "…", "name": "Memory" }],
+        "tags": [],
+        "language": "en",
+        "hasData": true,
+        "hasPrereg": false,
+        "dataStatus": "available",
+        "dataLinks": ["…"],
+        …
+      }
     },
     …
   ],
@@ -461,6 +479,19 @@ df <- jsonlite::stream_in(gzfile(tmp))`
             date, size, and the same file fields. <code>supplements.status</code> is{' '}
             <code>public</code>, <code>private</code> (the OSF project is not open), or{' '}
             <code>deleted</code>.
+          </p>
+          <p>
+            Each version keeps its own metadata as it was posted: <code>metadata</code> has that
+            version&apos;s authors (with the affiliations given for it), license, subjects,
+            keywords, language, and statements. A record&apos;s own fields are its latest
+            version&apos;s, and so are search, filters, and facets. A version imported from OSF
+            without a record of its own has <code>metadata: null</code>; the preprint&apos;s fields
+            are all there is for it.{' '}
+            <code>
+              /api/v1/preprints/{'{id}'}/versions/{'{n}'}
+            </code>{' '}
+            gives the whole record as of one version, and exports it with <code>format=</code>. The
+            bulk files carry each preprint&apos;s versions the same way.
           </p>
 
           <h2 id="exports">Exports</h2>

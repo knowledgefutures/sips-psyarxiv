@@ -30,7 +30,7 @@ import {
   versionSegment,
 } from '~/shared/preprint-urls'
 
-import type { PreprintRecord } from '../catalog/search'
+import { recordAtVersion, type PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
 import { onCanonicalHost } from '../hosting'
 import { HttpError } from '../http'
@@ -214,6 +214,8 @@ export const pages = new Hono<AppEnv>()
 
     const base = c.env.APP_URL
     const url = `${base}${preprintPath(rec.id, n, r)}`
+    // The version's own authors and affiliations, as given for it.
+    const shown = recordAtVersion(rec, n) ?? rec
     const title = v.title || rec.title
     const file = sub ?? v
     // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable).
@@ -227,7 +229,7 @@ export const pages = new Hono<AppEnv>()
     const meta: [string, string][] = [
       ['citation_title', title],
       // Scholar reads an author's ORCID and institution from the tags right after their name (#161).
-      ...rec.authors.flatMap((a): [string, string][] => [
+      ...shown.authors.flatMap((a): [string, string][] => [
         ['citation_author', a.name],
         ...(a.orcid
           ? [['citation_author_orcid', `https://orcid.org/${a.orcid}`] as [string, string]]
@@ -251,7 +253,7 @@ export const pages = new Hono<AppEnv>()
       ['og:type', 'article'],
       ['og:url', url],
       ['og:site_name', 'PsyArXiv'],
-      ['og:description', (rec.abstract ?? '').slice(0, 300)],
+      ['og:description', (shown.abstract ?? '').slice(0, 300)],
       ['twitter:card', 'summary'],
     ]
     // A removed preprint is a tombstone: no citation metadata, and out of search engines (#82).

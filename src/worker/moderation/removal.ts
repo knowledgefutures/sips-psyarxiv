@@ -113,8 +113,18 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
     ).bind(stamp, stamp, p.id),
     env.DB.prepare(
       `UPDATE preprint_versions SET title = 'Removed preprint', abstract = NULL, file_name = NULL,
-         file_history = NULL, osf_download_url = NULL, updated_at = ? WHERE preprint_id = ?`,
+         file_history = NULL, osf_download_url = NULL, tags = '[]', data_links = '[]',
+         prereg_links = '[]', materials_links = '[]', coi_statement = NULL, updated_at = ?
+       WHERE preprint_id = ?`,
     ).bind(stamp, p.id),
+    env.DB.prepare(
+      `DELETE FROM version_authors
+       WHERE version_id IN (SELECT id FROM preprint_versions WHERE preprint_id = ?)`,
+    ).bind(p.id),
+    env.DB.prepare(
+      `DELETE FROM version_subjects
+       WHERE version_id IN (SELECT id FROM preprint_versions WHERE preprint_id = ?)`,
+    ).bind(p.id),
     env.DB.prepare('DELETE FROM preprint_authors WHERE preprint_id = ?').bind(p.id),
     // The DOI rows stay, without their copy of the first deposit and Doily's messages about it.
     env.DB.prepare(

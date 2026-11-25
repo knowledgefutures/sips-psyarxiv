@@ -6,7 +6,7 @@
  * `events` row. What the author sees of that log is `timeline()`: their own actions and the
  * moderators' public messages, never private notes or who the moderator was.
  */
-import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, like, or } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 
@@ -44,6 +44,7 @@ import {
   timeline,
   type SubmissionRow,
 } from '../submissions/load'
+import { startNewVersion } from '../submissions/new-version'
 import { fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
@@ -564,70 +565,15 @@ export const submissionRoutes = new Hono<AppEnv>()
         })
       }
 
-      await d.insert(schema.submissions).values({
-        id,
-        preprintId: p.id,
-        submitterId: user.id,
-        title: p.title,
-        abstract: p.abstract ?? '',
-        licenseId: p.licenseId,
-        hasCoi: p.hasCoi,
-        coiStatement: p.coiStatement,
-        dataStatus: p.dataStatus,
-        dataLinks: p.dataLinks,
-        preregStatus: p.preregStatus,
-        preregLinks: p.preregLinks,
-        materialsStatus: p.materialsStatus,
-        materialsLinks: p.materialsLinks,
-        tags: p.tags,
-        language: p.language,
-        publicationDoi: p.publicationDoi,
-      })
-      const authors = await d
-        .select({
-          personId: schema.people.id,
-          name: schema.people.name,
-          givenName: schema.people.givenName,
-          familyName: schema.people.familyName,
-          orcid: schema.people.orcid,
-          userId: schema.people.userId,
-          position: schema.preprintAuthors.position,
-        })
-        .from(schema.preprintAuthors)
-        .innerJoin(schema.people, eq(schema.people.id, schema.preprintAuthors.personId))
-        .where(eq(schema.preprintAuthors.preprintId, p.id))
-        .orderBy(asc(schema.preprintAuthors.position))
-      for (const [i, a] of authors.entries()) {
-        const isMe = a.userId === user.id
-        await d.insert(schema.submissionAuthors).values({
-          submissionId: id,
-          position: i,
-          name: a.name,
-          givenName: a.familyName ? a.givenName : null,
-          familyName: a.familyName,
-          email: isMe ? user.email : null,
-          orcid: a.orcid ?? (isMe ? user.orcid : null),
-          affiliation: isMe ? user.affiliation : null,
-          userId: a.userId,
-          personId: a.personId,
-        })
-      }
-      const subjects = await d
-        .select({ subjectId: schema.preprintSubjects.subjectId })
-        .from(schema.preprintSubjects)
-        .where(eq(schema.preprintSubjects.preprintId, p.id))
-      for (const s of subjects) {
-        await d
-          .insert(schema.submissionSubjects)
-          .values({ submissionId: id, subjectId: s.subjectId })
-      }
+      // A copy of the version before it, as submitted (submissions/new-version.ts).
+      const { from } = await startNewVersion(c.env.DB, p.id, user, id)
       await logEvent(d, {
         entityType: 'submission',
         entityId: id,
         actorId: user.id,
         kind: 'version_started',
         toState: 'draft',
-        data: { preprintId: p.id, fromVersion: p.currentVersion },
+        data: { preprintId: p.id, fromVersion: p.currentVersion, fromSubmissionId: from },
       })
     } else {
       await d.insert(schema.submissions).values({ id, submitterId: user.id })

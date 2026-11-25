@@ -6,8 +6,12 @@
  *   node tools/import/load.mjs --local --dir data/import-osf      # then --remote
  *
  * Replaces everything imported from OSF — the demo snapshot's rows too (`source = 'osf'`,
- * `osf:`/`name:` people) — and leaves anything submitted here alone. Re-run it as later
- * scrape phases land (file revisions fill in `preprint_versions.file_revisions`).
+ * `osf:`/`name:` people) — and leaves anything submitted here alone. What this site changed on
+ * an imported preprint is kept and put back (`CLEAR_IMPORT`, `HOLD_LOCAL`, `RESTORE_LOCAL` in
+ * model.mjs): a version accepted here, a claim, a base or journal-article DOI, a withdrawal or
+ * removal. The claim, the DOIs and the state go back in the same file as the rows, so a removed
+ * preprint is never public while the load runs. Re-run it as later scrape phases land (file
+ * revisions fill in `preprint_versions.file_revisions`).
  *
  * What goes where:
  *
@@ -21,8 +25,13 @@
  *    ORCID (and whether OSF verified it), affiliation and profile; unregistered contributors
  *    by their (unclaimed) OSF user id with the name the submitter typed. Only bibliographic
  *    contributors are authors.
- *  - **Submissions**: rejected and pending versions, as `source = 'osf'` history (submitter =
- *    the OSF user who submitted). They feed the moderators' trust signals ("2 prior
+ *  - **Version metadata**: each public version's own (tools/osf/model.mjs, `versionRecord`):
+ *    its abstract, license, statements and keywords on its row, its contributors in
+ *    `version_authors` (with the institution on their OSF profile: OSF has none per paper),
+ *    its subjects in `version_subjects`, read by its page, the API, the exports and its DOI
+ *    record.
+ *  - **Submissions**: rejected and pending versions, as `source = 'osf'` history (`versionSubmission`;
+ *    submitter = the OSF user who submitted). They feed the moderators' trust signals ("2 prior
  *    rejections"); they never enter this site's queue.
  *  - **Events**: every review action (submit, accept, reject, withdraw, comment edits) on its
  *    preprint or submission, and every withdrawal request's actions, with the comments.
@@ -37,6 +46,37 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+
+import {
+  assertion,
+  base,
+  clean,
+  CLEAR_IMPORT,
+  currentAffiliation,
+  groupWorks,
+  HOLD_LOCAL,
+  json,
+  osfNames,
+  PEOPLE_INSERT,
+  PEOPLE_UPSERT,
+  peopleRegistry,
+  q,
+  RESTORE_LOCAL,
+  row,
+  submissionId,
+  submissionSql,
+  SUBMISSION_AUTHOR_INSERT,
+  SUBMISSION_INSERT,
+  SUBMISSION_SUBJECT_INSERT,
+  ts,
+  VERSION_AUTHOR_INSERT,
+  VERSION_METADATA_COLUMNS,
+  VERSION_SUBJECT_INSERT,
+  versionMetadataSql,
+  versionRecord,
+  versionRecordSql,
+  versionSubmission,
+} from './model.mjs'
 
 const SRC = resolve(
   (process.env.OSF_OUT ?? join(homedir(), 'psyarxiv-osf')).replace(/^~/, homedir()),
@@ -55,54 +95,47 @@ const pages = (dir) =>
         .sort()
     : []
 
-/** `2016-08-15T19:14:01.955000` or `…Z` → `2016-08-15 19:14:01`. */
-const ts = (v) => (v ? String(v).replace('Z', '').slice(0, 19).replace('T', ' ') : null)
-const base = (versionId) => versionId.split('_v')[0]
-const assertion = (v) => (['available', 'no', 'not_applicable'].includes(v) ? v : null)
-const clean = (s) => (typeof s === 'string' ? s.trim() : s)
-
 // --- SQL ----------------------------------------------------------------------
-
-const q = (v) => {
-  if (v === null || v === undefined) return 'NULL'
-  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'NULL'
-  if (typeof v === 'boolean') return v ? '1' : '0'
-  return `'${String(v).replace(/'/g, "''")}'`
-}
-const json = (v) => q(JSON.stringify(v ?? []))
 
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 let fileNo = 0
 let buf = []
 let bufBytes = 0
+// The file being written inserts preprints or versions: it ends with `HOLD_LOCAL`, so a claim, a
+// withdrawal or a removal made here is on those rows when the file's transaction commits.
+let hold = false
 const flush = () => {
   if (!buf.length) return
+  if (hold) buf.push(...HOLD_LOCAL)
+  hold = false
   writeFileSync(join(OUT, `${String(fileNo).padStart(3, '0')}.sql`), buf.join('\n') + '\n')
   fileNo++
   buf = []
   bufBytes = 0
 }
 const stmt = (s) => {
+  if (/^INSERT INTO (preprints|preprint_versions) /.test(s)) hold = true
   buf.push(s)
   bufBytes += s.length
   if (bufBytes > FILE_BYTES) flush()
 }
-function insertRows(head, rows) {
+/** `tail`: what follows the values, such as an upsert clause. */
+function insertRows(head, rows, tail = '') {
+  const end = tail ? `\n${tail};` : ';'
   let batch = []
-  let size = head.length
+  let size = head.length + end.length
   for (const r of rows) {
     if (batch.length && size + r.length > STATEMENT_BYTES) {
-      stmt(`${head} VALUES\n${batch.join(',\n')};`)
+      stmt(`${head} VALUES\n${batch.join(',\n')}${end}`)
       batch = []
-      size = head.length
+      size = head.length + end.length
     }
     batch.push(r)
     size += r.length + 2
   }
-  if (batch.length) stmt(`${head} VALUES\n${batch.join(',\n')};`)
+  if (batch.length) stmt(`${head} VALUES\n${batch.join(',\n')}${end}`)
 }
-const row = (...vals) => `(${vals.join(', ')})`
 
 // --- Load the scrape ------------------------------------------------------------
 
@@ -178,102 +211,8 @@ console.log(
 
 // --- People ---------------------------------------------------------------------
 
-const people = new Map()
-const personName = new Map()
-
-function currentAffiliation(employment) {
-  if (!Array.isArray(employment) || !employment.length) return null
-  const ongoing = employment.find((e) => e.ongoing && e.institution)
-  if (ongoing) return clean(ongoing.institution)
-  const latest = [...employment]
-    .filter((e) => e.institution)
-    .sort(
-      (a, b) => (b.endYear ?? 0) - (a.endYear ?? 0) || (b.startYear ?? 0) - (a.startYear ?? 0),
-    )[0]
-  return latest ? clean(latest.institution) : null
-}
-
-/** OSF's citation names for a user: given and middle names, and family name with any suffix. */
-function osfNames(a) {
-  const family = [clean(a.family_name), clean(a.suffix)].filter(Boolean).join(' ')
-  if (!family) return { givenName: null, familyName: null }
-  const given = [clean(a.given_name), clean(a.middle_names)].filter(Boolean).join(' ')
-  return { givenName: given || null, familyName: family }
-}
-
-function slimSocial(social) {
-  if (!social) return undefined
-  const out = {}
-  for (const [k, v] of Object.entries(social)) {
-    if (Array.isArray(v) ? v.length : v) out[k] = v
-  }
-  return Object.keys(out).length ? out : undefined
-}
-
-/** A contributor entry → `{ personId, name, bibliographic }`, registering the person. */
-function contributor(c) {
-  const userRel = c.relationships?.users?.data?.id ?? null
-  const userEmbed = c.embeds?.users
-  const u = userEmbed?.data
-  const unregName = clean(c.attributes?.unregistered_contributor)
-  let id
-  let name
-  if (u) {
-    id = `osf:${u.id}`
-    const a = u.attributes
-    name = unregName || clean(a.full_name) || 'Unknown'
-    const oi = a.external_identity?.ORCID
-    const prev = people.get(id)
-    if (!prev || prev.unregistered) {
-      people.set(id, {
-        id,
-        name: clean(a.full_name) || name,
-        ...osfNames(a),
-        orcid: oi?.id ?? null,
-        orcidVerified: oi?.status === 'VERIFIED',
-        createdAt: ts(a.date_registered),
-        affiliation: currentAffiliation(a.employment),
-        profile:
-          a.employment?.length || a.education?.length || slimSocial(a.social)
-            ? {
-                employment: a.employment?.length ? a.employment : undefined,
-                education: a.education?.length ? a.education : undefined,
-                social: slimSocial(a.social),
-              }
-            : null,
-        unregistered: !!unregName,
-      })
-    }
-  } else {
-    // A deleted account keeps its name in the error's meta; an unregistered one in the entry.
-    const meta = userEmbed?.errors?.[0]?.meta ?? {}
-    name = unregName || clean(meta.full_name) || 'Unknown author'
-    id = userRel ? `osf:${userRel}` : `name:${name.toLowerCase().replace(/\s+/g, ' ')}`
-    if (!people.has(id))
-      people.set(id, {
-        id,
-        name,
-        givenName: null,
-        familyName: null,
-        orcid: null,
-        orcidVerified: false,
-        createdAt: null,
-        affiliation: null,
-        profile: null,
-        unregistered: true,
-      })
-  }
-  personName.set(id, people.get(id).name)
-  return { personId: id, name, bibliographic: c.attributes?.bibliographic !== false }
-}
-
-function authorsOf(v) {
-  const list = extraContributors.get(v.id) ?? v.embeds?.contributors?.data ?? []
-  return [...list]
-    .sort((a, b) => (a.attributes?.index ?? 0) - (b.attributes?.index ?? 0))
-    .map(contributor)
-    .filter((c) => c.bibliographic)
-}
+const { people, personName, authorsOf: authorsWith } = peopleRegistry()
+const authorsOf = (v) => authorsWith(v, extraContributors)
 
 for (const m of moderators) {
   const u = m.embeds?.user?.data
@@ -325,26 +264,7 @@ const submitterOf = (versionId) => {
 
 // --- Works ----------------------------------------------------------------------
 
-const works = new Map()
-for (const v of versions.values()) {
-  const g = base(v.id)
-  if (!works.has(g)) works.set(g, [])
-  works.get(g).push(v)
-}
-const PUBLIC = new Set(['accepted', 'withdrawn'])
-const catalog = []
-const historySubmissions = []
-for (const [g, vs] of works) {
-  vs.sort((a, b) => a.attributes.version - b.attributes.version)
-  const pub = vs.filter((v) => PUBLIC.has(v.attributes.reviews_state))
-  for (const v of vs)
-    if (!PUBLIC.has(v.attributes.reviews_state))
-      historySubmissions.push({ v, workIsPublic: pub.length > 0 })
-  if (!pub.length) continue
-  const accepted = pub.filter((v) => v.attributes.reviews_state === 'accepted')
-  const current = (accepted.length ? accepted : pub).at(-1)
-  catalog.push({ id: g, versions: pub, current })
-}
+const { works, catalog, history: historySubmissions } = groupWorks(versions.values())
 catalog.sort(
   (a, b) =>
     (
@@ -365,34 +285,9 @@ const downloadOf = (v) => (v.links?.html ? `${v.links.html.replace(/\/$/, '')}/d
 
 // --- Emit: clear the previous import ---------------------------------------------
 
-// Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
-stmt(
-  `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
-)
-stmt(`UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`)
-stmt(`DELETE FROM preprints_fts WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'osf');`)
-stmt(
-  `DELETE FROM preprint_authors WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-)
-stmt(
-  `DELETE FROM preprint_subjects WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-)
-stmt(
-  `DELETE FROM preprint_versions WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
-)
-stmt(`DELETE FROM preprints WHERE source = 'osf';`)
-stmt(
-  `DELETE FROM submission_authors WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
-)
-stmt(
-  `DELETE FROM submission_subjects WHERE submission_id IN (SELECT id FROM submissions WHERE source = 'osf');`,
-)
-stmt(`DELETE FROM submissions WHERE source = 'osf';`)
-stmt(`DELETE FROM withdrawal_requests WHERE source = 'osf';`)
-stmt(`DELETE FROM events WHERE json_extract(data, '$.source') = 'osf';`)
-stmt(`DELETE FROM message_templates WHERE id LIKE 'osf-tpl-%';`)
-stmt(`DELETE FROM osf_records;`)
-stmt(`DELETE FROM people WHERE (id LIKE 'osf:%' OR id LIKE 'name:%') AND user_id IS NULL;`)
+// What this site changed on imported preprints is kept, and put back as the rows load
+// (`HOLD_LOCAL`) and at the end (`RESTORE_LOCAL`).
+for (const sql of CLEAR_IMPORT) stmt(sql)
 
 // --- Vocabularies ----------------------------------------------------------------
 
@@ -433,6 +328,18 @@ const versionRows = []
 const authorRows = []
 const subjectRows = []
 const ftsRows = []
+const versionAuthorRows = []
+const versionSubjectRows = []
+// Rejected and pending versions, as OSF's history (below).
+const submissionRows = []
+const submissionAuthorRows = []
+const submissionSubjectRows = []
+const addSubmission = (s) => {
+  const sql = submissionSql(s)
+  submissionRows.push(sql.submission)
+  submissionAuthorRows.push(...sql.authors)
+  submissionSubjectRows.push(...sql.subjects)
+}
 const node = (v) => v.relationships?.node?.data?.id ?? null
 
 catalog.forEach((w, i) => {
@@ -481,14 +388,16 @@ catalog.forEach((w, i) => {
   for (const v of w.versions) {
     const va = v.attributes
     const vw = va.reviews_state === 'withdrawn'
+    const record = versionRecord(v, { authors: authorsOf(v), subjects: subjectIds(v), people })
+    const recordSql = versionRecordSql(record)
+    versionAuthorRows.push(...recordSql.authors)
+    versionSubjectRows.push(...recordSql.subjects)
     versionRows.push(
       row(
         q(v.id),
         q(w.id),
         va.version,
         q(clean(va.title) || '(untitled)'),
-        // The current version's abstract is the preprint's; storing it twice costs ~80 MB.
-        v === c ? 'NULL' : q(clean(va.description) || null),
         q(doiOf(v)),
         q(ts(va.date_published ?? va.date_created)),
         q(vw ? 'withdrawn' : 'published'),
@@ -499,6 +408,7 @@ catalog.forEach((w, i) => {
         q(downloadOf(v)),
         q(fileRevisions.get(v.id) ?? null),
         fileHistory.has(v.id) ? json(fileHistory.get(v.id)) : 'NULL',
+        ...versionMetadataSql(record.metadata),
       ),
     )
   }
@@ -518,59 +428,19 @@ catalog.forEach((w, i) => {
 
 // --- History: rejected and pending submissions -------------------------------------
 
-const submissionRows = []
-const submissionAuthorRows = []
-const submissionSubjectRows = []
 const submissionIdOf = new Map()
 for (const { v, workIsPublic } of historySubmissions) {
-  const a = v.attributes
-  const id = `osf-${v.id}`
-  submissionIdOf.set(v.id, id)
-  const acts = actionsByVersion.get(v.id) ?? []
-  const decision = [...acts]
-    .reverse()
-    .find((x) => ['reject', 'accept'].includes(x.attributes.trigger))
-  const submit = acts.find((x) => x.attributes.trigger === 'submit')
-  const submitter = submitterOf(v.id) ?? 'osf:unknown'
-  submissionRows.push(
-    row(
-      q(id),
-      q(workIsPublic ? base(v.id) : null),
-      a.version,
-      q(submitter),
-      q(a.reviews_state === 'rejected' ? 'rejected' : 'pending'),
-      q(clean(a.title) || ''),
-      q(clean(a.description) || ''),
-      q(v.relationships?.license?.data?.id ?? null),
-      q(a.has_coi),
-      q(clean(a.conflict_of_interest_statement) || null),
-      q(assertion(a.has_data_links)),
-      json(a.data_links ?? []),
-      q(assertion(a.has_prereg_links)),
-      json(a.prereg_links ?? []),
-      json(a.tags ?? []),
-      q(ts(submit?.attributes.date_created ?? a.date_created)),
-      q(decision ? ts(decision.attributes.date_created) : null),
-      q(decision ? `osf:${decision.relationships.creator.data.id}` : null),
-      q('osf'),
-      q(v.id),
-      q(ts(a.date_created)),
-      q(ts(a.date_modified)),
-    ),
+  submissionIdOf.set(v.id, submissionId(v.id))
+  addSubmission(
+    versionSubmission(v, {
+      preprintId: workIsPublic ? base(v.id) : null,
+      submitter: submitterOf(v.id),
+      actions: actionsByVersion.get(v.id),
+      authors: authorsOf(v),
+      subjects: subjectIds(v),
+      people,
+    }),
   )
-  authorsOf(v).forEach((au, pos) =>
-    submissionAuthorRows.push(
-      row(
-        q(`${id}-${pos}`),
-        q(id),
-        pos,
-        q(au.name),
-        q(people.get(au.personId)?.orcid ?? null),
-        q(au.personId),
-      ),
-    ),
-  )
-  for (const s of subjectIds(v)) submissionSubjectRows.push(row(q(id), q(s)))
 }
 
 // --- Events -----------------------------------------------------------------------
@@ -696,7 +566,7 @@ for (const r of requests) {
 // --- People out -------------------------------------------------------------------
 
 insertRows(
-  'INSERT OR REPLACE INTO people (id, name, given_name, family_name, orcid, osf_created_at, orcid_verified, affiliation, profile)',
+  PEOPLE_INSERT,
   [...people.values()].map((p) =>
     row(
       q(p.id),
@@ -710,30 +580,24 @@ insertRows(
       p.profile ? q(JSON.stringify(p.profile)) : 'NULL',
     ),
   ),
+  PEOPLE_UPSERT,
 )
 insertRows(
   `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at, version_posted_at, modified_at, withdrawn_at, withdrawal_reason, license_id, publication_doi, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, author_count, first_author, source, osf_url, osf_download_url, osf_submitter_id, osf_node_id, osf_node_status)`,
   preprintRows,
 )
 insertRows(
-  'INSERT INTO preprint_versions (id, preprint_id, version, title, abstract, doi, posted_at, state, withdrawn_at, withdrawal_reason, osf_id, osf_file_id, osf_download_url, file_revisions, file_history)',
+  `INSERT INTO preprint_versions (id, preprint_id, version, title, doi, posted_at, state, withdrawn_at, withdrawal_reason, osf_id, osf_file_id, osf_download_url, file_revisions, file_history, ${VERSION_METADATA_COLUMNS})`,
   versionRows,
 )
+insertRows(VERSION_AUTHOR_INSERT, versionAuthorRows)
+insertRows(VERSION_SUBJECT_INSERT, versionSubjectRows)
 insertRows('INSERT OR IGNORE INTO preprint_authors (preprint_id, person_id, position)', authorRows)
 insertRows('INSERT OR IGNORE INTO preprint_subjects (preprint_id, subject_id)', subjectRows)
 insertRows('INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject)', ftsRows)
-insertRows(
-  `INSERT INTO submissions (id, preprint_id, version, submitter_id, state, title, abstract, license_id, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, submitted_at, decided_at, decided_by, source, osf_id, created_at, updated_at)`,
-  submissionRows,
-)
-insertRows(
-  'INSERT INTO submission_authors (id, submission_id, position, name, orcid, person_id)',
-  submissionAuthorRows,
-)
-insertRows(
-  'INSERT OR IGNORE INTO submission_subjects (submission_id, subject_id)',
-  submissionSubjectRows,
-)
+insertRows(SUBMISSION_INSERT, submissionRows)
+insertRows(SUBMISSION_AUTHOR_INSERT, submissionAuthorRows)
+insertRows(SUBMISSION_SUBJECT_INSERT, submissionSubjectRows)
 insertRows(
   'INSERT INTO withdrawal_requests (id, preprint_id, requester_id, reason, state, decided_by, decided_at, source, created_at, updated_at)',
   requestRows,
@@ -924,6 +788,9 @@ const summary = {
     rejected: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'rejected').length,
     pending: historySubmissions.filter((h) => h.v.attributes.reviews_state !== 'rejected').length,
   },
+  // Each public version's own authors and subjects (`version_authors`, `version_subjects`).
+  versionAuthors: versionAuthorRows.length,
+  versionSubjects: versionSubjectRows.length,
   people: people.size,
   peopleWithOrcid: [...people.values()].filter((p) => p.orcid).length,
   peopleWithVerifiedOrcid: [...people.values()].filter((p) => p.orcidVerified).length,
@@ -963,6 +830,11 @@ insertRows(
   'INSERT OR REPLACE INTO osf_records (key, value)',
   Object.entries(records).map(([k, v]) => row(q(k), q(JSON.stringify(v)))),
 )
+flush()
+
+// --- Put back what this site changed (kept by the clear step) ----------------------------
+
+for (const sql of RESTORE_LOCAL) stmt(sql)
 flush()
 
 console.log(JSON.stringify(summary, null, 1))

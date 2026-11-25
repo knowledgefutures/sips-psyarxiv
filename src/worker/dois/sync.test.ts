@@ -28,6 +28,7 @@ import {
   sendDoisSoon,
   sweepDois,
   syncDois,
+  versionsWithoutRecord,
   type DoiDeps,
 } from './sync'
 
@@ -795,11 +796,55 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
     expect(doiRow(base(id))).toMatchObject({ status: 'registered', stale: 0 })
   })
 
-  it('an OSF preprint from before version DOIs: its plain DOI becomes the base, and v1 gets _v1', async () => {
+  /** The import's record of an OSF version (tools/osf/build.mjs): its own authors and license. */
+  function osfRecord(versionId: string) {
+    sqlite
+      .prepare(`UPDATE preprint_versions SET license_id = 'cc-by', language = 'en' WHERE id = ?`)
+      .run(versionId)
+    sqlite
+      .prepare(
+        `INSERT INTO version_authors (version_id, position, person_id, name)
+         VALUES (?, 0, 'osf:p1', 'Grace Hopper')`,
+      )
+      .run(versionId)
+  }
+
+  it('an OSF preprint from before version DOIs: its plain DOI becomes the base, and v1 is left as it is', async () => {
     doily.o.mode = 'live'
     osfPreprint()
     const v3 = await accept('s3', { preprintId: 'abcde', version: 3 })
-    // v2 has its own _v2 from OSF: no row. v1's DOI is the plain one: it gets a row.
+    // v2 has its own _v2 from OSF. v1's DOI is the plain one, but v1 has no record of its own
+    // (imported before each version had one): a `_v1` would carry v3's authors, so none is made.
+    expect(rowsOf('abcde')).toEqual([
+      { version_id: 'base:abcde', version: 0, kind: 'base' },
+      { version_id: v3.versionId, version: 3, kind: 'version' },
+    ])
+    expect(await syncDois(deps)).toEqual({ [v3.versionId]: 'sent', 'base:abcde': 'sent' })
+    // Staff are told why v1 has none.
+    expect(await versionsWithoutRecord(db, { DOI_PREFIX: deps.settings!.prefix }, 'abcde')).toEqual(
+      [1],
+    )
+    expect(doiRow(v3.versionId).doi).toBe('10.31234/osf.io/abcde_v3')
+    expect(doiRow('base:abcde').doi).toBe('10.31234/osf.io/abcde')
+    await registerAll('abcde')
+    // The base lists the versions with DOIs of their own; v1's plain DOI is the base's now.
+    expect(inputOf('base:abcde').relations).toEqual([
+      hasVersion('10.31234/osf.io/abcde_v2'),
+      hasVersion('10.31234/osf.io/abcde_v3'),
+    ])
+    expect(publicDoi('osf-1')).toBe('10.31234/osf.io/abcde')
+    expect(baseDoiOf('abcde')).toBe('10.31234/osf.io/abcde')
+    expect(inputOf(v3.versionId).relations).toEqual([
+      versionOf('10.31234/osf.io/abcde'),
+      versionOf('10.31234/osf.io/abcde_v2'),
+    ])
+  })
+
+  it('once the import gives v1 a record of its own, v1 gets _v1 from it', async () => {
+    doily.o.mode = 'live'
+    osfPreprint()
+    osfRecord('osf-1')
+    const v3 = await accept('s3', { preprintId: 'abcde', version: 3 })
     expect(rowsOf('abcde')).toEqual([
       { version_id: 'base:abcde', version: 0, kind: 'base' },
       { version_id: 'osf-1', version: 1, kind: 'version' },
@@ -811,17 +856,18 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
       'base:abcde': 'sent',
     })
     expect(doiRow('osf-1').doi).toBe('10.31234/osf.io/abcde_v1')
-    expect(doiRow(v3.versionId).doi).toBe('10.31234/osf.io/abcde_v3')
-    expect(doiRow('base:abcde').doi).toBe('10.31234/osf.io/abcde')
-    // v1's record is read from the catalog: its own title, the preprint's authors.
+    expect(await versionsWithoutRecord(db, { DOI_PREFIX: deps.settings!.prefix }, 'abcde')).toEqual(
+      [],
+    )
+    // v1's record is its own: its title and its authors, not v3's.
     expect(inputOf('osf-1')).toMatchObject({
       url: 'https://next.psyarxiv.org/preprint/abcde/v1',
       title: 'From OSF',
       itemNumber: 'abcde_v1',
       version: '1',
       postedDate: '2024-05-01',
+      contributors: [{ kind: 'person', givenName: 'Grace', familyName: 'Hopper', role: 'author' }],
     })
-    expect(inputOf('osf-1').contributors).toHaveLength(2)
     expect(inputOf('base:abcde').relations).toEqual([
       hasVersion('10.31234/osf.io/abcde_v1'),
       hasVersion('10.31234/osf.io/abcde_v2'),
@@ -831,13 +877,20 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
     expect(publicDoi('osf-1')).toBe('10.31234/osf.io/abcde')
     await registerAll('abcde')
     expect(publicDoi('osf-1')).toBe('10.31234/osf.io/abcde_v1')
-    expect(baseDoiOf('abcde')).toBe('10.31234/osf.io/abcde')
-    expect(inputOf(v3.versionId).relations).toEqual([
-      versionOf('10.31234/osf.io/abcde'),
-      versionOf('10.31234/osf.io/abcde_v2'),
-    ])
     expect(inputOf('osf-1').relations).toEqual([versionOf('10.31234/osf.io/abcde')])
     expect(published).toContain('abcde')
+  })
+
+  it('a row asked for before that rule, for a version with no record, is dropped unsent', async () => {
+    osfPreprint()
+    sqlite
+      .prepare(
+        `INSERT INTO version_dois (version_id, preprint_id, version) VALUES ('osf-1', 'abcde', 1)`,
+      )
+      .run()
+    expect(await syncDois(deps)).toEqual({ 'osf-1': 'skipped' })
+    expect(rowsOf('abcde')).toEqual([])
+    expect(doily.createCalls).toEqual([])
   })
 
   it('an OSF preprint whose versions have _v<n> DOIs gets a base and no new version DOIs', async () => {
@@ -857,6 +910,7 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
 
   it('an edit asks for the base once, and sends it again each time after', async () => {
     osfPreprint()
+    osfRecord('osf-1')
     const env = { DOI_PREFIX: '10.31234' }
     const edit = async () => {
       await db.batch(requestBaseDoi(db, env, { preprintId: 'abcde', fromOsf: true }))
@@ -1288,9 +1342,9 @@ describe('trouble staff can see', () => {
 
   it('a record problem shows on its row, without a banner', async () => {
     const p = await accept('s1')
-    sqlite.prepare("DELETE FROM submissions WHERE id = 's1'").run()
+    sqlite.prepare('DELETE FROM preprint_versions WHERE id = ?').run(p.versionId)
     await syncDois(deps)
-    expect(errorOf(p.versionId).error).toMatch(/the submission it came from, is gone/)
+    expect(errorOf(p.versionId).error).toMatch(/The version is gone/)
     // The base carries that version, so it waits too.
     expect(trouble()).toEqual(
       expect.arrayContaining([{ version_id: p.versionId }, { version_id: base(p.preprintId) }]),

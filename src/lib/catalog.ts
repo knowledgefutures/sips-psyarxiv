@@ -16,8 +16,13 @@ export interface AuthorRef {
   orcid: string | null
   /** OSF verified the ORCID (the person signed in with it). */
   orcidVerified: boolean
-  /** Current institution, when the OSF profile has one. */
+  /**
+   * In a version's record, as the authors gave it for that version; in lists, and for a version
+   * imported from OSF, the institution on the OSF profile.
+   */
   affiliation: string | null
+  /** The affiliation's ROR id, when given for the version. Absent in older records. */
+  affiliationRor?: string | null
 }
 
 export interface PreprintSummary {
@@ -60,9 +65,36 @@ export interface SearchResult {
   links?: { next: string | null; prev: string | null }
 }
 
+/** What a version says of itself, never changed once public (src/worker/catalog/search.ts). */
+export interface VersionMetadata {
+  authors: AuthorRef[]
+  authorCount: number
+  license: { id: string; name: string } | null
+  subjects: { id: string; name: string }[]
+  tags: string[]
+  language: string
+  hasData: boolean
+  hasPrereg: boolean
+  hasCoi: boolean | null
+  coiStatement: string | null
+  dataStatus: string | null
+  dataLinks: string[]
+  preregStatus: string | null
+  preregLinks: string[]
+  materialsStatus: string | null
+  materialsLinks: string[]
+}
+
 export interface PreprintVersion {
   version: number
   title: string
+  /** Absent in older cached records. */
+  abstract?: string | null
+  /**
+   * The version's own metadata; null for a version imported from OSF without a record of its
+   * own, which shows the preprint's. Absent in older cached records.
+   */
+  metadata?: VersionMetadata | null
   /** Only once registered with Crossref in live mode. */
   doi: string | null
   /** Accepted here, its DOI on its way (`/api/dois/:id` has the rest). Absent in older cached records. */

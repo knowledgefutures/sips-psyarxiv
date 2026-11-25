@@ -1,0 +1,64 @@
+// @vitest-environment node
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+/**
+ * A version's metadata never changes once public: a change is a new version
+ * (planning/sips/psyarxiv/version-model.md). This reads the SQL in the Worker and the import
+ * tools, and fails on any statement that would change it in place. A version's state, withdrawal
+ * and DOI may change; its title, abstract, license, statements, keywords, language, authors and
+ * subjects may not, except where listed below. A new writer has to be added here, on purpose.
+ */
+const ROOT = join(import.meta.dirname, '../../..')
+const DIRS = ['src/worker', 'tools']
+
+/** Columns of `preprint_versions` that are about the version's life, not what it says. */
+const LIFECYCLE = new Set(['state', 'withdrawn_at', 'withdrawal_reason', 'updated_at', 'doi'])
+
+/** The writers allowed to touch metadata, and why. */
+const ALLOWED: Record<string, string> = {
+  // A takedown's purge blanks what the tombstone hides.
+  'src/worker/moderation/removal.ts': 'purge',
+  // Accept fills an imported version's abstract, only where it was never stored (IS NULL).
+  'src/worker/moderation/publish.ts': 'abstract never stored',
+}
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) return name === 'node_modules' ? [] : files(path)
+    return /\.(ts|mjs)$/.test(name) && !/\.test\./.test(name) ? [path] : []
+  })
+}
+
+const sources = DIRS.flatMap((d) => files(join(ROOT, d))).map((path) => ({
+  path: relative(ROOT, path),
+  text: readFileSync(path, 'utf8'),
+}))
+
+describe("a version's metadata is never changed in place", () => {
+  it('no statement updates its authors or subjects', () => {
+    const found = sources.filter((s) => /UPDATE\s+version_(authors|subjects)\b/i.test(s.text))
+    expect(found.map((s) => s.path)).toEqual([])
+  })
+
+  it('updates of a version row change only its state, withdrawal and DOI', () => {
+    const offending: string[] = []
+    for (const s of sources) {
+      for (const m of s.text.matchAll(/UPDATE\s+preprint_versions\s+SET\s+([\s\S]*?)\s+WHERE/gi)) {
+        const columns = [...m[1]!.matchAll(/(?:^|,)\s*([a-z_]+)\s*=/g)].map((c) => c[1]!)
+        const metadata = columns.filter((c) => !LIFECYCLE.has(c))
+        if (metadata.length && !ALLOWED[s.path]) offending.push(`${s.path}: ${metadata.join(', ')}`)
+      }
+    }
+    expect(offending).toEqual([])
+  })
+
+  it('the check sees the writers it allows', () => {
+    for (const path of Object.keys(ALLOWED)) {
+      expect(sources.find((s) => s.path === path)?.text).toMatch(/UPDATE\s+preprint_versions/i)
+    }
+  })
+})

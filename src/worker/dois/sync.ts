@@ -27,6 +27,7 @@ import type { DepositStatus, DoiKind, DoiMode, DoiStatus } from '~/db/schema'
 
 import { catalogPathsFor, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
+import { HAS_OWN_RECORD } from '../catalog/own-record'
 import type { WorkerEnv } from '../env'
 import { now } from '../http'
 import { registrarFor, type Deposit, type Registrar } from './doily'
@@ -178,8 +179,9 @@ export const baseRowId = (preprintId: string) => `base:${preprintId}`
  * The statements that ask for the preprint's base DOI: a new base row, or the base sent again (a
  * new version, an edit), and a row for each version not removed that has neither one nor its
  * `<base>_v<n>` DOI, so an imported version 1 whose plain DOI becomes the base gets its own
- * `_v1`. Run after the new version's row, in the same batch. None while `DOI_PREFIX` is wrong
- * (nothing is sent then anyway).
+ * `_v1`, once it has a record of its own (`HAS_OWN_RECORD`); until then it is left as it is.
+ * Run after the new version's row, in the same batch. None while `DOI_PREFIX` is wrong (nothing
+ * is sent then anyway).
  */
 export function requestBaseDoi(
   db: D1Database,
@@ -212,10 +214,46 @@ export function requestBaseDoi(
          SELECT pv.id, pv.preprint_id, pv.version FROM preprint_versions pv
          WHERE pv.preprint_id = ? AND pv.state != 'removed'
            AND NOT EXISTS (SELECT 1 FROM version_dois d WHERE d.version_id = pv.id)
-           AND (pv.doi IS NULL OR lower(pv.doi) != lower(? || '_v' || pv.version))`,
+           AND (pv.doi IS NULL OR lower(pv.doi) != lower(? || '_v' || pv.version))
+           AND ${HAS_OWN_RECORD()}`,
       )
       .bind(p.preprintId, baseDoi(settings.prefix, p)),
   ]
+}
+
+/**
+ * The versions of a preprint with a base that would have their own `_v<n>` DOI by now, but have
+ * no record of their own to send (`HAS_OWN_RECORD`), so are left as they are: for staff, who
+ * otherwise see no row for them.
+ */
+export async function versionsWithoutRecord(
+  db: D1Database,
+  env: Pick<WorkerEnv, 'DOI_PREFIX'>,
+  preprintId: string,
+): Promise<number[]> {
+  let settings: DoiSettings
+  try {
+    settings = doiSettings(env)
+  } catch {
+    return []
+  }
+  const name = baseDoi(settings.prefix, {
+    preprintId,
+    fromOsf: await cameFromOsf(db, preprintId),
+  })
+  const { results } = await db
+    .prepare(
+      `SELECT pv.version FROM preprint_versions pv
+       WHERE pv.preprint_id = ? AND pv.state != 'removed'
+         AND EXISTS (SELECT 1 FROM version_dois b WHERE b.version_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM version_dois d WHERE d.version_id = pv.id)
+         AND (pv.doi IS NULL OR lower(pv.doi) != lower(? || '_v' || pv.version))
+         AND NOT (${HAS_OWN_RECORD()})
+       ORDER BY pv.version`,
+    )
+    .bind(preprintId, baseRowId(preprintId), name)
+    .all<{ version: number }>()
+  return results.map((r) => r.version)
 }
 
 /** The statement that asks for a version's DOI; part of the publish batch. */
@@ -229,7 +267,7 @@ export function requestDoi(
 }
 
 /**
- * A published version's metadata changed (title, authors, abstract, licence, journal DOI): send
+ * A published version's metadata changed (title, authors, abstract, license, journal DOI): send
  * each of the preprint's deposits again. Call it from any edit of a published version.
  */
 export async function markDoisStale(db: D1Database, preprintId: string): Promise<number> {
@@ -243,7 +281,8 @@ export async function markDoisStale(db: D1Database, preprintId: string): Promise
   return r.meta.changes ?? 0
 }
 
-export type SendResult = 'sent' | 'waiting' | 'failed' | 'busy'
+/** `skipped`: a version with no record of its own, whose row was dropped (`HAS_OWN_RECORD`). */
+export type SendResult = 'sent' | 'waiting' | 'failed' | 'busy' | 'skipped'
 
 export interface ApplyResult {
   changed: boolean
@@ -294,6 +333,19 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
     .prepare('SELECT * FROM version_dois WHERE version_id = ?')
     .bind(row.version_id)
     .first<Row>())!
+  // A version with no record of its own (an OSF import from before each version had one) never
+  // gets a DOI made for it: the row, never sent, goes, and the version is left as it is.
+  if (fresh.kind === 'version' && !fresh.doi && !fresh.mint_request) {
+    const dropped = await db
+      .prepare(
+        `DELETE FROM version_dois WHERE version_id = ? AND doi IS NULL AND mint_request IS NULL
+           AND EXISTS (SELECT 1 FROM preprint_versions pv
+                       WHERE pv.id = version_dois.version_id AND NOT (${HAS_OWN_RECORD()}))`,
+      )
+      .bind(row.version_id)
+      .run()
+    if (dropped.meta.changes) return 'skipped'
+  }
   let doi = fresh.doi
   let depositId = fresh.deposit_id
   let sentChange = fresh.changed_at
@@ -343,21 +395,19 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
         key = `${row.version_id}:named`
       }
       if (!request) {
-        const record = await loadRecord(db, fresh, mode)
         const { settings } = deps
         if (!settings) throw new Error('DOI_PREFIX is wrong')
         const name = {
           preprintId: row.preprint_id,
           fromOsf: await cameFromOsf(db, row.preprint_id),
         }
+        const target =
+          fresh.kind === 'base'
+            ? baseDoi(settings.prefix, name)
+            : versionDoi(settings.prefix, { ...name, version: row.version })
         request = {
-          input: depositInput(record, deps.appUrl),
-          target: {
-            doi:
-              fresh.kind === 'base'
-                ? baseDoi(settings.prefix, name)
-                : versionDoi(settings.prefix, { ...name, version: row.version }),
-          },
+          input: depositInput(await loadRecord(db, fresh, mode, target), deps.appUrl),
+          target: { doi: target },
           changedAt: fresh.changed_at,
         }
         await db
@@ -382,7 +432,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
         .bind(doi, depositId, d.mode, d.status, now(), row.version_id)
         .run()
     } else {
-      sent = depositInput(await loadRecord(db, fresh, mode), deps.appUrl)
+      sent = depositInput(await loadRecord(db, fresh, mode, doi), deps.appUrl)
       d = await registrar.update(doi, sent)
       depositId = d.id
     }
@@ -450,17 +500,18 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
   }
 }
 
-/** A version's or a base's record, as it is to be sent now. */
+/** A version's or a base's record, as it is to be sent now, as the DOI `doi`. */
 async function loadRecord(
   db: D1Database,
   row: Pick<Row, 'kind' | 'version_id' | 'preprint_id'>,
   mode: DoiMode | null,
+  doi: string,
 ): Promise<VersionRecord> {
   const record =
     row.kind === 'base'
-      ? await loadBaseRecord(db, row.preprint_id, mode)
+      ? await loadBaseRecord(db, row.preprint_id, mode, doi)
       : await loadVersionRecord(db, row.version_id, mode)
-  if (!record) throw new Error('The version, or the submission it came from, is gone')
+  if (!record) throw new Error('The version is gone')
   return record
 }
 

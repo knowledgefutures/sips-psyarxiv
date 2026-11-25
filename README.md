@@ -28,6 +28,27 @@ The catalog is seeded from the OSF snapshot the demo used (`tools/import/`): 53,
 The full OSF scrape (every version, account ages, private moderation data once we have the
 role) replaces it before launch.
 
+### Each version's metadata
+
+A version's metadata is its own and never changes once public; a change is a new version
+(planning: `sips/psyarxiv/version-model.md`). Accept copies it from the submission onto the
+`preprint_versions` row (title, abstract, license, keywords, language, and the COI, data,
+preregistration and materials statements), `version_authors` (the authors as printed, with the
+affiliations and ROR ids given for that version) and `version_subjects`. The submission stays
+the moderation record, and alone holds the authors' emails and accounts. The version
+page, the API's version records (`versions[].metadata`, `/api/v1/preprints/<id>/versions/<n>`),
+the exports, the bulk files, the citation tags and the DOI records read it. The journal article,
+the state, the first posted date, the supplements project and the base DOI are the work's. The
+`preprints` row is a copy of the latest version's, written at Accept, for search, filters,
+facets, lists and author pages, which all go by the latest version. A new version's form starts
+from the version before it (`submissions/new-version.ts`).
+
+OSF versions get theirs from the import (`tools/osf/build.mjs`): every public version's abstract,
+contributors (each with the institution on their OSF profile when it was scraped: OSF has none
+per paper), license, subjects, statements and keywords go to the same tables. A version imported
+before that has no record of its own (`HAS_OWN_RECORD`, `catalog/own-record.ts`) and shows the
+preprint's.
+
 ### Roles
 
 `author` (anyone signed in) < `moderator` < `admin`. `BOOTSTRAP_ADMIN_EMAILS` promotes listed
@@ -130,9 +151,13 @@ version at Accept, and again when a version is accepted, the metadata changes (t
 article), or the preprint is withdrawn or removed. A preprint gets a base only when it gets a
 new version or an edit, never in bulk: the OSF preprints nobody touches have none. When one
 does, every version that is not removed and lacks its `<base>_v<n>` DOI gets one too, its record
-read from the catalog: an OSF preprint posted before 2025-01-27 had only its plain
-`10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1 gets
-`10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. Staff
+read from that version's own metadata: an OSF preprint posted before 2025-01-27 had only its
+plain `10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1
+gets `10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. A
+version imported before the OSF import kept each version's own record (see "Each version's
+metadata") gets no new DOI, since its record would carry today's authors and license; the base
+still goes, and Staff sees why on the preprint's DOIs panel. Once the import is run again, the
+next new version or journal-article change gives it one. Staff
 see the base as "All versions" on the DOIs panel and under Staff → DOIs (version 0 in the
 routes), with "Send again" and "Register again" as for a version. Version pages show their own
 DOI and, once real, the base as "DOI, all versions", each as a full `https://doi.org/` link; the
@@ -143,7 +168,7 @@ again with
 Crossref's `status` withdrawn, the date and the public reason, and the title as it reads off the
 site ("Withdrawn: …"); nothing else changes. Removing one sends each registered DOI one more
 record with `status` removed, the date, the reason and only what the tombstone shows: the title
-"Removed preprint" (Crossref requires one), no authors, abstract, licence or journal article.
+"Removed preprint" (Crossref requires one), no authors, abstract, license or journal article.
 A DOI the removed preprint never registered gets nothing. Both go through the sweep, so a Doily
 outage only delays them, and neither needs what a purge clears. A withdrawal cannot be undone.
 
@@ -209,9 +234,18 @@ Both are safe to stop and restart; each picks up where it stopped.
 skips what is already on disk; `version_actions` also refetches versions whose saved file
 records an error. `scrape.log` there records every request. After a scrape:
 `node tools/osf/build.mjs`, then `node tools/import/load.mjs --remote --dir data/import-osf`, then
-rebuild the search index from Staff → Bulk data if the load replaced it.
+rebuild the search index from Staff → Bulk data if the load replaced it, and rebuild the bulk files.
+Re-run the build after any change to it, too: it writes each public version's own record
+(`version_authors`, `version_subjects` and the version row), which pages and DOI records read.
+The load keeps what this site changed on an imported preprint (a version accepted here, a
+claim, a base or journal-article DOI, a withdrawal or removal). The claim, the DOIs, and the
+state go back in the same file as the rows, so a removed preprint is never public while the load
+runs; a version accepted here becomes the current one again at the end. A purged preprint comes
+back unpurged, for Staff → Removed to purge again. `pnpm test` covers its
+transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped like the scrape.
 Each import file is one transaction, and the first ones only delete OSF rows, so a load that
-fails partway is fixed by running it again from the start. A production load pauses the copy
+fails partway is fixed by running it again from the start: what the first run kept of this
+site's changes stays until a load finishes. A production load pauses the copy
 job below while it runs (D1's file import fails alongside its writes) and resumes it after.
 
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is

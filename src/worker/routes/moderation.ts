@@ -27,6 +27,7 @@ import {
   registerAgain,
   retryDoi,
   sendDoisSoon,
+  versionsWithoutRecord,
 } from '../dois/sync'
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
@@ -181,7 +182,7 @@ async function decide(
 
   const stamp = now()
   // Take the submission before anything else: the state guard in the WHERE makes a race lose
-  // cleanly — two moderators, or a moderator and an author cancelling — before anything is
+  // cleanly — two moderators, or a moderator and an author canceling — before anything is
   // published.
   const res = await c.env.DB.prepare(
     `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = NULL,
@@ -723,18 +724,21 @@ export const moderationRoutes = new Hono<AppEnv>()
 
   /**
    * Each DOI from Doily, the base (version 0) first: pending, registered or failed, its mode, and
-   * why. The routes below take version 0 for the base.
+   * why. The routes below take version 0 for the base. `withoutRecord`: imported versions left
+   * without a DOI of their own, having no record of their own to send.
    */
   .get('/preprints/:id/dois', async (c) => {
+    const id = c.req.param('id')
+    const withoutRecord = await versionsWithoutRecord(c.env.DB, c.env, id)
     const { results } = await c.env.DB.prepare(
       `SELECT version, kind, doi, status, mode, stale, error, error_code AS errorCode,
          error_at AS errorAt, sent_at AS sentAt, registered_at AS registeredAt,
          checked_at AS checkedAt
        FROM version_dois WHERE preprint_id = ? ORDER BY version`,
     )
-      .bind(c.req.param('id'))
+      .bind(id)
       .all()
-    return c.json({ dois: results })
+    return c.json({ dois: results, withoutRecord })
   })
 
   /**

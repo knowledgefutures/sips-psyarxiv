@@ -115,6 +115,12 @@ stmt(
   `DELETE FROM preprint_subjects WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
 )
 stmt(
+  `DELETE FROM version_authors WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL OR preprint_id IN (SELECT id FROM preprints WHERE source = 'osf'));`,
+)
+stmt(
+  `DELETE FROM version_subjects WHERE version_id IN (SELECT id FROM preprint_versions WHERE osf_id IS NOT NULL OR preprint_id IN (SELECT id FROM preprints WHERE source = 'osf'));`,
+)
+stmt(
   `DELETE FROM preprint_versions WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');`,
 )
 stmt(`DELETE FROM preprints WHERE source = 'osf';`)

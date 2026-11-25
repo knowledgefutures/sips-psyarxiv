@@ -24,6 +24,7 @@ import {
   type VersionMetrics,
 } from '../usage'
 import { aggregate } from './aggregates'
+import { HAS_OWN_RECORD } from './own-record'
 import { QuerySyntaxError, toFts } from './query'
 
 export const SORTS = ['relevance', 'newest', 'oldest', 'title'] as const
@@ -65,8 +66,13 @@ export interface AuthorRef {
   orcid: string | null
   /** OSF verified the ORCID (the user signed in with it). */
   orcidVerified: boolean
-  /** Current institution, when the OSF profile has one. */
+  /**
+   * In a version's record, the affiliation as the authors gave it for that version. In lists,
+   * and for a version imported from OSF, the institution on the person's OSF profile.
+   */
   affiliation: string | null
+  /** The affiliation's ROR id (`https://ror.org/…`), when given for the version. */
+  affiliationRor: string | null
 }
 
 export interface PreprintSummary {
@@ -333,6 +339,7 @@ async function hydrate(env: WorkerEnv, rows: PreprintRow[]): Promise<PreprintSum
       orcid: r.orcid,
       orcidVerified: !!r.orcid_verified,
       affiliation: r.affiliation,
+      affiliationRor: null,
     }),
   )
   const s = byPreprint(subjects!.results, (r: { id: string; name: string }) => ({
@@ -464,9 +471,40 @@ async function facets(env: WorkerEnv, b: Built): Promise<Facets> {
 
 // --- Single records -------------------------------------------------------
 
+/**
+ * What a version says of itself (schema `preprint_versions`, `version_authors`,
+ * `version_subjects`), never changed once public: its own authors, affiliations, license,
+ * subjects, keywords, language and statements. The preprint row carries the latest version's,
+ * for search and lists.
+ */
+export interface VersionMetadata {
+  authors: AuthorRef[]
+  authorCount: number
+  license: { id: string; name: string } | null
+  subjects: { id: string; name: string }[]
+  tags: string[]
+  language: string
+  hasData: boolean
+  hasPrereg: boolean
+  hasCoi: boolean | null
+  coiStatement: string | null
+  dataStatus: string | null
+  dataLinks: string[]
+  preregStatus: string | null
+  preregLinks: string[]
+  materialsStatus: string | null
+  materialsLinks: string[]
+}
+
 export interface PreprintVersion {
   version: number
   title: string
+  abstract: string | null
+  /**
+   * The version's own metadata. Null for a version imported from OSF before versions kept their
+   * own (`HAS_OWN_RECORD`): the preprint's fields are all there is for it.
+   */
+  metadata: VersionMetadata | null
   /** Only once registered with Crossref in live mode: a test DOI never appears here. */
   doi: string | null
   /** Accepted here and its DOI on its way; false once registered, or if it was refused. */
@@ -541,6 +579,123 @@ function fileLinks(
     contentType: null,
     viewUrl: url ? osfViewUrl(url, mfr) : null,
   }
+}
+
+interface VersionMetaRow {
+  id: string
+  license_id: string | null
+  license_name: string | null
+  has_coi: number | null
+  coi_statement: string | null
+  data_status: string | null
+  data_links: string
+  prereg_status: string | null
+  prereg_links: string
+  materials_status: string | null
+  materials_links: string
+  tags: string
+  language: string
+}
+
+interface VersionAuthorRow {
+  version_id: string
+  person_id: string
+  name: string
+  given_name: string | null
+  family_name: string | null
+  orcid: string | null
+  verified: number
+  affiliation: string | null
+  affiliation_ror: string | null
+}
+
+/**
+ * Each version's metadata, by version id: three queries, whatever the count. A version without
+ * its own (`HAS_OWN_RECORD`) is left out.
+ */
+export async function loadVersionMetadata(
+  db: D1Database,
+  versionIds: string[],
+): Promise<Map<string, VersionMetadata>> {
+  const out = new Map<string, VersionMetadata>()
+  if (!versionIds.length) return out
+  const ids = JSON.stringify([...new Set(versionIds)])
+  // An ORCID iD counts as verified when the author's catalog person, or the account it is
+  // claimed by, signed in with that very iD.
+  const [versions, authors, subjects] = await db.batch([
+    db
+      .prepare(
+        `SELECT v.id, v.license_id, l.short_name AS license_name, v.has_coi, v.coi_statement,
+           v.data_status, v.data_links, v.prereg_status, v.prereg_links, v.materials_status,
+           v.materials_links, v.tags, v.language
+         FROM preprint_versions v LEFT JOIN licenses l ON l.id = v.license_id
+         WHERE v.id IN (SELECT value FROM json_each(?)) AND ${HAS_OWN_RECORD('v')}`,
+      )
+      .bind(ids),
+    db
+      .prepare(
+        `SELECT a.version_id, a.person_id, a.name, a.given_name, a.family_name, a.orcid,
+           a.affiliation, a.affiliation_ror,
+           EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
+                   WHERE pe.id = a.person_id
+                     AND ((pe.orcid_verified = 1 AND pe.orcid = a.orcid)
+                       OR (u.orcid_verified = 1 AND u.orcid = a.orcid))) AS verified
+         FROM version_authors a
+         WHERE a.version_id IN (SELECT value FROM json_each(?))
+         ORDER BY a.version_id, a.position`,
+      )
+      .bind(ids),
+    db
+      .prepare(
+        `SELECT vs.version_id, s.id, s.name FROM version_subjects vs
+         JOIN subjects s ON s.id = vs.subject_id
+         WHERE vs.version_id IN (SELECT value FROM json_each(?)) ORDER BY s.depth, s.name`,
+      )
+      .bind(ids),
+  ])
+  const authorsOf = new Map<string, AuthorRef[]>()
+  for (const a of authors!.results as VersionAuthorRow[]) {
+    const list = authorsOf.get(a.version_id) ?? []
+    list.push({
+      id: a.person_id,
+      name: a.name,
+      givenName: a.given_name,
+      familyName: a.family_name,
+      orcid: a.orcid,
+      orcidVerified: !!a.verified,
+      affiliation: a.affiliation,
+      affiliationRor: a.affiliation_ror,
+    })
+    authorsOf.set(a.version_id, list)
+  }
+  const subjectsOf = new Map<string, { id: string; name: string }[]>()
+  for (const s of subjects!.results as { version_id: string; id: string; name: string }[]) {
+    const list = subjectsOf.get(s.version_id) ?? []
+    list.push({ id: s.id, name: s.name })
+    subjectsOf.set(s.version_id, list)
+  }
+  for (const v of versions!.results as VersionMetaRow[]) {
+    const list = authorsOf.get(v.id) ?? []
+    out.set(v.id, {
+      authors: list,
+      authorCount: list.length,
+      license: v.license_id ? { id: v.license_id, name: v.license_name ?? v.license_id } : null,
+      subjects: subjectsOf.get(v.id) ?? [],
+      tags: safeJson(v.tags),
+      language: v.language,
+      hasData: v.data_status === 'available',
+      hasPrereg: v.prereg_status === 'available',
+      hasCoi: v.has_coi == null ? null : !!v.has_coi,
+      coiStatement: v.coi_statement,
+      dataStatus: v.data_status,
+      dataLinks: safeJson(v.data_links),
+      preregStatus: v.prereg_status,
+      preregLinks: safeJson(v.prereg_links),
+      materialsStatus: v.materials_status,
+      materialsLinks: safeJson(v.materials_links),
+    })
+  }
+  return out
 }
 
 export interface PreprintRecord extends PreprintSummary {
@@ -630,9 +785,9 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
   // `+` keeps SQLite off the status index, which would read all ~100k done rows.
   const [versions, copies, osfMetrics, siteMetrics] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT v.version, v.title, v.doi, v.posted_at, v.state, v.withdrawn_at, v.file_hash,
-         v.file_name, fl.mime_type, v.osf_id, v.osf_download_url, v.file_revisions,
-         v.file_history, v.withdrawal_reason,
+      `SELECT v.version, v.title, v.abstract, v.doi, v.posted_at, v.state, v.withdrawn_at,
+         v.file_hash, v.file_name, fl.mime_type, v.osf_id, v.osf_download_url, v.file_revisions,
+         v.file_history, v.withdrawal_reason, v.id,
          EXISTS (SELECT 1 FROM version_dois d
                  WHERE d.version_id = v.id AND d.status = 'pending') AS doi_pending
        FROM preprint_versions v LEFT JOIN files fl ON fl.hash = v.file_hash
@@ -662,25 +817,30 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       copies!.results as { id: string; file_name: string | null; content_type: string | null }[]
     ).map((f) => [f.id, f]),
   )
-  const versionList: PreprintVersion[] = (
-    versions!.results as {
-      version: number
-      title: string
-      doi: string | null
-      posted_at: string | null
-      state: PreprintState
-      withdrawn_at: string | null
-      file_hash: string | null
-      file_name: string | null
-      mime_type: string | null
-      osf_id: string | null
-      osf_download_url: string | null
-      file_revisions: number | null
-      file_history: string | null
-      withdrawal_reason: string | null
-      doi_pending: number
-    }[]
-  ).map((v) => {
+  const versionRows = versions!.results as {
+    version: number
+    title: string
+    abstract: string | null
+    doi: string | null
+    posted_at: string | null
+    state: PreprintState
+    withdrawn_at: string | null
+    file_hash: string | null
+    file_name: string | null
+    mime_type: string | null
+    osf_id: string | null
+    osf_download_url: string | null
+    file_revisions: number | null
+    file_history: string | null
+    withdrawal_reason: string | null
+    id: string
+    doi_pending: number
+  }[]
+  const metadata = await loadVersionMetadata(
+    env.DB,
+    versionRows.map((v) => v.id),
+  )
+  const versionList: PreprintVersion[] = versionRows.map((v) => {
     const history = parseFileHistory(v.file_history)
     const revisions: SubVersion[] = history.map((r) => ({
       label: `${v.version}.${r.n}`,
@@ -693,6 +853,10 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     const base = {
       version: v.version,
       title: displayTitle(v.title, v.state),
+      // An OSF version imported before versions kept their own has the current one's abstract
+      // on the preprint only.
+      abstract: v.abstract ?? (v.version === row.current_version ? row.abstract : null),
+      metadata: metadata.get(v.id) ?? null,
       doi: v.doi,
       doiPending: !v.doi && !!v.doi_pending,
       postedAt: v.posted_at,
@@ -729,7 +893,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     }
   })
   const current = versionList.find((v) => v.version === row.current_version)
-  return {
+  const rec: PreprintRecord = {
     ...summary!,
     modifiedAt: row.modified_at,
     withdrawnAt: row.withdrawn_at,
@@ -757,6 +921,32 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     metrics: metrics.total,
     baseDoi: row.base_doi,
     baseDoiPending: !row.base_doi && !!row.base_doi_pending,
+  }
+  // The record is its latest version's: authors and affiliations as given for it.
+  return current?.metadata ? { ...rec, ...current.metadata } : rec
+}
+
+/**
+ * The record as of one version: its title, abstract, DOI, date, file and, when it has a
+ * record of its own, its authors, license, subjects, keywords, language and statements.
+ * The work's (first posted, journal article, base DOI, state, supplements) stay. Null when there
+ * is no such version.
+ */
+export function recordAtVersion(rec: PreprintRecord, n: number): PreprintRecord | null {
+  const v = rec.versions.find((x) => x.version === n)
+  if (!v) return null
+  if (v.version === rec.version) return rec
+  return {
+    ...rec,
+    ...(v.metadata ?? {}),
+    title: v.title || rec.title,
+    abstract: v.abstract,
+    version: v.version,
+    doi: v.doi,
+    versionPostedAt: v.postedAt,
+    fileUrl: v.fileUrl,
+    viewUrl: v.state === 'removed' ? null : v.viewUrl,
+    url: `/preprint/${rec.id}/v${v.version}`,
   }
 }
 
@@ -808,6 +998,8 @@ export function removedRecord(rec: PreprintRecord): PreprintRecord {
       ...v,
       ...NO_FILE,
       title: REMOVED_TITLE,
+      abstract: null,
+      metadata: null,
       fileName: null,
       contentType: null,
       withdrawalReason: null,

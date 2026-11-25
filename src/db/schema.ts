@@ -155,7 +155,9 @@ export const ASSERTION_STATES = ['available', 'no', 'not_applicable'] as const
 export type AssertionState = (typeof ASSERTION_STATES)[number]
 
 /**
- * A preprint: the work, carrying its current version's metadata.
+ * A preprint: the work, carrying its current version's metadata, a copy for search, facets and
+ * lists. Each version's own is on its `preprint_versions` row, `version_authors` and
+ * `version_subjects`.
  *
  * Dates (crum Q1): `firstPostedAt` is when version 1 went public and never moves, so a 2024
  * paper versioned in 2026 still counts as 2024; `versionPostedAt` is the current version's.
@@ -234,7 +236,16 @@ export const preprints = sqliteTable(
   ],
 )
 
-/** One row per public version. Each has its own DOI (V1); numbering is contiguous (V2). */
+/**
+ * One row per public version. Each has its own DOI (V1); numbering is contiguous (V2).
+ *
+ * A version's metadata is its own and never changes once public: a change is a new version.
+ * Accept copies it here from the submission (moderation/publish.ts), and the OSF import writes
+ * it from the scrape: title, abstract, license, statements, keywords and language on this row,
+ * the authors as printed in `version_authors`, the subjects in `version_subjects`. Only a
+ * removal purge blanks it. The `preprints` row carries a copy of the latest version's.
+ * planning/sips/psyarxiv/version-model.md.
+ */
 export const preprintVersions = sqliteTable(
   'preprint_versions',
   {
@@ -242,7 +253,23 @@ export const preprintVersions = sqliteTable(
     preprintId: text('preprint_id').notNull(),
     version: integer('version').notNull(),
     title: text('title').notNull(),
+    /** Null on an OSF version imported before versions kept their own: the preprint's, if current. */
     abstract: text('abstract'),
+    licenseId: text('license_id'),
+    hasCoi: integer('has_coi', { mode: 'boolean' }),
+    coiStatement: text('coi_statement'),
+    dataStatus: text('data_status').$type<AssertionState>(),
+    dataLinks: text('data_links', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    preregStatus: text('prereg_status').$type<AssertionState>(),
+    preregLinks: text('prereg_links', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    materialsStatus: text('materials_status').$type<AssertionState>(),
+    materialsLinks: text('materials_links', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    tags: text('tags', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    /** ISO 639-1. */
+    language: text('language').notNull().default('en'),
     /**
      * The registered DOI, the one pages show: OSF's `10.31234/osf.io/<id>_v<n>` for imported
      * versions; Doily's for new ones, once registered (`version_dois`).
@@ -254,7 +281,7 @@ export const preprintVersions = sqliteTable(
     /** The manuscript, for native versions: `files.hash`. */
     fileHash: text('file_hash'),
     fileName: text('file_name'),
-    /** The submission it came from, for native versions. */
+    /** The submission it was accepted from; null for a version imported from OSF. */
     submissionId: text('submission_id'),
     /** For imported versions: OSF's version id (`abc12_v2`), its file, and the download link. */
     osfId: text('osf_id'),
@@ -377,6 +404,43 @@ export const preprintSubjects = sqliteTable(
     primaryKey({ columns: [t.preprintId, t.subjectId] }),
     index('preprint_subjects_subject_idx').on(t.subjectId),
   ],
+)
+
+/**
+ * A version's authors as printed on it, in order (`preprint_versions`): the name, its parts and
+ * the ORCID iD and affiliation given for that version (for a version imported from OSF, the
+ * institution on the author's OSF profile at the import). `person_id` is the catalog person, for
+ * author pages and claims; whether the ORCID iD is verified is read from the person and their
+ * account. No account ids or emails: those stay on the submission.
+ */
+export const versionAuthors = sqliteTable(
+  'version_authors',
+  {
+    versionId: text('version_id').notNull(),
+    position: integer('position').notNull(),
+    personId: text('person_id').notNull(),
+    name: text('name').notNull(),
+    givenName: text('given_name'),
+    familyName: text('family_name'),
+    orcid: text('orcid'),
+    affiliation: text('affiliation'),
+    /** The affiliation's ROR id (`https://ror.org/…`). */
+    affiliationRor: text('affiliation_ror'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.versionId, t.position] }),
+    index('version_authors_person_idx').on(t.personId),
+  ],
+)
+
+/** A version's subjects. */
+export const versionSubjects = sqliteTable(
+  'version_subjects',
+  {
+    versionId: text('version_id').notNull(),
+    subjectId: text('subject_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.versionId, t.subjectId] })],
 )
 
 // =====================================================================

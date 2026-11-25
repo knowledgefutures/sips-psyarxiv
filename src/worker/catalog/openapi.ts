@@ -193,9 +193,32 @@ export function openApiSpec(baseUrl: string) {
       },
       '/preprints/{id}/versions': {
         get: {
-          summary: 'Version history, each with its own DOI',
+          summary: 'Version history, each with its own DOI and metadata',
           parameters: [{ name: 'id', in: 'path', required: true, schema: str }],
-          responses: { 200: { description: 'Versions, newest first.' } },
+          responses: {
+            200: {
+              description:
+                "Versions, newest first. `metadata` is the version's own authors, license, subjects, keywords, language and statements; null for a version imported from OSF without a record of its own.",
+            },
+          },
+        },
+      },
+      '/preprints/{id}/versions/{n}': {
+        get: {
+          summary: 'One version: the record as of that version',
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: str },
+            { name: 'n', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+            {
+              name: 'format',
+              in: 'query',
+              schema: { type: 'string', enum: ['json', 'ris', 'bibtex', 'csv', 'jsonl'] },
+            },
+          ],
+          responses: {
+            200: { description: "The record, with that version's own metadata." },
+            404: { description: 'No such preprint or version.' },
+          },
         },
       },
       '/authors/{id}': {
