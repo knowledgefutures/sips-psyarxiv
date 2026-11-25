@@ -57,10 +57,21 @@ export function CiteBox({ p, latest }: { p: PreprintRecord; latest?: number }) {
   )
 }
 
+/**
+ * The link every share button sends (beta feedback #87): the DOI whenever there is one, since it
+ * outlives any change of host. The base DOI first, which resolves to the latest version like the
+ * work's page; then the shown version's DOI; then the work's page. Only registered, live DOIs
+ * reach the record, so a pending or test DOI never goes out.
+ */
+export function shareUrl(p: Pick<PreprintRecord, 'id' | 'doi' | 'baseDoi'>, origin: string) {
+  if (p.baseDoi) return doiUrl(p.baseDoi)
+  if (p.doi) return doiUrl(p.doi)
+  return `${origin}${preprintPath(p.id)}`
+}
+
 export function ShareLinks({ p }: { p: PreprintRecord }) {
   const { copied, copy } = useCopy()
-  // The work's link, which goes to its latest version.
-  const url = `${window.location.origin}${preprintPath(p.id)}`
+  const url = shareUrl(p, window.location.origin)
   const text = `${p.title}`
   const enc = encodeURIComponent
   const links: [string, string][] = [
