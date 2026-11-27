@@ -403,7 +403,8 @@ export async function search(
   limits: { subjectFacetMax?: number } = {},
 ): Promise<SearchResult> {
   const b = build(p)
-  const perPage = Math.min(Math.max(p.perPage ?? 20, 1), 1000)
+  // 0: the total and facets only, without the list.
+  const perPage = p.perPage === 0 ? 0 : Math.min(Math.max(p.perPage ?? 20, 1), 1000)
   const page = Math.max(p.page ?? 1, 1)
   const sort = p.sort ?? (b.match ? 'relevance' : 'newest')
   const snippet = b.match
@@ -428,38 +429,45 @@ export async function search(
   // Facets computed here already count the matches (`facetsAndTotal`): no second count.
   const counted = (!!p.facets && !whole) || !!storedSubject
 
-  let list: D1Result<PreprintRow>
-  let count: D1Result<{ n: number }> | undefined
-  try {
-    ;[list, count] = (await env.DB.batch([
-      env.DB.prepare(listSql).bind(...b.binds, perPage, (page - 1) * perPage),
-      ...(counted ? [] : [env.DB.prepare(countSql).bind(...b.binds)]),
-    ])) as [D1Result<PreprintRow>, D1Result<{ n: number }> | undefined]
-  } catch (err) {
-    // What toFts lets through, FTS5 can still refuse (e.g. a column filter inside NEAR).
-    const msg = err instanceof Error ? err.message : String(err)
-    if (/fts5|MATCH/i.test(msg)) throw new HttpError(400, `The search could not be read: ${msg}`)
-    throw err
-  }
+  const statements = [
+    ...(perPage ? [env.DB.prepare(listSql).bind(...b.binds, perPage, (page - 1) * perPage)] : []),
+    ...(counted ? [] : [env.DB.prepare(countSql).bind(...b.binds)]),
+  ]
+  const out = statements.length
+    ? ((await ftsErrors(() => env.DB.batch(statements))) as D1Result<unknown>[])
+    : []
+  const list = perPage ? (out[0] as D1Result<PreprintRow>) : null
+  const count = counted ? undefined : (out[perPage ? 1 : 0] as D1Result<{ n: number }>)
 
   const result: SearchResult = {
     total: count?.results[0]?.n ?? 0,
     page,
     perPage,
-    results: await hydrate(env, list.results),
+    results: list ? await hydrate(env, list.results) : [],
     interpreted: b.match,
   }
   if (storedSubject) {
     result.total = storedSubject.total
     result.facets = storedSubject.facets
   } else if (counted) {
-    const f = await facetsAndTotal(env, b, limits)
+    const f = await ftsErrors(() => facetsAndTotal(env, b, limits))
     result.total = f.total
     result.facets = f.facets
   } else if (p.facets) {
     result.facets = await aggregate(env.DB, 'facets', () => catalogFacets(env))
   }
   return result
+}
+
+/** What toFts lets through, FTS5 can still refuse (e.g. a column filter inside NEAR): a 400. */
+async function ftsErrors<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (/fts5|MATCH/i.test(msg)) throw new HttpError(400, `The search could not be read: ${msg}`)
+    throw err
+  }
 }
 
 /** Facets over every published preprint, for the stored aggregate. */

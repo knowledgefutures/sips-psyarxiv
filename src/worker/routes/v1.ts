@@ -15,6 +15,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 
 import { citationDoi } from '~/shared/dois'
+import { lastPage, MAX_PAGED_RESULTS, pastPagingLimit } from '~/shared/paging'
 
 import { cacheKey, edgeCached, POLICIES } from '../cache'
 import { aggregate } from '../catalog/aggregates'
@@ -121,7 +122,8 @@ export function searchParams(c: Context<AppEnv>): SearchParams {
     state: state as SearchParams['state'],
     sort,
     page: intParam(qs('page'), 1, 100_000) || 1,
-    perPage: intParam(qs('per_page'), 20, 100) || 20,
+    // 0: the total (and facets) alone, without ranking a list nobody reads.
+    perPage: qs('per_page') === '0' ? 0 : intParam(qs('per_page'), 20, 100) || 20,
     facets: bool('facets'),
   }
 }
@@ -180,19 +182,18 @@ export const v1 = new Hono<AppEnv>()
           // Exports may take a bigger page: a systematic review exports hundreds at once (A5).
           p.perPage = intParam(c.req.query('per_page'), 1000, 1000) || 1000
           p.facets = false
+          checkDepth(p.page ?? 1, p.perPage)
           const r = await search(readReplica(c.env), p)
           return exportResponse(format, render(format, r.results, c.env.APP_URL), 'psyarxiv-search')
         }
+        checkDepth(p.page ?? 1, p.perPage ?? 20)
         const r = await search(readReplica(c.env), p)
         return c.json({
           ...r,
           // From the key, not the request: the links are stored for every request sharing it.
-          links: pageLinks(
-            cacheKey(c.env, c.req.url, SEARCH_PARAMS).url,
-            r.page,
-            r.perPage,
-            r.total,
-          ),
+          links: r.perPage
+            ? pageLinks(cacheKey(c.env, c.req.url, SEARCH_PARAMS).url, r.page, r.perPage, r.total)
+            : null,
         })
       },
       c.req.url,
@@ -385,13 +386,24 @@ export const v1 = new Hono<AppEnv>()
     })
   })
 
+/** Refuse a page past `MAX_PAGED_RESULTS`: OFFSET reads every row before it. */
+function checkDepth(page: number, perPage: number): void {
+  if (pastPagingLimit(page, perPage)) {
+    throw new HttpError(
+      400,
+      `Pages stop at ${MAX_PAGED_RESULTS.toLocaleString('en-US')} results. Narrow the search, change the sort, or use the yearly bulk files (/api/v1/dumps) for everything.`,
+    )
+  }
+}
+
 function pageLinks(url: string, page: number, perPage: number, total: number) {
   const u = new URL(url)
   const at = (n: number) => {
     u.searchParams.set('page', String(n))
     return u.pathname + u.search
   }
-  const last = Math.max(1, Math.ceil(total / perPage))
+  // Never a page past the paging limit (`checkDepth`).
+  const last = lastPage(total, perPage)
   return {
     self: at(page),
     first: at(1),

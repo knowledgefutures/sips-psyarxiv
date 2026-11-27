@@ -131,7 +131,7 @@ export default function SearchPage() {
   const page = Number(params.get('page') ?? 1) || 1
   const perPage = Number(params.get('per_page') ?? 20) || 20
   const resultQuery = apiQuery(scoped)
-  const facetQuery = apiQuery(scoped, { per_page: '1', page: '1', facets: '1', sort: 'newest' })
+  const facetQuery = apiQuery(scoped, { per_page: '0', page: '1', facets: '1', sort: 'newest' })
   const results = useSearch(resultQuery)
   const facets = useFacets(facetQuery)
   const subjects = useSubjects()

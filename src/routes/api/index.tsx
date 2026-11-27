@@ -52,7 +52,10 @@ const PARAMS: [string, string][] = [
   ['language', 'ISO 639-1 code, e.g. de.'],
   ['state', 'published (default), withdrawn, or all.'],
   ['sort', 'relevance (default with q), newest (default without), oldest, title.'],
-  ['page, per_page', 'Pagination. per_page up to 100 for JSON, up to 1000 with format=.'],
+  [
+    'page, per_page',
+    'Pagination. per_page up to 100 for JSON, up to 1000 with format=, or 0 for the total and facets alone. Pages stop at 10,000 results; for everything, use the bulk files.',
+  ],
   ['facets', 'true to include counts by year, subject, license, data, and preregistration.'],
   ['format', 'json (default), ris, bibtex, csv, or jsonl.'],
 ]

@@ -188,6 +188,41 @@ describe('stored subject facets', () => {
   })
 })
 
+describe('per_page 0', () => {
+  it('gives the total and facets of a filtered search without a list', async () => {
+    const full = await search(env(), { subject: ['s-cog'], facets: true })
+    const bare = await search(env(), { subject: ['s-cog'], facets: true, perPage: 0 })
+    expect(bare.results).toEqual([])
+    expect(bare.perPage).toBe(0)
+    expect(bare.total).toBe(full.total)
+    expect(bare.facets).toEqual(full.facets)
+  })
+
+  it('gives the total of a search without facets, and of the whole catalog', async () => {
+    expect((await search(env(), { q: 'memory', perPage: 0 })).total).toBe(2)
+    const whole = await search(env(), { facets: true, perPage: 0 })
+    expect(whole.total).toBe(4)
+    expect(whole.results).toEqual([])
+  })
+
+  it('still answers a search FTS5 refuses with a 400', async () => {
+    // FTS5 refusing at query time what toFts let through: now the facets query is the first.
+    const stmt = { bind: () => stmt, all: async () => ({ results: [] }) }
+    const DB = {
+      prepare: () => stmt,
+      batch: async () => {
+        throw new Error('D1_ERROR: fts5: syntax error near "NEAR"')
+      },
+    }
+    const refused = search({ DB } as unknown as WorkerEnv, {
+      q: 'memory',
+      facets: true,
+      perPage: 0,
+    })
+    await expect(refused).rejects.toMatchObject({ status: 400 })
+  })
+})
+
 describe('subjects in the facets of a broad search', () => {
   it('are left out above the limit, and say so', async () => {
     const r = await search(env(), { q: 'memory', facets: true }, { subjectFacetMax: 1 })

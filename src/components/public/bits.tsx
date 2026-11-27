@@ -12,6 +12,7 @@ import { Link } from 'react-router'
 
 import type { AuthorRef } from '~/lib/catalog'
 import { ccLicense } from '~/lib/record-display'
+import { lastPage, MAX_PAGED_RESULTS } from '~/shared/paging'
 
 export function SectionTitle({
   title,
@@ -241,7 +242,7 @@ export function Pagination({
   perPage: number
   onPage: (p: number) => void
 }) {
-  const last = Math.max(1, Math.ceil(total / perPage))
+  const last = lastPage(total, perPage)
   if (last <= 1) return null
   const pages = new Set([1, page - 1, page, page + 1, last].filter((p) => p >= 1 && p <= last))
   const list = [...pages].sort((a, b) => a - b)
@@ -276,6 +277,12 @@ export function Pagination({
       >
         Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </button>
+      {total > MAX_PAGED_RESULTS ? (
+        <p className="text-muted w-full pt-1 text-center text-xs">
+          Pages stop at {MAX_PAGED_RESULTS.toLocaleString('en-US')} results. Narrow the search or
+          change the sort to see others.
+        </p>
+      ) : null}
     </nav>
   )
 }
