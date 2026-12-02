@@ -69,7 +69,7 @@ per-environment values live in `kf.project.jsonc`, defaults in `wrangler.jsonc`.
 **Email** goes through `sendEmail` (`src/worker/email/`) and is always logged. Production
 uses `EMAIL_TRANSPORT=log` until the team agrees to real sends.
 
-**Staging is marked and relays feedback.** A banner shows on a `staging-` host (`isStaging`), and
+**Staging is marked and relays feedback.** A banner shows on a `staging.` or `staging-` host (`isStaging`), and
 staging's Feedback button files notes in production's list through a token relay with no shared
 secret (`src/worker/feedback.ts`, README "The feedback relay"). Keep `FEEDBACK_RELAY_URL` (staging)
 and `FEEDBACK_RELAY_FROM` (production) pointing at each other; production never fetches from

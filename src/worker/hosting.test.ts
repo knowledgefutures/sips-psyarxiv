@@ -53,8 +53,10 @@ describe('canonical host', () => {
 })
 
 describe('isStaging', () => {
-  it('is the console staging- host only', () => {
+  it('is a staging. or staging- host only', () => {
+    expect(isStaging({ APP_URL: 'https://staging.psyarxiv.org' })).toBe(true)
     expect(isStaging({ APP_URL: 'https://staging-sips-psyarxiv.kfutures.org' })).toBe(true)
+    expect(isStaging({ APP_URL: 'https://stagingarea.psyarxiv.org' })).toBe(false)
     expect(isStaging({ APP_URL: 'https://next.psyarxiv.org' })).toBe(false)
     expect(isStaging({ APP_URL: 'http://localhost:4770' })).toBe(false)
     expect(isStaging({ APP_URL: '' })).toBe(false)

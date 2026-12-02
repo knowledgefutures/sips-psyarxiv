@@ -24,7 +24,7 @@ import { HttpError } from './http'
 import { setStorageForTests } from './storage'
 
 const PROD = 'https://next.psyarxiv.org'
-const STAGING = 'https://staging-sips-psyarxiv.kfutures.org'
+const STAGING = 'https://staging.psyarxiv.org'
 const SHOT = `data:image/jpeg;base64,${btoa('jpeg bytes')}`
 const TOKEN = 'a'.repeat(43)
 const note = { path: '/submit?step=review', note: 'The button is hard to find.', selector: 'main' }

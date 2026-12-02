@@ -19,12 +19,12 @@ export function isReadOnly(env: Pick<WorkerEnv, 'READ_ONLY'>): boolean {
 }
 
 /**
- * The staging environment, whose host the console names `staging-<account>-<project>`: the
- * page carries a banner saying so.
+ * The staging environment, by `APP_URL`'s host: `staging.psyarxiv.org`, or the console's own
+ * `staging-<account>-<project>.kfutures.org`. The page carries a banner saying so.
  */
 export function isStaging(env: Pick<WorkerEnv, 'APP_URL'>): boolean {
   try {
-    return new URL(env.APP_URL).hostname.startsWith('staging-')
+    return /^staging[.-]/.test(new URL(env.APP_URL).hostname)
   } catch {
     return false
   }

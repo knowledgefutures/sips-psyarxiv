@@ -29,7 +29,8 @@
   },
 
   "environments": {
-    // A push to main deploys staging, at staging-sips-psyarxiv.kfutures.org: a sample of the
+    // A push to main deploys staging, at staging.psyarxiv.org (also answering at the console's
+    // staging-sips-psyarxiv.kfutures.org, whose pages move to APP_URL): a sample of the
     // catalog without personal data, never indexed, email logged and never sent, KF staff as
     // admins.
     "staging": {
@@ -38,7 +39,7 @@
       "services": {
         "kf/workers@1": {
           "vars": {
-            "APP_URL": "https://staging-sips-psyarxiv.kfutures.org",
+            "APP_URL": "https://staging.psyarxiv.org",
             "INDEXING": "off",
             // A client of its own on production KF Auth, with this host's callback.
             "OIDC_CLIENT_ID": "sips_psyarxiv_staging",
@@ -58,6 +59,9 @@
             "SESSION_SECRET": "secret://SESSION_SECRET",
             "TURNSTILE_SECRET_KEY": "secret://TURNSTILE_SECRET_KEY",
           },
+          // Attached by hand in the Cloudflare dashboard, like production's (README, Deploying):
+          // the console's token has no rights on psyarxiv.org. Listed so the console keeps it.
+          "domains": ["staging.psyarxiv.org"],
         },
         // Version DOIs (src/worker/dois/, README "DOIs") under KF's 10.21428, in Crossref's test
         // system. Staging only: production never deposits under 10.21428.
@@ -95,7 +99,7 @@
             "READ_ONLY": "0",
             // Staging's feedback notes are collected from here, and only here
             // (src/worker/feedback.ts), into this site's list.
-            "FEEDBACK_RELAY_FROM": "https://staging-sips-psyarxiv.kfutures.org",
+            "FEEDBACK_RELAY_FROM": "https://staging.psyarxiv.org",
           },
           "secrets": {
             "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
