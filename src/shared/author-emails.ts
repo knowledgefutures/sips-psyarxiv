@@ -92,6 +92,7 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
     name: 'Decision changed',
     when: 'A moderator changes a decision already sent. The new decision\'s message goes out, starting "This replaces our decision of <date>."',
     to: EVERY_AUTHOR,
+    subject: 'The new decision\'s subject, as above',
   },
   {
     key: 'appeal-denied',
