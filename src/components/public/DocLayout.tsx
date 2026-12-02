@@ -1,7 +1,7 @@
 /**
  * A reading page with its sections listed in a left sidebar: Policies and About. On wide
- * screens the list stays in view as the reader scrolls and marks the section they are in; on
- * narrow ones it sits above the text. Pages whose headings are long questions (the FAQ) keep
+ * screens the list starts level with the text, below the title, stays in view as the reader
+ * scrolls, and marks the section they are in; on narrow ones it sits above the text. Pages whose headings are long questions (the FAQ) keep
  * their contents at the top instead (LegalPage).
  */
 import { useEffect, useState, type ReactNode } from 'react'
@@ -24,11 +24,11 @@ export function DocLayout({
   return (
     <div className="page py-8 sm:py-10">
       <div className="lg:grid lg:grid-cols-[14rem_minmax(0,48rem)] lg:grid-rows-[auto_1fr] lg:gap-x-12">
-        <div className="lg:col-start-2">{header}</div>
+        <div className="lg:col-start-2 lg:row-start-1">{header}</div>
         {sections.length ? (
           <nav
             aria-labelledby="on-this-page-h"
-            className="border-line mb-8 border-b pb-6 lg:row-span-2 lg:row-start-1 lg:mb-0 lg:border-b-0 lg:pb-0"
+            className="border-line mb-8 border-b pb-6 lg:col-start-1 lg:row-start-2 lg:mb-0 lg:border-b-0 lg:pb-0"
           >
             <div className="lg:sticky lg:top-[calc(6rem_+_var(--banner-h,0px))]">
               <h2
@@ -60,7 +60,9 @@ export function DocLayout({
             </div>
           </nav>
         ) : null}
-        <div className="lg:col-start-2">{children}</div>
+        <div className="lg:col-start-2 lg:row-start-2 [&_.prose-body>:first-child]:mt-0">
+          {children}
+        </div>
       </div>
     </div>
   )
