@@ -6,6 +6,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import { AdminFrame } from '~/components/admin/AdminNav'
 import { Badge } from '~/components/moderation/frame'
@@ -277,7 +278,14 @@ export default function Messages() {
   }
 
   return (
-    <AdminFrame title="Message templates">
+    <AdminFrame
+      title="Message templates"
+      actions={
+        <Link to="/staff/messages/authors" className="btn btn-secondary btn-sm">
+          Emails to authors
+        </Link>
+      }
+    >
       {isLoading ? (
         <Loading label="Loading the message templates" rows={5} />
       ) : error || !data ? (
