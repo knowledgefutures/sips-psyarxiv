@@ -74,19 +74,15 @@ If you have questions about how to address the issues raised by the moderator, o
 
 ## Withdrawal policies {#withdrawal}
 
-PsyArXiv's withdrawal policy draws from and closely follows the [SocArXiv withdrawal policies](https://docs.google.com/document/d/11Xc_2Rz6CnM2LqnTDPnrc8JaiwfPy7QDdUKVhNjx-v4/edit?tab=t.0).
+Submissions that are still awaiting moderation have not been posted and have no DOI, so authors may cancel them at any time for any reason. Canceling is not withdrawing: nothing was posted.
 
-Submissions that are still awaiting moderation have not been posted and have no DOI, so authors may cancel them at any time for any reason.
+Withdrawal is for posted work that should no longer be relied on, such as a paper with a serious error. Authors request a withdrawal under [My preprints](/my) or from the preprint's page, and an admin reviews the request. PsyArXiv may also withdraw a preprint itself, for example for a violation of these policies or the [terms of use](/terms).
 
-For contributions that have already been accepted by a moderator, author requests for withdrawal will only be granted in the very rare circumstance in which PsyArXiv has a legal obligation to remove a paper (e.g., it contains private personal information, it is subject to a substantiated copyright claim). Authors request a withdrawal under [My preprints](/my).
+Being published in a journal, or needing a correction, is not a reason to withdraw: post a new version instead. Earlier versions stay available under the list of versions.
 
-When a paper is withdrawn after moderator approval, its page remains, with the original paper's metadata (authors, title, abstract, DOI, etc.) and the reason for withdrawal, and its title reads "Withdrawn: ..." in its metadata. After that point, the paper is locked to further modification. Where the files themselves raise a legal problem or a risk to a person or the public, they are removed, and the page says the files are no longer available.
+A withdrawn preprint keeps its page, with a banner saying it was withdrawn and why, and the original metadata (authors, title, abstract, DOI). Its title reads "Withdrawn: ..." in its metadata and DOI record, so citation tools and indexes show that it was withdrawn. The manuscript and earlier versions usually stay available, and the DOI keeps resolving to the page. After withdrawal, the preprint cannot be changed.
 
-Papers that infringe on copyrights will be removed in accordance with the Digital Millennium Copyright Act, under PsyArXiv's [terms of use](/terms).
-
-If authors wish to withdraw papers for other reasons, for example, if they are not confident of the findings or otherwise no longer endorse the paper, they should post a new version of the paper that is a single page announcing the withdrawal. They may, for example, request that readers do not further cite, use, or distribute previous versions (which will remain available under the list of previous versions).
-
-PsyArXiv reserves the right to withdraw papers at its discretion under narrow circumstances (e.g., legal concerns, issues of public safety, or other violations of these policies or the terms of use). In such cases, withdrawn papers keep their page as described above.
+When the files themselves pose a risk to a person or to the public, or raise a copyright or legal problem, an admin can also remove them. The preprint is withdrawn in the same way, and its page says the files are no longer available. Papers that infringe copyright are removed in accordance with the Digital Millennium Copyright Act, under PsyArXiv's [terms of use](/terms).
 
 ## Author guidelines {#guidelines}
 

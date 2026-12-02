@@ -53,7 +53,7 @@ PDF, Word (.docx or .doc), OpenDocument (.odt), Markdown, or plain text, up to 5
 
 ### I have uploaded different versions of my article. Is there any way to remove or delete the previous versions? {#remove-versions}
 
-The only way to remove previous versions of an article would be to completely withdraw the article, but withdrawal requests of previously accepted PsyArXiv preprints will only be granted in the very rare circumstances in which PsyArXiv has a legal obligation to remove a paper (e.g., it contains private personal information, it is subject to a substantiated copyright claim).
+No. Earlier versions stay available, and even a withdrawn preprint keeps its earlier versions in most cases. Withdrawal is for work that should no longer be relied on, such as a paper with a serious error; files are removed only when they pose a risk to a person or the public, or raise a copyright or legal problem. See the [withdrawal policies](/about/policies#withdrawal).
 
 Our view is that the versions provide really valuable context for how ideas develop, and on the impact of the peer review process, which will provide valuable information for meta-scientists and historians of science in years to come. Furthermore, just because a published version of an article might be open access now, that does not mean it will remain open access in perpetuity. Journals change hands, move domains, and things get lost or deleted. Maintaining all versions on PsyArXiv will ensure they are retained in the scientific record no matter what.
 
