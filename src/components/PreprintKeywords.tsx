@@ -80,6 +80,9 @@ export function PreprintKeywords({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="working memory, children, replication"
+          // Opened by the Edit button, so the cursor goes where the typing will be.
+          // oxlint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
           aria-describedby={`${id}-hint`}
         />
         <p id={`${id}-hint`} className="text-muted mt-1 text-xs">
