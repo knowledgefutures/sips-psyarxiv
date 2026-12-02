@@ -27,3 +27,15 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 # Files: under `kf dev`, KF_STORAGE_URL points at a local store and `kf dev` writes it here. Unset,
 # files are kept in memory until the dev server restarts (src/worker/storage.ts).
 # KF_STORAGE_URL=
+
+# The feedback relay (README "The feedback relay"). To try both sides locally, run two copies
+# with their own databases (apply migrations to each with `wrangler d1 migrations apply
+# sips-psyarxiv --local --persist-to <dir>`):
+#   production: wrangler dev --port 4770 --persist-to /tmp/p \
+#     --var FEEDBACK_RELAY_FROM:http://localhost:4772 --var BOOTSTRAP_ADMIN_EMAILS:you@example.org
+#   staging:    wrangler dev --port 4772 --inspector-port 9330 --persist-to /tmp/s \
+#     --var APP_URL:http://localhost:4772 --var FEEDBACK_RELAY_URL:http://localhost:4770
+# Sign in on 4772 with /auth/dev-login?email=you@example.org and send a note; it shows on 4770
+# under Staff → Feedback with a Staging badge. Leave both unset here for a plain local list.
+# FEEDBACK_RELAY_URL=
+# FEEDBACK_RELAY_FROM=

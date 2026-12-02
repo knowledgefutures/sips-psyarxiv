@@ -6,7 +6,8 @@ Cloudflare Worker serves the public catalog, search, the public API, submission,
 and withdrawal.
 
 - **Prototype:** https://next.psyarxiv.org (not indexed; PsyArXiv's live home is still OSF)
-- **Staging:** https://staging-sips-psyarxiv.kfutures.org (a sample of the catalog, KF staff as admins)
+- **Staging:** https://staging-sips-psyarxiv.kfutures.org (a sample of the catalog, KF staff as
+  admins, its feedback filed in production's list; see Staging)
 - **Later:** https://www.psyarxiv.org at cutover
 - Plan and status: `_meta/planning/sips/psyarxiv/_open.md`
 
@@ -121,6 +122,75 @@ Doily to `live` mode (see DOIs).
 (Worker → Settings → Domains & Routes); the console's token has no rights on that zone. Keep each
 one in production's `domains` as well: the console detaches any custom domain its Worker has
 that `domains` doesn't list.
+
+## Staging
+
+Staging is where people test whole flows (submit, moderate, accept, withdraw) without touching
+the real catalog: once production sends email and registers DOIs, an accepted test submission
+there would be permanent. What differs from production (`kf.project.jsonc`, `staging`):
+
+- **A banner** across the top of every page says it is staging (`SiteLayout.tsx`). It shows when
+  `APP_URL`'s host starts with `staging-` (`isStaging` in `src/worker/hosting.ts`, sent to the
+  page as `staging` in `/api/context`), the console's name for a staging host. Everything that
+  sticks below the header is offset by `--banner-h`.
+- **Email** is logged, never sent: Staff → Email shows every message.
+- **DOIs** are Crossref test DOIs under `10.21428` (`kf/doily@1` in test mode).
+- **Data** is a sample of the catalog without accounts or personal data (Deploying, "Staging's
+  data").
+- **Admins** are members of KF's console account (`BOOTSTRAP_ADMIN_ACCOUNTS: kf`). Anyone else
+  who should moderate there is added under Staff → People on staging, like on production.
+- **Feedback** goes to production's list, below.
+
+### The feedback relay
+
+There is one feedback list, production's (Staff → Feedback). On staging the Feedback button
+shows for anyone signed in, and every note is filed in production's list, under the production
+account with the same email. Production decides who may file: its own testers and admins
+(Staff → Feedback, "Who can submit feedback"), so testers need no setup on staging. Anyone else
+is told to ask an admin. In Staff → Feedback a staging note carries a yellow **Staging** badge, its
+page link goes to staging, and "View on staging-…, with the element outlined" opens the page
+there with the element outlined (the note travels in the link as `?px-note=`,
+`src/lib/relayed-note.ts`, since staging's database doesn't have it). Staging notes take labels
+like any other; unlabeled, they are on the launch list.
+
+The code is `src/worker/feedback.ts`; its header is the reference. No secret is shared between
+the two. Production collects each note from staging's server, at the address in its own config,
+by a one-time token:
+
+1. On staging, `POST /api/me/feedback` puts the note in `feedback_outbox` under the SHA-256 of a
+   random 256-bit token (the screenshot under `feedback-outbox/<hash>.txt` in the file store),
+   then POSTs only `{ token }` to production's `/api/feedback-relay`.
+2. Production fetches `FEEDBACK_RELAY_FROM` + `/api/feedback-relay/<token>`. Staging hands the
+   note over once, within two minutes, in one `DELETE … RETURNING`.
+3. Production validates every field again, finds the account by email, files the note with
+   `site` set to staging's origin (migration 0048), and answers with its number, which staging
+   shows. Staging drops the outbox entry and screenshot whatever the answer.
+
+Configuration, both in `kf.project.jsonc` vars (no secrets):
+
+| Environment | Var                   | Value                                        |
+| ----------- | --------------------- | -------------------------------------------- |
+| staging     | `FEEDBACK_RELAY_URL`  | `https://next.psyarxiv.org` (where to file)  |
+| production  | `FEEDBACK_RELAY_FROM` | `https://staging-sips-psyarxiv.kfutures.org` |
+
+Either unset turns that side off (its relay endpoint answers 404), and staging's button goes back
+to filing in staging's own list for its own testers. When production's address changes at
+cutover, change `FEEDBACK_RELAY_URL` with it.
+
+What it defends against (tests: `src/worker/feedback.test.ts`): a note posted to production
+without staging holding it (production only ever fetches from its configured address, and the
+token never reaches a browser); replay (one use, two minutes, only the hash stored); redirects
+(`redirect: 'manual'`, so a 3xx is refused, never followed; Workers has no `'error'`); a forged
+writer (the email is the signed-in staging account's from KF sign-in, never the request, and not
+while an admin is viewing as someone); bad content (lengths, a JPEG data URL, a path on this site,
+never `//host` or `/\host`). It trusts staging's server: whoever controls it could file notes in
+a tester's name, and nothing more.
+
+When a note won't send, the message comes from the step that failed: "Feedback is filed on
+next.psyarxiv.org, where … isn't set up" (not a tester there), "No note is waiting on staging-…"
+(production couldn't collect it: production's `FEEDBACK_RELAY_FROM`, or the two-minute window),
+"Couldn't reach next.psyarxiv.org" (staging's `FEEDBACK_RELAY_URL`, or production is down). The
+tester's text stays in the form to send again. To try both sides locally, see `.dev.vars.example`.
 
 ## DOIs
 
