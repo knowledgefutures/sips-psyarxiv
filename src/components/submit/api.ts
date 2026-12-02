@@ -8,7 +8,7 @@ import type {
   MyPreprintRow,
   MySubmissionRow,
   OsfClaimNotice,
-  PreprintPerson,
+  PreprintPeopleList,
   SubmissionAuthor,
   SubmissionDetail,
   TimelineEntry,
@@ -47,7 +47,7 @@ export function useDeclarations(enabled = true) {
 
 /** The authors of a posted preprint's latest version and their access. */
 export function usePreprintPeople(preprintId: string, enabled: boolean) {
-  return useQuery<{ people: PreprintPerson[] }>({
+  return useQuery<PreprintPeopleList>({
     queryKey: ['preprint-people', preprintId],
     queryFn: () => apiGet(`/api/submissions/preprints/${preprintId}/people`),
     enabled,
@@ -58,7 +58,7 @@ export function useSetPreprintAccess(preprintId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (people: { id: string; access: 'edit' | 'view' }[]) =>
-      api<{ people: PreprintPerson[] }>(`/api/submissions/preprints/${preprintId}/people`, {
+      api<PreprintPeopleList>(`/api/submissions/preprints/${preprintId}/people`, {
         method: 'PUT',
         body: { people },
       }),

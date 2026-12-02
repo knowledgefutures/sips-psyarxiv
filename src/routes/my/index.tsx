@@ -1,11 +1,13 @@
 /**
  * My preprints: submissions grouped by what they need from you, and published preprints with
- * their author actions (new version, request withdrawal, the journal article's DOI).
+ * their author actions (update, request withdrawal, keywords, the journal article's DOI). Every
+ * row shows the user's access to it in the same place.
  */
 import { FilePlus2, GitBranchPlus, PencilLine, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { PreprintKeywords } from '~/components/PreprintKeywords'
 import { SignInRequired } from '~/components/public/states'
 import { PublicationDoi } from '~/components/PublicationDoi'
 import { errorMessage, useMine, useSubmissionWrite } from '~/components/submit/api'
@@ -44,6 +46,27 @@ const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] 
   { title: 'Decided', hint: '', states: ['accepted', 'rejected', 'declined', 'canceled'] },
 ]
 
+const ACCESS: Record<string, string> = {
+  submitter: 'Submitter, full access',
+  admin: 'Admin, full access',
+  write: 'Co-author, can edit',
+  edit: 'Co-author, can edit',
+  read: 'Co-author, can view',
+  view: 'Co-author, can view',
+}
+
+/** The user's access to a submission or preprint, last in the row's badges on every row. */
+function AccessBadge({ access }: { access: string | undefined | null }) {
+  const label = access ? ACCESS[access] : undefined
+  if (!label) return null
+  return (
+    <span className="badge border-line bg-surface text-ink-soft">
+      <span className="sr-only">Your access: </span>
+      {label}
+    </span>
+  )
+}
+
 /** A submission from OSF's history: shown for the record, with nothing to open or edit. */
 function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
   return (
@@ -52,6 +75,7 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
         <span className="text-ink font-serif text-lg">{s.title || 'Untitled submission'}</span>
         <StateBadge state={s.state} />
         <span className="badge border-line text-muted">On OSF</span>
+        <AccessBadge access="submitter" />
       </div>
       <div className="text-muted mt-1 text-xs">
         {s.submittedAt ? `Submitted ${formatDate(s.submittedAt)}` : ''}
@@ -127,11 +151,7 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
         {s.version && s.version > 1 ? (
           <span className="badge border-line text-muted">Version {s.version}</span>
         ) : null}
-        {s.role && s.role !== 'submitter' ? (
-          <span className="badge border-line text-muted">
-            {viewOnly ? 'Co-author, can view' : 'Co-author, can edit'}
-          </span>
-        ) : null}
+        <AccessBadge access={s.role} />
       </div>
       <div className="text-muted mt-1 text-xs">
         {s.submittedAt
@@ -150,11 +170,11 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
             {s.state === 'revisions_requested' ? 'Revise and resubmit' : 'Continue editing'}
           </Link>
         ) : null}
-        <Link to={`/my/${s.id}`} className="btn btn-ghost btn-sm">
+        <Link to={`/my/${s.id}`} className="btn btn-secondary btn-sm">
           History
         </Link>
         {s.state === 'accepted' && s.preprintId ? (
-          <Link to={`/preprint/${s.preprintId}`} className="btn btn-ghost btn-sm">
+          <Link to={`/preprint/${s.preprintId}`} className="btn btn-secondary btn-sm">
             View preprint
           </Link>
         ) : null}
@@ -183,11 +203,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
           <span className="badge border-emerald-300 bg-emerald-50 text-emerald-900">Posted</span>
         )}
         <span className="badge border-line text-muted">Version {p.currentVersion}</span>
-        {p.role && p.role !== 'submitter' ? (
-          <span className="badge border-line text-muted">
-            {p.role === 'read' ? 'Co-author, can view' : 'Co-author, can edit'}
-          </span>
-        ) : null}
+        <AccessBadge access={p.role} />
       </div>
       <div className="text-muted mt-1 text-xs">
         First posted {formatDate(p.firstPostedAt)}
@@ -204,11 +220,14 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         ) : null}
       </div>
       {p.state === 'published' && !readOnly ? (
-        <PublicationDoi
-          preprintId={p.id}
-          publicationDoi={p.publicationDoi}
-          invalidate={['my-submissions']}
-        />
+        <>
+          <PreprintKeywords preprintId={p.id} keywords={p.tags} invalidate={['my-submissions']} />
+          <PublicationDoi
+            preprintId={p.id}
+            publicationDoi={p.publicationDoi}
+            invalidate={['my-submissions']}
+          />
+        </>
       ) : null}
       {pendingWithdrawal ? (
         <p className="text-ink-soft mt-2 text-sm">
@@ -228,36 +247,28 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
       {p.state === 'published' && !readOnly ? (
         <div className="mt-2 flex flex-wrap gap-2">
           {p.openSubmissionId && p.openSubmissionMine === false ? (
-            <span className="text-ink-soft text-sm">
-              Another author has a new version in progress.
-            </span>
+            <span className="text-ink-soft text-sm">Another author has an update in progress.</span>
           ) : p.openSubmissionId ? (
             <Link to={`/submit/${p.openSubmissionId}`} className="btn btn-secondary btn-sm">
-              <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> New version in progress
+              <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Update in progress
             </Link>
           ) : (
-            <>
-              <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
-                <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
-              </Link>
-              {/* Every change to a posted preprint is a new version, moderated. */}
-              <Link
-                to={`/submit/new?version=${p.id}&correction=1`}
-                className="btn btn-ghost btn-sm"
-                title="Correct the title, authors, abstract, links, or other details. The manuscript stays; a moderator reviews the change, and it becomes a new version."
-              >
-                <PencilLine className="h-3.5 w-3.5" aria-hidden="true" /> Correct details
-              </Link>
-            </>
+            <Link
+              to={`/submit/new?version=${p.id}`}
+              className="btn btn-secondary btn-sm"
+              title="Change the manuscript, title, authors, license, links, or other details. A moderator reviews the update, and it becomes a new version."
+            >
+              <PencilLine className="h-3.5 w-3.5" aria-hidden="true" /> Update preprint
+            </Link>
           )}
           {!pendingWithdrawal ? (
-            <Link to={`/my/withdraw/${p.id}`} className="btn btn-ghost btn-sm">
+            <Link to={`/my/withdraw/${p.id}`} className="btn btn-secondary btn-sm">
               <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> Request withdrawal
             </Link>
           ) : null}
         </div>
       ) : null}
-      {!readOnly ? <PreprintPeople preprintId={p.id} /> : null}
+      {p.managesAccess ? <PreprintPeople preprintId={p.id} /> : null}
     </li>
   )
 }

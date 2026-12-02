@@ -574,7 +574,7 @@ function VersionPage({
               <div className="border-line bg-paper mt-5 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
                 <span className="mr-2 font-medium">You submitted this preprint.</span>
                 <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
-                  <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
+                  <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" /> Update preprint
                 </Link>
                 <Link to={`/my/withdraw/${p.id}`} className="btn btn-ghost btn-sm">
                   <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> Request withdrawal

@@ -98,8 +98,19 @@ export function FileStep({
   return (
     <div>
       <StepIntro title="Manuscript file">
-        Upload the complete manuscript, including a title page with a contact email. PDF is
-        preferred. PDF, Word (.docx), and Markdown files can be previewed here before submitting.
+        {sub.preprint ? (
+          <>
+            This update starts with the current version&rsquo;s manuscript. Replace it if the paper
+            changed; keep it if you are changing only the details. Either way, the update is a new
+            version, reviewed by a moderator.
+          </>
+        ) : (
+          <>
+            Upload the complete manuscript, including a title page with a contact email. PDF is
+            preferred. PDF, Word (.docx), and Markdown files can be previewed here before
+            submitting.
+          </>
+        )}
       </StepIntro>
 
       {editable ? (

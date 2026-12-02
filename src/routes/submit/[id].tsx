@@ -99,7 +99,7 @@ export default function SubmissionEditor() {
             <StateBadge state={sub.state} />
             {sub.preprint ? (
               <span>
-                New version of{' '}
+                Update of{' '}
                 <Link to={`/preprint/${sub.preprint.id}`} className="link">
                   {sub.preprint.title}
                 </Link>

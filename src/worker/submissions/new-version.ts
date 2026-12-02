@@ -179,8 +179,8 @@ export async function startNewVersion(
 }
 
 /**
- * A correction keeps the manuscript: the current version's file goes on the draft, so
- * the author changes only what needs correcting. A version made here has its file by hash; an
+ * Every update starts from the current manuscript: the current version's file goes on the draft,
+ * and the author replaces it only if the paper changed. A version made here has its file by hash; an
  * imported one has PsyArXiv's copy of its OSF file, which is stored as an upload would be. False
  * when there is no file to carry (the author then uploads it).
  */

@@ -21,6 +21,7 @@ import {
   licenseAllowedAfter,
   MAX_SUBJECTS,
   type MyPreprintRow,
+  type PreprintPeopleList,
   type MySubmissionRow,
   type OsfClaimNotice,
   type WithdrawalThread,
@@ -40,9 +41,11 @@ import { requireUser } from '../middleware'
 import { notifyAuthors, notifyPreprintAuthors, systemNotice } from '../notify'
 import {
   COAUTHOR_SUBMISSIONS,
+  MANAGES,
   managesPreprint,
   MY_PREPRINTS_WHERE,
   MY_ROLE,
+  preprintRole,
 } from '../submissions/access'
 import {
   appealFor,
@@ -51,7 +54,13 @@ import {
   requestAppeal,
   ruleFor,
 } from '../submissions/appeal'
-import { claimAuthorRows, preprintPeople, setPreprintAccess } from '../submissions/coauthors'
+import {
+  claimAuthorRows,
+  osfPreprintPeople,
+  preprintPeople,
+  setOsfAccess,
+  setPreprintAccess,
+} from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
@@ -139,9 +148,13 @@ const DeclarationAnswersBody = z.object({
   answers: z.array(z.boolean()).max(MAX_STATEMENTS),
 })
 
+const KeywordsBody = z.object({
+  keywords: z.array(z.string().trim().min(1).max(80)).max(20),
+})
+
 /**
- * `version`: a new version of that preprint. `correction`: one that keeps the current manuscript,
- * for correcting its details; every change to a posted preprint is a new version.
+ * `version`: a new version of that preprint, starting from its current manuscript; every change
+ * to the paper is a new version. `correction` is accepted from old links and ignored.
  */
 const CreateBody = z.object({ version: z.string().optional(), correction: z.boolean().optional() })
 
@@ -384,13 +397,17 @@ export const submissionRoutes = new Hono<AppEnv>()
         decidedAt: s.decidedAt,
         lastMessage: s.state === 'draft' ? null : await lastDecision(d, s.id),
         source: s.source,
-        role: s.submitterId === user.id ? 'submitter' : (coauthorRole.get(s.id) ?? 'view'),
+        // OSF history is listed only for the user's own OSF account, so they submitted it.
+        role:
+          s.submitterId === user.id || s.source === 'osf'
+            ? 'submitter'
+            : (coauthorRole.get(s.id) ?? 'view'),
       })
     }
 
     const { results } = await c.env.DB.prepare(
       `SELECT p.id, p.title, p.state, p.current_version AS currentVersion,
-         p.publication_doi AS publicationDoi, p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
+         p.publication_doi AS publicationDoi, p.tags, p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
@@ -402,15 +419,37 @@ export const submissionRoutes = new Hono<AppEnv>()
             'mine', w.requester_id = ?1)
             FROM withdrawal_requests w WHERE w.preprint_id = p.id
             ORDER BY w.created_at DESC LIMIT 1) AS withdrawal,
+         (SELECT count(*) FROM submission_authors sa WHERE sa.submission_id = (
+            SELECT s.id FROM submissions s WHERE s.preprint_id = p.id AND s.state = 'accepted'
+              AND s.source = 'native' ORDER BY s.version DESC LIMIT 1)) AS nativeAuthors,
+         (SELECT count(*) FROM preprint_permissions pp WHERE pp.preprint_id = p.id) AS osfPeople,
          ${MY_ROLE} AS role
        FROM preprints p WHERE ${MY_PREPRINTS_WHERE} ORDER BY p.version_posted_at DESC`,
     )
       .bind(user.id)
-      .all<Omit<MyPreprintRow, 'withdrawal'> & { withdrawal: string | null }>()
-    const preprints: MyPreprintRow[] = results.map((r) => {
+      .all<
+        Omit<MyPreprintRow, 'withdrawal' | 'tags' | 'managesAccess'> & {
+          withdrawal: string | null
+          tags: string | null
+          nativeAuthors: number
+          osfPeople: number
+        }
+      >()
+    const preprints: MyPreprintRow[] = results.map(({ nativeAuthors, osfPeople, ...r }) => {
       const w = r.withdrawal ? JSON.parse(r.withdrawal) : null
+      // Manage co-author access shows only where this user can change someone's access: the
+      // authors of a version made here, or an OSF-era preprint's contributors for its admins.
+      const managesAccess =
+        r.state === 'published' &&
+        !!r.role &&
+        MANAGES.includes(r.role) &&
+        (nativeAuthors > 0
+          ? nativeAuthors > 1
+          : (r.role === 'submitter' || r.role === 'admin') && osfPeople > 1)
       return {
         ...r,
+        managesAccess,
+        tags: parseTags(r.tags),
         openSubmissionMine: !!r.openSubmissionMine,
         withdrawal: w ? { ...w, mine: !!w.mine } : null,
       }
@@ -420,32 +459,33 @@ export const submissionRoutes = new Hono<AppEnv>()
 
   // --- Co-authors' access to a posted preprint ------------------
 
-  // The authors of its latest version and what each may do; the submitter, and co-authors who
-  // may edit, can change it.
+  // Who has access and what each may do. A preprint with a version made here: the authors of its
+  // latest version, which its submitter and co-authors who can edit change. One from OSF only:
+  // its OSF contributors, which only its admins (and a submitter, once claimed) change.
   .get('/preprints/:id/people', async (c) => {
     const user = c.get('user')
-    const id = c.req.param('id')
-    if (!(await managesPreprint(c.env.DB, user.id, id)))
-      throw new HttpError(404, 'No such preprint of yours')
-    const found = await preprintPeople(c.env.DB, id)
-    return c.json({ people: found?.people ?? [] })
+    return c.json(await peopleList(c.env.DB, user.id, c.req.param('id')))
   })
 
   .put('/preprints/:id/people', async (c) => {
     const user = c.get('user')
     const id = c.req.param('id')
-    if (!(await managesPreprint(c.env.DB, user.id, id)))
-      throw new HttpError(404, 'No such preprint of yours')
+    const list = await peopleList(c.env.DB, user.id, id)
+    if (!list.canChange)
+      throw new HttpError(403, 'Only an admin of this preprint can change access.')
     const { people } = await readBody(c, AccessBody)
-    const after = await setPreprintAccess(c.env.DB, id, people)
+    const after =
+      list.source === 'native'
+        ? await setPreprintAccess(c.env.DB, id, people)
+        : await setOsfAccess(c.env.DB, id, people)
     await logEvent(db(c), {
       entityType: 'preprint',
       entityId: id,
       actorId: user.id,
       kind: 'access_changed',
-      data: { people },
+      data: { people, source: list.source },
     })
-    return c.json({ people: after })
+    return c.json({ ...list, people: after } satisfies PreprintPeopleList)
   })
 
   // --- The journal DOI of a posted preprint --------------------------------------
@@ -497,6 +537,57 @@ export const submissionRoutes = new Hono<AppEnv>()
     }
     if (await markDoisStale(c.env.DB, id)) sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ publicationDoi: doi })
+  })
+
+  // --- Keywords of a posted preprint ----------------------------------------------
+
+  // Like the journal DOI, keywords sit around the paper rather than in it (#190): whoever may
+  // update the preprint changes them without a new version. They go on the preprint, its current
+  // version, any open new version, and the search index. Logged, so a change can be traced.
+  .put('/preprints/:id/keywords', async (c) => {
+    const user = c.get('user')
+    const { keywords } = await readBody(c, KeywordsBody)
+    const id = c.req.param('id')
+    const p = await c.env.DB.prepare(
+      `SELECT seq, tags, state, current_version AS currentVersion FROM preprints WHERE id = ?`,
+    )
+      .bind(id)
+      .first<{ seq: number; tags: string | null; state: string; currentVersion: number }>()
+    const mayEdit =
+      p && (atLeast(user.role, 'moderator') || (await managesPreprint(c.env.DB, user.id, id)))
+    if (!mayEdit) throw new HttpError(404, 'No such preprint of yours')
+    if (p.state !== 'published') throw new HttpError(409, 'A withdrawn preprint cannot be changed.')
+    const next = cleanKeywords(keywords)
+    const before = parseTags(p.tags)
+    if (JSON.stringify(next) === JSON.stringify(before)) return c.json({ keywords: next })
+    const json = JSON.stringify(next)
+    const stamp = now()
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'UPDATE preprints SET tags = ?, modified_at = ?, updated_at = ? WHERE id = ?',
+      ).bind(json, stamp, stamp, id),
+      c.env.DB.prepare(
+        'UPDATE preprint_versions SET tags = ? WHERE preprint_id = ? AND version = ?',
+      ).bind(json, id, p.currentVersion),
+      c.env.DB.prepare(
+        `UPDATE submissions SET tags = ?, updated_at = ? WHERE preprint_id = ?
+           AND state IN ('draft', 'pending', 'revisions_requested')`,
+      ).bind(json, stamp, id),
+      c.env.DB.prepare('UPDATE preprints_fts SET tag = ? WHERE rowid = ?').bind(
+        next.join('; '),
+        p.seq,
+      ),
+    ])
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'keywords_changed',
+      data: { from: before, to: next },
+    })
+    await purge(c.env, catalogPathsFor(id))
+    await markCatalogChanged(c.env.DB)
+    return c.json({ keywords: next })
   })
 
   // --- Withdrawal requests (before /:id so the paths don't collide) -------------
@@ -662,8 +753,8 @@ export const submissionRoutes = new Hono<AppEnv>()
         throw new HttpError(
           403,
           p.source === 'osf' && !p.submitterId
-            ? 'Connect the OSF account you used for this preprint (Profile, OSF account) to add a version or a correction.'
-            : 'Only the submitter of this preprint, or someone who could edit it on OSF, can submit a new version.',
+            ? 'Connect the OSF account you used for this preprint (Profile, OSF account) to update it.'
+            : 'Only the submitter of this preprint, its co-authors who can edit, or someone who could edit it on OSF, can update it.',
         )
       }
       if (p.state !== 'published')
@@ -677,7 +768,9 @@ export const submissionRoutes = new Hono<AppEnv>()
 
       // A copy of the version before it, as submitted (submissions/new-version.ts).
       const { from } = await startNewVersion(c.env.DB, p.id, user, id)
-      const carried = body.correction ? await carryCurrentFile(c.env, p.id, id, user.id) : false
+      // Every update starts from the current manuscript; the author replaces it if the paper
+      // changed, or keeps it to change only the details (#190).
+      const carried = await carryCurrentFile(c.env, p.id, id, user.id)
       await logEvent(d, {
         entityType: 'submission',
         entityId: id,
@@ -688,7 +781,7 @@ export const submissionRoutes = new Hono<AppEnv>()
           preprintId: p.id,
           fromVersion: p.currentVersion,
           fromSubmissionId: from,
-          ...(body.correction ? { correction: true, fileCarried: carried } : {}),
+          fileCarried: carried,
         },
       })
     } else {
@@ -1041,3 +1134,42 @@ export const submissionRoutes = new Hono<AppEnv>()
   .post('/:id/resubmit', (c) => transition(c, 'resubmit', 'resubmitted'))
   .post('/:id/cancel', (c) => transition(c, 'cancel', 'canceled'))
   .post('/:id/retract', (c) => transition(c, 'retract', 'retracted'))
+
+function parseTags(s: string | null): string[] {
+  try {
+    const v = JSON.parse(s ?? '[]')
+    return Array.isArray(v) ? v.map(String) : []
+  } catch {
+    return []
+  }
+}
+
+/** Trimmed, without empty entries or repeats (ignoring case), in the order given. */
+function cleanKeywords(list: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const k of list) {
+    const t = k.trim().replace(/\s+/g, ' ')
+    if (!t || seen.has(t.toLowerCase())) continue
+    seen.add(t.toLowerCase())
+    out.push(t)
+  }
+  return out
+}
+
+/** The people panel of a posted preprint for this user; 404 unless they may manage it. */
+async function peopleList(
+  d1: D1Database,
+  userId: string,
+  preprintId: string,
+): Promise<PreprintPeopleList> {
+  const role = await preprintRole(d1, userId, preprintId)
+  if (!role || !MANAGES.includes(role)) throw new HttpError(404, 'No such preprint of yours')
+  const native = await preprintPeople(d1, preprintId)
+  if (native) return { source: 'native', canChange: true, people: native.people }
+  return {
+    source: 'osf',
+    canChange: role === 'submitter' || role === 'admin',
+    people: await osfPreprintPeople(d1, preprintId),
+  }
+}

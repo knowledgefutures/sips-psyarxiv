@@ -269,6 +269,8 @@ export const preprints = sqliteTable(
  * One row per public version. Each has its own DOI; numbering is contiguous.
  *
  * A version's metadata is its own and never changes once public: a change is a new version.
+ * Keywords are the exception: they sit around the paper, so they change in place on the
+ * current version (PUT /api/submissions/preprints/:id/keywords).
  * Accept copies it here from the submission (moderation/publish.ts), and the OSF import writes
  * it from the scrape: title, abstract, license, statements, keywords and language on this row,
  * the authors as printed in `version_authors`, the subjects in `version_subjects`. Only a

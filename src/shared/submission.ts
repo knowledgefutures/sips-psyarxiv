@@ -308,6 +308,8 @@ export interface MyPreprintRow {
   doi: string | null
   /** The journal article it became, which the submitter can add or change at any time. */
   publicationDoi: string | null
+  /** Its keywords, which those who may update it change without a new version. */
+  tags: string[]
   /** An open submission for a new version, if any, and whether this user may edit it. */
   openSubmissionId: string | null
   openSubmissionMine?: boolean
@@ -318,6 +320,8 @@ export interface MyPreprintRow {
    * a co-author of its latest version (`write` may edit, `read` only view). `read` has no actions.
    */
   role?: 'submitter' | 'admin' | 'write' | 'read'
+  /** Whether this user can change anyone's access to it (Manage co-author access). */
+  managesAccess: boolean
 }
 
 /** One author of a posted preprint's latest version and their access, for the people panel. */
@@ -327,7 +331,20 @@ export interface PreprintPerson {
   email: string | null
   access: 'edit' | 'view'
   submitter: boolean
+  /** An admin of an OSF-era preprint: full access, not changed here. */
+  admin?: boolean
   signedIn: boolean
+}
+
+/**
+ * Who has access to a posted preprint, for Manage co-author access. `native`: the authors of
+ * its latest version made here, by the access the submitter gave them. `osf`: a preprint with no
+ * version made here, by its contributors' OSF permissions, which only its admins change.
+ */
+export interface PreprintPeopleList {
+  source: 'native' | 'osf'
+  canChange: boolean
+  people: PreprintPerson[]
 }
 
 export interface WithdrawalThread {

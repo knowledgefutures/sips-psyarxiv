@@ -1,7 +1,6 @@
 /**
- * Starts a submission and hands over to the editor. `?version=<preprintId>` starts a new
- * version of a published preprint, prefilled from the current one; with `&correction=1` it keeps
- * the current manuscript too, for correcting the details.
+ * Starts a submission and hands over to the editor. `?version=<preprintId>` starts an update of a
+ * published preprint: a new version prefilled from the current one, its manuscript included.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
@@ -16,7 +15,6 @@ export default function NewSubmission() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const version = params.get('version')
-  const correction = !!version && params.get('correction') === '1'
   const [error, setError] = useState<{ message: string; existing?: string } | null>(null)
   const started = useRef(false)
 
@@ -25,26 +23,26 @@ export default function NewSubmission() {
     started.current = true
     api<SubmissionDetail>('/api/submissions', {
       method: 'POST',
-      body: version ? { version, ...(correction ? { correction } : {}) } : {},
+      body: version ? { version } : {},
     })
       .then((s) => navigate(`/submit/${s.id}`, { replace: true }))
       .catch(async (err: unknown) => {
         setError({ message: err instanceof ApiError ? err.message : String(err) })
       })
-  }, [ctx, version, correction, navigate])
+  }, [ctx, version, navigate])
 
   if (ctx && !ctx.user) {
     return (
       <SignInRequired
         title="Sign in to submit"
-        returnTo={`/submit/new${version ? `?version=${encodeURIComponent(version)}${correction ? '&correction=1' : ''}` : ''}`}
+        returnTo={`/submit/new${version ? `?version=${encodeURIComponent(version)}` : ''}`}
       />
     )
   }
   if (error) {
     return (
       <StatusPage
-        title={version ? 'Unable to start a new version' : 'Unable to start a submission'}
+        title={version ? 'Unable to start the update' : 'Unable to start a submission'}
         error={error.message}
         actions={
           <>

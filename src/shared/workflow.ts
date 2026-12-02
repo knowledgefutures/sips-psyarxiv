@@ -200,9 +200,9 @@ export type { ChecklistValue } from './checks'
 /** Preprint-level (post-publication) actions. */
 export const PREPRINT_ACTIONS = {
   new_version: {
-    label: 'Submit a new version',
+    label: 'Update preprint',
     actor: 'author',
-    hint: 'Moderated like a new submission. The current version stays public until it is accepted.',
+    hint: 'Any change to the paper (its file, title, authors, license, links, or other details) is a new version, moderated like a new submission. The current version stays public until it is accepted. Keywords and the journal article DOI change in place.',
   },
   request_withdrawal: {
     label: 'Request withdrawal',

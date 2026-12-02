@@ -13,6 +13,15 @@ import { describe, expect, it } from 'vitest'
 const ROOT = join(import.meta.dirname, '../../..')
 const DIRS = ['src/worker', 'tools']
 
+/**
+ * Columns one writer may change in place, and why. Keywords sit around the paper rather than in
+ * it, so they change on the current version without a new one (#190); they aren't in its DOI
+ * record.
+ */
+const ALLOWED_COLUMNS: Record<string, Set<string>> = {
+  'src/worker/routes/submissions.ts': new Set(['tags']),
+}
+
 /** Columns of `preprint_versions` that are about the version's life, not what it says. */
 const LIFECYCLE = new Set(['state', 'withdrawn_at', 'withdrawal_reason', 'updated_at', 'doi'])
 
@@ -48,7 +57,9 @@ describe("a version's metadata is never changed in place", () => {
     for (const s of sources) {
       for (const m of s.text.matchAll(/UPDATE\s+preprint_versions\s+SET\s+([\s\S]*?)\s+WHERE/gi)) {
         const columns = [...m[1]!.matchAll(/(?:^|,)\s*([a-z_]+)\s*=/g)].map((c) => c[1]!)
-        const metadata = columns.filter((c) => !LIFECYCLE.has(c))
+        const metadata = columns.filter(
+          (c) => !LIFECYCLE.has(c) && !ALLOWED_COLUMNS[s.path]?.has(c),
+        )
         if (metadata.length && !ALLOWED[s.path]) offending.push(`${s.path}: ${metadata.join(', ')}`)
       }
     }

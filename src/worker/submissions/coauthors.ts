@@ -131,3 +131,63 @@ export async function setPreprintAccess(
   if (stmts.length) await db.batch(stmts)
   return (await preprintPeople(db, preprintId))!.people
 }
+
+/**
+ * The contributors of a preprint with no version made here, from OSF's permissions
+ * (`preprint_permissions`), in author order: an `admin` has full access, `write` can edit, `read`
+ * can view. Keyed by catalog person, so the access reaches whoever claims that OSF account.
+ */
+export async function osfPreprintPeople(
+  db: D1Database,
+  preprintId: string,
+): Promise<PreprintPerson[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT pe.id, pe.name, pp.permission, pe.user_id AS userId
+       FROM preprint_permissions pp
+       JOIN people pe ON pe.id = pp.person_id
+       LEFT JOIN preprint_authors pa ON pa.preprint_id = pp.preprint_id AND pa.person_id = pe.id
+       WHERE pp.preprint_id = ?
+       ORDER BY pa.position IS NULL, pa.position, pe.name`,
+    )
+    .bind(preprintId)
+    .all<{ id: string; name: string; permission: string; userId: string | null }>()
+  return results.map((r) => ({
+    id: r.id,
+    name: r.name,
+    email: null,
+    access: r.permission === 'read' ? 'view' : 'edit',
+    submitter: false,
+    admin: r.permission === 'admin',
+    signedIn: !!r.userId,
+  }))
+}
+
+/**
+ * Change OSF contributors' access to a preprint with no version made here: `edit` is OSF's
+ * `write`, `view` its `read`. Admins stay admins. Until the cutover the OSF sync rewrites these
+ * rows whenever OSF changes the preprint.
+ */
+export async function setOsfAccess(
+  db: D1Database,
+  preprintId: string,
+  changes: { id: string; access: 'edit' | 'view' }[],
+): Promise<PreprintPerson[]> {
+  const current = await osfPreprintPeople(db, preprintId)
+  const byId = new Map(current.map((p) => [p.id, p]))
+  const stmts: D1PreparedStatement[] = []
+  for (const c of changes) {
+    const person = byId.get(c.id)
+    if (!person) throw new HttpError(422, 'That person is not a contributor to this preprint.')
+    if (person.admin || person.access === c.access) continue
+    stmts.push(
+      db
+        .prepare(
+          'UPDATE preprint_permissions SET permission = ? WHERE preprint_id = ? AND person_id = ?',
+        )
+        .bind(c.access === 'edit' ? 'write' : 'read', preprintId, c.id),
+    )
+  }
+  if (stmts.length) await db.batch(stmts)
+  return osfPreprintPeople(db, preprintId)
+}
