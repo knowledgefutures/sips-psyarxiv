@@ -9,6 +9,7 @@ import { Link } from 'react-router'
 import { SignInRequired } from '~/components/public/states'
 import { PublicationDoi } from '~/components/PublicationDoi'
 import { useMine } from '~/components/submit/api'
+import { AppealBox, SubmitAgain } from '~/components/submit/Appeal'
 import {
   Empty,
   ErrorNote,
@@ -50,6 +51,14 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
         {s.submittedAt ? `Submitted ${formatDate(s.submittedAt)}` : ''}
         {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
       </div>
+      {s.state === 'rejected' ? (
+        <>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <SubmitAgain id={s.id} small />
+          </div>
+          <AppealBox id={s.id} className="mt-2" />
+        </>
+      ) : null}
     </li>
   )
 }
