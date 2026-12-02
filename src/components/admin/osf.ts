@@ -61,6 +61,8 @@ export interface OsfImport {
     lastError: string | null
     totals: { works: number; newWorks: number; newVersions: number; withdrawn: number }
     recent: string[]
+    /** Works a run passed over because they could not be read or written. */
+    failed: { id: string; error: string; at: string }[]
   }
   /** Copies of OSF manuscripts in R2 (src/worker/mirror.ts). Counts are null on an empty queue. */
   copies?: {

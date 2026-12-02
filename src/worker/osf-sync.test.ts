@@ -94,6 +94,7 @@ const fakeOsf: typeof fetch = async (input) => {
     return json({ data, links: { next: null } })
   }
   const versions = /^\/preprints\/([a-z0-9]+)\/versions\/$/.exec(path)
+  if (versions?.[1] === 'broke') return json({}, 500)
   if (versions) {
     const data = osf.filter((v) => v.id.startsWith(`${versions[1]}_v`))
     return data.length ? json({ data, links: { next: null } }) : json({}, 404)
@@ -102,6 +103,7 @@ const fakeOsf: typeof fetch = async (input) => {
   if (node) {
     if (node[1] === 'gone1') return json({}, 410)
     if (node[1] === 'priv1') return json({}, 403)
+    if (node[1] === 'priv2') return json({}, 401)
     return json({ data: { id: node[1], attributes: { public: true } } })
   }
   if (/^\/files\/[^/]+\/versions\/$/.test(path)) {
@@ -271,7 +273,12 @@ describe('the rolling OSF sync', () => {
       v.relationships!['node'] = { data: { id: node } }
       return v
     }
-    osf = [linked('aaaaa', 'pub01'), linked('bbbbb', 'priv1'), linked('ccccc', 'gone1')]
+    osf = [
+      linked('aaaaa', 'pub01'),
+      linked('bbbbb', 'priv1'),
+      linked('ccccc', 'gone1'),
+      linked('ddddd', 'priv2'),
+    ]
     await run()
     expect(
       sqlite.prepare(`SELECT id, osf_node_id, osf_node_status FROM preprints ORDER BY id`).all(),
@@ -279,12 +286,24 @@ describe('the rolling OSF sync', () => {
       { id: 'aaaaa', osf_node_id: 'pub01', osf_node_status: 'public' },
       { id: 'bbbbb', osf_node_id: 'priv1', osf_node_status: 'private' },
       { id: 'ccccc', osf_node_id: 'gone1', osf_node_status: 'deleted' },
+      { id: 'ddddd', osf_node_id: 'priv2', osf_node_status: 'private' },
     ])
     // Synced again for an edit: the status is kept, not asked for again.
     calls = []
     osf[0]!.attributes['date_modified'] = '2026-11-29T00:00:00.000000'
     await run()
     expect(calls.some((c) => c.includes('/nodes/'))).toBe(false)
+  })
+
+  it('passes over a work it cannot read, and goes on with the rest', async () => {
+    osf = [version('broke', 1), version('abcde', 2)]
+    await run()
+    expect(one<{ id: string }>(`SELECT id FROM preprints`).id).toBe('abcde')
+    const s = await readSyncState(env.DB)
+    expect(s.failed).toEqual([
+      expect.objectContaining({ id: 'broke', error: expect.stringMatching(/500/) }),
+    ])
+    expect(s.since).toBe('2026-11-02T12:00:00.000000')
   })
 
   it('pauses when OSF throttles, and keeps its place', async () => {

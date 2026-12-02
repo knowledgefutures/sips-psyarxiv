@@ -63,6 +63,8 @@ export interface SyncState {
   totals?: { works: number; newWorks: number; newVersions: number; withdrawn: number }
   /** The works the last run wrote, newest last. */
   recent?: string[]
+  /** Works a run could not write, with why, newest last; the run went on without them. */
+  failed?: { id: string; error: string; at: string }[]
 }
 
 export async function readSyncState(db: D1Database): Promise<SyncState> {
@@ -118,7 +120,8 @@ export function osfClient(fetcher: typeof fetch = fetch, gapMs = GAP_MS): OsfCli
       signal: AbortSignal.timeout(30_000),
     })
     if (res.status === 429) throw new Throttled('OSF throttled')
-    if (!res.ok && ![403, 404, 410].includes(res.status)) {
+    // OSF answers 401, 403 or 404 for something private, 410 for something deleted.
+    if (!res.ok && ![401, 403, 404, 410].includes(res.status)) {
       throw new Error(`OSF answered ${res.status} for ${url}`)
     }
     return res
@@ -628,7 +631,21 @@ export async function syncFromOsf(
       const done = new Set<string>()
       for (const guid of plan(items)) {
         if (Date.now() - started > budget) break
-        const r = await syncWork(env, osf, guid, known)
+        let r: WorkResult
+        try {
+          r = await syncWork(env, osf, guid, known)
+        } catch (err) {
+          if (err instanceof Throttled) throw err
+          // One work OSF or D1 can't take must not hold up the rest: noted, and passed over.
+          const error = String(err instanceof Error ? err.message : err).slice(0, 200)
+          console.error('[osf-sync]', guid, err)
+          state.failed = [
+            ...(state.failed ?? []),
+            { id: guid, error, at: new Date().toISOString() },
+          ].slice(-50)
+          done.add(guid)
+          continue
+        }
         done.add(guid)
         if (r.written) {
           wrote = true

@@ -1183,6 +1183,7 @@ export const adminRoutes = new Hono<AppEnv>()
         lastError: sync.lastError ?? null,
         totals: sync.totals ?? { works: 0, newWorks: 0, newVersions: 0, withdrawn: 0 },
         recent: sync.recent ?? [],
+        failed: sync.failed ?? [],
       },
       copies: {
         ...copies,

@@ -69,6 +69,20 @@ function SyncCard({ sync: s }: { sync: NonNullable<OsfImport['sync']> }) {
         versions, {n(s.totals.withdrawn)} withdrawn, {n(s.totals.works)} updated in all.
       </p>
       {s.lastError ? <p className="text-accent-700 mt-2 text-sm">{s.lastError}</p> : null}
+      {s.failed.length ? (
+        <details className="mt-2 text-sm">
+          <summary className="text-accent-700 cursor-pointer">
+            {n(s.failed.length)} passed over; they come in again when they next change on OSF
+          </summary>
+          <ul className="text-ink-soft mt-1 space-y-0.5 text-xs">
+            {s.failed.map((f) => (
+              <li key={`${f.id}-${f.at}`}>
+                {f.id}: {f.error}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       {s.recent.length ? (
         <p className="text-muted mt-2 text-xs">
           Latest:{' '}
