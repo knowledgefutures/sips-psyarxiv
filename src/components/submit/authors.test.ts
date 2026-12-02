@@ -43,6 +43,11 @@ describe('pasted names', () => {
     ])
   })
 
+  it('drops a pasted ORCID iD, keeping the affiliation (#199)', () => {
+    const [a] = parseAuthorLines('Jane Smith, jane@x.org, 0000-0002-1825-0097, Uni X')
+    expect([a?.orcid, a?.affiliation]).toEqual([null, 'Uni X'])
+  })
+
   it('puts a single name in the family name, with nothing to check', () => {
     expect(names('Plato, plato@x.org')).toEqual([['', 'Plato', null]])
   })
@@ -126,6 +131,10 @@ describe('picking a person for a row', () => {
     orcid: '0000-0002-1825-0097',
     affiliation,
     institutions: [],
+  })
+
+  it("doesn't take the picked person's ORCID iD (#199)", () => {
+    expect(foundFields(found(null), row).orcid).toBeNull()
   })
 
   it('drops the ROR id when the affiliation changes, and keeps the email', () => {

@@ -42,3 +42,19 @@ export async function fillOwnOrcid(
     )
     .run()
 }
+
+/** The verified ORCID iD of each of these accounts that has one (#199). */
+export async function accountOrcids(
+  db: D1Database,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  if (!userIds.length) return new Map()
+  const { results } = await db
+    .prepare(
+      `SELECT id, orcid FROM users
+       WHERE id IN (SELECT value FROM json_each(?)) AND orcid IS NOT NULL AND orcid_verified = 1`,
+    )
+    .bind(JSON.stringify([...new Set(userIds)]))
+    .all<{ id: string; orcid: string }>()
+  return new Map(results.map((r) => [r.id, r.orcid]))
+}

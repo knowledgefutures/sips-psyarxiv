@@ -48,7 +48,7 @@ import {
   type SubmissionRow,
 } from '../submissions/load'
 import { carryCurrentFile, startNewVersion } from '../submissions/new-version'
-import { fillOwnOrcid } from '../submissions/orcid'
+import { accountOrcids, fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
 import { matchRor, ROR_ID, searchRor } from '../submissions/ror'
@@ -761,16 +761,17 @@ export const submissionRoutes = new Hono<AppEnv>()
     // One corresponding author: the first marked, else the first author (#179).
     const corresponding = correspondingIndex(body.authors)
 
+    // The rows as saved before: their account links (made when that author signed in with the
+    // address, submissions/coauthors.ts) and catalog people carry over by email.
+    const previous = await d
+      .select()
+      .from(schema.submissionAuthors)
+      .where(eq(schema.submissionAuthors.submissionId, row.id))
     const rows = body.authors.map((a, i) => {
       const familyName = a.familyName || null
       const givenName = familyName ? a.givenName || null : null
       const name = familyName ? joinName(givenName, familyName) : a.name || ''
       if (!name) throw new HttpError(422, 'Each author needs a family name.')
-      let orcid: string | null = null
-      if (a.orcid?.trim()) {
-        orcid = normalizeOrcid(a.orcid)
-        if (!orcid) throw new HttpError(422, `The ORCID iD for ${name} is not valid.`)
-      }
       const email = a.email ? a.email.trim().toLowerCase() : null
       return {
         submissionId: row.id,
@@ -779,19 +780,22 @@ export const submissionRoutes = new Hono<AppEnv>()
         givenName,
         familyName,
         email,
-        orcid,
         affiliation: a.affiliation?.trim() || null,
         // A ROR id only goes with an affiliation it names.
         affiliationRor: a.affiliation?.trim() ? a.affiliationRor || null : null,
         corresponding: i === corresponding,
-        userId: email === user.email.toLowerCase() ? user.id : null,
+        userId:
+          email === user.email.toLowerCase()
+            ? user.id
+            : ((email && previous.find((p) => p.email === email && p.userId)?.userId) ?? null),
       }
     })
-    // Keep catalog person links for authors carried over from the previous version.
-    const previous = await d
-      .select()
-      .from(schema.submissionAuthors)
-      .where(eq(schema.submissionAuthors.submissionId, row.id))
+    // ORCID iDs come only from authors' own accounts, verified by signing in to ORCID (#199):
+    // a submitter can't vouch for someone else's iD. A typed one is ignored.
+    const orcids = await accountOrcids(
+      c.env.DB,
+      rows.map((r) => r.userId).filter((u): u is string => !!u),
+    )
     const personFor = (name: string, orcid: string | null) =>
       previous.find((p) => p.personId && ((orcid && p.orcid === orcid) || p.name === name))
         ?.personId ?? null
@@ -800,9 +804,12 @@ export const submissionRoutes = new Hono<AppEnv>()
     // could fail partway and leave the submission with only some of its authors.
     await d.batch([
       d.delete(schema.submissionAuthors).where(eq(schema.submissionAuthors.submissionId, row.id)),
-      ...rows.map((r) =>
-        d.insert(schema.submissionAuthors).values({ ...r, personId: personFor(r.name, r.orcid) }),
-      ),
+      ...rows.map((r) => {
+        const orcid = (r.userId && orcids.get(r.userId)) || null
+        return d
+          .insert(schema.submissionAuthors)
+          .values({ ...r, orcid, personId: personFor(r.name, orcid) })
+      }),
       d
         .update(schema.submissions)
         .set({ updatedAt: now() })
