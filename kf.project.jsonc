@@ -50,6 +50,8 @@
             "BOOTSTRAP_ADMIN_ACCOUNTS": "kf",
             "MIRROR_FILES": "0",
             "READ_ONLY": "0",
+            // What changes on OSF comes in here as on production (src/worker/osf-sync.ts).
+            "OSF_SYNC": "1",
             // The Feedback button files notes in production's list (src/worker/feedback.ts), so
             // there is one list; production decides who may file.
             "FEEDBACK_RELAY_URL": "https://next.psyarxiv.org",
@@ -97,6 +99,9 @@
             "MIRROR_FILES": "1",
             // "1" while the database is moved (console-deploy-plan.md §6).
             "READ_ONLY": "0",
+            // What is posted, versioned, edited or withdrawn on OSF comes in each minute
+            // (src/worker/osf-sync.ts), until PsyArXiv stops taking submissions there; then "0".
+            "OSF_SYNC": "1",
             // Staging's feedback notes are collected from here, and only here
             // (src/worker/feedback.ts), into this site's list.
             "FEEDBACK_RELAY_FROM": "https://staging.psyarxiv.org",

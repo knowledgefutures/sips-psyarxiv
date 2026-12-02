@@ -50,6 +50,18 @@ export interface OsfModerator {
 }
 
 export interface OsfImport {
+  /** The rolling sync from OSF (src/worker/osf-sync.ts). */
+  sync?: {
+    enabled: boolean
+    /** OSF changes up to this time are in. */
+    since: string
+    lastRunAt: string | null
+    caughtUpAt: string | null
+    pausedUntil: number | null
+    lastError: string | null
+    totals: { works: number; newWorks: number; newVersions: number; withdrawn: number }
+    recent: string[]
+  }
   /** Copies of OSF manuscripts in R2 (src/worker/mirror.ts). Counts are null on an empty queue. */
   copies?: {
     total: number | null

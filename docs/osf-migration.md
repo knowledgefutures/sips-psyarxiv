@@ -23,6 +23,19 @@ fails partway is fixed by running it again from the start: what the first run ke
 site's changes stays until a load finishes. A production load pauses the copy
 job below while it runs (D1's file import fails alongside its writes) and resumes it after.
 
+**Rolling sync** (`src/worker/osf-sync.ts`, the Worker's per-minute cron, on with `OSF_SYNC=1`).
+Between imports, what is posted, versioned, edited or withdrawn on OSF comes in by itself. Each
+minute the job asks OSF's public API for PsyArXiv versions changed since its watermark, reads each
+of those works whole (every public version, its contributors, its file history) and writes that
+work's rows in one batch: the rows `build.mjs` writes for it, from the same functions in
+`model.mjs`, and the same things this site changed are kept (a claim, a journal article named
+here, a withdrawal or removal made here, a version accepted here). New files join the copy queue
+below. It stops after about 40 seconds a run; once caught up it looks every ten minutes. It sees
+only what OSF shows anyone, so pending and rejected submissions, moderators' actions and
+withdrawal requests still need a scrape with a provider token. Its watermark and counts are in
+`osf_records` (`osf_sync`) and on Staff → OSF migration. A full import after it is still safe: it
+replaces these rows like any other OSF rows.
+
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
 `osf_files` (one row per file revision, `pending` until the store holds it at the length OSF sent),
 re-seeded hourly from the import; each run that does anything writes a `mirror_runs` row.

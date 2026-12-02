@@ -29,6 +29,7 @@ import {
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
+import { readSyncState } from '../osf-sync'
 import { listPeople, peopleCsv } from '../people'
 import { files } from '../storage'
 import { allDeclarations, saveDeclarations } from '../submissions/declarations'
@@ -1171,7 +1172,18 @@ export const adminRoutes = new Hono<AppEnv>()
          GROUP BY status, error ORDER BY n DESC LIMIT 10`,
       ),
     ])
+    const sync = await readSyncState(c.env.DB)
     return c.json({
+      sync: {
+        enabled: c.env.OSF_SYNC === '1',
+        since: sync.since,
+        lastRunAt: sync.lastRunAt ?? null,
+        caughtUpAt: sync.caughtUpAt ?? null,
+        pausedUntil: sync.pausedUntil && sync.pausedUntil > Date.now() ? sync.pausedUntil : null,
+        lastError: sync.lastError ?? null,
+        totals: sync.totals ?? { works: 0, newWorks: 0, newVersions: 0, withdrawn: 0 },
+        recent: sync.recent ?? [],
+      },
       copies: {
         ...copies,
         enabled: c.env.MIRROR_FILES === '1',

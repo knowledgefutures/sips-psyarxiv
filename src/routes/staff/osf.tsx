@@ -48,6 +48,47 @@ import { formatBytes } from '~/lib/catalog'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
 
+/** The rolling sync from OSF (src/worker/osf-sync.ts): how far it has got and what it brought. */
+function SyncCard({ sync: s }: { sync: NonNullable<OsfImport['sync']> }) {
+  const since = formatDate(s.since.slice(0, 19).replace('T', ' '), true)
+  return (
+    <div className={`card p-5 ${s.caughtUpAt ? '' : 'border-dashed'}`}>
+      <div className="text-muted text-xs font-semibold tracking-wide uppercase">
+        {s.caughtUpAt ? 'Up to date' : 'Catching up'}
+      </div>
+      <h3 className="mt-1 text-lg">Changes on OSF</h3>
+      <p className="text-ink-soft mt-1 text-sm">
+        {!s.enabled
+          ? 'The sync is switched off (OSF_SYNC).'
+          : s.pausedUntil
+            ? `Paused by OSF's rate limit until ${new Date(s.pausedUntil).toLocaleTimeString()}.`
+            : s.caughtUpAt
+              ? `Everything OSF changed up to ${since} is here; checked ${timeAgo(s.lastRunAt)}.`
+              : `In up to ${since}; a batch each minute.`}{' '}
+        Since the import: {n(s.totals.newWorks)} new preprints, {n(s.totals.newVersions)} new
+        versions, {n(s.totals.withdrawn)} withdrawn, {n(s.totals.works)} updated in all.
+      </p>
+      {s.lastError ? <p className="text-accent-700 mt-2 text-sm">{s.lastError}</p> : null}
+      {s.recent.length ? (
+        <p className="text-muted mt-2 text-xs">
+          Latest:{' '}
+          {[...s.recent]
+            .reverse()
+            .slice(0, 6)
+            .map((id, i) => (
+              <span key={id}>
+                {i ? ', ' : ''}
+                <Link className="link" to={`/preprint/${id}`}>
+                  {id}
+                </Link>
+              </span>
+            ))}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * OSF's view and download counts: how many imported versions have them so far, and when they
  * were taken. Read from the public stats, which the cron recomputes every 15 minutes.
@@ -431,6 +472,7 @@ function OsfBody({ data }: { data: OsfImport }) {
             </details>
           ) : null}
         </div>
+        {data.sync ? <SyncCard sync={data.sync} /> : null}
         <OsfUsageCard />
       </section>
 

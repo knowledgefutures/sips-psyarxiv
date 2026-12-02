@@ -67,6 +67,11 @@ const SEED = `
   WHERE v.file_history IS NOT NULL AND v.osf_id IS NOT NULL AND v.state = 'published'
     AND json_extract(r.value, '$.url') IS NOT NULL`
 
+/** The file revisions of one preprint's versions, queued for copying (the rolling OSF sync). */
+export function seedCopiesOf(db: D1Database, preprintId: string): D1PreparedStatement {
+  return db.prepare(`${SEED} AND v.preprint_id = ?`).bind(preprintId)
+}
+
 /** Whether any file waits to be copied (`osf_files_queue_idx`). */
 const PENDING = `SELECT 1 FROM osf_files WHERE status = 'pending' LIMIT 1`
 
