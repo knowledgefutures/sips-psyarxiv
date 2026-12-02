@@ -511,6 +511,9 @@ export const SUBMISSION_STATES = [
 ] as const
 export type SubmissionState = (typeof SUBMISSION_STATES)[number]
 
+export const APPEAL_STATES = ['requested', 'denied', 'granted'] as const
+export type AppealState = (typeof APPEAL_STATES)[number]
+
 export const submissions = sqliteTable(
   'submissions',
   {
@@ -570,6 +573,12 @@ export const submissions = sqliteTable(
      */
     source: text('source').notNull().$type<'native' | 'osf'>().default('native'),
     osfId: text('osf_id'),
+    /**
+     * An author's appeal of this rejection (#197): requested, then denied or granted; cleared by
+     * the next decision. `appeal_at` is when it was asked (migration 0045).
+     */
+    appealState: text('appeal_state').$type<AppealState>(),
+    appealAt: text('appeal_at'),
     ...timestamps,
   },
   (t) => [
@@ -731,6 +740,11 @@ export const events = sqliteTable(
     publicMessage: text('public_message'),
     privateNote: text('private_note'),
     data: text('data', { mode: 'json' }).$type<Record<string, unknown>>(),
+    /**
+     * A decision that was changed later: the `decision_changed` event that replaced it. Counts
+     * and charts skip these; the record shows them struck through (migration 0044).
+     */
+    supersededBy: text('superseded_by'),
     createdAt: text('created_at')
       .notNull()
       .default(sql`(datetime('now'))`),

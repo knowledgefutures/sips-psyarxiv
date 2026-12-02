@@ -1,5 +1,7 @@
 import type { DeclarationRecord } from '~/shared/declarations'
 /** Shapes returned by /api/moderation (src/worker/routes/moderation.ts, moderation/review.ts). */
+import type { AppealState } from '~/db/schema'
+import type { ChangeRule } from '~/shared/decision-change'
 import type { SupplementLink } from '~/shared/supplements'
 import type { ChecklistValue } from '~/shared/workflow'
 
@@ -34,6 +36,9 @@ export interface QueueRow {
   /** The submitter's earlier submissions declined with no resubmission (#154). */
   priorDeclines: number
   flags: Flag[]
+  /** In the Appeal requests view: where it was decided, and when the author appealed. */
+  source?: 'native' | 'osf'
+  appealAt?: string | null
 }
 
 export interface QueueResponse {
@@ -47,6 +52,8 @@ export interface QueueResponse {
     withdrawals: number
     /** OSF history submissions (read-only), for the link to /moderation/history. */
     osfHistory?: number
+    /** Rejections the authors have appealed, waiting for an admin. */
+    appealRequests?: number
     flags: Partial<Record<Flag['kind'], number>>
   }
 }
@@ -88,6 +95,16 @@ export interface TimelineEvent {
   privateNote: string | null
   data: Record<string, unknown> | string | null
   createdAt: string
+  /** A decision changed later: the `decision_changed` event that replaced it. */
+  supersededBy?: string | null
+}
+
+/** An author's appeal of a rejection, and the admin's answer (worker/submissions/appeal.ts). */
+export interface AppealInfo {
+  state: AppealState
+  at: string | null
+  reason: string | null
+  answer: { message: string | null; at: string } | null
 }
 
 export interface OrcidRecord {
@@ -184,6 +201,9 @@ export interface Review {
   claim: { userId: string; name: string; at: string | null; mine: boolean } | null
   moderators: { id: string; name: string; languages: string[] }[]
   queue: { position: number | null; total: number; prevId: string | null; nextId: string | null }
+  /** For a decided submission: whether this staff member may change it, and to what. */
+  change: ChangeRule | null
+  appeal: AppealInfo | null
 }
 
 export interface Template {

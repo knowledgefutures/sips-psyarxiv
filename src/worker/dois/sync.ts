@@ -149,7 +149,7 @@ interface FirstCreate {
 }
 
 /** A sweep that died mid-send gives the row up after this long. */
-const CLAIM_MINUTES = 5
+export const CLAIM_MINUTES = 5
 
 /** Doily is asked about one deposit at most this often, however many readers are watching. */
 export const CHECK_SECONDS = 15

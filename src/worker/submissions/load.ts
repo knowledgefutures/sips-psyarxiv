@@ -73,6 +73,9 @@ const AUTHOR_KINDS = new Set([
   'file_uploaded',
   'author_reply',
   'requested',
+  'appeal_requested',
+  'appeal_denied',
+  'appeal_granted',
   ...DECISION_KINDS,
 ])
 
@@ -96,7 +99,14 @@ export async function timeline(
       at: e.createdAt,
       actor: e.actorId == null ? null : e.actorId === authorId ? 'you' : 'a moderator',
       toState: e.toState,
-      message: e.publicMessage,
+      // The author's own appeal carries their reason (submissions/appeal.ts).
+      message:
+        e.publicMessage ??
+        (e.kind === 'appeal_requested' && typeof e.data?.['reason'] === 'string'
+          ? e.data['reason']
+          : null),
+      // A decision changed later (shared/decision-change.ts).
+      ...(e.supersededBy ? { replaced: true } : {}),
     }))
 }
 

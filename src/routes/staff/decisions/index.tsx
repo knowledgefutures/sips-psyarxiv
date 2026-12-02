@@ -46,6 +46,10 @@ interface DecisionRow {
   submitterName: string | null
   submitterSince: string | null
   link: string
+  /** Replaced by a later decision (shared/decision-change.ts): who changed it, when, and why. */
+  replaced?: { at: string; by: string | null; note: string | null } | null
+  /** This decision replaced an earlier one. */
+  changed?: boolean
 }
 
 interface DecisionsResponse {
@@ -72,8 +76,28 @@ const OUTCOME: Record<
 
 const YEARS = Array.from({ length: 2026 - 2018 + 1 }, (_, i) => 2026 - i)
 
-function OutcomeBadge({ o }: { o: Outcome }) {
-  return <Badge tone={OUTCOME[o].tone}>{OUTCOME[o].label}</Badge>
+function OutcomeBadge({ o, replaced }: { o: Outcome; replaced?: boolean }) {
+  return replaced ? (
+    <Badge tone="neutral">
+      <s>{OUTCOME[o].label}</s>
+    </Badge>
+  ) : (
+    <Badge tone={OUTCOME[o].tone}>{OUTCOME[o].label}</Badge>
+  )
+}
+
+/** A changed decision: the replaced one struck through, with who changed it, when, and why. */
+function ChangeNote({ r }: { r: DecisionRow }) {
+  if (r.replaced) {
+    return (
+      <div className="text-ink-soft mt-1 text-xs">
+        Replaced by {r.replaced.by ?? 'a moderator'}, {formatDate(r.replaced.at)}
+        {r.replaced.note ? <span className="text-muted">: {r.replaced.note}</span> : null}
+      </div>
+    )
+  }
+  if (r.changed) return <div className="text-muted mt-1 text-xs">Replaced an earlier decision</div>
+  return null
 }
 
 function SourceBadge({ s }: { s: 'osf' | 'here' }) {
@@ -92,13 +116,16 @@ function DecisionCard({ r }: { r: DecisionRow }) {
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <OutcomeBadge o={r.outcome} />
+            <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
             <SourceBadge s={r.source} />
             {r.version && r.version > 1 ? <Badge tone="brand">Version {r.version}</Badge> : null}
           </div>
-          <div className="text-ink mt-1 font-serif text-lg leading-snug">
+          <div
+            className={`mt-1 font-serif text-lg leading-snug ${r.replaced ? 'text-muted line-through' : 'text-ink'}`}
+          >
             {r.title || '(untitled)'}
           </div>
+          <ChangeNote r={r} />
           {r.submitterName ? (
             <div className="text-ink-soft mt-0.5 text-sm">
               Submitted by <span className="text-ink">{r.submitterName}</span>
@@ -138,17 +165,21 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
         <ModTableRow key={r.id} to={r.link}>
           <Td nowrap>
             <div className="flex flex-col items-start gap-1">
-              <OutcomeBadge o={r.outcome} />
+              <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
               <SourceBadge s={r.source} />
             </div>
           </Td>
           <Td className="min-w-[18rem]">
-            <Link to={r.link} className="text-ink hover:text-brand-700 font-medium">
+            <Link
+              to={r.link}
+              className={`hover:text-brand-700 font-medium ${r.replaced ? 'text-muted line-through' : 'text-ink'}`}
+            >
               {r.title || '(untitled)'}
             </Link>
             {r.version && r.version > 1 ? (
               <span className="text-muted"> · v{r.version}</span>
             ) : null}
+            <ChangeNote r={r} />
           </Td>
           <Td className="text-ink-soft">
             {r.submitterName ?? '–'}

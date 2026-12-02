@@ -10,6 +10,7 @@ import {
   useSubmissionWrite,
   useTimeline,
 } from '~/components/submit/api'
+import { AppealBox, SubmitAgain } from '~/components/submit/Appeal'
 import { Timeline } from '~/components/submit/Timeline'
 import { formatDate, Loading, Notice, Page, StateBadge } from '~/components/ui'
 import { useDoiStatus } from '~/lib/dois'
@@ -101,11 +102,7 @@ export default function MySubmission() {
             View the preprint
           </Link>
         ) : null}
-        {sub.state === 'rejected' ? (
-          <Link to="/submit/new" className="btn btn-secondary">
-            Start a new submission
-          </Link>
-        ) : null}
+        {sub.state === 'rejected' ? <SubmitAgain id={sub.id} /> : null}
         {actions.includes('retract') ? (
           // Changing it means taking it back first, so it never changes under a moderator (#76).
           <button
@@ -128,6 +125,8 @@ export default function MySubmission() {
           </button>
         ) : null}
       </div>
+
+      {sub.state === 'rejected' ? <AppealBox id={sub.id} className="mt-4" /> : null}
 
       {confirmCancel ? (
         <div className="card mt-4 p-5 text-sm">

@@ -37,13 +37,20 @@ import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
+import { notifyAuthors, notifyPreprintAuthors, systemNotice } from '../notify'
 import {
   COAUTHOR_SUBMISSIONS,
   managesPreprint,
   MY_PREPRINTS_WHERE,
   MY_ROLE,
 } from '../submissions/access'
+import {
+  appealFor,
+  copyForResubmission,
+  loadMine,
+  requestAppeal,
+  ruleFor,
+} from '../submissions/appeal'
 import { claimAuthorRows, preprintPeople, setPreprintAccess } from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
@@ -326,20 +333,6 @@ async function transition(
         `/my/${row.id}`,
       ),
     )
-    await notifyModerators(
-      d,
-      c.env,
-      await systemNotice(
-        d,
-        'sys-moderators-new-submission',
-        vars,
-        {
-          subject: `New submission: ${title}`,
-          body: `${user.name} submitted "${title}". It is in the moderation queue.`,
-        },
-        `/staff/submissions/${row.id}`,
-      ),
-    )
   }
   return respond(c, d, row.id)
 }
@@ -584,20 +577,6 @@ export const submissionRoutes = new Hono<AppEnv>()
       { type: 'withdrawal', id },
       user.email,
     )
-    await notifyModerators(
-      d,
-      c.env,
-      await systemNotice(
-        d,
-        'sys-moderators-new-withdrawal',
-        vars,
-        {
-          subject: `Withdrawal request: ${p.title}`,
-          body: `${user.name} has asked to withdraw "${p.title}".\n\nReason given:\n${body.reason}`,
-        },
-        `/staff/withdrawals/${id}`,
-      ),
-    )
     return c.json({ id }, 201)
   })
 
@@ -791,6 +770,66 @@ export const submissionRoutes = new Hono<AppEnv>()
   })
 
   .get('/:id', async (c) => respond(c, db(c), c.req.param('id')))
+
+  // --- Appeals and submitting again (submissions/appeal.ts) -------------------
+  // OSF history the account claimed included, which has no page of its own here.
+
+  .get('/:id/appeal', async (c) => {
+    const row = await loadMine(c.env.DB, c.req.param('id'), c.get('user').id)
+    const rule = ruleFor(row)
+    return c.json({
+      rule,
+      appeal: row.appeal_state
+        ? await appealFor(c.env.DB, row.id, row.appeal_state, row.appeal_at)
+        : null,
+      canSubmitAgain: row.state === 'rejected',
+    })
+  })
+
+  .post('/:id/appeal', async (c) => {
+    const user = c.get('user')
+    const body = await readBody(
+      c,
+      z.object({
+        reason: z
+          .string()
+          .trim()
+          .min(20, 'Say in a few sentences why the decision should be reconsidered')
+          .max(5000),
+      }),
+    )
+    const row = await loadMine(c.env.DB, c.req.param('id'), user.id)
+    if (!(await requestAppeal(c.env.DB, row))) {
+      throw new HttpError(409, 'This submission changed; reload the page.')
+    }
+    // Nothing is sent to the moderators: it waits under Staff, Submissions, Appeal requests.
+    await logEvent(db(c), {
+      entityType: 'submission',
+      entityId: row.id,
+      actorId: user.id,
+      kind: 'appeal_requested',
+      data: { reason: body.reason },
+    })
+    return c.json({ appealState: 'requested' }, 201)
+  })
+
+  .post('/:id/submit-again', async (c) => {
+    const user = c.get('user')
+    const row = await loadMine(c.env.DB, c.req.param('id'), user.id)
+    if (row.state !== 'rejected') {
+      throw new HttpError(409, 'Only a rejected submission can be submitted again.')
+    }
+    const id = await copyForResubmission(c.env, row.id, user.id)
+    await logEvent(db(c), {
+      entityType: 'submission',
+      entityId: id,
+      actorId: user.id,
+      kind: 'created',
+      toState: 'draft',
+      data: { from: row.id },
+    })
+    return c.json({ id }, 201)
+  })
 
   .get('/:id/timeline', async (c) => {
     const d = db(c)

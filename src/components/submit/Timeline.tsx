@@ -23,6 +23,9 @@ const LABELS: Record<string, string> = {
   author_reply: 'Reply',
   declined: 'Declined',
   moderator_reply: 'Reply from the moderators',
+  appeal_requested: 'You appealed the decision',
+  appeal_denied: 'Appeal turned down',
+  appeal_granted: 'Appeal granted',
 }
 
 /** The same words mean something else on a withdrawal request. */
@@ -56,7 +59,12 @@ export function Timeline({
             }`}
           />
           <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <span className="text-ink font-medium">{label(e.kind)}</span>
+            <span className={`text-ink font-medium ${e.replaced ? 'line-through' : ''}`}>
+              {label(e.kind)}
+            </span>
+            {e.replaced ? (
+              <span className="badge border-line text-muted">Replaced by a later decision</span>
+            ) : null}
             <span className="text-muted text-xs">
               {e.actor === 'you' ? 'You' : e.actor === 'a moderator' ? 'A moderator' : ''}
               {e.actor ? ' · ' : ''}

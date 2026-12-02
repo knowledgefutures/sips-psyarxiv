@@ -271,6 +271,8 @@ export interface TimelineEntry {
   actor: 'you' | 'a moderator' | null
   toState: string | null
   message: string | null
+  /** A decision a moderator replaced later with another. */
+  replaced?: boolean
 }
 
 export interface MySubmissionRow {

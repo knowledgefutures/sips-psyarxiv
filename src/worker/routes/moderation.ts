@@ -10,6 +10,12 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import {
+  ACTION_FOR_STATE,
+  changeRule,
+  DECISION_EVENT_KINDS,
+  replacesLine,
+} from '~/shared/decision-change'
 import { isAdmin } from '~/shared/roles'
 import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
@@ -55,8 +61,10 @@ import {
   reviewPayload,
   type SubmissionRow,
 } from '../moderation/review'
+import { acceptedVersion, unpublishAccepted, type AcceptData } from '../moderation/unpublish'
 import { withdrawPreprint as withdrawInDb } from '../moderation/withdrawal'
-import { notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
+import { authorAddresses, notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
+import { appealFor, copyForResubmission } from '../submissions/appeal'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
   accept: (t) => `Accepted on PsyArXiv: ${t}`,
@@ -155,9 +163,15 @@ async function nextPending(c: AppContext, exceptId: string | null): Promise<stri
   return free?.id ?? results[0]?.id ?? null
 }
 
+/** A decision changed after it was taken (shared/decision-change.ts): why, for the record. */
+interface Change {
+  note: string
+}
+
 /**
  * Take a decision on one submission: state change, publish on accept, event, authors told.
- * Shared by the single and bulk endpoints.
+ * Shared by the single and bulk endpoints, and by a changed decision (`change`), which replaces
+ * the standing one: an accept taken back first, then the new outcome as any decision.
  */
 async function decide(
   c: AppContext,
@@ -168,11 +182,20 @@ async function decide(
   checklist: Record<string, string>,
   templateId: string | undefined,
   extra: Record<string, unknown> = {},
+  change?: Change,
 ) {
   const user = c.get('user')
   const sub = await loadSubmission(c.env, id)
   requireNative(sub)
-  if (!canTake(action, sub.state as schema.SubmissionState)) {
+  const standing = change ? await standingDecision(c.env.DB, id, sub.state) : null
+  if (change) {
+    const rule = await changeRuleFor(c, sub)
+    if (!rule.ok) throw new HttpError(409, rule.reason)
+    if (!rule.targets.includes(action)) {
+      throw new HttpError(409, `"${ACTIONS[action].label}" is the decision it already has.`)
+    }
+    message = `${replacesLine(sub.decided_at)}\n\n${message}`
+  } else if (!canTake(action, sub.state as schema.SubmissionState)) {
     throw new HttpError(
       409,
       `This submission is ${sub.state.replace('_', ' ')}, so "${ACTIONS[action].label}" is not available. Another moderator may already have decided it.`,
@@ -183,15 +206,32 @@ async function decide(
   const stamp = now()
   // Take the submission before anything else: the state guard in the WHERE makes a race lose
   // cleanly — two moderators, or a moderator and an author canceling — before anything is
-  // published.
+  // published. A new decision also closes any appeal of the one before.
   const res = await c.env.DB.prepare(
     `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = NULL,
-       claimed_at = NULL, updated_at = ? WHERE id = ? AND state = ?`,
+       claimed_at = NULL, appeal_state = NULL, appeal_at = NULL, updated_at = ?
+     WHERE id = ? AND state = ?`,
   )
     .bind(to, stamp, user.id, stamp, id, sub.state)
     .run()
   if (!res.meta.changes)
     throw new HttpError(409, 'Another moderator has already decided this submission')
+
+  // A changed accept: out of the catalog before anything else is said about it.
+  let unpublished: Awaited<ReturnType<typeof unpublishAccepted>> | null = null
+  if (change && sub.state === 'accepted') {
+    try {
+      unpublished = await unpublishAccepted(c.env, id, (standing?.data ?? {}) as AcceptData)
+    } catch (err) {
+      await c.env.DB.prepare(
+        `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, updated_at = ?
+         WHERE id = ? AND state = ?`,
+      )
+        .bind(sub.state, sub.decided_at, sub.decided_by, now(), id, to)
+        .run()
+      throw err
+    }
+  }
 
   let published: Awaited<ReturnType<typeof publishSubmission>> | null = null
   if (action === 'accept') {
@@ -217,6 +257,50 @@ async function decide(
   message = message.replace(/\{\{\s*url\s*\}\}|\[link to the preprint\]/g, link)
 
   const d = db(c)
+  let changeId: string | null = null
+  if (change) {
+    // The change itself, then the new decision as any other. Its `to_state` stays empty so the
+    // counts, which go by `to_state`, see only the decision.
+    changeId = crypto.randomUUID()
+    await d.insert(schema.events).values({
+      id: changeId,
+      entityType: 'submission',
+      entityId: id,
+      actorId: user.id,
+      kind: 'decision_changed',
+      fromState: sub.state,
+      privateNote: change.note,
+      data: {
+        from: ACTION_FOR_STATE[sub.state as schema.SubmissionState] ?? sub.state,
+        to: action,
+        toState: to,
+        replaces: standing?.id ?? null,
+        ...(unpublished ? { unpublished } : {}),
+      },
+    })
+    if (standing) {
+      await c.env.DB.prepare('UPDATE events SET superseded_by = ? WHERE id = ?')
+        .bind(changeId, standing.id)
+        .run()
+    }
+    if (unpublished) {
+      await logEvent(d, {
+        entityType: 'preprint',
+        entityId: unpublished.preprintId,
+        actorId: user.id,
+        kind: 'unpublished',
+        fromState: 'published',
+        data: {
+          version: unpublished.version,
+          submissionId: id,
+          removedPreprint: unpublished.removedPreprint,
+        },
+      })
+      await purge(c.env, catalogPathsFor(unpublished.preprintId))
+      await markCatalogChanged(c.env.DB)
+      if (!unpublished.removedPreprint) sendDoisSoon(c.env, c.executionCtx, unpublished.preprintId)
+    }
+  }
   await logEvent(d, {
     entityType: 'submission',
     entityId: id,
@@ -229,7 +313,16 @@ async function decide(
     data: {
       checklist,
       ...(templateId ? { templateId } : {}),
-      ...(published ? { preprintId: published.preprintId, version: published.version } : {}),
+      ...(published
+        ? {
+            preprintId: published.preprintId,
+            version: published.version,
+            // What taking this accept back would need (moderation/unpublish.ts).
+            newPeople: published.newPeople,
+            before: published.before,
+          }
+        : {}),
+      ...(changeId ? { changeOf: changeId } : {}),
       ...extra,
     },
   })
@@ -256,6 +349,83 @@ async function decide(
     templateName: `decision:${action}`,
   })
   return { state: to, published }
+}
+
+/** Who asked for the appeal waiting on a submission: the account, for telling them. */
+async function appellant(
+  c: AppContext,
+  submissionId: string,
+): Promise<{ id: string; email: string } | null> {
+  return c.env.DB.prepare(
+    `SELECT u.id, u.email FROM events e JOIN users u ON u.id = e.actor_id
+     WHERE e.entity_type = 'submission' AND e.entity_id = ? AND e.kind = 'appeal_requested'
+     ORDER BY e.created_at DESC LIMIT 1`,
+  )
+    .bind(submissionId)
+    .first<{ id: string; email: string }>()
+}
+
+/**
+ * An answer to an appeal: to every author of the submission, and to whoever asked (for one from
+ * OSF's history, whose authors may have no address here), each once.
+ */
+async function tellAppellant(
+  c: AppContext,
+  sub: SubmissionRow,
+  n: { subject: string; body: string; link: string; templateName: string },
+): Promise<number> {
+  const d = db(c)
+  const to = new Set(await authorAddresses(d, sub.id))
+  const asker = await appellant(c, sub.id)
+  if (asker) to.add(asker.email.toLowerCase())
+  for (const addr of to) await notifyOne(d, c.env, addr, n, { type: 'submission', id: sub.id })
+  return to.size
+}
+
+/** The event of the decision a submission stands on now: its latest, not replaced. */
+async function standingDecision(
+  db: D1Database,
+  submissionId: string,
+  state: string,
+): Promise<{ id: string; data: Record<string, unknown> | null } | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, data FROM events
+       WHERE entity_type = 'submission' AND entity_id = ? AND to_state = ?
+         AND kind IN (SELECT value FROM json_each(?)) AND superseded_by IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(submissionId, state, JSON.stringify(DECISION_EVENT_KINDS))
+    .first<{ id: string; data: string | null }>()
+  if (!row) return null
+  return { id: row.id, data: row.data ? (JSON.parse(row.data) as Record<string, unknown>) : null }
+}
+
+/** Whether this staff member may change this submission's decision, and to what. */
+async function changeRuleFor(c: AppContext, sub: SubmissionRow) {
+  const user = c.get('user')
+  const v =
+    sub.state === 'accepted' && sub.source === 'native'
+      ? await acceptedVersion(c.env.DB, sub.id)
+      : null
+  return changeRule({
+    role: user.role,
+    userId: user.id,
+    source: sub.source as 'native' | 'osf',
+    state: sub.state as schema.SubmissionState,
+    decidedBy: sub.decided_by,
+    ...(v
+      ? {
+          accepted: {
+            published: v.preprintState === 'published',
+            latest: v.currentVersion === v.version,
+            newerOpen: v.newerOpen,
+            withdrawalOpen: v.withdrawalOpen,
+            doi: v.doi,
+          },
+        }
+      : {}),
+  })
 }
 
 async function withdrawPreprint(
@@ -297,8 +467,15 @@ export const moderationRoutes = new Hono<AppEnv>()
       `SELECT (SELECT count(*) FROM submissions WHERE state = 'pending' AND source = 'native') AS pending,
               (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
               (SELECT count(*) FROM feedback WHERE status = 'new') AS feedback,
-              (SELECT count(*) FROM version_dois WHERE ${doiTrouble()}) AS dois`,
-    ).first<{ pending: number; withdrawals: number; feedback: number; dois: number }>()
+              (SELECT count(*) FROM version_dois WHERE ${doiTrouble()}) AS dois,
+              (SELECT count(*) FROM submissions WHERE appeal_state = 'requested') AS appeals`,
+    ).first<{
+      pending: number
+      withdrawals: number
+      feedback: number
+      dois: number
+      appeals: number
+    }>()
     const admin = isAdmin(c.get('user').role)
     // The banner on Staff → DOIs counts as one more.
     const { problem } = await doiHealth(doiDeps(c.env))
@@ -307,6 +484,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       withdrawals: row?.withdrawals ?? 0,
       feedback: admin ? (row?.feedback ?? 0) : null,
       dois: (row?.dois ?? 0) + (problem ? 1 : 0),
+      appeals: row?.appeals ?? 0,
     })
   })
 
@@ -397,8 +575,12 @@ export const moderationRoutes = new Hono<AppEnv>()
   .get('/queue', async (c) => {
     const q = (k: string) => c.req.query(k)?.trim() || undefined
     // `state=revisions`: the submissions back with their authors, revisions requested.
+    // `state=appeals`: rejections the authors have appealed, OSF's history included.
+    const appeals = q('state') === 'appeals'
     const state = q('state') === 'revisions' ? 'revisions_requested' : 'pending'
-    const where = [`s.state = '${state}'`, "s.source = 'native'"]
+    const where = appeals
+      ? ["s.appeal_state = 'requested'", "s.state = 'rejected'"]
+      : [`s.state = '${state}'`, "s.source = 'native'"]
     const binds: unknown[] = []
     if (q('flagged')) {
       where.push(
@@ -456,8 +638,8 @@ export const moderationRoutes = new Hono<AppEnv>()
       c.env.DB.prepare(
         `SELECT s.id, s.title, s.language, s.version, s.preprint_id AS preprintId,
            s.submitted_at AS submittedAt, s.submitter_id AS submitterId, s.claimed_at AS claimedAt,
-           s.change_note AS changeNote,
-           u.name AS submitterName, u.created_at AS submitterSince, u.orcid AS submitterOrcid,
+           s.change_note AS changeNote, s.source, s.appeal_at AS appealAt,
+           coalesce(u.name, sp.name) AS submitterName, u.created_at AS submitterSince, u.orcid AS submitterOrcid,
            cu.name AS claimedByName, s.claimed_by AS claimedBy,
            (SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) AS author_count,
            (SELECT json_group_array(name) FROM (SELECT name FROM submission_authors a
@@ -470,8 +652,9 @@ export const moderationRoutes = new Hono<AppEnv>()
               FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL) AS flags
          FROM submissions s
          LEFT JOIN users u ON u.id = s.submitter_id
+         LEFT JOIN people sp ON sp.id = s.submitter_id
          LEFT JOIN users cu ON cu.id = s.claimed_by
-         WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 200`,
+         WHERE ${where.join(' AND ')} ORDER BY ${appeals ? 's.appeal_at ASC' : order} LIMIT 200`,
       ).bind(...binds),
       c.env.DB.prepare(
         `SELECT
@@ -482,7 +665,8 @@ export const moderationRoutes = new Hono<AppEnv>()
               WHERE s.state = 'pending' AND s.source = 'native' AND f.resolved_at IS NULL) AS flagged,
            (SELECT count(*) FROM submissions WHERE state = 'revisions_requested' AND source = 'native') AS withAuthors,
            (SELECT count(*) FROM withdrawal_requests WHERE state = 'pending' AND source = 'native') AS withdrawals,
-           (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory`,
+           (SELECT count(*) FROM submissions WHERE source = 'osf') AS osfHistory,
+           (SELECT count(*) FROM submissions WHERE appeal_state = 'requested') AS appealRequests`,
       ),
       c.env.DB.prepare(
         `SELECT f.kind, count(DISTINCT f.submission_id) AS n FROM submission_flags f
@@ -508,6 +692,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         withAuthors: cnt['withAuthors'] ?? 0,
         withdrawals: cnt['withdrawals'] ?? 0,
         osfHistory: cnt['osfHistory'] ?? 0,
+        appealRequests: cnt['appealRequests'] ?? 0,
         flags: Object.fromEntries(
           (flagCounts!.results as { kind: string; n: number }[]).map((f) => [f.kind, f.n]),
         ),
@@ -517,13 +702,22 @@ export const moderationRoutes = new Hono<AppEnv>()
 
   .get('/next', async (c) => c.json({ id: await nextPending(c, c.req.query('after') ?? null) }))
 
-  .get('/submissions/:id', async (c) =>
-    c.json(
-      await reviewPayload(c.env, c.req.param('id'), c.get('user').id, (p) =>
-        c.executionCtx.waitUntil(p),
-      ),
-    ),
-  )
+  .get('/submissions/:id', async (c) => {
+    const payload = await reviewPayload(c.env, c.req.param('id'), c.get('user').id, (p) =>
+      c.executionCtx.waitUntil(p),
+    )
+    // Whether this staff member may change the decision, and to what; for an appeal, where it
+    // stands. Only for a decided submission.
+    const sub = await loadSubmission(c.env, c.req.param('id'))
+    const decided = !!ACTION_FOR_STATE[sub.state as schema.SubmissionState]
+    return c.json({
+      ...payload,
+      change: decided ? await changeRuleFor(c, sub) : null,
+      appeal: sub.appeal_state
+        ? await appealFor(c.env.DB, sub.id, sub.appeal_state, sub.appeal_at)
+        : null,
+    })
+  })
 
   .post('/submissions/:id/decision', async (c) => {
     const body = await readBody(c, Decision)
@@ -540,6 +734,35 @@ export const moderationRoutes = new Hono<AppEnv>()
       body.templateId,
     )
     return c.json({ ...result, nextId: await nextPending(c, id) })
+  })
+
+  /**
+   * Change the standing decision (shared/decision-change.ts): moderators their own, admins any.
+   * The new outcome goes as any decision does, its message opening with what it replaces, and
+   * `note` says why, for the record.
+   */
+  .post('/submissions/:id/change-decision', async (c) => {
+    const body = await readBody(
+      c,
+      Decision.extend({
+        note: z.string().trim().min(3, 'Say why the decision is changing').max(5000),
+      }),
+    )
+    const id = c.req.param('id')
+    const unknown = await unknownCheckKeys(c.env.DB, Object.keys(body.checklist))
+    if (unknown.length) throw new HttpError(400, `Unknown check: ${unknown.join(', ')}`)
+    const result = await decide(
+      c,
+      id,
+      body.action,
+      body.message,
+      nonEmpty(body.privateNote),
+      body.checklist,
+      body.templateId,
+      {},
+      { note: body.note },
+    )
+    return c.json(result)
   })
 
   /**
@@ -564,9 +787,12 @@ export const moderationRoutes = new Hono<AppEnv>()
       throw new HttpError(409, 'Only a rejected or declined submission can be reopened.')
     }
     const stamp = now()
+    // An appeal the author asked for here is granted by this (submissions/appeal.ts).
     const res = await c.env.DB.prepare(
       `UPDATE submissions SET state = 'pending', decided_at = NULL, decided_by = NULL,
-         claimed_by = NULL, claimed_at = NULL, updated_at = ? WHERE id = ? AND state = ?`,
+         claimed_by = NULL, claimed_at = NULL,
+         appeal_state = CASE WHEN appeal_state = 'requested' THEN 'granted' ELSE appeal_state END,
+         updated_at = ? WHERE id = ? AND state = ?`,
     )
       .bind(stamp, id, sub.state)
       .run()
@@ -598,6 +824,113 @@ export const moderationRoutes = new Hono<AppEnv>()
       })
     }
     return c.json({ state: 'pending', notified })
+  })
+
+  /**
+   * An author's appeal (submissions/appeal.ts), answered by an admin: turned down with a message
+   * to the authors. Granting one is Reopen above, or for a submission from OSF's history, which
+   * cannot go back to this site's queue without its file, a new draft for the author (below).
+   */
+  .post('/submissions/:id/appeal/deny', async (c) => {
+    requireAdmin(c, 'answer an appeal')
+    const body = await readBody(
+      c,
+      z.object({
+        message: z.string().trim().min(1, 'Write a message to the authors').max(5000),
+        note: z.string().trim().max(5000).optional(),
+      }),
+    )
+    const sub = await loadSubmission(c.env, c.req.param('id'))
+    const res = await c.env.DB.prepare(
+      `UPDATE submissions SET appeal_state = 'denied', updated_at = ?
+       WHERE id = ? AND state = 'rejected' AND appeal_state = 'requested'`,
+    )
+      .bind(now(), sub.id)
+      .run()
+    if (!res.meta.changes)
+      throw new HttpError(409, 'There is no appeal waiting on this submission.')
+    await logEvent(db(c), {
+      entityType: 'submission',
+      entityId: sub.id,
+      actorId: c.get('user').id,
+      kind: 'appeal_denied',
+      publicMessage: body.message,
+      privateNote: nonEmpty(body.note),
+    })
+    const notified = await tellAppellant(c, sub, {
+      subject: `Your appeal: ${sub.title}`,
+      body: body.message,
+      link: sub.source === 'osf' ? '/my' : `/my/${sub.id}`,
+      templateName: 'appeal:denied',
+    })
+    return c.json({ appealState: 'denied', notified })
+  })
+
+  .post('/submissions/:id/appeal/grant', async (c) => {
+    requireAdmin(c, 'answer an appeal')
+    const body = await readBody(
+      c,
+      z.object({
+        message: z.string().trim().max(5000).optional(),
+        note: z.string().trim().max(5000).optional(),
+      }),
+    )
+    const sub = await loadSubmission(c.env, c.req.param('id'))
+    if (sub.source !== 'osf') {
+      throw new HttpError(409, 'Reopen this submission to grant the appeal.')
+    }
+    const asker = await appellant(c, sub.id)
+    if (!asker) throw new HttpError(409, 'There is no appeal waiting on this submission.')
+    const res = await c.env.DB.prepare(
+      `UPDATE submissions SET appeal_state = 'granted', updated_at = ?
+       WHERE id = ? AND state = 'rejected' AND appeal_state = 'requested'`,
+    )
+      .bind(now(), sub.id)
+      .run()
+    if (!res.meta.changes)
+      throw new HttpError(409, 'There is no appeal waiting on this submission.')
+    const draftId = await copyForResubmission(c.env, sub.id, asker.id)
+    const user = c.get('user')
+    const d = db(c)
+    // Flagged now, so it shows under Appeals when the author submits it.
+    await d.insert(schema.submissionFlags).values({
+      submissionId: draftId,
+      kind: 'appeal',
+      note: nonEmpty(body.note) ?? 'Appeal of a rejection on OSF, granted',
+      createdBy: user.id,
+    })
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: sub.id,
+      actorId: user.id,
+      kind: 'appeal_granted',
+      publicMessage: nonEmpty(body.message),
+      privateNote: nonEmpty(body.note),
+      data: { newSubmissionId: draftId },
+    })
+    await logEvent(d, {
+      entityType: 'submission',
+      entityId: draftId,
+      actorId: user.id,
+      kind: 'created',
+      toState: 'draft',
+      data: { appealOf: sub.id },
+    })
+    await notifyOne(
+      d,
+      c.env,
+      asker.email,
+      {
+        subject: `Your appeal: ${sub.title}`,
+        body:
+          body.message?.trim() ||
+          `Your appeal was successful. We have started a new submission from "${sub.title}" for you: add the manuscript, check the details, and submit it for moderation.`,
+        link: `/submit/${draftId}`,
+        templateName: 'appeal:granted',
+      },
+      { type: 'submission', id: draftId },
+    )
+    return c.json({ appealState: 'granted', draftId })
   })
 
   .post('/submissions/bulk-decision', async (c) => {
@@ -951,11 +1284,24 @@ export const moderationRoutes = new Hono<AppEnv>()
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
     // Without a text filter, the total is one of the outcome counts already in hand (they follow
     // the year and source).
+    // The counts take only standing decisions; the list shows the replaced ones too (struck
+    // through), so their number goes on top. Few events carry one, read by their own index.
     const byOutcomeOnly = !text
+    const replaced = byOutcomeOnly
+      ? ((
+          await db
+            .prepare(
+              `SELECT count(*) AS n FROM events e INDEXED BY events_superseded_idx
+               WHERE e.superseded_by IS NOT NULL AND ${whereSql}`,
+            )
+            .bind(...binds)
+            .first<{ n: number }>()
+        )?.n ?? 0)
+      : 0
     const knownTotal = byOutcomeOnly
       ? (outcome in OUTCOMES ? [outcome] : Object.keys(OUTCOMES)).reduce(
           (n, k) => n + (countsOut[k] ?? 0),
-          0,
+          replaced,
         )
       : null
     const [rows, counted] = await db.batch([
@@ -967,9 +1313,12 @@ export const moderationRoutes = new Hono<AppEnv>()
              coalesce(s.title, p.title) AS title, s.version AS subVersion, s.source AS subSource,
              coalesce(su.name, sp.name) AS submitterName, sp.osf_created_at AS submitterSince,
              coalesce(u.name, pe.name) AS moderatorName,
-             e.actor_id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id) AS byAuthor
+             e.actor_id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id) AS byAuthor,
+             json_extract(e.data, '$.changeOf') IS NOT NULL AS isChange,
+             ch.created_at AS changedAt, ch.private_note AS changeNote, chu.name AS changedByName
            FROM ${source_}
            LEFT JOIN users u ON u.id = e.actor_id LEFT JOIN people pe ON pe.id = e.actor_id
+           LEFT JOIN events ch ON ch.id = e.superseded_by LEFT JOIN users chu ON chu.id = ch.actor_id
            ORDER BY e.created_at DESC`,
         )
         .bind(...binds, perPage, (page - 1) * perPage),
@@ -1002,6 +1351,10 @@ export const moderationRoutes = new Hono<AppEnv>()
       submitterSince: string | null
       moderatorName: string | null
       byAuthor: number | null
+      isChange: number | null
+      changedAt: string | null
+      changeNote: string | null
+      changedByName: string | null
     }
     const OUTCOME_OF: Record<string, string> = {
       accepted: 'accepted',
@@ -1021,6 +1374,9 @@ export const moderationRoutes = new Hono<AppEnv>()
         moderatorName: r.moderatorName,
         // OSF records a withdrawal granted on request under the requesting author.
         byAuthor: !!r.byAuthor,
+        // Replaced by a later decision: who changed it, when, and why.
+        replaced: r.changedAt ? { at: r.changedAt, by: r.changedByName, note: r.changeNote } : null,
+        changed: !!r.isChange,
         message: r.message,
         submitterName: r.submitterName,
         submitterSince: r.submitterSince,

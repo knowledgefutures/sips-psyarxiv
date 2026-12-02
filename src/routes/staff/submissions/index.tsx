@@ -57,7 +57,18 @@ const TABS: { key: string; label: string; params: Record<string, string> }[] = [
   { key: 'training', label: 'Training cases', params: { flag: 'training' } },
   { key: 'versions', label: 'New versions', params: { type: 'version' } },
   { key: 'with_authors', label: 'With authors', params: { state: 'revisions' } },
+  // Rejections the authors have appealed, waiting for an admin (submissions/appeal.ts); not yet
+  // back in the queue, so apart from the Appeals flag, which marks reopened ones.
+  { key: 'appeal_requests', label: 'Appeal requests', params: { state: 'appeals' } },
 ]
+
+/** A submission decided on OSF opens in Decisions, where its history is. */
+const hrefFor = (r: QueueRow) =>
+  r.source === 'osf' ? `/staff/decisions/${r.id}` : `/staff/submissions/${r.id}`
+
+/** When it came in, or for an appeal, when the author appealed. */
+const whenFor = (r: QueueRow) =>
+  r.appealAt ? `Appealed ${timeAgo(r.appealAt)}` : `Submitted ${timeAgo(r.submittedAt)}`
 
 function accountAge(since: string | null): { text: string; fresh: boolean } {
   if (!since) return { text: 'unknown', fresh: false }
@@ -69,7 +80,7 @@ function Row({ r }: { r: QueueRow }) {
   const age = accountAge(r.submitterSince)
   const solo = r.authorCount === 1
   return (
-    <ListRow to={`/staff/submissions/${r.id}`}>
+    <ListRow to={hrefFor(r)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -112,7 +123,7 @@ function Row({ r }: { r: QueueRow }) {
           </div>
         </div>
         <RowMeta>
-          <div>Submitted {timeAgo(r.submittedAt)}</div>
+          <div>{whenFor(r)}</div>
           <div className="mt-0.5">
             by {r.submitterName ?? 'unknown'} ·{' '}
             <span className={age.fresh ? 'text-accent-700 font-semibold' : ''}>
@@ -151,12 +162,9 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
         const age = accountAge(r.submitterSince)
         const solo = r.authorCount === 1
         return (
-          <ModTableRow key={r.id} to={`/staff/submissions/${r.id}`}>
+          <ModTableRow key={r.id} to={hrefFor(r)}>
             <Td className="min-w-[18rem]">
-              <Link
-                to={`/staff/submissions/${r.id}`}
-                className="text-ink hover:text-brand-700 font-medium"
-              >
+              <Link to={hrefFor(r)} className="text-ink hover:text-brand-700 font-medium">
                 {r.title || '(untitled)'}
               </Link>
               {r.preprintId ? <span className="text-muted"> · v{r.version ?? '?'}</span> : null}
@@ -192,7 +200,7 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
               {r.language === 'en' ? 'English' : languageName(r.language)}
             </Td>
             <Td nowrap className="text-ink-soft">
-              {timeAgo(r.submittedAt)}
+              {r.appealAt ? whenFor(r) : timeAgo(r.submittedAt)}
             </Td>
             <Td className="text-xs">
               {r.otherPending ? (
@@ -258,6 +266,7 @@ function QueuePage() {
     if (key === 'versions') return data.counts.versions
     if (key === 'flagged') return data.counts.flagged
     if (key === 'with_authors') return data.counts.withAuthors
+    if (key === 'appeal_requests') return data.counts.appealRequests
     if (key === 'unflagged') return undefined
     return data.counts.flags[key as Flag['kind']] ?? 0
   }
@@ -277,7 +286,7 @@ function QueuePage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => navigate(`/staff/submissions/${data.results[0]!.id}`)}
+              onClick={() => navigate(hrefFor(data.results[0]!))}
             >
               Start reviewing <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -395,7 +404,9 @@ function QueuePage() {
               ? 'No submissions waiting'
               : tab.key === 'with_authors'
                 ? 'None with authors'
-                : 'None in this view'
+                : tab.key === 'appeal_requests'
+                  ? 'No appeals waiting'
+                  : 'None in this view'
           }
         />
       ) : layout === 'table' ? (
