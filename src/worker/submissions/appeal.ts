@@ -37,7 +37,8 @@ export async function loadMine(db: D1Database, id: string, userId: string): Prom
     .prepare(
       `SELECT id, state, source, title, submitter_id, decided_at, appeal_state, appeal_at
        FROM submissions WHERE id = ?1 AND (submitter_id = ?2 OR submitter_id IN (
-         SELECT id FROM people WHERE user_id = ?2 AND id LIKE 'osf:%'))`,
+         SELECT id FROM people WHERE user_id = ?2 AND id LIKE 'osf:%') OR id IN (
+         SELECT submission_id FROM submission_authors WHERE user_id = ?2 AND access = 'edit'))`,
     )
     .bind(id, userId)
     .first<AppealRow>()
@@ -111,6 +112,9 @@ export async function copyForResubmission(
     .prepare(
       `SELECT position, name, given_name, family_name, email, orcid, affiliation,
          affiliation_ror, corresponding, person_id,
+         -- The first submitter keeps full access when a co-author with edit access submits again.
+         CASE WHEN user_id = (SELECT submitter_id FROM submissions WHERE id = ?2) THEN 'edit'
+              ELSE access END AS access,
          CASE WHEN user_id IS NOT NULL THEN user_id
               WHEN person_id IN (SELECT id FROM people WHERE user_id = ?1) THEN ?1 END AS user_id
        FROM submission_authors WHERE submission_id = ?2 ORDER BY position`,
@@ -122,8 +126,8 @@ export async function copyForResubmission(
       .prepare(
         `INSERT INTO submission_authors (id, submission_id, position, name, given_name,
            family_name, email, orcid, affiliation, affiliation_ror, corresponding, user_id,
-           person_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           person_id, access)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID(),
@@ -139,6 +143,7 @@ export async function copyForResubmission(
         a['corresponding'] ?? 0,
         a['user_id'] ?? null,
         a['person_id'] ?? null,
+        a['access'] === 'edit' ? 'edit' : 'view',
       )
   // No authors came across (an OSF record without them): start from the submitter, as a new
   // submission does.

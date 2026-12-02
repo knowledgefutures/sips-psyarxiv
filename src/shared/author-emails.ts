@@ -88,6 +88,26 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
     subject: 'Reopened after your appeal: <title>',
   },
   {
+    key: 'decision-changed',
+    name: 'Decision changed',
+    when: 'A moderator changes a decision already sent. The new decision\'s message goes out, starting "This replaces our decision of <date>."',
+    to: EVERY_AUTHOR,
+  },
+  {
+    key: 'appeal-denied',
+    name: 'Appeal turned down',
+    when: 'An admin turns down an author\'s appeal of a rejection. The admin writes the message.',
+    to: 'The authors, and whoever appealed.',
+    subject: 'Your appeal: <title>',
+  },
+  {
+    key: 'appeal-granted-osf',
+    name: 'Appeal granted (OSF-era rejection)',
+    when: 'An admin grants an appeal of a rejection made on OSF; a new submission is started from it for the author to finish.',
+    to: 'Whoever appealed.',
+    subject: 'Your appeal: <title>',
+  },
+  {
     key: 'withdrawal-received',
     name: 'Withdrawal request received',
     when: 'An author asks to withdraw a posted preprint.',
