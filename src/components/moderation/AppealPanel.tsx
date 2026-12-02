@@ -1,8 +1,10 @@
 /**
- * An author's appeal of a rejection (worker/submissions/appeal.ts), for staff. Admins answer it:
- * granting one is Reopen (ReopenPanel), or for a rejection from OSF's history, which has no file
- * here to go back to the queue with, a new draft started for the author; turning it down sends
- * the authors a message. Moderators see where it stands.
+ * An author's appeal of a rejection (worker/submissions/appeal.ts), for staff. Admins answer it
+ * here, before anything else is done with the decision: Accept appeal reopens the submission
+ * (back to the queue, flagged as an appeal), or, for a rejection from OSF's history, which has no
+ * file here to go back to the queue with, starts a new draft for the author; Reject appeal sends
+ * the authors a message. While it waits, the decision card is locked. Moderators see where it
+ * stands.
  */
 import { useState } from 'react'
 
@@ -14,8 +16,8 @@ import type { AppealInfo } from './types'
 
 const STATUS: Record<AppealInfo['state'], string> = {
   requested: 'Waiting for an admin',
-  denied: 'Turned down',
-  granted: 'Granted',
+  denied: 'Appeal rejected',
+  granted: 'Appeal accepted',
 }
 
 export function AppealPanel({
@@ -31,21 +33,24 @@ export function AppealPanel({
   fromOsf: boolean
   onDone: () => void
 }) {
-  const [mode, setMode] = useState<'deny' | 'grant' | null>(null)
+  const [mode, setMode] = useState<'accept' | 'reject' | null>(null)
   const [message, setMessage] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const waiting = appeal.state === 'requested'
 
-  const answer = async (how: 'deny' | 'grant') => {
+  const answer = async (how: 'accept' | 'reject') => {
     setBusy(true)
     setErr(null)
+    const body = {
+      ...(message.trim() ? { message: message.trim() } : {}),
+      ...(note.trim() ? { note: note.trim() } : {}),
+    }
     try {
-      await apiPost(`/api/moderation/submissions/${id}/appeal/${how}`, {
-        ...(message.trim() ? { message: message.trim() } : {}),
-        ...(note.trim() ? { note: note.trim() } : {}),
-      })
+      if (how === 'reject') await apiPost(`/api/moderation/submissions/${id}/appeal/deny`, body)
+      else if (fromOsf) await apiPost(`/api/moderation/submissions/${id}/appeal/grant`, body)
+      else await apiPost(`/api/moderation/submissions/${id}/reopen`, body)
       setMode(null)
       onDone()
     } catch (e) {
@@ -55,8 +60,11 @@ export function AppealPanel({
     }
   }
 
+  // Reopening needs a note for the record; rejecting needs a message to the authors.
+  const ready = mode === 'reject' ? !!message.trim() : fromOsf || !!note.trim()
+
   return (
-    <Panel id="appeal-h" title="Appeal" className="text-sm">
+    <Panel id="appeal-h" title="Appeal" className={`text-sm ${waiting ? 'border-accent-300' : ''}`}>
       <p className="text-ink-soft">
         {STATUS[appeal.state]}
         {appeal.at ? ` · appealed ${formatDate(appeal.at, true)}` : ''}
@@ -71,39 +79,57 @@ export function AppealPanel({
         <p className="text-muted mt-2 text-xs">An admin answers appeals.</p>
       ) : null}
       {waiting && isAdmin && !mode ? (
-        <>
-          <p className="text-muted mt-2 text-xs">
-            {fromOsf
-              ? 'Decided on OSF, so it cannot go back to the queue here. Granting starts a new submission for the author, filled in from this one and flagged as an appeal.'
-              : 'To grant it, reopen the submission below. It goes back to the queue flagged as an appeal.'}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {fromOsf ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setMode('grant')}
-              >
-                Grant: start a new submission…
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setMode('deny')}
-            >
-              Turn down…
-            </button>
-          </div>
-        </>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setMode('accept')}
+          >
+            Accept appeal…
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setMode('reject')}
+          >
+            Reject appeal…
+          </button>
+        </div>
       ) : null}
 
       {waiting && isAdmin && mode ? (
         <div className="mt-3">
-          <label htmlFor="appeal-msg" className="label">
+          <p className="text-ink-soft mb-3 text-xs">
+            {mode === 'reject'
+              ? 'The rejection stands, and the authors get your message. The appeal cannot be made again.'
+              : fromOsf
+                ? 'Decided on OSF, so it cannot go back to the queue here. Accepting starts a new submission for the author, filled in from this one and flagged as an appeal.'
+                : 'The submission goes back to the queue as awaiting moderation, flagged as an appeal, for a new decision. The earlier decision and its message stay in the record.'}
+          </p>
+          {mode === 'accept' && !fromOsf ? (
+            <>
+              <label htmlFor="appeal-note" className="label">
+                Why it is reopened <span className="text-muted font-normal">(for moderators)</span>
+              </label>
+              <textarea
+                id="appeal-note"
+                className="input min-h-16 text-sm"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </>
+          ) : null}
+          <label
+            htmlFor="appeal-msg"
+            className={`label ${mode === 'accept' && !fromOsf ? 'mt-3' : ''}`}
+          >
             Message to the authors{' '}
             <span className="text-muted font-normal">
-              {mode === 'deny' ? '(required)' : '(optional; a standard note is sent otherwise)'}
+              {mode === 'reject'
+                ? '(required)'
+                : fromOsf
+                  ? '(optional; a standard note is sent otherwise)'
+                  : '(optional)'}
             </span>
           </label>
           <textarea
@@ -111,16 +137,25 @@ export function AppealPanel({
             className="input min-h-24 text-sm"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
+            placeholder={
+              mode === 'accept' && !fromOsf
+                ? 'Your appeal was successful, and your submission will be reviewed again.'
+                : undefined
+            }
           />
-          <label htmlFor="appeal-note" className="label mt-3">
-            Note <span className="text-muted font-normal">(for moderators)</span>
-          </label>
-          <textarea
-            id="appeal-note"
-            className="input min-h-12 text-sm"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          {mode === 'reject' || fromOsf ? (
+            <>
+              <label htmlFor="appeal-note" className="label mt-3">
+                Note <span className="text-muted font-normal">(for moderators)</span>
+              </label>
+              <textarea
+                id="appeal-note"
+                className="input min-h-12 text-sm"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </>
+          ) : null}
           {err ? (
             <Notice tone="error" className="mt-3">
               {err}
@@ -130,10 +165,10 @@ export function AppealPanel({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={busy || (mode === 'deny' && !message.trim())}
+              disabled={busy || !ready}
               onClick={() => void answer(mode)}
             >
-              {busy ? 'Sending…' : mode === 'deny' ? 'Turn down the appeal' : 'Grant the appeal'}
+              {busy ? 'Sending…' : mode === 'reject' ? 'Reject appeal' : 'Accept appeal'}
             </button>
             <button
               type="button"

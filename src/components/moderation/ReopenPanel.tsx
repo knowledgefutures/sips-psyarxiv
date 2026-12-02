@@ -1,7 +1,8 @@
 /**
- * After a successful appeal: admins take a rejected or declined submission
- * back to the queue, flagged as an appeal, for a new decision. A note for the record, and an
- * optional message to the authors.
+ * Admins take a rejected or declined submission back to the queue, flagged as an appeal, for a
+ * new decision: for an appeal that reached them another way (email). An appeal made on the site is
+ * answered in its own card (AppealPanel), which hides this. A note for the record, and an optional
+ * message to the authors.
  */
 import { useState } from 'react'
 
@@ -20,7 +21,7 @@ export function ReopenPanel({ id, onDone }: { id: string; onDone: () => void }) 
   if (!open)
     return (
       <button type="button" className="btn btn-secondary w-full" onClick={() => setOpen(true)}>
-        Reopen after appeal…
+        Reopen for moderation…
       </button>
     )
 
@@ -41,7 +42,7 @@ export function ReopenPanel({ id, onDone }: { id: string; onDone: () => void }) 
   }
 
   return (
-    <Panel id="reopen-h" title="Reopen after appeal">
+    <Panel id="reopen-h" title="Reopen for moderation">
       <p className="text-ink-soft mb-3 text-xs">
         The submission goes back to the queue as awaiting moderation, flagged as an appeal, for a
         new decision. The earlier decision and its message stay in the record.

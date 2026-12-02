@@ -540,6 +540,20 @@ function ReviewScreen() {
       : '[link to the preprint]',
   }
   const fromOsf = r.source === 'osf'
+  const appealWaiting = r.appeal?.state === 'requested'
+  const appealPanel = r.appeal ? (
+    <AppealPanel
+      id={id}
+      appeal={r.appeal}
+      isAdmin={isAdmin}
+      fromOsf={fromOsf}
+      onDone={() => {
+        void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+        void qc.invalidateQueries({ queryKey: ['mod-summary'] })
+        void refetch()
+      }}
+    />
+  ) : null
   const pending = s.state === 'pending' && !fromOsf
 
   const send = async () => {
@@ -755,59 +769,63 @@ function ReviewScreen() {
               />
             </>
           ) : (
-            <Panel id="decided-h" title="Decision" className="text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <StateBadge state={s.state as SubmissionState} />
-                {fromOsf ? <Badge tone="brand">On OSF</Badge> : null}
-                <span className="text-ink-soft">
-                  {decidedEvent
-                    ? `by ${decidedEvent.actorName ?? (fromOsf ? 'an OSF moderator' : 'a moderator')}, ${formatDate(decidedEvent.createdAt, true)}`
-                    : fromOsf && s.decidedAt
-                      ? formatDate(s.decidedAt, true)
-                      : ''}
-                </span>
-              </div>
-              {decidedEvent?.publicMessage ? (
-                <MessageBlock label="Sent to the authors">
-                  {decidedEvent.publicMessage}
-                </MessageBlock>
-              ) : null}
-              {s.state === 'accepted' && s.preprintId ? (
-                <Link className="link mt-2 inline-block" to={`/preprint/${s.preprintId}`}>
-                  View the published preprint
-                </Link>
-              ) : null}
-              {r.change ? (
-                <div className="mt-3">
-                  <ChangeDecision
-                    key={s.state}
-                    r={r}
-                    vars={vars}
-                    onDone={() => {
-                      void qc.invalidateQueries({ queryKey: ['mod-queue'] })
-                      void qc.invalidateQueries({ queryKey: ['mod-summary'] })
-                      void qc.invalidateQueries({ queryKey: ['review'] })
-                      void refetch()
-                    }}
-                  />
+            <>
+              {appealWaiting ? appealPanel : null}
+              <Panel
+                id="decided-h"
+                title="Decision"
+                className={`text-sm ${appealWaiting ? 'bg-paper text-ink-soft' : ''}`}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <StateBadge state={s.state as SubmissionState} />
+                  {fromOsf ? <Badge tone="brand">On OSF</Badge> : null}
+                  <span className="text-ink-soft">
+                    {decidedEvent
+                      ? `by ${decidedEvent.actorName ?? (fromOsf ? 'an OSF moderator' : 'a moderator')}, ${formatDate(decidedEvent.createdAt, true)}`
+                      : fromOsf && s.decidedAt
+                        ? formatDate(s.decidedAt, true)
+                        : ''}
+                  </span>
                 </div>
-              ) : null}
-            </Panel>
+                {decidedEvent?.publicMessage ? (
+                  <MessageBlock label="Sent to the authors">
+                    {decidedEvent.publicMessage}
+                  </MessageBlock>
+                ) : null}
+                {s.state === 'accepted' && s.preprintId ? (
+                  <Link className="link mt-2 inline-block" to={`/preprint/${s.preprintId}`}>
+                    View the published preprint
+                  </Link>
+                ) : null}
+                {appealWaiting ? (
+                  <p className="text-ink-soft border-line mt-3 border-t pt-3 text-xs">
+                    {isAdmin
+                      ? 'Answer the appeal above first. Once it is accepted or rejected, the decision can be changed here.'
+                      : 'An appeal is waiting for an admin. The decision can be changed once it is answered.'}
+                  </p>
+                ) : r.change ? (
+                  <div className="mt-3">
+                    <ChangeDecision
+                      key={s.state}
+                      r={r}
+                      vars={vars}
+                      onDone={() => {
+                        void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+                        void qc.invalidateQueries({ queryKey: ['mod-summary'] })
+                        void qc.invalidateQueries({ queryKey: ['review'] })
+                        void refetch()
+                      }}
+                    />
+                  </div>
+                ) : null}
+              </Panel>
+              {!appealWaiting ? appealPanel : null}
+            </>
           )}
-          {r.appeal ? (
-            <AppealPanel
-              id={id}
-              appeal={r.appeal}
-              isAdmin={isAdmin}
-              fromOsf={fromOsf}
-              onDone={() => {
-                void qc.invalidateQueries({ queryKey: ['mod-queue'] })
-                void qc.invalidateQueries({ queryKey: ['mod-summary'] })
-                void refetch()
-              }}
-            />
-          ) : null}
-          {isAdmin && !fromOsf && (s.state === 'rejected' || s.state === 'declined') ? (
+          {isAdmin &&
+          !fromOsf &&
+          !appealWaiting &&
+          (s.state === 'rejected' || s.state === 'declined') ? (
             <ReopenPanel
               id={id}
               onDone={() => {
