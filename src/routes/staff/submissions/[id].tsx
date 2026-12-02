@@ -133,6 +133,16 @@ function Changed({ on }: { on: boolean | undefined }) {
  * list stays short, and the checks below it stay put. The submitter's own
  * details are under About the submitter.
  */
+/** Where an author's name here differs from their account's (#26), for the moderator to judge. */
+function AccountName({ name }: { name: string | null }) {
+  if (!name) return null
+  return (
+    <span title="The name on this author's PsyArXiv account differs from the name given here.">
+      <Badge tone="warning">Account name: {name}</Badge>
+    </span>
+  )
+}
+
 function Authors({ authors }: { authors: Review['authors'] }) {
   const [details, setDetails] = useState(false)
   const any = authors.some((a) => a.email || a.affiliation)
@@ -144,6 +154,7 @@ function Authors({ authors }: { authors: Review['authors'] }) {
             <li key={a.id} className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-muted w-5 text-right text-xs tabular-nums">{i + 1}.</span>
               <span className="text-ink font-medium">{a.name}</span>
+              <AccountName name={a.accountName} />
               <Orcid orcid={a.orcid} />
               {a.email ? <span className="text-ink-soft text-xs">{a.email}</span> : null}
               {a.affiliation ? <span className="text-muted text-xs">{a.affiliation}</span> : null}
@@ -156,6 +167,7 @@ function Authors({ authors }: { authors: Review['authors'] }) {
             <li key={a.id} className="inline-flex items-baseline gap-1">
               <span className="text-muted text-xs tabular-nums">{i + 1}.</span>
               <span className="text-ink font-medium">{a.name}</span>
+              <AccountName name={a.accountName} />
               <Orcid orcid={a.orcid} short />
             </li>
           ))}

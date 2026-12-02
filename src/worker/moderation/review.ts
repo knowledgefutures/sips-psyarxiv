@@ -102,6 +102,33 @@ export interface AuthorOut {
   userId: string | null
   /** Public PsyArXiv preprints carrying this ORCID (imported and native). */
   catalogPreprints: number
+  /**
+   * The name on the account that claimed this row, when it differs from the name typed here
+   * (#26): names stay editable, and moderators see the difference.
+   */
+  accountName: string | null
+}
+
+function nameKey(name: string): string[] {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z\s-]/g, ' ')
+    .split(/[\s-]+/)
+    .filter(Boolean)
+}
+
+/**
+ * Whether an author's name differs from their account's in a way worth a moderator's look. The
+ * same family name with the same first initial isn't ("Jane A. Smith", "J. Smith", "Jane Smith").
+ */
+export function namesDiffer(typed: string, account: string): boolean {
+  const a = nameKey(typed)
+  const b = nameKey(account)
+  if (!a.length || !b.length) return false
+  if (a.join(' ') === b.join(' ')) return false
+  return !(a.at(-1) === b.at(-1) && a[0]![0] === b[0]![0])
 }
 
 /**
@@ -290,12 +317,25 @@ export async function reviewPayload(
     const personId = await osfPersonForOrcid(env, submitterOrcid)
     return personId ? osfHistory(env, personId, 'orcid') : null
   }
-  const [counts, orcid, osf] = await Promise.all([
+  const accountNames = async () => {
+    const ids = [...new Set(authorRows.map((a) => a.user_id).filter((u): u is string => !!u))]
+    const names = new Map<string, string>()
+    if (!ids.length) return names
+    const { results } = await env.DB.prepare(
+      'SELECT u.id, u.name FROM json_each(?) j CROSS JOIN users u ON u.id = j.value',
+    )
+      .bind(JSON.stringify(ids))
+      .all<{ id: string; name: string | null }>()
+    for (const r of results) if (r.name) names.set(r.id, r.name)
+    return names
+  }
+  const [counts, orcid, osf, accounts] = await Promise.all([
     catalogCounts(),
     submitterOrcid
       ? orcidRecord(d, submitterOrcid, waitUntil)
       : Promise.resolve<OrcidRecord | null>(null),
     osfFor(),
+    accountNames(),
   ])
   const authors: AuthorOut[] = authorRows.map((a) => ({
     id: a.id,
@@ -306,6 +346,10 @@ export async function reviewPayload(
     affiliation: a.affiliation,
     userId: a.user_id,
     catalogPreprints: a.orcid ? (counts.get(a.orcid) ?? 0) : 0,
+    accountName: (() => {
+      const account = a.user_id ? accounts.get(a.user_id) : undefined
+      return account && namesDiffer(a.name, account) ? account : null
+    })(),
   }))
 
   // Versions: the published preprint and what changed.

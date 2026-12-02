@@ -158,6 +158,8 @@ export interface Review {
     affiliation: string | null
     userId: string | null
     catalogPreprints: number
+    /** The claiming account's name, when it differs from the name given here. */
+    accountName: string | null
   }[]
   subjects: { id: string; name: string; parentId: string | null; parentName: string | null }[]
   submitter: {
