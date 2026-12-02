@@ -6,7 +6,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { Send } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
@@ -51,6 +51,11 @@ export function DecisionPanel({
   disabled,
   acceptWarning,
   notes = '',
+  actions = MODERATOR_DECISIONS,
+  title = 'Decision',
+  sendLabel,
+  extra,
+  blocked = false,
 }: {
   draft: DecisionDraft
   setDraft: (d: DecisionDraft) => void
@@ -63,7 +68,18 @@ export function DecisionPanel({
   disabled?: string | null
   /** Set when the checks aren't all OK: Accept then asks once more before sending. */
   acceptWarning?: string | null
+  /** The outcomes offered; all four by default (a changed decision offers the other three). */
+  actions?: SubmissionAction[]
+  title?: string
+  /** The send button's words for an outcome; "<outcome> and open next" by default. */
+  sendLabel?: (action: SubmissionAction) => string
+  /** More to fill in once an outcome is chosen, above the button (a changed decision's reason). */
+  extra?: ReactNode
+  /** Something in `extra` is still missing. */
+  blocked?: boolean
 }) {
+  const custom = actions !== MODERATOR_DECISIONS
+  const labelFor = (a: SubmissionAction) => sendLabel?.(a) ?? `${ACTIONS[a].label} and open next`
   const kind = draft.action ? ACTIONS[draft.action].template : undefined
   const { data } = useQuery({
     queryKey: ['templates', kind],
@@ -101,23 +117,23 @@ export function DecisionPanel({
   }, [notes])
   const notesStale = !!draft.action && !!draft.message && draft.notes !== notes && !!notes
 
-  const ready = !!draft.action && draft.message.trim().length > 0 && !disabled
+  const ready = !!draft.action && draft.message.trim().length > 0 && !disabled && !blocked
 
   return (
-    <Panel id="decide-h" title="Decision">
+    <Panel id={custom ? 'change-h' : 'decide-h'} title={title}>
       {disabled ? <p className="text-ink-soft text-sm">{disabled}</p> : null}
       <fieldset disabled={!!disabled}>
         <legend className="sr-only">Choose an outcome</legend>
         <div className="grid grid-cols-2 gap-2">
-          {MODERATOR_DECISIONS.map((a, i) => (
+          {actions.map((a, i) => (
             <ChoiceCard
               key={a}
-              name="decision"
+              name={custom ? 'new-decision' : 'decision'}
               checked={draft.action === a}
               onChange={() => setDraft(startDraft(a, draft.privateNote))}
               label={ACTIONS[a].label}
               hint={ACTIONS[a].hint}
-              shortcut={String(i + 1)}
+              {...(custom ? {} : { shortcut: String(i + 1) })}
               tone={TONE[a] ?? ''}
             />
           ))}
@@ -209,9 +225,10 @@ export function DecisionPanel({
         </div>
       ) : (
         <p className="text-muted mt-3 text-xs">
-          No outcome is preselected. Keys 1–4 select an outcome.
+          No outcome is preselected.{custom ? '' : ' Keys 1–4 select an outcome.'}
         </p>
       )}
+      {draft.action && extra ? <div className="mt-3">{extra}</div> : null}
 
       {error ? (
         <Notice tone="error" className="mt-3">
@@ -229,7 +246,11 @@ export function DecisionPanel({
               disabled={sending}
               onClick={onSend}
             >
-              {sending ? 'Sending…' : 'Accept anyway and open next'}
+              {sending
+                ? 'Sending…'
+                : sendLabel
+                  ? `${sendLabel('accept')} anyway`
+                  : 'Accept anyway and open next'}
             </button>
             <button
               type="button"
@@ -251,11 +272,7 @@ export function DecisionPanel({
           onClick={mustConfirm ? () => setConfirming(true) : onSend}
         >
           <Send className="h-4 w-4" aria-hidden="true" />
-          {sending
-            ? 'Sending…'
-            : draft.action
-              ? `${ACTIONS[draft.action].label} and open next`
-              : 'Choose an outcome'}
+          {sending ? 'Sending…' : draft.action ? labelFor(draft.action) : 'Choose an outcome'}
         </button>
       )}
     </Panel>

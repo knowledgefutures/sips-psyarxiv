@@ -20,8 +20,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
+import { AppealPanel } from '~/components/moderation/AppealPanel'
+import { ChangeDecision } from '~/components/moderation/ChangeDecision'
 import { ChecklistPanel } from '~/components/moderation/ChecklistPanel'
-import { useActiveChecks } from '~/components/moderation/checks'
+import { checksWarning, useActiveChecks } from '~/components/moderation/checks'
 import { DecisionNotice, type DecisionResult } from '~/components/moderation/DecisionNotice'
 import {
   DecisionPanel,
@@ -48,7 +50,7 @@ import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } fro
 import { apiGet, apiPost } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
-import { checkNotes, type ChecklistValue, type ModerationCheck } from '~/shared/checks'
+import { checkNotes, type ChecklistValue } from '~/shared/checks'
 import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
 
 const ASSERTION: Record<string, string> = {
@@ -575,7 +577,9 @@ function ReviewScreen() {
     }
   }
 
-  const decidedEvent = !pending ? [...r.events].reverse().find((e) => e.toState === s.state) : null
+  const decidedEvent = !pending
+    ? [...r.events].reverse().find((e) => e.toState === s.state && !e.supersededBy)
+    : null
 
   return (
     <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
@@ -770,13 +774,42 @@ function ReviewScreen() {
                   View the published preprint
                 </Link>
               ) : null}
+              {r.change ? (
+                <div className="mt-3">
+                  <ChangeDecision
+                    key={s.state}
+                    r={r}
+                    vars={vars}
+                    onDone={() => {
+                      void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+                      void qc.invalidateQueries({ queryKey: ['mod-summary'] })
+                      void qc.invalidateQueries({ queryKey: ['review'] })
+                      void refetch()
+                    }}
+                  />
+                </div>
+              ) : null}
             </Panel>
           )}
+          {r.appeal ? (
+            <AppealPanel
+              id={id}
+              appeal={r.appeal}
+              isAdmin={isAdmin}
+              fromOsf={fromOsf}
+              onDone={() => {
+                void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+                void qc.invalidateQueries({ queryKey: ['mod-summary'] })
+                void refetch()
+              }}
+            />
+          ) : null}
           {isAdmin && !fromOsf && (s.state === 'rejected' || s.state === 'declined') ? (
             <ReopenPanel
               id={id}
               onDone={() => {
                 void qc.invalidateQueries({ queryKey: ['mod-queue'] })
+                void qc.invalidateQueries({ queryKey: ['mod-summary'] })
                 void refetch()
               }}
             />
@@ -793,22 +826,6 @@ function ReviewScreen() {
       </div>
     </div>
   )
-}
-
-/** Why an accept needs a second click: checks left unmarked or marked as a problem. */
-function checksWarning(
-  checks: ModerationCheck[],
-  checklist: Record<string, ChecklistValue>,
-): string | null {
-  const failed = checks.filter((c) => checklist[c.key] === 'fail')
-  const open = checks.filter((c) => !checklist[c.key])
-  const parts = [
-    failed.length
-      ? `marked as a problem: ${failed.map((c) => c.label.toLowerCase()).join('; ')}`
-      : '',
-    open.length ? `${open.length} of ${checks.length} not marked` : '',
-  ].filter(Boolean)
-  return parts.length ? `Checks ${parts.join(', and ')}.` : null
 }
 
 export default function ModerationReview() {
