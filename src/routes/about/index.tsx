@@ -2,7 +2,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { Page, PageHeader } from '~/components/ui'
+import { DocLayout, type DocSection } from '~/components/public/DocLayout'
+import { PageHeader } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
 interface Member {
@@ -12,16 +13,20 @@ interface Member {
 }
 
 /** SIPS's member institutions, kept by admins (Staff, Member institutions). Left out while the list is empty. */
-function MemberInstitutions() {
-  const { data } = useQuery({
+function useMembers() {
+  return useQuery({
     queryKey: ['members'],
     queryFn: () => apiGet<{ members: Member[] }>('/api/v1/members'),
     staleTime: 5 * 60_000,
   })
+}
+
+function MemberInstitutions() {
+  const { data } = useMembers()
   if (!data?.members.length) return null
   return (
     <>
-      <h2>Member institutions</h2>
+      <h2 id="members">Member institutions</h2>
       <p>
         These institutions support PsyArXiv financially and strategically through the Member
         Advisory Board.
@@ -45,12 +50,26 @@ function MemberInstitutions() {
 }
 
 export default function About() {
+  const members = !!useMembers().data?.members.length
+  const sections: DocSection[] = [
+    { id: 'what', text: 'What PsyArXiv is' },
+    { id: 'governance', text: 'Governance' },
+    ...(members ? [{ id: 'members', text: 'Member institutions' }] : []),
+    { id: 'platform', text: 'The platform' },
+    { id: 'contact', text: 'Contact' },
+  ]
   return (
-    <Page width="reading">
-      <PageHeader title="PsyArXiv" subtitle="A free, moderated preprint service for psychology." />
-
+    <DocLayout
+      header={
+        <PageHeader
+          title="PsyArXiv"
+          subtitle="A free, moderated preprint service for psychology."
+        />
+      }
+      sections={sections}
+    >
       <div className="prose-body">
-        <h2>What PsyArXiv is</h2>
+        <h2 id="what">What PsyArXiv is</h2>
         <p>
           PsyArXiv hosts preprints, postprints, and other scholarly work in psychology and related
           fields. Since 2016, researchers have posted more than 55,000 works on PsyArXiv.
@@ -74,7 +93,7 @@ export default function About() {
           questions.
         </p>
 
-        <h2>Governance</h2>
+        <h2 id="governance">Governance</h2>
         <p>
           PsyArXiv is owned and run by the{' '}
           <a href="https://improvingpsych.org" target="_blank" rel="noreferrer">
@@ -88,7 +107,7 @@ export default function About() {
 
         <MemberInstitutions />
 
-        <h2>The platform</h2>
+        <h2 id="platform">The platform</h2>
         <p>
           PsyArXiv was hosted on the Open Science Framework from 2016 to 2026. It now runs on a
           platform built and hosted by{' '}
@@ -123,7 +142,7 @@ export default function About() {
           lead to the same preprint here.
         </p>
 
-        <h2>Contact</h2>
+        <h2 id="contact">Contact</h2>
         <p>
           For questions about PsyArXiv, or feedback on the service or its content, write to{' '}
           <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. Institutions
@@ -139,6 +158,6 @@ export default function About() {
           posts a link to each one.
         </p>
       </div>
-    </Page>
+    </DocLayout>
   )
 }

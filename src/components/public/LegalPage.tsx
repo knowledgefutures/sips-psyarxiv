@@ -12,6 +12,8 @@ import { useEffect, useMemo } from 'react'
 import { Page, PageHeader } from '~/components/ui'
 import { parseFrontMatter } from '~/shared/front-matter'
 
+import { DocLayout } from './DocLayout'
+
 function longDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00Z`)
   if (Number.isNaN(d.getTime())) return iso
@@ -77,7 +79,10 @@ export function LegalPage({
   contents,
 }: {
   source: string
-  /** List the page's sections at the top: its h2s, or its h2s with the h3s under them. */
+  /**
+   * List the page's sections: its h2s in a left sidebar (`sections`), or its h2s with the h3s
+   * under them at the top (`questions`, for headings too long for a sidebar).
+   */
   contents?: 'sections' | 'questions'
 }) {
   const { meta, html, headings } = useMemo(() => {
@@ -93,13 +98,24 @@ export function LegalPage({
   const listed = headings.filter(
     (h) => h.depth === 2 || (contents === 'questions' && h.depth === 3),
   )
+  const header = (
+    <PageHeader
+      eyebrow="About"
+      title={meta.title ?? ''}
+      subtitle={meta.updated ? `Last updated ${longDate(meta.updated)}` : undefined}
+    />
+  )
+  const body = <div className="prose-body" dangerouslySetInnerHTML={{ __html: html }} />
+  if (contents === 'sections') {
+    return (
+      <DocLayout header={header} sections={listed}>
+        {body}
+      </DocLayout>
+    )
+  }
   return (
     <Page width="reading">
-      <PageHeader
-        eyebrow="About"
-        title={meta.title ?? ''}
-        subtitle={meta.updated ? `Last updated ${longDate(meta.updated)}` : undefined}
-      />
+      {header}
       {contents && listed.length ? (
         <nav aria-labelledby="contents-h" className="card mb-8 p-5">
           <h2 id="contents-h" className="text-ink mb-2 text-base font-semibold">
@@ -108,7 +124,7 @@ export function LegalPage({
           <Contents headings={listed} />
         </nav>
       ) : null}
-      <div className="prose-body" dangerouslySetInnerHTML={{ __html: html }} />
+      {body}
     </Page>
   )
 }
