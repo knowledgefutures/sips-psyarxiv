@@ -157,9 +157,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         >
           {p.title}
         </Link>
-        {p.state === 'removed' ? (
-          <span className="badge border-accent-400 bg-accent-50 text-accent-700">Removed</span>
-        ) : p.state === 'withdrawn' ? (
+        {p.state === 'withdrawn' ? (
           <span className="badge border-accent-400 bg-accent-50 text-accent-700">Withdrawn</span>
         ) : (
           <span className="badge border-emerald-300 bg-emerald-50 text-emerald-900">Posted</span>

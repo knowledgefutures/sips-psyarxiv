@@ -1,8 +1,9 @@
 /**
- * Purge removed preprints, for admins on Staff → Preprints → Removed (beta feedback #82): delete
- * their files from storage and clear their title, abstract and authors, for all of them or those
- * removed at least N days ago. The tombstone, DOI, dates, reason and history stay. Asks once more
- * before it runs, since it cannot be undone.
+ * Purge withdrawn preprints whose files were removed here, for admins on Staff → Preprints →
+ * Files removed (beta feedback #82): delete their files from storage and clear their title,
+ * abstract and authors, for all of them or those whose files were removed at least N days ago.
+ * The withdrawn page, DOI, dates, public statement and history stay. Asks once more before it
+ * runs, since it cannot be undone.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -50,14 +51,14 @@ export function PurgeRemoved() {
   return (
     <section aria-labelledby="purge-h" className="card mb-4 p-4 text-sm">
       <h2 id="purge-h" className="text-base">
-        Purge removed preprints
+        Purge removed files
       </h2>
       <p className="text-ink-soft mt-1">
         {waiting
-          ? `${waiting} removed preprint${waiting === 1 ? ' still has' : 's still have'} files and content, oldest removed ${formatDate(data.oldest)}.`
-          : 'Every removed preprint has been purged.'}{' '}
-        Purging deletes their files and clears their title, abstract, and authors. The tombstone,
-        DOI, dates, reason, and history stay. It cannot be undone.
+          ? `${waiting} withdrawn preprint${waiting === 1 ? ' still has its' : 's still have their'} removed files and content, oldest removed ${formatDate(data.oldest)}.`
+          : 'Every preprint whose files were removed has been purged.'}{' '}
+        Purging deletes their files and clears their title, abstract, and authors. The withdrawn
+        page, DOI, dates, public reason, and history stay. It cannot be undone.
       </p>
       {result ? (
         <Notice tone="success" className="mt-3">
@@ -71,7 +72,7 @@ export function PurgeRemoved() {
       ) : null}
       {waiting ? (
         <fieldset className="mt-3 flex flex-wrap items-center gap-3">
-          <legend className="sr-only">Which removed preprints</legend>
+          <legend className="sr-only">Which preprints</legend>
           <label className="flex items-center gap-1.5">
             <input
               type="radio"
@@ -79,7 +80,7 @@ export function PurgeRemoved() {
               checked={scope === 'days'}
               onChange={() => setScope('days')}
             />
-            Removed at least
+            Files removed at least
             <input
               type="number"
               min={0}

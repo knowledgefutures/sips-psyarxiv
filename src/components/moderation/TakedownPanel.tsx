@@ -1,12 +1,14 @@
 /**
- * Withdraw or remove a preprint, on the staff preprint page (beta feedback #82, #148). Both are
- * for admins only; moderators see the state and who to ask. Each form says what will and will
- * not happen before anything is sent.
+ * Withdraw, remove the files of, restore, or purge a preprint, on the staff preprint page (beta
+ * feedback #82, #148; Kailey and Katie, 2026-12-01). All for admins only; moderators see the state
+ * and who to ask. Each form says what will and will not happen before anything is sent.
  *
- *  - Withdraw: the authors' or an admin's retraction. The page and files stay, with a banner;
- *    the title reads "Withdrawn: …" in the metadata and at Crossref. Nothing is deleted.
- *  - Remove: a legal or ethical takedown. A tombstone, out of every list, files for admins only
- *    until an admin purges removed content.
+ *  - Withdraw: the authors' or an admin's retraction. The page stays, with a banner; the title
+ *    reads "Withdrawn: …" in the metadata and at Crossref. "Also remove the files" takes the
+ *    download and reader off the page, with a category for staff.
+ *  - Remove the files: of a preprint already withdrawn with its files kept.
+ *  - Restore: a withdrawal made here, until purged, back to posted, files and all, with a note.
+ *  - Purge: delete removed files for good and clear the content.
  */
 import { useState } from 'react'
 
@@ -19,14 +21,30 @@ import { EMPTY_WITHDRAW, WithdrawFields, type WithdrawDraft } from './WithdrawFo
 export interface TakedownPreprint {
   id: string
   title: string
-  state: 'published' | 'withdrawn' | 'removed'
+  state: 'published' | 'withdrawn'
   withdrawnAt: string | null
   withdrawalReason: string | null
-  removedAt: string | null
-  removalReason: string | null
   purgedAt: string | null
   authors: { name: string }[]
 }
+
+/** Staff-only details of a withdrawal (`GET /api/moderation/preprints/:id`). */
+export interface Takedown {
+  filesRemovedAt: string | null
+  removalCategory: string | null
+  restorable: boolean
+}
+
+/** Why the files were removed: for staff only, never shown publicly. */
+export const REMOVAL_CATEGORY_LABELS: Record<string, string> = {
+  person: 'Risk to a person',
+  public: 'Risk to the public',
+  legal: 'Copyright or legal',
+  other: 'Other',
+  osf: 'Withdrawn on OSF',
+}
+const CHOOSABLE = ['person', 'public', 'legal', 'other'] as const
+export type RemovalChoice = (typeof CHOOSABLE)[number]
 
 function WillWont({ will, wont }: { will: string[]; wont: string[] }) {
   return (
@@ -58,88 +76,121 @@ export const WITHDRAW_WILL = [
   'It drops out of the default search and stays listed under withdrawn preprints.',
 ]
 export const WITHDRAW_WONT = [
-  'Nothing is deleted. The files stay readable and downloadable.',
+  'Nothing is deleted. Unless you also remove the files, they stay readable and downloadable.',
   'Earlier versions stay listed on the page, and the DOI keeps resolving to it.',
-  'It cannot be undone here.',
+]
+export const REMOVE_FILES_WILL = [
+  'The download and reader leave the page, which says "The files are no longer available." The banner, title, authors, and abstract stay.',
+  'The files are readable by admins only, until an admin purges them, which deletes them for good.',
+  'The category is for staff only.',
 ]
 
-const REMOVE_WILL = [
-  'The page becomes a tombstone with only the dates, the DOI, and the public reason. The title, authors, abstract, and files are hidden.',
-  'It leaves search, the API, bulk data, and search engines.',
-  'Its DOI metadata at Crossref is updated to mark it as removed.',
-  'Its files are readable by admins only, until an admin purges removed preprints, which deletes them for good.',
-]
-const REMOVE_WONT = [
-  'No email goes to the authors; write to them yourself if needed.',
-  'The DOI is not deleted: it resolves to the tombstone.',
-  'It cannot be undone here.',
-]
-
-/** Purge this removed preprint now: delete its files and clear its content, after a second click. */
-function PurgeOne({ id, onDone }: { id: string; onDone: (message: string) => void }) {
-  const [confirming, setConfirming] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const run = async () => {
-    setBusy(true)
-    setErr(null)
-    try {
-      const res = await apiPost<{ files: number }>(`/api/moderation/preprints/${id}/purge`)
-      onDone(
-        `Purged: ${res.files} file${res.files === 1 ? '' : 's'} deleted and the content cleared.`,
-      )
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+/**
+ * "Also remove the files", with the staff-only category: on the withdraw form and when approving
+ * an author's withdrawal request.
+ */
+export function RemoveFilesField({
+  value,
+  onChange,
+  idPrefix,
+}: {
+  value: RemovalChoice | null
+  onChange: (v: RemovalChoice | null) => void
+  idPrefix: string
+}) {
   return (
-    <div className="mt-3">
-      {confirming ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs">Delete its files and clear its content for good?</span>
-          <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={run}>
-            {busy ? 'Purging…' : 'Yes, purge'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setConfirming(false)}
+    <div className="border-line mt-3 rounded-md border p-3 text-sm">
+      <label className="flex items-center gap-2 font-medium">
+        <input
+          type="checkbox"
+          checked={value != null}
+          onChange={(e) => onChange(e.target.checked ? 'other' : null)}
+        />
+        Also remove the files
+      </label>
+      {value != null ? (
+        <div className="mt-2">
+          <label htmlFor={`${idPrefix}-category`} className="label">
+            Why <span className="text-muted font-normal">(staff only)</span>
+          </label>
+          <select
+            id={`${idPrefix}-category`}
+            className="input"
+            value={value}
+            onChange={(e) => onChange(e.target.value as RemovalChoice)}
           >
-            Cancel
-          </button>
+            {CHOOSABLE.map((k) => (
+              <option key={k} value={k}>
+                {REMOVAL_CATEGORY_LABELS[k]}
+              </option>
+            ))}
+          </select>
+          <ul className="text-ink-soft mt-2 list-disc space-y-0.5 pl-4 text-xs">
+            {REMOVE_FILES_WILL.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
         </div>
-      ) : (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => setConfirming(true)}
-        >
-          Purge now…
-        </button>
-      )}
-      {err ? (
-        <Notice tone="error" className="mt-2">
-          {err}
-        </Notice>
       ) : null}
     </div>
   )
 }
 
+/** A second click before anything irreversible or public. */
+function Confirmed({
+  label,
+  question,
+  busyLabel,
+  onConfirm,
+}: {
+  label: string
+  question: string
+  busyLabel: string
+  onConfirm: () => Promise<void>
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      await onConfirm()
+    } finally {
+      setBusy(false)
+      setConfirming(false)
+    }
+  }
+  return confirming ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs">{question}</span>
+      <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={run}>
+        {busy ? busyLabel : 'Yes'}
+      </button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirming(false)}>
+        Cancel
+      </button>
+    </div>
+  ) : (
+    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirming(true)}>
+      {label}
+    </button>
+  )
+}
+
 export function TakedownPanel({
   p,
+  takedown,
   isAdmin,
   onDone,
 }: {
   p: TakedownPreprint
+  takedown: Takedown
   isAdmin: boolean
   onDone: (message: string) => void
 }) {
-  const [mode, setMode] = useState<'withdraw' | 'remove' | null>(null)
+  const [mode, setMode] = useState<'withdraw' | 'remove-files' | 'restore' | null>(null)
   const [draft, setDraft] = useState<WithdrawDraft>(EMPTY_WITHDRAW)
-  const [reason, setReason] = useState('')
+  const [removeFiles, setRemoveFiles] = useState<RemovalChoice | null>(null)
+  const [category, setCategory] = useState<RemovalChoice>('other')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -150,6 +201,7 @@ export function TakedownPanel({
     try {
       onDone(await fn())
       setMode(null)
+      setNote('')
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -166,19 +218,38 @@ export function TakedownPanel({
           ...(draft.message.trim() ? { message: draft.message.trim() } : {}),
           ...(draft.privateNote.trim() ? { privateNote: draft.privateNote.trim() } : {}),
           ...(draft.templateId ? { templateId: draft.templateId } : {}),
+          removeFiles,
         },
       )
-      return `Withdrawn. ${res.notified ? `${res.notified} author${res.notified === 1 ? '' : 's'} notified.` : 'No author emails on record (imported from OSF).'}`
+      return `Withdrawn${removeFiles ? ', with its files removed' : ''}. ${res.notified ? `${res.notified} author${res.notified === 1 ? '' : 's'} notified.` : 'No author emails on record (imported from OSF).'}`
     })
 
-  const remove = () =>
+  const removeTheFiles = () =>
     run(async () => {
-      await apiPost(`/api/moderation/preprints/${p.id}/remove`, {
-        publicReason: reason.trim(),
+      await apiPost(`/api/moderation/preprints/${p.id}/remove-files`, {
+        category,
         ...(note.trim() ? { privateNote: note.trim() } : {}),
       })
-      return 'Removed. The public page is now a tombstone.'
+      return 'Files removed. The page no longer offers the download or reader.'
     })
+
+  const restore = () =>
+    run(async () => {
+      await apiPost(`/api/moderation/preprints/${p.id}/restore`, { privateNote: note.trim() })
+      return 'Restored. The preprint is posted again, and its DOI records are being updated.'
+    })
+
+  const purgeOne = async () => {
+    setErr(null)
+    try {
+      const res = await apiPost<{ files: number }>(`/api/moderation/preprints/${p.id}/purge`)
+      onDone(
+        `Purged: ${res.files} file${res.files === 1 ? '' : 's'} deleted and the content cleared.`,
+      )
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
 
   const error = err ? (
     <Notice tone="error" className="mt-3">
@@ -186,22 +257,60 @@ export function TakedownPanel({
     </Notice>
   ) : null
 
+  const filesRemoved = !!takedown.filesRemovedAt
   const status =
-    p.state === 'removed' ? (
-      <Panel id="pp-removed" title="Removed" className="text-sm">
-        <Badge tone="danger">Removed {formatDate(p.removedAt)}</Badge>
-        <p className="text-ink-soft mt-2">Public reason: {p.removalReason ?? '–'}</p>
-        <p className="text-ink-soft mt-1">
-          {p.purgedAt
-            ? `Content purged ${formatDate(p.purgedAt)}.`
-            : 'Files are kept for admins until it is purged, here or with the others under Staff, Preprints, Removed.'}
-        </p>
-        {isAdmin && !p.purgedAt ? <PurgeOne id={p.id} onDone={onDone} /> : null}
-      </Panel>
-    ) : p.state === 'withdrawn' ? (
+    p.state === 'withdrawn' ? (
       <Panel id="pp-withdrawn" title="Withdrawn" className="text-sm">
-        <Badge tone="danger">Withdrawn {formatDate(p.withdrawnAt)}</Badge>
+        <div className="flex flex-wrap gap-2">
+          <Badge tone="danger">Withdrawn {formatDate(p.withdrawnAt)}</Badge>
+          {filesRemoved ? <Badge tone="warning">Files removed</Badge> : null}
+        </div>
         <p className="text-ink-soft mt-2">Public reason: {p.withdrawalReason ?? '–'}</p>
+        {filesRemoved ? (
+          <p className="text-ink-soft mt-1">
+            Files removed {formatDate(takedown.filesRemovedAt)}
+            {takedown.removalCategory
+              ? ` (${REMOVAL_CATEGORY_LABELS[takedown.removalCategory] ?? takedown.removalCategory})`
+              : ''}
+            .{' '}
+            {p.purgedAt
+              ? `Content purged ${formatDate(p.purgedAt)}.`
+              : 'Admins can still read them until they are purged.'}
+          </p>
+        ) : (
+          <p className="text-ink-soft mt-1">Its files are still available.</p>
+        )}
+        {error}
+        {isAdmin ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {takedown.restorable ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setMode('restore')}
+              >
+                Restore…
+              </button>
+            ) : null}
+            {!filesRemoved ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setMode('remove-files')}
+              >
+                Remove the files…
+              </button>
+            ) : null}
+            {filesRemoved && !p.purgedAt ? (
+              <Confirmed
+                label="Purge now…"
+                question="Delete its files and clear its content for good?"
+                busyLabel="Purging…"
+                onConfirm={purgeOne}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </Panel>
     ) : null
 
@@ -209,8 +318,7 @@ export function TakedownPanel({
     return (
       status ?? (
         <p className="text-muted text-xs">
-          Only admins can withdraw or remove a preprint. Ask an admin, or reply on a withdrawal
-          request.
+          Only admins can withdraw a preprint. Ask an admin, or reply on a withdrawal request.
         </p>
       )
     )
@@ -232,6 +340,7 @@ export function TakedownPanel({
           showPublic
           messageLabel="Message to the authors"
         />
+        <RemoveFilesField value={removeFiles} onChange={setRemoveFiles} idPrefix="wd" />
         {error}
         <div className="mt-4 flex gap-2">
           <button
@@ -250,29 +359,36 @@ export function TakedownPanel({
     )
   }
 
-  if (mode === 'remove') {
+  if (mode === 'remove-files') {
     return (
-      <Panel id="pp-remove" title="Remove this preprint">
-        <p className="mb-2 text-xs font-medium">
-          For legal or ethical takedowns only: a court order, a copyright claim, personal data, or
-          an ethics finding. Use Withdraw for everything else.
-        </p>
-        <WillWont will={REMOVE_WILL} wont={REMOVE_WONT} />
-        <label htmlFor="rm-reason" className="label">
-          Public reason <span className="text-muted font-normal">(shown on the tombstone)</span>
-        </label>
-        <input
-          id="rm-reason"
-          className="input"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="e.g. Removed for legal reasons"
+      <Panel id="pp-remove-files" title="Remove the files">
+        <WillWont
+          will={REMOVE_FILES_WILL}
+          wont={[
+            'The withdrawal and its public reason stay as they are.',
+            'No email goes to the authors; write to them yourself if needed.',
+          ]}
         />
-        <label htmlFor="rm-note" className="label mt-3">
+        <label htmlFor="rf-category" className="label">
+          Why <span className="text-muted font-normal">(staff only)</span>
+        </label>
+        <select
+          id="rf-category"
+          className="input"
+          value={category}
+          onChange={(e) => setCategory(e.target.value as RemovalChoice)}
+        >
+          {CHOOSABLE.map((k) => (
+            <option key={k} value={k}>
+              {REMOVAL_CATEGORY_LABELS[k]}
+            </option>
+          ))}
+        </select>
+        <label htmlFor="rf-note" className="label mt-3">
           Note for staff <span className="text-muted font-normal">(not public)</span>
         </label>
         <textarea
-          id="rm-note"
+          id="rf-note"
           className="input min-h-14 text-sm"
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -282,10 +398,54 @@ export function TakedownPanel({
           <button
             type="button"
             className="btn btn-danger flex-1"
-            disabled={busy || reason.trim().length < 3}
-            onClick={remove}
+            disabled={busy}
+            onClick={removeTheFiles}
           >
-            {busy ? 'Removing…' : 'Remove preprint'}
+            {busy ? 'Removing…' : 'Remove the files'}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setMode(null)}>
+            Cancel
+          </button>
+        </div>
+      </Panel>
+    )
+  }
+
+  if (mode === 'restore') {
+    return (
+      <Panel id="pp-restore" title="Restore this preprint">
+        <WillWont
+          will={[
+            'The preprint is posted again: the banner goes, and its title no longer reads "Withdrawn: …".',
+            filesRemoved
+              ? 'Its files come back: the download and reader return to the page.'
+              : 'Its files stay available.',
+            'Its DOI metadata at Crossref is updated to drop the withdrawn status.',
+            'The restore and your note are kept in its history.',
+          ]}
+          wont={[
+            'No email goes to the authors; write to them yourself if needed.',
+            'Versions withdrawn before this withdrawal stay withdrawn.',
+          ]}
+        />
+        <label htmlFor="rs-note" className="label">
+          Why it is restored <span className="text-muted font-normal">(staff only)</span>
+        </label>
+        <textarea
+          id="rs-note"
+          className="input min-h-14 text-sm"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        {error}
+        <div className="mt-4 flex gap-2">
+          <button
+            type="button"
+            className="btn btn-primary flex-1"
+            disabled={busy || note.trim().length < 3}
+            onClick={restore}
+          >
+            {busy ? 'Restoring…' : 'Restore preprint'}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setMode(null)}>
             Cancel
@@ -301,15 +461,6 @@ export function TakedownPanel({
       {p.state === 'published' ? (
         <button type="button" className="btn btn-danger w-full" onClick={() => setMode('withdraw')}>
           Withdraw this preprint…
-        </button>
-      ) : null}
-      {p.state !== 'removed' ? (
-        <button
-          type="button"
-          className="btn btn-secondary w-full"
-          onClick={() => setMode('remove')}
-        >
-          Remove (legal or ethical takedown)…
         </button>
       ) : null}
     </div>

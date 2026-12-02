@@ -11,9 +11,9 @@
  * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have
  * their own DOI (crum V1); pre-2025 versions list their replaced files as sub-versions (1.1,
  * 1.2…), which share it.
- * A withdrawn preprint keeps its whole page, files included, with a banner saying so and the
- * public reason (beta feedback #82). A removed one (a legal or ethical takedown) is a tombstone: dates,
- * DOI and the reason only. Moderators get a link to its history; the submitter of a posted
+ * A withdrawn preprint keeps its whole page, with a banner saying so and the public statement
+ * (beta feedback #82), and its files unless they were removed with the withdrawal (Kailey and
+ * Katie, 2026-12-01): then the page says so in place of the download and reader. Moderators get a link to its history; the submitter of a posted
  * preprint gets "new version" and "request withdrawal".
  */
 import {
@@ -53,7 +53,6 @@ import {
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
 import {
-  doiUrl,
   usePreprint,
   type PreprintRecord,
   type PreprintVersion,
@@ -210,45 +209,6 @@ function WithdrawnBanner({ p }: { p: PreprintRecord }) {
         still resolve.
       </p>
     </div>
-  )
-}
-
-/** A removed preprint: a takedown, so only the dates, the DOI and the reason (#82). */
-function RemovedTombstone({ p }: { p: PreprintRecord }) {
-  return (
-    <Page width="reading">
-      <div className="card border-accent-400 p-6">
-        <div className="text-accent-700 flex items-center gap-2 text-sm font-semibold">
-          <ShieldAlert className="h-4 w-4" aria-hidden="true" /> This preprint has been removed
-        </div>
-        <h1 className="mt-3 text-2xl">Removed preprint</h1>
-        <p className="text-ink mt-3 whitespace-pre-line">
-          {p.removalReason ?? 'It was removed for legal or ethical reasons.'}
-        </p>
-        <dl className="mt-5">
-          <MetaRow label="First posted">{formatDate(p.firstPostedAt)}</MetaRow>
-          <MetaRow label="Removed">{formatDate(p.removedAt)}</MetaRow>
-          {p.doi ? (
-            <MetaRow label="DOI">
-              <a className="link break-all" href={doiUrl(p.doi)}>
-                {doiUrl(p.doi)}
-              </a>
-            </MetaRow>
-          ) : null}
-          {p.baseDoi ? (
-            <MetaRow label="DOI, all versions">
-              <a className="link break-all" href={doiUrl(p.baseDoi)}>
-                {doiUrl(p.baseDoi)}
-              </a>
-            </MetaRow>
-          ) : null}
-        </dl>
-        <p className="text-muted mt-5 text-sm">
-          PsyArXiv removes a preprint only for legal or ethical reasons. This record stays so that
-          its DOI still resolves.
-        </p>
-      </div>
-    </Page>
   )
 }
 
@@ -496,7 +456,6 @@ function VersionPage({
   const doiStatus = useDoiStatus(
     work?.id,
     !!work &&
-      work.state !== 'removed' &&
       ((work.source === 'native' && (work.versions.some((x) => !x.doi) || !work.baseDoi)) ||
         work.versions.some((x) => x.doiPending) ||
         !!work.baseDoiPending),
@@ -542,7 +501,8 @@ function VersionPage({
 
   const isModerator = ctx?.capabilities.isModerator
   const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
-  const versionGone = v.state === 'removed'
+  // Withdrawn with its files removed: the page stays, without the download or reader.
+  const filesGone = work.filesAvailable === false
   // The latest version's page shows the preprint's base DOI (it resolves to the latest), or the
   // version's own; an older one links to the latest.
   const latestPage = v.version === work.version && !sub
@@ -567,13 +527,6 @@ function VersionPage({
     </div>
   ) : null
 
-  if (work.state === 'removed')
-    return (
-      <>
-        {moderatorBar}
-        <RemovedTombstone p={work} />
-      </>
-    )
   const withdrawn = work.state === 'withdrawn'
 
   return (
@@ -603,7 +556,9 @@ function VersionPage({
             ) : null}
 
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              {viewing.fileUrl && !versionGone ? (
+              {filesGone ? (
+                <p className="text-ink-soft text-sm">The files are no longer available.</p>
+              ) : viewing.fileUrl ? (
                 <a
                   href={viewing.fileUrl}
                   target="_blank"
@@ -629,7 +584,7 @@ function VersionPage({
 
             {p.abstract ? <Abstract text={p.abstract} /> : null}
 
-            {versionGone ? null : (
+            {filesGone ? null : (
               <Manuscript
                 p={p}
                 viewing={viewing}
@@ -662,6 +617,7 @@ function VersionPage({
               open={latestPage ? undefined : true}
               shown={{ version: v.version, sub: sub?.revision ?? null }}
               dois={liveDois}
+              files={!filesGone}
             />
             <Disclosures p={p} />
             <AuthorDetails p={p} />

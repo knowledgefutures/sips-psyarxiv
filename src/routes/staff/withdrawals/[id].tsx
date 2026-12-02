@@ -10,7 +10,12 @@ import { Link, useParams } from 'react-router'
 
 import { Badge, Breadcrumb, ChoiceCard, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
-import { WITHDRAW_WILL, WITHDRAW_WONT } from '~/components/moderation/TakedownPanel'
+import {
+  RemoveFilesField,
+  WITHDRAW_WILL,
+  WITHDRAW_WONT,
+  type RemovalChoice,
+} from '~/components/moderation/TakedownPanel'
 import { Timeline } from '~/components/moderation/Timeline'
 import type { TimelineEvent } from '~/components/moderation/types'
 import {
@@ -114,6 +119,7 @@ function WithdrawalScreen() {
   const canApprove = !!ctx?.capabilities.isAdmin
   const [action, setAction] = useState<'approve' | 'decline' | null>(null)
   const [draft, setDraft] = useState<WithdrawDraft>(EMPTY_WITHDRAW)
+  const [removeFiles, setRemoveFiles] = useState<RemovalChoice | null>(null)
   const [reply, setReply] = useState('')
   const [replyErr, setReplyErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -148,13 +154,13 @@ function WithdrawalScreen() {
       await apiPost(`/api/moderation/withdrawals/${id}/decision`, {
         action,
         message: draft.message,
-        ...(action === 'approve' ? { publicReason: draft.publicReason } : {}),
+        ...(action === 'approve' ? { publicReason: draft.publicReason, removeFiles } : {}),
         ...(draft.privateNote.trim() ? { privateNote: draft.privateNote.trim() } : {}),
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
       })
       setDone(
         action === 'approve'
-          ? 'Approved. The preprint is withdrawn: its page shows the banner and the reason.'
+          ? `Approved. The preprint is withdrawn: its page shows the banner and the reason${removeFiles ? ', without its files' : ''}.`
           : 'Declined. The requester has been notified.',
       )
       void qc.invalidateQueries({ queryKey: ['mod-withdrawals'] })
@@ -353,6 +359,9 @@ function WithdrawalScreen() {
                     showPublic={action === 'approve'}
                     messageLabel="Message to the authors"
                   />
+                  {action === 'approve' ? (
+                    <RemoveFilesField value={removeFiles} onChange={setRemoveFiles} idPrefix="wr" />
+                  ) : null}
                 </div>
               ) : null}
               {err ? (

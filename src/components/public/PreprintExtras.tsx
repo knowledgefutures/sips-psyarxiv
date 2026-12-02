@@ -130,7 +130,7 @@ function VersionItem({
   const subs = v.subVersions ?? []
   const last = subs.at(-1)
   const thisVersion = shown?.version === v.version
-  // Links only on a version's page; the tombstone lists versions without them.
+  // Links only on a version's page.
   const link = (sub: number | null) => (shown ? preprintPath(p.id, v.version, sub) : null)
   return (
     <li className="border-line border-b pb-3 text-sm last:border-0 last:pb-0">
@@ -225,8 +225,8 @@ function gapNote(from: number, to: number): string {
 
 /**
  * Every version, newest first, each with its own DOI (crum V1), and the sub-versions of
- * pre-2025 versions, each a link to its page. `files` is false on a tombstone: the history
- * stays, the manuscripts don't. Folded by default unless there is a single version with a
+ * pre-2025 versions, each a link to its page. `files` is false once the files were removed: the
+ * history stays, the manuscripts don't. Folded by default unless there is a single version with a
  * single file.
  */
 export function VersionHistory({
