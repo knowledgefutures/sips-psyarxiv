@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 
 import { api, ApiError, apiGet } from '~/lib/api-client'
+import type { DeclarationAnswers, DeclarationSet } from '~/shared/declarations'
 import type {
   MyPreprintRow,
   MySubmissionRow,
@@ -31,6 +32,15 @@ export function useMine() {
   }>({
     queryKey: ['my-submissions'],
     queryFn: () => apiGet('/api/submissions'),
+  })
+}
+
+/** The declarations asked before submitting, in their current wording (#195). */
+export function useDeclarations(enabled = true) {
+  return useQuery<DeclarationSet>({
+    queryKey: ['declarations'],
+    queryFn: () => apiGet('/api/submissions/declarations'),
+    enabled,
   })
 }
 
@@ -124,10 +134,17 @@ export function useSubmissionWrite(id: string) {
         | 'resubmit'
         | 'cancel'
         | 'retract'
-        | { action: 'submit'; turnstileToken: string | null },
+        | {
+            action: 'submit' | 'resubmit'
+            turnstileToken?: string | null
+            declarations: DeclarationAnswers
+          },
     ) => {
       const action = typeof v === 'string' ? v : v.action
-      const body = typeof v === 'string' ? undefined : { turnstileToken: v.turnstileToken }
+      const body =
+        typeof v === 'string'
+          ? undefined
+          : { turnstileToken: v.turnstileToken ?? null, declarations: v.declarations }
       return api<SubmissionDetail>(`/api/submissions/${id}/${action}`, {
         method: 'POST',
         ...(body ? { body } : {}),

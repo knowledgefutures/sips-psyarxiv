@@ -196,6 +196,7 @@ export async function detail(
     missing,
     lastDecision: await lastDecision(d, row.id),
     submittedAt: row.submittedAt,
+    declaredAt: row.declaredAt,
     decidedAt: row.decidedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

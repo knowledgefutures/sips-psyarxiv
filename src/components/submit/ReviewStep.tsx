@@ -1,15 +1,14 @@
 /**
  * Step 6: the same requirement list the Worker enforces (src/shared/submission.ts), each item
- * linking to the step that fixes it; a summary of what moderators will see; and Submit.
+ * linking to the step that fixes it, and a summary of what moderators will see. Submit is on the
+ * Declarations step after it (#195).
  */
 import { CheckCircle2, Circle } from 'lucide-react'
-import { useState } from 'react'
 
-import { connectUrl, useAppContext } from '~/lib/context'
+import { connectUrl } from '~/lib/context'
 import { languageName, type EditorStep, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro } from './fields'
-import { Turnstile } from './Turnstile'
 
 const ASSERTION_LABEL: Record<string, string> = {
   available: 'Available',
@@ -20,32 +19,20 @@ const ASSERTION_LABEL: Record<string, string> = {
 export function ReviewStep({
   sub,
   goTo,
-  onSubmit,
-  submitting,
-  error,
   licenseName,
 }: {
   sub: SubmissionDetail
   goTo: (step: EditorStep) => void
-  /** The Turnstile token, when the site uses Turnstile (#152). */
-  onSubmit: (turnstileToken: string | null) => void
-  submitting: boolean
-  error: string | null
   licenseName: string | null
 }) {
-  const resubmit = sub.state === 'revisions_requested'
-  const siteKey = useAppContext().data?.turnstileSiteKey ?? null
-  const [token, setToken] = useState<string | null>(null)
-  // A first submission passes the Turnstile check first, when the site has it (#152).
-  const needsCheck = !!siteKey && !resubmit
-  const ready = sub.missing.length === 0 && (!needsCheck || !!token)
-  const editable = sub.state === 'draft' || resubmit
+  const editable = sub.state === 'draft' || sub.state === 'revisions_requested'
+  const ready = sub.missing.length === 0
 
   return (
     <div>
-      <StepIntro title="Review and submit">
+      <StepIntro title="Review">
         {editable
-          ? 'Review the details below. Once submitted, the submission cannot be edited while a moderator reviews it.'
+          ? 'Review the details below, then confirm the declarations and submit. Once submitted, the submission cannot be edited while a moderator reviews it.'
           : 'This is what the moderators received.'}
       </StepIntro>
 
@@ -174,31 +161,10 @@ export function ReviewStep({
       ) : null}
 
       {editable ? (
-        <div className="mt-6 flex flex-col items-start gap-2">
-          {needsCheck && sub.missing.length === 0 ? (
-            <Turnstile siteKey={siteKey} onToken={setToken} />
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!ready || submitting}
-            onClick={() => onSubmit(token)}
-          >
-            {submitting
-              ? 'Submitting…'
-              : resubmit
-                ? 'Resubmit for moderation'
-                : 'Submit for moderation'}
+        <div className="mt-6">
+          <button type="button" className="btn btn-primary" onClick={() => goTo('declarations')}>
+            Continue to declarations
           </button>
-          <p className="text-muted text-xs">
-            Every author will receive a confirmation. Most submissions receive a decision within
-            24–72 hours.
-          </p>
-          {error ? (
-            <p role="alert" className="text-accent-700 text-sm">
-              {error}
-            </p>
-          ) : null}
         </div>
       ) : null}
     </div>

@@ -548,6 +548,13 @@ export const submissions = sqliteTable(
     /** What changed, for a new version or a resubmission. Shown to moderators. */
     changeNote: text('change_note'),
     submittedAt: text('submitted_at'),
+    /**
+     * The declarations confirmed at the latest submit or resubmit (#195): the wording's version
+     * (`declaration_sets`), when, and who. Asked again on every submit; never remembered.
+     */
+    declarationSetId: text('declaration_set_id'),
+    declaredAt: text('declared_at'),
+    declaredBy: text('declared_by'),
     decidedAt: text('decided_at'),
     decidedBy: text('decided_by'),
     /** Soft lock (M10): who has it open, and since when. Advisory only. */
@@ -763,6 +770,25 @@ export const moderationChecks = sqliteTable('moderation_checks', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   ...timestamps,
 })
+
+/**
+ * The declarations a submitter confirms before submitting (#195), as versions of their wording:
+ * the newest is the one asked. Admins edit them under Staff, Declarations, which adds a version;
+ * old ones stay, since submissions name the version they confirmed. Statements are plain text.
+ */
+export const declarationSets = sqliteTable(
+  'declaration_sets',
+  {
+    id: uuid(),
+    version: integer('version').notNull(),
+    statements: text('statements', { mode: 'json' }).$type<string[]>().notNull(),
+    createdBy: text('created_by'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [uniqueIndex('declaration_sets_version_idx').on(t.version)],
+)
 
 /** SIPS's member institutions, listed on /about. Admins keep the list (Staff, Member institutions). */
 export const memberInstitutions = sqliteTable('member_institutions', {

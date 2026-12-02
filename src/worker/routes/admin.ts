@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { MAX_STATEMENT_LENGTH, MAX_STATEMENTS } from '~/shared/declarations'
 import { FEEDBACK_LABEL_COLORS } from '~/shared/feedback'
 import { atLeast } from '~/shared/roles'
 
@@ -29,6 +30,7 @@ import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
 import { files } from '../storage'
+import { allDeclarations, saveDeclarations } from '../submissions/declarations'
 import { startViewAs } from '../view-as'
 
 const LabelBody = z.object({
@@ -141,6 +143,13 @@ async function checkKey(d1: D1Database, label: string): Promise<string> {
   for (let n = 2; taken.has(key); n++) key = `${base}-${n}`
   return key
 }
+
+const DeclarationsIn = z.object({
+  statements: z
+    .array(z.string().max(MAX_STATEMENT_LENGTH, 'Shorten the statement'))
+    .min(1, 'Keep at least one statement')
+    .max(MAX_STATEMENTS),
+})
 
 const SubjectIn = z.object({
   name: z.string().trim().min(1).max(120),
@@ -869,6 +878,17 @@ export const adminRoutes = new Hono<AppEnv>()
       .delete(schema.messageTemplates)
       .where(eq(schema.messageTemplates.id, c.req.param('id')))
     return c.json({ ok: true })
+  })
+
+  // --- Declarations (#195) ----------------------------------------------------
+
+  // Every version of the wording, newest (the one asked) first. Saving adds a version; old ones
+  // stay, since each submission names the version it confirmed.
+  .get('/declarations', async (c) => c.json({ versions: await allDeclarations(c.env.DB) }))
+
+  .post('/declarations', async (c) => {
+    const { statements } = await readBody(c, DeclarationsIn)
+    return c.json(await saveDeclarations(c.env.DB, statements, c.get('user').id))
   })
 
   // --- Moderation checks -----------------------------------------------------

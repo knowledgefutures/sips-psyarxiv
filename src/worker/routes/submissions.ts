@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { MAX_STATEMENTS } from '~/shared/declarations'
 import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
@@ -38,6 +39,7 @@ import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
 import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE } from '../submissions/access'
+import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
@@ -115,6 +117,11 @@ const AuthorsBody = z.object({
 })
 
 const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(MAX_SUBJECTS) })
+
+const DeclarationAnswersBody = z.object({
+  setId: z.string().max(100),
+  answers: z.array(z.boolean()).max(MAX_STATEMENTS),
+})
 
 /**
  * `version`: a new version of that preprint. `correction`: one that keeps the current manuscript,
@@ -194,7 +201,12 @@ async function transition(
   }
 
   const patch: Partial<typeof schema.submissions.$inferInsert> = { updatedAt: now() }
+  let declared: { id: string; version: number } | null = null
   if (action === 'submit' || action === 'resubmit') {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      turnstileToken?: string
+      declarations?: unknown
+    }
     const full = await detail(d, row, hasOrcid(user))
     if (full.missing.length) {
       const orcid = full.missing.find((m) => m.key === 'orcid')
@@ -209,7 +221,6 @@ async function transition(
     if (action === 'submit') {
       // Bot deterrents (#152): a daily cap per account, and Turnstile when it is set up.
       await checkDailyLimit(c.env, user)
-      const body = (await c.req.json().catch(() => ({}))) as { turnstileToken?: string }
       await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
     if (row.preprintId) {
@@ -224,6 +235,12 @@ async function transition(
     } else {
       patch.version = 1
     }
+    // Confirmed again on every submit and resubmit, against the current wording (#195).
+    const answers = DeclarationAnswersBody.safeParse(body.declarations)
+    declared = await checkDeclarations(c.env.DB, answers.success ? answers.data : undefined)
+    patch.declarationSetId = declared.id
+    patch.declaredAt = now()
+    patch.declaredBy = user.id
     patch.submittedAt = now()
     patch.claimedBy = null
     patch.claimedAt = null
@@ -245,7 +262,13 @@ async function transition(
     kind,
     fromState: row.state,
     toState: to,
-    data: patch.version ? { version: patch.version } : null,
+    data:
+      patch.version || declared
+        ? {
+            ...(patch.version ? { version: patch.version } : {}),
+            ...(declared ? { declarations: declared.version } : {}),
+          }
+        : null,
   })
 
   if (action === 'submit' || action === 'resubmit') {
@@ -661,6 +684,13 @@ export const submissionRoutes = new Hono<AppEnv>()
     const orcid = normalizeOrcid(c.req.param('orcid'))
     if (!orcid) throw new HttpError(422, 'That ORCID iD is not valid.')
     return c.json(await orcidAuthor(orcid))
+  })
+
+  // The declarations asked before submitting (#195), in their current wording.
+  .get('/declarations', async (c) => {
+    const set = await currentDeclarations(c.env.DB)
+    if (!set) throw new HttpError(404, 'No declarations')
+    return c.json(set)
   })
 
   .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))

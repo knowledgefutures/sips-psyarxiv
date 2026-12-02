@@ -12,6 +12,7 @@ export const EDITOR_STEPS = [
   { key: 'subjects', label: 'Subjects' },
   { key: 'statements', label: 'Statements' },
   { key: 'review', label: 'Review' },
+  { key: 'declarations', label: 'Declarations' },
 ] as const
 export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
 
@@ -248,6 +249,8 @@ export interface SubmissionDetail {
   /** The most recent moderator decision with a message, e.g. what to revise. */
   lastDecision: PublicDecision | null
   submittedAt: string | null
+  /** When the declarations were last confirmed, at the latest submit (#195). */
+  declaredAt?: string | null
   decidedAt: string | null
   createdAt: string
   updatedAt: string

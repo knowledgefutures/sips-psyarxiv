@@ -49,6 +49,7 @@ import { apiGet, apiPost } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { checkNotes, type ChecklistValue, type ModerationCheck } from '~/shared/checks'
+import type { DeclarationRecord } from '~/shared/declarations'
 import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
 
 const ASSERTION: Record<string, string> = {
@@ -245,6 +246,8 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
         <p className="text-ink-soft mt-1 text-sm leading-relaxed whitespace-pre-line">
           {s.abstract || <em>No abstract.</em>}
         </p>
+
+        {r.source === 'native' ? <Declarations record={s.declarations ?? null} /> : null}
 
         {s.changeNote ? (
           <>
@@ -818,5 +821,29 @@ export default function ModerationReview() {
     <RoleGate need="moderator">
       <ReviewScreen key={id} />
     </RoleGate>
+  )
+}
+
+/** What the submitter confirmed at the latest submit (#195), with the wording they saw. */
+function Declarations({ record }: { record: DeclarationRecord | null }) {
+  if (!record) {
+    return (
+      <p className="text-muted mt-3 text-sm">
+        Declarations: none recorded (submitted before they were asked).
+      </p>
+    )
+  }
+  return (
+    <details className="mt-3 text-sm">
+      <summary className="text-ink cursor-pointer">
+        Declarations confirmed {formatDate(record.at, true)} (wording v{record.version}
+        {record.current ? '' : ', since changed'})
+      </summary>
+      <ol className="text-ink-soft mt-2 list-decimal space-y-1 pl-5">
+        {record.statements.map((t, i) => (
+          <li key={i}>{t}</li>
+        ))}
+      </ol>
+    </details>
   )
 }
