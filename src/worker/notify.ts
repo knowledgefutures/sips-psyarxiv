@@ -5,10 +5,9 @@
  * The moderator's message (a canned one, possibly edited) is the body; this adds the link to
  * the relevant page below it. No footer: the message's own sign-off closes it.
  */
-import { eq, ne } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 
 import * as schema from '~/db/schema'
-import { atLeast } from '~/shared/roles'
 
 import type { Db } from './db'
 import { escapeHtml, sendEmail } from './email'
@@ -139,8 +138,6 @@ export type SystemEmail =
   | 'sys-version-received'
   | 'sys-resubmission-received'
   | 'sys-withdrawal-received'
-  | 'sys-moderators-new-submission'
-  | 'sys-moderators-new-withdrawal'
   | 'sys-moderator-added'
   | 'sys-beta-tester-added'
 
@@ -170,17 +167,4 @@ export async function systemNotice(
     ...(link ? { link } : {}),
     templateName: id,
   }
-}
-
-/** Moderators and admins who can act on the queue: each gets one email. */
-export async function notifyModerators(d: Db, env: WorkerEnv, n: Notice): Promise<number> {
-  const rows = await d
-    .select({ email: schema.users.email, role: schema.users.role, status: schema.users.status })
-    .from(schema.users)
-    .where(ne(schema.users.role, 'author'))
-  const to = rows
-    .filter((r) => r.status !== 'blocked' && atLeast(r.role, 'moderator'))
-    .map((r) => r.email)
-  for (const addr of to) await notifyOne(d, env, addr, n)
-  return to.length
 }

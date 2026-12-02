@@ -36,7 +36,7 @@ import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
+import { notifyAuthors, notifyPreprintAuthors, systemNotice } from '../notify'
 import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE } from '../submissions/access'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
@@ -273,20 +273,6 @@ async function transition(
         `/my/${row.id}`,
       ),
     )
-    await notifyModerators(
-      d,
-      c.env,
-      await systemNotice(
-        d,
-        'sys-moderators-new-submission',
-        vars,
-        {
-          subject: `New submission: ${title}`,
-          body: `${user.name} submitted "${title}". It is in the moderation queue.`,
-        },
-        `/staff/submissions/${row.id}`,
-      ),
-    )
   }
   return respond(c, d, row.id)
 }
@@ -490,20 +476,6 @@ export const submissionRoutes = new Hono<AppEnv>()
       ),
       { type: 'withdrawal', id },
       user.email,
-    )
-    await notifyModerators(
-      d,
-      c.env,
-      await systemNotice(
-        d,
-        'sys-moderators-new-withdrawal',
-        vars,
-        {
-          subject: `Withdrawal request: ${p.title}`,
-          body: `${user.name} has asked to withdraw "${p.title}".\n\nReason given:\n${body.reason}`,
-        },
-        `/staff/withdrawals/${id}`,
-      ),
     )
     return c.json({ id }, 201)
   })
