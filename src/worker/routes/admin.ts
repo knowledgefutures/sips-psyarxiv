@@ -176,9 +176,6 @@ const SubjectPatch = z.object({
   active: z.boolean().optional(),
 })
 
-/** Invitations sent in one bulk add; KF Auth also limits a client to 300 a day. */
-const MAX_BULK_INVITATIONS = 100
-
 /** An invitation for a user row, sent by KF Auth (../invitations.ts). */
 const invite = (
   c: AppContext,
@@ -449,65 +446,6 @@ export const adminRoutes = new Hono<AppEnv>()
        FROM users u WHERE u.beta_tester = 1 ORDER BY u.email`,
     ).all()
     return c.json({ testers: results })
-  })
-
-  /** Add testers by email, one or many. A new address gets an account row, adopted on sign-in. */
-  .post('/testers', async (c) => {
-    const { emails, sendInvitations } = await readBody(
-      c,
-      z.object({
-        emails: z.array(z.string().trim().toLowerCase().email()).min(1).max(500),
-        // Invitations in one request are capped (see below); KF also limits a client per day.
-        /** Email each new tester an invitation. Off unless asked. */
-        sendInvitations: z.boolean().optional(),
-      }),
-    )
-    const unique = [...new Set(emails)]
-    // Only people who were not testers already get an invitation.
-    const { results: already } = await c.env.DB.prepare(
-      `SELECT email FROM users WHERE beta_tester = 1 AND email IN (SELECT value FROM json_each(?))`,
-    )
-      .bind(JSON.stringify(unique))
-      .all<{ email: string }>()
-    const had = new Set(already.map((r) => r.email))
-    await c.env.DB.batch(
-      unique.flatMap((email) => [
-        c.env.DB.prepare(
-          `INSERT OR IGNORE INTO users (id, email, name, role) VALUES (?, ?, ?, 'author')`,
-        ).bind(crypto.randomUUID(), email, email.split('@')[0]!),
-        c.env.DB.prepare(
-          `UPDATE users SET beta_tester = 1, updated_at = datetime('now') WHERE email = ?`,
-        ).bind(email),
-      ]),
-    )
-    const fresh = sendInvitations ? unique.filter((e) => !had.has(e)) : []
-    if (sendInvitations && fresh.length > MAX_BULK_INVITATIONS) {
-      throw new HttpError(
-        422,
-        `Invitations are sent at most ${MAX_BULK_INVITATIONS} at a time. Add the rest in another batch.`,
-      )
-    }
-    const failed: { email: string; error: string }[] = []
-    let invited = 0
-    if (fresh.length) {
-      const { results: rows } = await c.env.DB.prepare(
-        `SELECT id, email, name FROM users WHERE email IN (SELECT value FROM json_each(?))`,
-      )
-        .bind(JSON.stringify(fresh))
-        .all<{ id: string; email: string; name: string }>()
-      for (const r of rows) {
-        const result = await invite(c, 'sys-beta-tester-added', r)
-        if (result.sent) invited++
-        else failed.push({ email: r.email, error: result.error ?? 'not sent' })
-        // KF's limits answer every later request the same way; stop rather than repeat it.
-        if (
-          !result.sent &&
-          /too many|not enabled|credentials|does not offer/.test(result.error ?? '')
-        )
-          break
-      }
-    }
-    return c.json({ added: unique.length, invited, failed })
   })
 
   .delete('/testers/:id', async (c) => {

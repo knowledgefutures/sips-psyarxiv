@@ -98,91 +98,15 @@ const NO_LABEL = 'none'
 
 const STATUS_TONE = { new: 'warning', reviewed: 'info', resolved: 'success' } as const
 
-/** Addresses from pasted text: one per line, or separated by commas or spaces. */
-function parseEmails(text: string): string[] {
-  return [...new Set(text.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()))].filter((e) =>
-    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e),
-  )
-}
-
 function Testers() {
   const qc = useQueryClient()
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-testers'],
     queryFn: () => apiGet<{ testers: Tester[] }>('/api/admin/testers'),
   })
-  const [text, setText] = useState('')
-  const [invite, setInvite] = useState(false)
-  const [msg, setMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
-  const emails = parseEmails(text)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin-testers'] })
-
-  const add = async () => {
-    try {
-      const r = await apiPost<{
-        added: number
-        invited: number
-        failed: { email: string; error: string }[]
-      }>('/api/admin/testers', { emails, sendInvitations: invite })
-      const sent = r.invited
-        ? `; KF Auth emailed ${r.invited} invitation${r.invited === 1 ? '' : 's'}`
-        : ''
-      // A failure stops the batch when it would repeat (limits, not enabled): name the first.
-      const failed = r.failed.length
-        ? `. Not invited: ${r.failed.length}${invite && r.failed.length + r.invited < emails.length ? ' or more' : ''} (${r.failed[0]!.error}). Tick them on the People page to try again.`
-        : ''
-      setMsg({
-        tone: r.failed.length ? 'error' : 'success',
-        text: `${r.added} ${r.added === 1 ? 'person' : 'people'} added${sent}${failed || '.'}`,
-      })
-      setText('')
-      refresh()
-    } catch (e) {
-      setMsg({ tone: 'error', text: e instanceof Error ? e.message : String(e) })
-    }
-  }
-
   return (
     <Section title="Who can submit feedback">
-      <div className="card mb-4 p-4">
-        <label htmlFor="tester-emails" className="label">
-          Add people <span className="text-muted font-normal">(one email address per line)</span>
-        </label>
-        <textarea
-          id="tester-emails"
-          className="input min-h-24 font-mono text-sm"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            setMsg(null)
-          }}
-        />
-        <label className="text-ink-soft mt-2 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
-          Email each new person an invitation
-        </label>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={!emails.length}
-            onClick={add}
-          >
-            Add {emails.length ? `${emails.length} ` : ''}
-            {emails.length === 1 ? 'person' : 'people'}
-            {invite ? ' and email them' : ''}
-          </button>
-          {msg ? (
-            <span
-              role="status"
-              className={msg.tone === 'error' ? 'text-accent-700 text-sm' : 'text-sm'}
-            >
-              {msg.text}
-            </span>
-          ) : null}
-        </div>
-      </div>
-
       {isLoading ? (
         <Loading label="Loading people" rows={3} />
       ) : error || !data ? (
