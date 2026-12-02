@@ -22,6 +22,14 @@
   --surface: #ffffff;
   --header-bg: color-mix(in oklab, var(--brand) 42%, black);
   --header-fg: #ffffff;
+  /* Chart series, in this order, never cycled (/stats). The three hues pass the color-blind
+     and normal-vision separation checks as a set on --surface; the ochre is under 3:1 there,
+     so every chart has a table. The neutrals are for "Other" and context series. */
+  --chart-1: #2f5aa8;
+  --chart-2: #1f9a8a;
+  --chart-3: #d08c1c;
+  --chart-neutral: #9aa0ad;
+  --chart-neutral-light: #d5d8df;
   /* ORCID's own green, for its iD icon (orcid.org brand guidelines); not a theme color. */
   --orcid: #a6ce39;
   /* Lucide's chevron-down for every select, in --muted (a background image can't read a
