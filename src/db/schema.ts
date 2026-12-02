@@ -46,7 +46,7 @@ const timestamps = {
  * `author` is anyone signed in — reading needs no account, and every account may submit.
  */
 // Kept in src/shared/role-names.ts, which imports nothing, so the SPA can use them without
-// bundling this file and Drizzle (#200).
+// bundling this file and Drizzle.
 import { ROLES, type Role } from '../shared/role-names'
 
 export { ROLES, type Role }
@@ -59,7 +59,7 @@ export type UserStatus = (typeof USER_STATUSES)[number]
  * before that gets a uuid and is adopted on first sign-in (middleware.ts, `loadUser`).
  *
  * `createdAt` is when the account first reached this site — the "how old is this profile"
- * signal moderators use (findings §1.2).
+ * signal moderators use.
  */
 export const users = sqliteTable('users', {
   id: uuid(),
@@ -67,13 +67,13 @@ export const users = sqliteTable('users', {
   name: text('name').notNull(),
   /**
    * The parts of the name KF Auth stored (from an ORCID or OSF sign-up, or the KF profile), kept
-   * in step at each sign-in like `name`; null when KF Auth has none (beta feedback #178).
+   * in step at each sign-in like `name`; null when KF Auth has none.
    */
   givenName: text('given_name'),
   familyName: text('family_name'),
   role: text('role').notNull().$type<Role>().default('author'),
   status: text('status').notNull().$type<UserStatus>().default('active'),
-  /** ORCID iD, `0000-0000-0000-000X`. Required before submitting (crum S16). */
+  /** ORCID iD, `0000-0000-0000-000X`. Required before submitting. */
   orcid: text('orcid'),
   /**
    * The ORCID came from the person's ORCID login on KF (the identities claim), not from the
@@ -87,11 +87,16 @@ export const users = sqliteTable('users', {
    */
   osfGuid: text('osf_guid').unique(),
   affiliation: text('affiliation'),
-  /** Languages this moderator reads, ISO 639-1, for routing non-English submissions (M7). */
+  /** Languages this moderator reads, ISO 639-1, for routing non-English submissions. */
   languages: text('languages', { mode: 'json' }).$type<string[]>().notNull().default([]),
   /** Sees the feedback button. Admins add testers by email, like other people. */
   betaTester: integer('beta_tester', { mode: 'boolean' }).notNull().default(false),
   lastSeenAt: text('last_seen_at'),
+  /**
+   * The KF Auth `sub` signed in to this row when it isn't the row's own id: a row an admin added
+   * by email, taken over at its first sign-in. Unique.
+   */
+  kfSub: text('kf_sub').unique('users_kf_sub_idx'),
   ...timestamps,
 })
 
@@ -104,11 +109,11 @@ export const licenses = sqliteTable('licenses', {
   name: text('name').notNull(),
   shortName: text('short_name'),
   url: text('url'),
-  /** Offered on the submission form. "No license" stays in the catalog but is not offered (S5). */
+  /** Offered on the submission form. "No license" stays in the catalog but is not offered. */
   selectable: integer('selectable', { mode: 'boolean' }).notNull().default(true),
 })
 
-/** The hierarchical subject taxonomy, editable by admins (S7). Ids are OSF's for imported terms. */
+/** The hierarchical subject taxonomy, editable by admins. Ids are OSF's for imported terms. */
 export const subjects = sqliteTable(
   'subjects',
   {
@@ -157,8 +162,8 @@ export const people = sqliteTable(
  * `withdrawn`: the authors or an admin took it back; the page stays with a banner and the public
  * statement, and its title reads "Withdrawn: …" in the metadata. Whether its files stay is part
  * of the withdrawal (`preprints.removed_at`), not another state: removals are withdrawals whose
- * files were removed (Kailey and Katie, 2026-12-01, after openRxiv's model; was #82's separate
- * `removed`, migration 0047).
+ * files were removed (after openRxiv's model; was a separate
+ * `removed` state until migration 0047).
  */
 export const PREPRINT_STATES = ['published', 'withdrawn'] as const
 export type PreprintState = (typeof PREPRINT_STATES)[number]
@@ -178,7 +183,7 @@ export type AssertionState = (typeof ASSERTION_STATES)[number]
  * lists. Each version's own is on its `preprint_versions` row, `version_authors` and
  * `version_subjects`.
  *
- * Dates (crum Q1): `firstPostedAt` is when version 1 went public and never moves, so a 2024
+ * Dates: `firstPostedAt` is when version 1 went public and never moves, so a 2024
  * paper versioned in 2026 still counts as 2024; `versionPostedAt` is the current version's.
  * Year facets use the first.
  */
@@ -197,7 +202,7 @@ export const preprints = sqliteTable(
     versionPostedAt: text('version_posted_at'),
     modifiedAt: text('modified_at'),
     withdrawnAt: text('withdrawn_at'),
-    /** Shown on the tombstone. The specific explanation goes to the authors only (W2). */
+    /** Shown on the tombstone. The specific explanation goes to the authors only. */
     withdrawalReason: text('withdrawal_reason'),
     /**
      * A withdrawal whose files were removed: when, why (staff only), and when an admin purged the
@@ -261,14 +266,13 @@ export const preprints = sqliteTable(
 )
 
 /**
- * One row per public version. Each has its own DOI (V1); numbering is contiguous (V2).
+ * One row per public version. Each has its own DOI; numbering is contiguous.
  *
  * A version's metadata is its own and never changes once public: a change is a new version.
  * Accept copies it here from the submission (moderation/publish.ts), and the OSF import writes
  * it from the scrape: title, abstract, license, statements, keywords and language on this row,
  * the authors as printed in `version_authors`, the subjects in `version_subjects`. Only a
  * purge blanks it. The `preprints` row carries a copy of the latest version's.
- * planning/sips/psyarxiv/version-model.md.
  */
 export const preprintVersions = sqliteTable(
   'preprint_versions',
@@ -291,7 +295,7 @@ export const preprintVersions = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default([]),
-    /** Typed links to supplementary material (#159), each with a label. */
+    /** Typed links to supplementary material, each with a label. */
     supplementLinks: text('supplement_links', { mode: 'json' })
       .$type<SupplementLink[]>()
       .notNull()
@@ -414,7 +418,7 @@ export const OSF_PERMISSIONS = ['admin', 'write', 'read'] as const
 export type OsfPermission = (typeof OSF_PERMISSIONS)[number]
 
 /**
- * Who could edit an imported preprint on OSF (beta feedback #128, #146): each contributor with an
+ * Who could edit an imported preprint on OSF: each contributor with an
  * OSF account, as a catalog person, and their permission there. `admin` and `write` may do what
  * the submitter may here; `read` lists it under My preprints. Loaded by tools/osf/permissions.mjs.
  */
@@ -512,7 +516,7 @@ export const files = sqliteTable('files', {
 
 /**
  * The submission state machine lives in src/shared/workflow.ts — states, actions and who may
- * take them, one table both the Worker and the SPA read (crum V7).
+ * take them, one table both the Worker and the SPA read.
  */
 export const SUBMISSION_STATES = [
   'draft',
@@ -541,7 +545,7 @@ export const submissions = sqliteTable(
     title: text('title').notNull().default(''),
     abstract: text('abstract').notNull().default(''),
     licenseId: text('license_id'),
-    /** Null means unanswered: there is no default (S10). */
+    /** Null means unanswered: there is no default. */
     hasCoi: integer('has_coi', { mode: 'boolean' }),
     coiStatement: text('coi_statement'),
     dataStatus: text('data_status').$type<AssertionState>(),
@@ -553,7 +557,7 @@ export const submissions = sqliteTable(
       .$type<string[]>()
       .notNull()
       .default([]),
-    /** Typed links to supplementary material (#159), each with a label. */
+    /** Typed links to supplementary material, each with a label. */
     supplementLinks: text('supplement_links', { mode: 'json' })
       .$type<SupplementLink[]>()
       .notNull()
@@ -569,7 +573,7 @@ export const submissions = sqliteTable(
     changeNote: text('change_note'),
     submittedAt: text('submitted_at'),
     /**
-     * The declarations confirmed at the latest submit or resubmit (#195): the wording's version
+     * The declarations confirmed at the latest submit or resubmit: the wording's version
      * (`declaration_sets`), when, and who. Asked again on every submit; never remembered.
      */
     declarationSetId: text('declaration_set_id'),
@@ -577,7 +581,7 @@ export const submissions = sqliteTable(
     declaredBy: text('declared_by'),
     decidedAt: text('decided_at'),
     decidedBy: text('decided_by'),
-    /** Soft lock (M10): who has it open, and since when. Advisory only. */
+    /** Soft lock: who has it open, and since when. Advisory only. */
     claimedBy: text('claimed_by'),
     claimedAt: text('claimed_at'),
     /**
@@ -588,7 +592,7 @@ export const submissions = sqliteTable(
     source: text('source').notNull().$type<'native' | 'osf'>().default('native'),
     osfId: text('osf_id'),
     /**
-     * An author's appeal of this rejection (#197): requested, then denied or granted; cleared by
+     * An author's appeal of this rejection: requested, then denied or granted; cleared by
      * the next decision. `appeal_at` is when it was asked (migration 0045).
      */
     appealState: text('appeal_state').$type<AppealState>(),
@@ -617,16 +621,15 @@ export const submissionAuthors = sqliteTable(
     /** Required by the form; null on rows saved before it asked, which the DOI record splits. */
     familyName: text('family_name'),
     /**
-     * Required for every author (SIPS, 2026-12-02; #179 had asked only the corresponding
-     * author's). Never public: not on the site, in the API or in DOI records.
+     * Required for every author. Never public: not on the site, in the API or in DOI records.
      */
     email: text('email'),
     orcid: text('orcid'),
     affiliation: text('affiliation'),
-    /** The affiliation's ROR id (`https://ror.org/…`), when picked or matched (#39). */
+    /** The affiliation's ROR id (`https://ror.org/…`), when picked or matched. */
     affiliationRor: text('affiliation_ror'),
     /**
-     * The corresponding author (#179). One per submission, saved with the list; when no row has
+     * The corresponding author. One per submission, saved with the list; when no row has
      * it (rows saved before), the first author is.
      */
     corresponding: integer('corresponding', { mode: 'boolean' }).notNull().default(false),
@@ -638,7 +641,7 @@ export const submissionAuthors = sqliteTable(
     /** The catalog person, once accepted. */
     personId: text('person_id'),
     /**
-     * What this co-author may do (SIPS, 2026-12-02): `edit`, what the submitter may, on the
+     * What this co-author may do: `edit`, what the submitter may, on the
      * submission and the preprint it becomes; `view`, listed under My preprints with no
      * actions. Ignored on the submitter's own row. On a posted preprint the latest accepted
      * submission's rows count (submissions/access.ts).
@@ -664,9 +667,9 @@ export const submissionSubjects = sqliteTable(
   (t) => [primaryKey({ columns: [t.submissionId, t.subjectId] })],
 )
 
-/** Triage flags on a submission in the queue (M1, M7, M11). */
-/** `appeal`: an author appealed a rejection or decline; set when an admin reopens it (#96). */
-/** `training`: a case to keep for training and calibrating moderators (beta feedback #183). */
+/** Triage flags on a submission in the queue. */
+/** `appeal`: an author appealed a rejection or decline; set when an admin reopens it. */
+/** `training`: a case to keep for training and calibrating moderators. */
 export const FLAG_KINDS = [
   'tricky',
   'language',
@@ -702,7 +705,7 @@ export type WithdrawalState = (typeof WITHDRAWAL_STATES)[number]
 
 /**
  * An author's request to withdraw a published preprint. The reason is kept whatever the
- * outcome (W3), and the exchange that follows is in `events` (W4).
+ * outcome, and the exchange that follows is in `events`.
  */
 export const withdrawalRequests = sqliteTable(
   'withdrawal_requests',
@@ -730,12 +733,12 @@ export const withdrawalRequests = sqliteTable(
 
 /**
  * Everything that happened to a submission, a preprint or a withdrawal request, append-only:
- * decisions, flags, moderator discussion, author replies. The enduring record (M16) and the
+ * decisions, flags, moderator discussion, author replies. The enduring record and the
  * timeline on every moderation screen.
  *
  * `publicMessage` went to the authors; `privateNote` is moderators-only. A decision's
  * `data.checklist` records what the moderator verified, so a re-check can start from the one
- * thing that was wrong (M5).
+ * thing that was wrong.
  */
 /** `user`: things done to an account, such as an invitation sent through KF Auth. */
 export const EVENT_ENTITIES = ['submission', 'preprint', 'withdrawal', 'user'] as const
@@ -785,7 +788,7 @@ export const TEMPLATE_KINDS = [
 export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
 
 /**
- * The moderators' message templates (M13), editable by admins. `body` is plain text with
+ * The moderators' message templates, editable by admins. `body` is plain text with
  * `{{title}}`, `{{authorName}}`, `{{url}}` placeholders; moderators may edit before sending.
  */
 export const messageTemplates = sqliteTable('message_templates', {
@@ -794,7 +797,7 @@ export const messageTemplates = sqliteTable('message_templates', {
   title: text('title').notNull(),
   /** The subject line, for `system` emails; decision emails take theirs from the action. */
   subject: text('subject'),
-  /** A vague, public-safe reason, for withdrawal templates (W2). */
+  /** A vague, public-safe reason, for withdrawal templates. */
   publicReason: text('public_reason'),
   body: text('body').notNull(),
   position: integer('position').notNull().default(0),
@@ -820,7 +823,7 @@ export const moderationChecks = sqliteTable('moderation_checks', {
 })
 
 /**
- * The declarations a submitter confirms before submitting (#195), as versions of their wording:
+ * The declarations a submitter confirms before submitting, as versions of their wording:
  * the newest is the one asked. Admins edit them under Staff, Declarations, which adds a version;
  * old ones stay, since submissions name the version they confirmed. Statements are plain text.
  */
@@ -869,7 +872,7 @@ export const emailLog = sqliteTable(
 // Caches
 // =====================================================================
 
-/** Public ORCID records, for the trust panel (findings §1.2). Refetched after a day. */
+/** Public ORCID records, for the trust panel. Refetched after a day. */
 export const orcidCache = sqliteTable('orcid_cache', {
   orcid: text('orcid').primaryKey(),
   name: text('name'),
@@ -1157,6 +1160,8 @@ export const usageEvents = sqliteTable(
     version: integer('version').notNull(),
     kind: text('kind').notNull().$type<UsageKind>(),
     visitor: text('visitor').notNull(),
+    /** The day's pseudonym for the IP alone, for the per-address cap (usage.ts). */
+    source: text('source'),
     host: text('host'),
     country: text('country'),
     /** The referring site's host, not the full address. */

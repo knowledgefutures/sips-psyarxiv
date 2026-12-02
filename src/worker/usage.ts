@@ -9,9 +9,11 @@
  *
  * Counting. The cron rolls the events up into `usage_daily`: per version, kind and day, bots
  * left out, a visitor's repeat within 30 seconds counted once (COUNTER's double-click rule),
- * and distinct visitors as `uniq`. Events are kept 40 days, so a changed rule can be
- * re-applied to recent days. Staff views are recorded with a flag and still counted, until
- * SIPS decides what counts as a view.
+ * and distinct visitors as `uniq`. Only versions in the catalog count, and one IP address
+ * counts at most `PER_SOURCE_CAP` times per version, kind and day, however many user agents
+ * it sends, so a script can't inflate a preprint's numbers from one machine. Events are kept
+ * 40 days, so a changed rule can be re-applied to recent days. Staff views are recorded with
+ * a flag and still counted.
  *
  * Totals. A version's views are OSF's (frozen at the last snapshot) plus ours; its downloads
  * are OSF's plus our downloads and in-page reads.
@@ -20,12 +22,39 @@ import type { Context } from 'hono'
 
 import { isModerator } from '~/shared/roles'
 
+import type { UsageKind } from '../db/schema'
 import type { AppEnv, WorkerEnv } from './env'
 import { now } from './http'
-import type { UsageKind } from '../db/schema'
 
 /** Events older than this are deleted once rolled up. */
 const KEEP_DAYS = 40
+
+/**
+ * The most one IP address adds to a version's count of one kind in a day. High enough for a
+ * class or a lab behind one address reading the same preprint, low enough that a script on one
+ * machine moves nothing.
+ */
+export const PER_SOURCE_CAP = 20
+
+/**
+ * Events written per IP address per minute in one isolate before the rest are dropped unwritten.
+ * Keeps a flood of reports from filling the table; the cap above keeps the counts right.
+ */
+const WRITES_PER_MINUTE = 30
+const recentWrites = new Map<string, { minute: number; n: number }>()
+
+/** False once this address has written `WRITES_PER_MINUTE` events this minute. */
+export function underWriteLimit(source: string, at = Date.now()): boolean {
+  const minute = Math.floor(at / 60_000)
+  const seen = recentWrites.get(source)
+  if (!seen || seen.minute !== minute) {
+    if (recentWrites.size > 10_000) recentWrites.clear()
+    recentWrites.set(source, { minute, n: 1 })
+    return true
+  }
+  seen.n += 1
+  return seen.n <= WRITES_PER_MINUTE
+}
 
 /**
  * User agents that are not readers: crawlers, link checkers, scripts and HTTP libraries. The
@@ -46,6 +75,24 @@ export function isBot(userAgent: string | undefined): boolean {
 export function countsAsFetch(method: string, range: string | undefined): boolean {
   if (method !== 'GET') return false
   return !range || /^bytes=0-/.test(range.trim())
+}
+
+/**
+ * A report sent by one of this site's pages: browsers send `Origin` on every POST and
+ * `Sec-Fetch-Site` on most, and a page on another site can't set either to ours.
+ */
+export function fromOwnPage(
+  origin: string | undefined,
+  fetchSite: string | undefined,
+  url: string,
+): boolean {
+  if (fetchSite && fetchSite !== 'same-origin') return false
+  if (!origin) return false
+  try {
+    return new URL(origin).host === new URL(url).host
+  } catch {
+    return false
+  }
 }
 
 async function sha256(text: string): Promise<string> {
@@ -85,10 +132,12 @@ export function recordUsage(
     const cf = (c.req.raw as { cf?: { country?: string } }).cf
     const ref = referrerHost(c.req.header('Referer'))
     const host = new URL(c.req.url).host
+    const source = await visitorId(c.env.SESSION_SECRET, day, ip, '')
+    if (!underWriteLimit(source)) return
     await c.env.DB.prepare(
       `INSERT INTO usage_events
-         (at, day, preprint_id, version, kind, visitor, host, country, referrer, bot, staff)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (at, day, preprint_id, version, kind, visitor, source, host, country, referrer, bot, staff)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         at,
@@ -97,6 +146,7 @@ export function recordUsage(
         e.version,
         e.kind,
         await visitorId(c.env.SESSION_SECRET, day, ip, ua),
+        source,
         host,
         cf?.country ?? null,
         // Our own pages as referrer say nothing; keep only outside ones.
@@ -131,13 +181,19 @@ export async function rollUpUsage(db: D1Database, days: string[]): Promise<void>
       db
         .prepare(
           `INSERT INTO usage_daily (preprint_id, version, kind, day, total, uniq)
-           SELECT preprint_id, version, kind, day,
-             count(DISTINCT visitor || ':' || (CAST(strftime('%s', at) AS INTEGER) / 30)),
-             count(DISTINCT visitor)
-           FROM usage_events WHERE day = ? AND bot = 0
+           SELECT preprint_id, version, kind, day, sum(total), sum(uniq) FROM (
+             SELECT e.preprint_id, e.version, e.kind, e.day,
+               min(count(DISTINCT e.visitor || ':' || (CAST(strftime('%s', e.at) AS INTEGER) / 30)), ?)
+                 AS total,
+               min(count(DISTINCT e.visitor), ?) AS uniq
+             FROM usage_events e
+             JOIN preprint_versions v ON v.preprint_id = e.preprint_id AND v.version = e.version
+             WHERE e.day = ? AND e.bot = 0
+             GROUP BY e.preprint_id, e.version, e.kind, coalesce(e.source, e.visitor)
+           )
            GROUP BY preprint_id, version, kind`,
         )
-        .bind(day),
+        .bind(PER_SOURCE_CAP, PER_SOURCE_CAP, day),
     )
   }
   stmts.push(

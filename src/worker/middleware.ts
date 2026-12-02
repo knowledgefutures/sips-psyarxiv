@@ -76,7 +76,8 @@ export async function promoteByAccount(
  * The `users` row for a signed-in identity, created on first sign-in. Shared by `loadUser` and
  * the sign-in callback (auth.ts), which claims OSF records for the row before the first page.
  *
- * Resolve by KF Auth's `sub` first, then by email.
+ * Resolve by KF Auth's `sub` (the row's id, or the `kf_sub` that took it over), then by a
+ * verified email.
  *
  * The email fallback is not a convenience. `users.email` is unique, so a person whose
  * row was created under one `sub` and who later arrives under another — a KF account
@@ -94,13 +95,15 @@ export async function findOrCreateUser(
   const email = session.email.trim().toLowerCase()
   const [byId] = await d.select().from(schema.users).where(eq(schema.users.id, session.sub))
   if (byId) return { row: byId, created: false }
+  const [bySub] = await d.select().from(schema.users).where(eq(schema.users.kfSub, session.sub))
+  if (bySub) return { row: bySub, created: false }
   const [byEmail] = await d.select().from(schema.users).where(eq(schema.users.email, email))
   if (byEmail) {
-    // A row nobody has signed into yet (a pre-created moderator or tester, say) goes only to a
-    // person whose KF account has verified that address (#157). A row already in use was
-    // adopted at its first sign-in, and pre-created rows keep their own id, so they arrive here
-    // on every request: checking those again would sign out everyone holding an older cookie.
-    if (byEmail.lastSeenAt == null && !session.emailVerified) {
+    // A row goes to a new identity only when KF Auth has verified that it holds the address
+    //. Without this, anyone whose KF identity carried someone else's email, unverified,
+    // would sign in as them, admin role and all. The row then remembers the `sub`, so this
+    // person's later requests find it above.
+    if (!session.emailVerified) {
       if (session.emailVerified === undefined) {
         console.warn('[auth] no email_verified claim; refusing to adopt a row by email', {
           sub: session.sub,
@@ -111,7 +114,11 @@ export async function findOrCreateUser(
         'This email address is not verified on your KF account. Verify it there, then sign in again.',
       )
     }
-    return { row: byEmail, created: false }
+    await d
+      .update(schema.users)
+      .set({ kfSub: session.sub, updatedAt: now() })
+      .where(eq(schema.users.id, byEmail.id))
+    return { row: { ...byEmail, kfSub: session.sub }, created: false }
   }
 
   await d
@@ -178,7 +185,7 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   const seenRecently =
     existing.lastSeenAt != null &&
     Date.now() - new Date(existing.lastSeenAt.replace(' ', 'T') + 'Z').getTime() < 3_600_000
-  // Name parts too (#178), but only from a cookie that carries them: one from before they were
+  // Name parts too, but only from a cookie that carries them: one from before they were
   // read has neither key and leaves the row's parts alone.
   const parts =
     session.givenName !== undefined || session.familyName !== undefined

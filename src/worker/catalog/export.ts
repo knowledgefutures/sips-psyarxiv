@@ -1,6 +1,6 @@
 /**
  * Citation and data exports: RIS and BibTeX for reference managers and systematic reviews
- * (crum A5), CSV for spreadsheets, JSON Lines for scripts. Pure functions over summaries, so
+ *, CSV for spreadsheets, JSON Lines for scripts. Pure functions over summaries, so
  * one search result page or a single record exports the same way.
  */
 import { familyFirst, nameParts } from '~/shared/names'
@@ -96,8 +96,13 @@ const CSV_COLUMNS = [
   'abstract',
 ] as const
 
-function csvCell(v: string | number | boolean | null): string {
-  const s = v == null ? '' : String(v)
+/**
+ * Text that a spreadsheet would read as a formula (a title or tag starting `=`, `+`, `-` or `@`)
+ * gets a leading `'`, so opening the export can't run what an author typed. Numbers pass as is.
+ */
+export function csvCell(v: string | number | boolean | null): string {
+  let s = v == null ? '' : String(v)
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

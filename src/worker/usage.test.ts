@@ -3,13 +3,38 @@ import { describe, expect, it } from 'vitest'
 import { createTestD1 } from '../test/d1-sqlite'
 import {
   countsAsFetch,
+  fromOwnPage,
   isBot,
   mergeMetrics,
+  PER_SOURCE_CAP,
   rollUpUsage,
   splitOsfVersionId,
+  underWriteLimit,
   usageStats,
   visitorId,
 } from './usage'
+
+describe('fromOwnPage', () => {
+  const url = 'https://psyarxiv.org/api/usage'
+  it("accepts this site's pages and refuses others", () => {
+    expect(fromOwnPage('https://psyarxiv.org', 'same-origin', url)).toBe(true)
+    expect(fromOwnPage('https://psyarxiv.org', undefined, url)).toBe(true)
+    expect(fromOwnPage('https://elsewhere.example', 'cross-site', url)).toBe(false)
+    expect(fromOwnPage('https://psyarxiv.org', 'cross-site', url)).toBe(false)
+    expect(fromOwnPage(undefined, undefined, url)).toBe(false)
+    expect(fromOwnPage('null', undefined, url)).toBe(false)
+  })
+})
+
+describe('underWriteLimit', () => {
+  it('drops writes past the limit within a minute, and starts again the next', () => {
+    const t = 1_800_000_000_000
+    const results = Array.from({ length: 40 }, () => underWriteLimit('flood', t))
+    expect(results.filter(Boolean)).toHaveLength(30)
+    expect(underWriteLimit('flood', t + 60_000)).toBe(true)
+    expect(underWriteLimit('someone-else', t)).toBe(true)
+  })
+})
 
 describe('isBot', () => {
   it('passes browsers and flags crawlers, scripts and empty agents', () => {
@@ -97,9 +122,17 @@ describe('mergeMetrics', () => {
   })
 })
 
+function catalogVersion(sqlite: ReturnType<typeof createTestD1>['sqlite']) {
+  sqlite.exec(`
+    INSERT INTO preprints (id, seq, title, state) VALUES ('abcde', 1, 'A preprint', 'published');
+    INSERT INTO preprint_versions (id, preprint_id, version, title) VALUES ('v1', 'abcde', 1, 'A');
+  `)
+}
+
 describe('rollUpUsage', () => {
   it('counts repeats within 30 seconds once, skips bots, and replaces the day', async () => {
     const { d1, sqlite } = createTestD1()
+    catalogVersion(sqlite)
     const insert = sqlite.prepare(
       `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, bot, staff)
        VALUES (?, ?, 'abcde', 1, ?, ?, ?, 0)`,
@@ -120,6 +153,36 @@ describe('rollUpUsage', () => {
       { kind: 'download', total: 1, uniq: 1 },
       { kind: 'view', total: 3, uniq: 2 },
     ])
+  })
+
+  it('caps what one address adds, whatever user agents it sends', async () => {
+    const { d1, sqlite } = createTestD1()
+    catalogVersion(sqlite)
+    const insert = sqlite.prepare(
+      `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, source, bot, staff)
+       VALUES (?, ?, 'abcde', 1, 'view', ?, ?, 0, 0)`,
+    )
+    const day = '2026-11-11'
+    // One machine, a new user agent each time: PER_SOURCE_CAP at most.
+    for (let i = 0; i < 100; i++) insert.run(`${day} 10:00:00`, day, `ua${i}`, 'one-ip')
+    // Two readers elsewhere.
+    insert.run(`${day} 10:00:00`, day, 'r1', 'ip-2')
+    insert.run(`${day} 10:00:00`, day, 'r2', 'ip-3')
+    await rollUpUsage(d1, [day])
+    const row = sqlite.prepare('SELECT total, uniq FROM usage_daily').get()
+    expect(row).toEqual({ total: PER_SOURCE_CAP + 2, uniq: PER_SOURCE_CAP + 2 })
+  })
+
+  it('counts nothing for a version the catalog lacks', async () => {
+    const { d1, sqlite } = createTestD1()
+    catalogVersion(sqlite)
+    sqlite.exec(`
+      INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, bot, staff)
+      VALUES ('2026-11-11 10:00:00', '2026-11-11', 'zzzzz', 1, 'view', 'a', 0, 0),
+             ('2026-11-11 10:00:00', '2026-11-11', 'abcde', 9, 'view', 'a', 0, 0);
+    `)
+    await rollUpUsage(d1, ['2026-11-11'])
+    expect(sqlite.prepare('SELECT count(*) AS n FROM usage_daily').get()).toEqual({ n: 0 })
   })
 
   it('feeds the stats with OSF and site counts together', async () => {

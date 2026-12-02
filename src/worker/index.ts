@@ -10,7 +10,7 @@
  * under routes/, access rules in middleware.ts.
  */
 import { whistle } from '@knowledgefutures/sdk/whistle'
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import { cors } from 'hono/cors'
 
 import { clearSession, completeLogin, devLogin, safeReturnTo, startLogin } from './auth'
@@ -34,16 +34,37 @@ import { pages } from './routes/pages'
 import { sitemap } from './routes/sitemap'
 import { submissionRoutes } from './routes/submissions'
 import { v1 } from './routes/v1'
-import { recordUsage, refreshUsage } from './usage'
+import { fromOwnPage, recordUsage, refreshUsage } from './usage'
 import { stopViewAs, viewAs } from './view-as'
 
 const app = new Hono<AppEnv>()
+
+/** Never framed by another site; no address beyond the origin sent onward; HTTPS from now on. */
+export const PAGE_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': "frame-ancestors 'self'",
+  'X-Frame-Options': 'SAMEORIGIN',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000',
+}
+
+const pageHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
+  await next()
+  if (!(c.res.headers.get('content-type') ?? '').startsWith('text/html')) return
+  if (c.res.headers.has('Content-Security-Policy')) return
+  // A response passed through from fetch has immutable headers: copy it first.
+  const res = new Response(c.res.body, c.res)
+  for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v)
+  c.res = res
+}
 
 /** Where Doily posts deposit events: `webhook` under kf/doily@1 in kf.project.jsonc. */
 const DOI_EVENTS = '/api/doi-events'
 
 // Denied requests and admin writes to Whistle (kf/whistle@1); errors reach it from the tail.
 app.use('*', whistle())
+// Pages the Worker serves get the headers public/_headers gives the static ones.
+app.use('*', pageHeaders)
 // The console also serves production at its own hostname: pages there move to APP_URL's.
 app.use('*', canonicalRedirect)
 // One D1 session per request, reads after the first from the nearest replica (middleware.ts).
@@ -58,7 +79,7 @@ app.get('/auth/callback', completeLogin)
 app.get('/auth/dev-login', devLogin)
 /**
  * Connect a login on KF and come back to `returnTo` (a path here): `/auth/connect/orcid` from
- * the submission form, where submitting needs a verified ORCID (beta feedback #158).
+ * the submission form, where submitting needs a verified ORCID.
  */
 app.get('/auth/connect/:provider', (c) => {
   const provider = c.req.param('provider') as Connectable
@@ -84,7 +105,7 @@ app.use('/api/*', (c, next) =>
     ? next()
     : loadUser(c, next),
 )
-// An admin viewing as someone else sees their pages, read only (#150).
+// An admin viewing as someone else sees their pages, read only.
 app.use('/api/*', viewAs)
 app.delete('/api/view-as', async (c) => {
   await stopViewAs(c)
@@ -161,9 +182,13 @@ app.get('/api/dois/:id', async (c) => {
 
 /**
  * A preprint page was shown: `{ preprint, version }`, sent by the page once it renders
- * (usage.ts). Answers 204 whatever happens; a malformed report is dropped.
+ * (usage.ts). Answers 204 whatever happens; a malformed report is dropped, and so is one that
+ * didn't come from this site's own pages, so another site can't count its visitors here.
  */
 app.post('/api/usage', async (c) => {
+  if (!fromOwnPage(c.req.header('Origin'), c.req.header('Sec-Fetch-Site'), c.req.url)) {
+    return c.body(null, 204)
+  }
   const body = (await c.req.json().catch(() => null)) as {
     preprint?: unknown
     version?: unknown
