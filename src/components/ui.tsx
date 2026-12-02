@@ -194,7 +194,7 @@ const NOTICE_TONE = {
 } as const
 
 /**
- * A callout: a confirmation, a caution, a note about the prototype. One look everywhere;
+ * A callout: a confirmation, a caution, a note. One look everywhere;
  * `action` sits at the right on wide screens.
  */
 export function Notice({

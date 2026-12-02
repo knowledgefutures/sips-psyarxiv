@@ -251,7 +251,8 @@ export default function Workflow() {
 
         <section className="prose-body mt-10">
           <p>
-            Questions about this workflow may be sent to{' '}
+            The rules moderators apply are set out in the <Link to="/about/policies">policies</Link>
+            . Questions about this workflow may be sent to{' '}
             <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. Authors
             can start at <Link to="/submit">Publish a preprint</Link>.
           </p>

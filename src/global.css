@@ -212,6 +212,10 @@
   .prose-body h3 {
     @apply mt-6 mb-2 text-xl;
   }
+  /* A linked section clears the sticky header. */
+  .prose-body :is(h2, h3)[id] {
+    @apply scroll-mt-20;
+  }
   .prose-body p {
     @apply my-4;
   }

@@ -58,6 +58,8 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
     title: 'About',
     links: [
       ['/about', 'About PsyArXiv'],
+      ['/about/policies', 'Policies'],
+      ['/faq', 'FAQ'],
       ['/about/accessibility', 'Accessibility'],
       ['/terms', 'Terms of use'],
       ['/privacy', 'Privacy policy'],
@@ -214,13 +216,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 >
                   Society for the Improvement of Psychological Science
                   <span className="sr-only"> (opens in a new tab)</span>
-                </a>
-                .
-              </p>
-              <p className="mt-2 text-xs">
-                Prototype of the new platform. PsyArXiv's live home is still{' '}
-                <a className="link" href="https://osf.io/preprints/psyarxiv">
-                  osf.io/preprints/psyarxiv
                 </a>
                 .
               </p>

@@ -1,8 +1,8 @@
-/** About PsyArXiv: what it is, who runs it, and this new platform. */
+/** About PsyArXiv: what it is, how moderation works, who runs it, and the platform. */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { Notice, Page, PageHeader } from '~/components/ui'
+import { Page, PageHeader } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
 interface Member {
@@ -49,29 +49,29 @@ export default function About() {
     <Page width="reading">
       <PageHeader title="PsyArXiv" subtitle="A free, moderated preprint service for psychology." />
 
-      <Notice className="mb-8" title="This is a prototype of the new platform.">
-        PsyArXiv's live service is still at{' '}
-        <a className="link" href="https://osf.io/preprints/psyarxiv">
-          osf.io/preprints/psyarxiv
-        </a>
-        . The catalog here is a recent copy of it; submissions made here are for evaluating the new
-        workflow and are not published to the live service.
-      </Notice>
-
       <div className="prose-body">
         <h2>What PsyArXiv is</h2>
         <p>
           PsyArXiv hosts preprints, postprints, and other scholarly work in psychology and related
-          fields. All submissions are reviewed by a volunteer moderator before they are posted,
-          usually within 24 to 72 hours. Since 2016, researchers have posted more than 55,000 works
-          on PsyArXiv.
+          fields. Since 2016, researchers have posted more than 55,000 works on PsyArXiv.
+        </p>
+        <p>
+          PsyArXiv is a pre-moderation service: every submission is reviewed by a volunteer
+          moderator before it is posted, usually within 24 to 72 hours. Until August 19, 2025, it
+          was a post-moderation service, where preprints were posted first and checked afterward, so
+          preprints from that time that did not meet the policies were withdrawn rather than
+          rejected.
         </p>
         <p>
           Moderation is a check of fit and completeness, not peer review: moderators confirm that a
           submission is scholarly work in psychology, that its metadata matches the manuscript, and
-          that it meets the posting guidelines.{' '}
+          that it meets the <Link to="/about/policies">policies</Link>. Where moderators have little
+          experience in a topic, or when a submission is a review, an opinion piece, a commentary,
+          or similar work, they check the authors' publication history to make sure it is grounded
+          in scientific expertise in psychology.{' '}
           <Link to="/about/workflow">How moderation works</Link> lists the states a submission can
-          be in and who may change them.
+          be in and who may change them, and the <Link to="/faq">FAQ</Link> answers common
+          questions.
         </p>
 
         <h2>Governance</h2>
@@ -88,16 +88,17 @@ export default function About() {
 
         <MemberInstitutions />
 
-        <h2>The new platform</h2>
+        <h2>The platform</h2>
         <p>
-          PsyArXiv is moving from the Open Science Framework to a platform built and hosted by{' '}
+          PsyArXiv was hosted on the Open Science Framework from 2016 to 2026. It now runs on a
+          platform built and hosted by{' '}
           <a href="https://www.knowledgefutures.org">Knowledge Futures</a>, a non-profit that builds
           open infrastructure for research communities. The code is{' '}
           <a href="https://github.com/knowledgefutures/sips-psyarxiv">open source</a>. SIPS retains
           authority over policy, moderation, and the data, and PsyArXiv will register its own DOIs
           with Crossref.
         </p>
-        <p>What changes for readers and researchers:</p>
+        <p>For readers and researchers, the platform offers:</p>
         <ul>
           <li>
             <Link to="/help/search">Search</Link> with Boolean operators, exact phrases, truncation,
@@ -117,19 +118,25 @@ export default function About() {
           </li>
         </ul>
         <p>
-          Existing preprint links and DOIs will continue to work. Old OSF addresses will redirect to
-          the same preprint on this site.
+          Every preprint posted on OSF came across with its versions, DOIs, and dates. Existing
+          preprint links and DOIs continue to work, and OSF addresses for PsyArXiv preprints will
+          lead to the same preprint here.
         </p>
 
         <h2>Contact</h2>
         <p>
-          For questions about PsyArXiv, write to{' '}
+          For questions about PsyArXiv, or feedback on the service or its content, write to{' '}
           <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. Institutions
           interested in supporting PsyArXiv can reach the fundraising team at{' '}
           <a href="mailto:psyarxiv_funding@improvingpsych.org">
             psyarxiv_funding@improvingpsych.org
           </a>
           .
+        </p>
+        <p>
+          To follow new preprints, the{' '}
+          <a href="https://bsky.app/profile/psyarxivbot.bsky.social">PsyArXiv bot on Bluesky</a>{' '}
+          posts a link to each one.
         </p>
       </div>
     </Page>

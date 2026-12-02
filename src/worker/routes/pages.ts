@@ -149,7 +149,7 @@ export const pages = new Hono<AppEnv>()
       // Only APP_URL's host is for search engines; the console's own hostname for it is not.
       c.env.INDEXING === 'on' && onCanonicalHost(c.env, c.req.url)
         ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n\nSitemap: ${c.env.APP_URL}/sitemap.xml\n`
-        : // The prototype must not compete with OSF, which is still where PsyArXiv lives.
+        : // Staging, and production until indexing is turned on, stay out of search engines.
           'User-agent: *\nDisallow: /\n',
     ),
   )
