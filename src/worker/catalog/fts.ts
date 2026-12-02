@@ -29,7 +29,7 @@ export async function rebuildSearchIndex(
          coalesce((SELECT group_concat(value, '; ') FROM json_each(p.tags)), ''),
          coalesce((SELECT group_concat(s.name, '; ') FROM preprint_subjects ps
            JOIN subjects s ON s.id = ps.subject_id WHERE ps.preprint_id = p.id), '')
-       FROM preprints p WHERE p.seq BETWEEN ? AND ? AND p.state != 'removed'`,
+       FROM preprints p WHERE p.seq BETWEEN ? AND ? AND p.purged_at IS NULL`,
     ).bind(fromSeq, to),
     env.DB.prepare('SELECT min(seq) AS next FROM preprints WHERE seq > ?').bind(to),
   ])

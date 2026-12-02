@@ -53,7 +53,7 @@ const searchParameters = [
     name: 'state',
     in: 'query',
     description:
-      'published (default), withdrawn, or all. Removed preprints (legal or ethical takedowns) are never listed.',
+      'published (default), withdrawn, or all. Withdrawn preprints are listed only when asked for.',
     schema: { type: 'string', enum: ['published', 'withdrawn', 'all'] },
   },
   {
@@ -106,16 +106,15 @@ const PreprintSummary = {
     id: { ...str, description: 'Stable id; the OSF guid for preprints from OSF.' },
     title: {
       ...str,
-      description:
-        'A withdrawn preprint\'s title starts "Withdrawn: "; a removed one reads "Removed preprint".',
+      description: 'A withdrawn preprint\'s title starts "Withdrawn: ".',
     },
     abstract: strN,
     snippet: { ...strN, description: 'Abstract excerpt with <mark> highlights (with q only).' },
     state: {
       type: 'string',
-      enum: ['published', 'withdrawn', 'removed'],
+      enum: ['published', 'withdrawn'],
       description:
-        'removed: taken down for legal or ethical reasons; the record keeps only its dates, DOIs and the public reason.',
+        'withdrawn: the authors or PsyArXiv withdrew it. The record stays, with the public reason (withdrawalReason); see filesAvailable for whether its files do.',
     },
     version: int,
     doi: {
@@ -193,7 +192,39 @@ export function openApiSpec(baseUrl: string) {
               schema: { type: 'string', enum: ['json', 'ris', 'bibtex', 'csv', 'jsonl'] },
             },
           ],
-          responses: { 200: { description: 'The preprint.' }, 404: { description: 'Not found.' } },
+          responses: {
+            200: {
+              description:
+                'The preprint: the summary fields, withdrawnAt and withdrawalReason, its versions, and filesAvailable.',
+              content: {
+                'application/json': {
+                  schema: {
+                    allOf: [
+                      { $ref: '#/components/schemas/PreprintSummary' },
+                      {
+                        type: 'object',
+                        properties: {
+                          withdrawnAt: strN,
+                          withdrawalReason: {
+                            ...strN,
+                            description: 'The public reason given with a withdrawal.',
+                          },
+                          filesAvailable: {
+                            ...bool,
+                            description:
+                              "False when the preprint was withdrawn with its files removed: the record keeps its metadata, and fileUrl, viewUrl and each version's file links are null.",
+                          },
+                          fileUrl: strN,
+                          versions: { type: 'array', items: { type: 'object' } },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            404: { description: 'Not found.' },
+          },
         },
       },
       '/preprints/{id}/versions': {

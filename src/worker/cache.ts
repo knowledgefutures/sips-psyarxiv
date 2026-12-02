@@ -268,11 +268,19 @@ export async function purge(env: Pick<WorkerEnv, 'APP_URL'>, paths: string[]): P
   await Promise.all(paths.map((p) => cache().delete(cacheKey(env, new URL(p, env.APP_URL)))))
 }
 
-/** What changes when a preprint is published, versioned or withdrawn. */
-export function catalogPathsFor(preprintId: string): string[] {
+/**
+ * What changes when a preprint is published, versioned or withdrawn. With `versions`, the number
+ * of its latest version, each version's own record too (`/versions/<n>`), which a withdrawal,
+ * restore or removal of files changes.
+ */
+export function catalogPathsFor(preprintId: string, versions = 0): string[] {
   return [
     `/api/v1/preprints/${preprintId}`,
     `/api/v1/preprints/${preprintId}/versions`,
+    ...Array.from(
+      { length: versions },
+      (_, i) => `/api/v1/preprints/${preprintId}/versions/${i + 1}`,
+    ),
     '/api/v1/preprints?per_page=6&sort=newest',
     '/api/v1/preprints?sort=newest',
     '/api/v1/preprints',

@@ -174,7 +174,7 @@ export async function dumpVersions(
             ELSE v.abstract END AS abstract,
        v.doi, v.posted_at, v.state, v.withdrawn_at, v.id
      FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
-     WHERE v.preprint_id IN (SELECT value FROM json_each(?)) AND v.state != 'removed'
+     WHERE v.preprint_id IN (SELECT value FROM json_each(?))
      ORDER BY v.preprint_id, v.version`,
   )
     .bind(JSON.stringify(preprintIds))

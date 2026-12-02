@@ -23,6 +23,7 @@ export const STAFF_PREPRINT_STATUSES = [
   'all',
   'published',
   'withdrawn',
+  /** Withdrawn with the files removed here (not on OSF): what an admin may purge. */
   'removed',
   'version',
 ] as const
@@ -43,7 +44,11 @@ export interface StaffPreprintParams {
 export interface StaffPreprintRow {
   id: string
   title: string
-  state: 'published' | 'withdrawn' | 'removed'
+  state: 'published' | 'withdrawn'
+  /** Withdrawn with its files removed; with the category, for staff. */
+  filesRemoved: boolean
+  removalCategory: string | null
+  purged: boolean
   version: number
   firstPostedAt: string | null
   versionPostedAt: string | null
@@ -69,6 +74,9 @@ const PENDING_VERSION = `(SELECT max(s.version) FROM submissions s
   WHERE s.preprint_id = p.id AND s.state = 'pending' AND s.source = 'native')`
 const WITHDRAWAL_PENDING = `EXISTS (SELECT 1 FROM withdrawal_requests w
   WHERE w.preprint_id = p.id AND w.state = 'pending' AND w.source = 'native')`
+/** Withdrawn with the files removed on this site; OSF's own withdrawals are left out. */
+const FILES_REMOVED_HERE = `p.state = 'withdrawn' AND p.removed_at IS NOT NULL
+  AND p.removal_category != 'osf'`
 /** As filters: the few preprints with something waiting, found from the waiting side. */
 const HAS_PENDING_VERSION = `p.id IN (SELECT preprint_id FROM submissions
   WHERE state = 'pending' AND source = 'native' AND preprint_id IS NOT NULL)`
@@ -88,9 +96,12 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
   const built = build({
     q: id || email ? undefined : text || undefined,
     state:
-      p.status === 'published' || p.status === 'withdrawn' || p.status === 'removed'
+      p.status === 'published' || p.status === 'withdrawn'
         ? p.status
-        : 'all',
+        : p.status === 'removed'
+          ? 'withdrawn'
+          : 'all',
+    includePurged: true,
     subject: p.subject ? [p.subject] : undefined,
     yearFrom: p.year,
     yearTo: p.year,
@@ -106,6 +117,7 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
     binds.push(email)
   }
   if (p.status === 'version') where.push(HAS_PENDING_VERSION)
+  if (p.status === 'removed') where.push(FILES_REMOVED_HERE)
   if (p.source) {
     where.push('p.source = ?')
     binds.push(p.source)
@@ -145,6 +157,8 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
           `SELECT p.id, p.title, p.state, p.current_version AS version,
              p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
              p.withdrawn_at AS withdrawnAt, p.source, p.first_author AS firstAuthor,
+             p.removed_at IS NOT NULL AS filesRemoved, p.removal_category AS removalCategory,
+             p.purged_at IS NOT NULL AS purged,
              p.author_count AS authorCount, p.publication_doi AS publicationDoi,
              (SELECT s.name FROM preprint_subjects ps JOIN subjects s ON s.id = ps.subject_id
                 WHERE ps.preprint_id = p.id ORDER BY s.depth DESC, s.name LIMIT 1) AS subject,
@@ -153,7 +167,13 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
            FROM preprints p WHERE p.id IN (SELECT value FROM json_each(?))`,
         )
           .bind(JSON.stringify(ids))
-          .all<Omit<StaffPreprintRow, 'withdrawalPending'> & { withdrawalPending: number }>()
+          .all<
+            Omit<StaffPreprintRow, 'withdrawalPending' | 'filesRemoved' | 'purged'> & {
+              withdrawalPending: number
+              filesRemoved: number
+              purged: number
+            }
+          >()
       ).results
     : []
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -169,7 +189,14 @@ export async function staffPreprints(env: WorkerEnv, p: StaffPreprintParams) {
     results: ids
       .map((i) => byId.get(i))
       .filter((r) => r != null)
-      .map((r): StaffPreprintRow => ({ ...r, withdrawalPending: !!r.withdrawalPending })),
+      .map(
+        (r): StaffPreprintRow => ({
+          ...r,
+          withdrawalPending: !!r.withdrawalPending,
+          filesRemoved: !!r.filesRemoved,
+          purged: !!r.purged,
+        }),
+      ),
   }
 }
 
@@ -184,7 +211,7 @@ export async function staffPreprintCounts(env: WorkerEnv) {
       `SELECT count(DISTINCT preprint_id) AS n FROM submissions
        WHERE state = 'pending' AND source = 'native' AND preprint_id IS NOT NULL`,
     ).first<{ n: number }>(),
-    env.DB.prepare(`SELECT count(*) AS n FROM preprints WHERE state = 'removed'`).first<{
+    env.DB.prepare(`SELECT count(*) AS n FROM preprints p WHERE ${FILES_REMOVED_HERE}`).first<{
       n: number
     }>(),
   ])

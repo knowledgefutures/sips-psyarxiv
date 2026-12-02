@@ -48,14 +48,21 @@ import {
   type StaffPreprintStatus,
 } from '../moderation/preprints'
 import { publishSubmission } from '../moderation/publish'
-import { purgeRemoved, removePreprint } from '../moderation/removal'
+import { PURGEABLE, purgeRemoved } from '../moderation/removal'
 import {
   claimIsLive,
   loadSubmission,
   reviewPayload,
   type SubmissionRow,
 } from '../moderation/review'
-import { withdrawPreprint as withdrawInDb } from '../moderation/withdrawal'
+import {
+  REMOVAL_REASONS,
+  removeFiles,
+  restorable,
+  restorePreprint,
+  withdrawPreprint as withdrawInDb,
+  type RemovalReason,
+} from '../moderation/withdrawal'
 import { notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -96,6 +103,8 @@ const WithdrawalDecision = z.object({
   message: z.string().trim().min(1, 'Write a message to the authors'),
   privateNote: z.string().trim().optional(),
   templateId: z.string().optional(),
+  /** Also remove the files, with the staff-only category; null or absent keeps them. */
+  removeFiles: z.enum(REMOVAL_REASONS).nullable().optional(),
 })
 
 const Withdraw = z.object({
@@ -103,11 +112,16 @@ const Withdraw = z.object({
   message: z.string().trim().optional(),
   privateNote: z.string().trim().optional(),
   templateId: z.string().optional(),
+  removeFiles: z.enum(REMOVAL_REASONS).nullable().optional(),
 })
 
-const Remove = z.object({
-  publicReason: z.string().trim().min(3, 'Enter the public reason shown on the tombstone'),
+const RemoveFiles = z.object({
+  category: z.enum(REMOVAL_REASONS),
   privateNote: z.string().trim().optional(),
+})
+
+const Restore = z.object({
+  privateNote: z.string().trim().min(3, 'Write a note on why it is restored'),
 })
 
 const Purge = z.object({
@@ -262,12 +276,23 @@ async function withdrawPreprint(
   c: AppContext,
   preprintId: string,
   publicReason: string,
+  filesRemoved: RemovalReason | null = null,
 ): Promise<void> {
-  await withdrawInDb(c.env.DB, preprintId, publicReason)
-  await purge(c.env, catalogPathsFor(preprintId))
+  await withdrawInDb(c.env.DB, preprintId, publicReason, filesRemoved)
+  await purgePreprintPaths(c, preprintId)
   await markCatalogChanged(c.env.DB)
   // Each version's DOI record, marked withdrawn; the sweep sends it if Doily is down now.
   sendDoisSoon(c.env, c.executionCtx, preprintId)
+}
+
+/** The edge cache's copies of a preprint's records, each version's included. */
+async function purgePreprintPaths(c: AppContext, preprintId: string): Promise<void> {
+  const row = await c.env.DB.prepare(
+    'SELECT max(version) AS n FROM preprint_versions WHERE preprint_id = ?',
+  )
+    .bind(preprintId)
+    .first<{ n: number | null }>()
+  await purge(c.env, catalogPathsFor(preprintId, row?.n ?? 0))
 }
 
 /** The submission an accepted preprint came from, for telling all of its authors. */
@@ -760,8 +785,8 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (result === 'live') {
       throw new HttpError(409, 'This version already has a live DOI; it cannot be replaced')
     }
-    if (result === 'removed') {
-      throw new HttpError(409, 'This preprint was removed, so it gets no new DOI.')
+    if (result === 'purged') {
+      throw new HttpError(409, 'This preprint was purged, so it gets no new DOI.')
     }
     if (result === 'busy') {
       throw new HttpError(409, 'This DOI is being sent right now. Try again in a few minutes.')
@@ -773,14 +798,14 @@ export const moderationRoutes = new Hono<AppEnv>()
       kind: 'doi_register_again',
       data: { version, doi: row.doi, mode: row.mode, status: row.status },
     })
-    await purge(c.env, catalogPathsFor(preprintId))
+    await purgePreprintPaths(c, preprintId)
     sendDoisSoon(c.env, c.executionCtx, preprintId)
     return c.json({ ok: true })
   })
 
   /**
-   * Send a version's deposit again, once what Crossref refused is fixed. A removed preprint's
-   * goes as the tombstone's record; one never registered has nothing to send.
+   * Send a version's deposit again, once what Crossref refused is fixed. A purged preprint's
+   * goes as the record a purge leaves; one never registered has nothing to send.
    */
   .post('/preprints/:id/dois/:version/retry', async (c) => {
     const preprintId = c.req.param('id')
@@ -794,7 +819,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (!(await retryDoi(c.env.DB, row.version_id))) {
       throw new HttpError(
         409,
-        'This preprint was removed before its DOI was registered, so there is nothing to send to Crossref.',
+        'This preprint was purged before its DOI was registered, so there is nothing to send to Crossref.',
       )
     }
     await logEvent(db(c), {
@@ -1209,7 +1234,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     if (!res.meta.changes) throw new HttpError(409, 'This request has already been decided')
     if (body.action === 'approve') {
       try {
-        await withdrawPreprint(c, w.preprint_id, body.publicReason!)
+        await withdrawPreprint(c, w.preprint_id, body.publicReason!, body.removeFiles ?? null)
       } catch (err) {
         await c.env.DB.prepare(
           `UPDATE withdrawal_requests SET state = 'pending', decided_by = NULL, decided_at = NULL,
@@ -1241,7 +1266,12 @@ export const moderationRoutes = new Hono<AppEnv>()
         fromState: 'published',
         toState: 'withdrawn',
         publicMessage: body.publicReason ?? null,
-        data: { withdrawalRequestId: id, byRequest: true },
+        data: {
+          withdrawalRequestId: id,
+          byRequest: true,
+          filesRemoved: !!body.removeFiles,
+          removalCategory: body.removeFiles ?? null,
+        },
       })
     }
     await bumpTemplate(c, body.templateId)
@@ -1355,12 +1385,26 @@ export const moderationRoutes = new Hono<AppEnv>()
               ORDER BY e.created_at DESC LIMIT 1) AS decisionMessage
          FROM submissions s WHERE s.preprint_id = ? AND s.state != 'draft' ORDER BY s.created_at DESC`,
       ).bind(id),
-      c.env.DB.prepare('SELECT osf_submitter_id FROM preprints WHERE id = ?').bind(id),
+      c.env.DB.prepare(
+        `SELECT osf_submitter_id, removed_at, removal_category FROM preprints WHERE id = ?`,
+      ).bind(id),
     ])
-    const osfSubmitter = (meta!.results[0] as { osf_submitter_id: string | null } | undefined)
-      ?.osf_submitter_id
+    const m = meta!.results[0] as
+      | {
+          osf_submitter_id: string | null
+          removed_at: string | null
+          removal_category: string | null
+        }
+      | undefined
+    const osfSubmitter = m?.osf_submitter_id
     return c.json({
       preprint,
+      // Staff only: when and why the files were removed, and whether an admin can restore it.
+      takedown: {
+        filesRemovedAt: m?.removed_at ?? null,
+        removalCategory: m?.removal_category ?? null,
+        restorable: preprint.state === 'withdrawn' && (await restorable(c.env.DB, id)),
+      },
       events: events!.results,
       withdrawalRequests: requests!.results,
       submissions: subs!.results,
@@ -1368,33 +1412,62 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
   })
 
-  /** A legal or ethical takedown (#82): admins only, from posted or withdrawn. */
-  .post('/preprints/:id/remove', async (c) => {
-    requireAdmin(c, 'remove a preprint')
-    const body = await readBody(c, Remove)
+  /**
+   * Remove the files of a withdrawn preprint that still has them (#82, M11): the page stays, with
+   * its banner, and the download and reader go. Admins only; the category is for staff.
+   */
+  .post('/preprints/:id/remove-files', async (c) => {
+    requireAdmin(c, 'remove the files of a preprint')
+    const body = await readBody(c, RemoveFiles)
     const id = c.req.param('id')
     const user = c.get('user')
-    const from = await removePreprint(c.env, id, body.publicReason, user.id)
+    await removeFiles(c.env.DB, id, body.category)
     await logEvent(db(c), {
       entityType: 'preprint',
       entityId: id,
       actorId: user.id,
-      kind: 'removed',
-      fromState: from,
-      toState: 'removed',
-      publicMessage: body.publicReason,
+      kind: 'files_removed',
+      fromState: 'withdrawn',
+      toState: 'withdrawn',
       privateNote: nonEmpty(body.privateNote),
+      data: { removalCategory: body.category },
     })
-    await purge(c.env, catalogPathsFor(id))
+    await purgePreprintPaths(c, id)
+    return c.json({ ok: true })
+  })
+
+  /**
+   * Restore a preprint withdrawn here: published again, its files back if they were removed and
+   * not purged, its DOI records sent again without the withdrawn status. Admins only, with a note.
+   */
+  .post('/preprints/:id/restore', async (c) => {
+    requireAdmin(c, 'restore a withdrawn preprint')
+    const body = await readBody(c, Restore)
+    const id = c.req.param('id')
+    const user = c.get('user')
+    const hadFilesRemoved = await restorePreprint(c.env.DB, id)
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'restored',
+      fromState: 'withdrawn',
+      toState: 'published',
+      privateNote: body.privateNote,
+      data: { filesRestored: hadFilesRemoved },
+    })
+    await purgePreprintPaths(c, id)
     await markCatalogChanged(c.env.DB)
-    // Each registered DOI once more, as the tombstone's record, marked removed.
     sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ ok: true })
   })
 
-  /** Delete removed preprints' files and clear their content: all, or removed N+ days ago. */
+  /**
+   * Delete the files of withdrawn preprints whose files were removed here, and clear their
+   * content: all, or those removed N+ days ago.
+   */
   .post('/removed/purge', async (c) => {
-    requireAdmin(c, 'purge removed preprints')
+    requireAdmin(c, 'purge withdrawn preprints')
     const body = await readBody(c, Purge)
     const result = await purgeRemoved(c.env, { olderThanDays: body.olderThanDays })
     const d = db(c)
@@ -1406,19 +1479,22 @@ export const moderationRoutes = new Hono<AppEnv>()
         kind: 'purged',
         data: { olderThanDays: body.olderThanDays },
       })
-      await purge(c.env, catalogPathsFor(id))
+      await purgePreprintPaths(c, id)
     }
     if (result.preprints.length) await markCatalogChanged(c.env.DB)
     return c.json(result)
   })
 
-  /** Purge one removed preprint now (#82), from its staff page. */
+  /** Purge one withdrawn preprint whose files were removed (#82), from its staff page. */
   .post('/preprints/:id/purge', async (c) => {
-    requireAdmin(c, 'purge a removed preprint')
+    requireAdmin(c, 'purge a withdrawn preprint')
     const id = c.req.param('id')
     const result = await purgeRemoved(c.env, { id })
     if (!result.preprints.length) {
-      throw new HttpError(409, 'Only a removed preprint that has not been purged can be purged.')
+      throw new HttpError(
+        409,
+        'Only a withdrawn preprint whose files were removed, and not yet purged, can be purged.',
+      )
     }
     await logEvent(db(c), {
       entityType: 'preprint',
@@ -1427,16 +1503,15 @@ export const moderationRoutes = new Hono<AppEnv>()
       kind: 'purged',
       data: { one: true },
     })
-    await purge(c.env, catalogPathsFor(id))
+    await purgePreprintPaths(c, id)
     await markCatalogChanged(c.env.DB)
     return c.json(result)
   })
 
-  /** How many removed preprints are waiting to be purged, and the oldest removal. */
+  /** How many withdrawn preprints with files removed here await purging, and the oldest. */
   .get('/removed', async (c) => {
     const row = await c.env.DB.prepare(
-      `SELECT count(*) AS waiting, min(removed_at) AS oldest FROM preprints
-       WHERE state = 'removed' AND purged_at IS NULL`,
+      `SELECT count(*) AS waiting, min(removed_at) AS oldest FROM preprints WHERE ${PURGEABLE}`,
     ).first<{ waiting: number; oldest: string | null }>()
     return c.json({ waiting: row?.waiting ?? 0, oldest: row?.oldest ?? null })
   })
@@ -1448,7 +1523,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const user = c.get('user')
     const preprint = await getPreprint(c.env, id)
     if (!preprint) throw new HttpError(404, 'No such preprint')
-    await withdrawPreprint(c, id, body.publicReason)
+    await withdrawPreprint(c, id, body.publicReason, body.removeFiles ?? null)
     const d = db(c)
     await logEvent(d, {
       entityType: 'preprint',
@@ -1463,6 +1538,8 @@ export const moderationRoutes = new Hono<AppEnv>()
         message: body.message ?? null,
         templateId: body.templateId ?? null,
         byModerator: true,
+        filesRemoved: !!body.removeFiles,
+        removalCategory: body.removeFiles ?? null,
       },
     })
     await bumpTemplate(c, body.templateId)
