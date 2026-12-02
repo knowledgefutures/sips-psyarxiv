@@ -168,6 +168,11 @@ export interface SubmissionAuthor {
   affiliationRor?: string | null
   /** The corresponding author (#179), who handles correspondence; the first author by default. */
   corresponding?: boolean
+  /**
+   * What a co-author may do with the submission and the preprint (SIPS, 2026-12-02): `edit`,
+   * what the submitter may; `view`, see it with no actions. Ignored on the submitter's row.
+   */
+  access?: 'edit' | 'view'
   userId?: string | null
   personId?: string | null
 }
@@ -221,6 +226,9 @@ export interface PublicDecision {
 export interface SubmissionDetail {
   id: string
   state: import('~/db/schema').SubmissionState
+  /** The viewer's part in it: its submitter, or a co-author who may edit or only view. */
+  myRole?: 'submitter' | 'edit' | 'view'
+  submitterId?: string
   version: number | null
   preprintId: string | null
   /** For a new version: the preprint it versions. */
@@ -278,6 +286,8 @@ export interface MySubmissionRow {
   lastMessage: PublicDecision | null
   /** `osf`: from OSF's history, through the OSF account linked here. Read-only. */
   source?: 'native' | 'osf'
+  /** The viewer's part in it: its submitter, or a co-author who may edit or only view. */
+  role?: 'submitter' | 'edit' | 'view'
 }
 
 /** The last OSF claim on this account (src/worker/osf-claim.ts), for My preprints' notice. */
@@ -297,16 +307,26 @@ export interface MyPreprintRow {
   doi: string | null
   /** The journal article it became, which the submitter can add or change at any time. */
   publicationDoi: string | null
-  /** An open submission for a new version, if any, and whether this user started it. */
+  /** An open submission for a new version, if any, and whether this user may edit it. */
   openSubmissionId: string | null
   openSubmissionMine?: boolean
   /** The latest withdrawal request; `mine` when this user made it (only they see its thread). */
   withdrawal: { id: string; state: string; createdAt: string; mine?: boolean } | null
   /**
-   * How this user is on it (#128, #146): its submitter, or their OSF permission. `read` has no
-   * actions here, as on OSF.
+   * How this user is on it: its submitter, their OSF permission (#128, #146), or their access as
+   * a co-author of its latest version (`write` may edit, `read` only view). `read` has no actions.
    */
   role?: 'submitter' | 'admin' | 'write' | 'read'
+}
+
+/** One author of a posted preprint's latest version and their access, for the people panel. */
+export interface PreprintPerson {
+  id: string
+  name: string
+  email: string | null
+  access: 'edit' | 'view'
+  submitter: boolean
+  signedIn: boolean
 }
 
 export interface WithdrawalThread {

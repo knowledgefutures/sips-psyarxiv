@@ -14,11 +14,13 @@ export async function fillOwnOrcid(
   /** The ORCID record's names, for an entry of theirs whose names the author has not given. */
   names?: NameParts | null,
 ): Promise<void> {
+  // Their entries on submissions still being written: their own, and since co-authors have
+  // accounts (coauthors.ts), those others listed them on.
   const open = `submission_id IN (
            SELECT id FROM submissions
-           WHERE submitter_id = ? AND state IN ('draft', 'revisions_requested')
+           WHERE state IN ('draft', 'revisions_requested')
              ${submissionId ? 'AND id = ?' : ''})`
-  const scope = [userId, ...(submissionId ? [submissionId] : [])]
+  const scope = submissionId ? [submissionId] : []
   await db
     .prepare(
       `UPDATE submission_authors SET orcid = ?

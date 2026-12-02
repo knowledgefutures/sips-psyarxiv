@@ -71,7 +71,8 @@ export default function SubmissionEditor() {
   }
 
   const sub = q.data
-  const editable = canTake('edit', sub.state)
+  // A co-author who may only view sees it read-only (SIPS, 2026-12-02).
+  const editable = canTake('edit', sub.state) && sub.myRole !== 'view'
   const missingSteps = new Set(sub.missing.map((m) => m.step))
   // A fresh draft already satisfies Authors (the submitter is listed), so a step only shows as
   // complete once the author has opened it. Revisions start from a finished submission.

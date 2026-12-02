@@ -604,13 +604,30 @@ export const submissionAuthors = sqliteTable(
      * it (rows saved before), the first author is.
      */
     corresponding: integer('corresponding', { mode: 'boolean' }).notNull().default(false),
-    /** The account this author is, when known (the submitter always is). */
+    /**
+     * The account this author is, when known: the submitter always; a co-author once they sign
+     * in with a verified email matching `email` (submissions/coauthors.ts).
+     */
     userId: text('user_id'),
     /** The catalog person, once accepted. */
     personId: text('person_id'),
+    /**
+     * What this co-author may do (SIPS, 2026-12-02): `edit`, what the submitter may, on the
+     * submission and the preprint it becomes; `view`, listed under My preprints with no
+     * actions. Ignored on the submitter's own row. On a posted preprint the latest accepted
+     * submission's rows count (submissions/access.ts).
+     */
+    access: text('access').notNull().$type<AuthorAccess>().default('view'),
   },
-  (t) => [index('submission_authors_submission_idx').on(t.submissionId, t.position)],
+  (t) => [
+    index('submission_authors_submission_idx').on(t.submissionId, t.position),
+    index('submission_authors_user_idx').on(t.userId),
+    index('submission_authors_email_idx').on(t.email),
+  ],
 )
+
+export const AUTHOR_ACCESS = ['edit', 'view'] as const
+export type AuthorAccess = (typeof AUTHOR_ACCESS)[number]
 
 export const submissionSubjects = sqliteTable(
   'submission_subjects',

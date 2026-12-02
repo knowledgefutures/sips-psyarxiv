@@ -38,13 +38,20 @@ import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
-import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE } from '../submissions/access'
+import {
+  COAUTHOR_SUBMISSIONS,
+  managesPreprint,
+  MY_PREPRINTS_WHERE,
+  MY_ROLE,
+} from '../submissions/access'
+import { claimAuthorRows, preprintPeople, setPreprintAccess } from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
   lastDecision,
   loadOwned,
+  loadVisible,
   openSubmissionFor,
   timeline,
   type SubmissionRow,
@@ -104,6 +111,8 @@ const AuthorsBody = z.object({
         orcid: z.string().max(60).nullable().optional(),
         affiliation: z.string().max(300).nullable().optional(),
         corresponding: z.boolean().optional(),
+        // What a co-author may do (SIPS, 2026-12-02); the submitter's row ignores it.
+        access: z.enum(schema.AUTHOR_ACCESS).optional(),
         affiliationRor: z
           .string()
           .regex(ROR_ID, 'Unknown ROR id')
@@ -137,6 +146,12 @@ const WithdrawalBody = z.object({
 const ReplyBody = z.object({ message: z.string().trim().min(1).max(5000) })
 
 const PublicationDoiBody = z.object({ publicationDoi: z.string().max(200).nullable() })
+
+const AccessBody = z.object({
+  people: z
+    .array(z.object({ id: z.string().max(100), access: z.enum(schema.AUTHOR_ACCESS) }))
+    .max(500),
+})
 
 /** `10.1037/xyz`, also accepting a pasted https://doi.org/ link. */
 function normalizeDoi(raw: string | null | undefined): string | null {
@@ -180,8 +195,23 @@ function hasOrcid(user: UserRow) {
 
 async function respond(c: Context<AppEnv>, d: Db, id: string) {
   const user = c.get('user')
-  const row = await loadOwned(d, id, user.id)
-  return c.json(await detail(d, row, hasOrcid(user)))
+  const { row, role } = await visible(c, d, id)
+  return c.json(await detail(d, row, hasOrcid(user), role))
+}
+
+/**
+ * A submission this user may read. A co-author arriving from the email about it, before their
+ * rows know their account, has them claimed first (coauthors.ts).
+ */
+async function visible(c: Context<AppEnv>, d: Db, id: string) {
+  const user = c.get('user')
+  try {
+    return await loadVisible(d, id, user.id)
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 404) throw e
+    if (!(await claimAuthorRows(c.env.DB, user, c.get('session')?.emailVerified))) throw e
+    return loadVisible(d, id, user.id)
+  }
 }
 
 /** Move a submission along the state machine, or say why not. */
@@ -322,14 +352,21 @@ export const submissionRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const d = db(c)
     const user = c.get('user')
-    // Theirs, and the OSF-era ones (`osf:<guid>` submitters) of the OSF people claimed by
-    // this account (src/worker/osf-claim.ts).
+    // Rows other submitters listed this person on, by their verified email (coauthors.ts).
+    await claimAuthorRows(c.env.DB, user, c.get('session')?.emailVerified)
+    const { results: coauthored } = await c.env.DB.prepare(COAUTHOR_SUBMISSIONS)
+      .bind(user.id)
+      .all<{ id: string; role: 'edit' | 'view' }>()
+    const coauthorRole = new Map(coauthored.map((r) => [r.id, r.role]))
+    // Theirs, those they are a co-author of, and the OSF-era ones (`osf:<guid>` submitters)
+    // of the OSF people claimed by this account (src/worker/osf-claim.ts).
     const subs = await d
       .select()
       .from(schema.submissions)
       .where(
         or(
           eq(schema.submissions.submitterId, user.id),
+          inArray(schema.submissions.id, [...coauthorRole.keys()]),
           inArray(
             schema.submissions.submitterId,
             d
@@ -354,6 +391,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         decidedAt: s.decidedAt,
         lastMessage: s.state === 'draft' ? null : await lastDecision(d, s.id),
         source: s.source,
+        role: s.submitterId === user.id ? 'submitter' : (coauthorRole.get(s.id) ?? 'view'),
       })
     }
 
@@ -363,7 +401,9 @@ export const submissionRoutes = new Hono<AppEnv>()
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
-         (SELECT s.submitter_id = ?1 FROM submissions s WHERE s.preprint_id = p.id
+         (SELECT s.submitter_id = ?1 OR EXISTS (SELECT 1 FROM submission_authors sa
+              WHERE sa.submission_id = s.id AND sa.user_id = ?1 AND sa.access = 'edit')
+            FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionMine,
          (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at,
             'mine', w.requester_id = ?1)
@@ -383,6 +423,36 @@ export const submissionRoutes = new Hono<AppEnv>()
       }
     })
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
+  })
+
+  // --- Co-authors' access to a posted preprint (SIPS, 2026-12-02) ------------------
+
+  // The authors of its latest version and what each may do; the submitter, and co-authors who
+  // may edit, can change it.
+  .get('/preprints/:id/people', async (c) => {
+    const user = c.get('user')
+    const id = c.req.param('id')
+    if (!(await managesPreprint(c.env.DB, user.id, id)))
+      throw new HttpError(404, 'No such preprint of yours')
+    const found = await preprintPeople(c.env.DB, id)
+    return c.json({ people: found?.people ?? [] })
+  })
+
+  .put('/preprints/:id/people', async (c) => {
+    const user = c.get('user')
+    const id = c.req.param('id')
+    if (!(await managesPreprint(c.env.DB, user.id, id)))
+      throw new HttpError(404, 'No such preprint of yours')
+    const { people } = await readBody(c, AccessBody)
+    const after = await setPreprintAccess(c.env.DB, id, people)
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'access_changed',
+      data: { people },
+    })
+    return c.json({ people: after })
   })
 
   // --- The journal DOI of a posted preprint --------------------------------------
@@ -725,7 +795,7 @@ export const submissionRoutes = new Hono<AppEnv>()
   .get('/:id/timeline', async (c) => {
     const d = db(c)
     const user = c.get('user')
-    const row = await loadOwned(d, c.req.param('id'), user.id)
+    const { row } = await visible(c, d, c.req.param('id'))
     return c.json({ timeline: await timeline(d, 'submission', row.id, user.id) })
   })
 
@@ -814,6 +884,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         // A ROR id only goes with an affiliation it names.
         affiliationRor: a.affiliation?.trim() ? a.affiliationRor || null : null,
         corresponding: i === corresponding,
+        access: a.access ?? 'view',
         userId:
           email === user.email.toLowerCase()
             ? user.id

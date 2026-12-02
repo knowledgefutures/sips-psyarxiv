@@ -102,8 +102,11 @@ async function access(
     .first()
   if (removed) return null
   if (isModerator(user.role)) return { who: 'private' }
+  // Their own submission's file, or one they are a co-author of (submissions/access.ts).
   const own = await c.env.DB.prepare(
-    'SELECT 1 FROM submissions WHERE file_hash = ? AND submitter_id = ? LIMIT 1',
+    `SELECT 1 FROM submissions s WHERE s.file_hash = ?1 AND (s.submitter_id = ?2 OR EXISTS (
+       SELECT 1 FROM submission_authors sa WHERE sa.submission_id = s.id AND sa.user_id = ?2
+         AND (sa.access = 'edit' OR s.submitted_at IS NOT NULL))) LIMIT 1`,
   )
     .bind(hash, user.id)
     .first()

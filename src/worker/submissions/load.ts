@@ -1,6 +1,8 @@
 /**
- * Loading a submission for its author, and shaping it for the API. Ownership is checked here,
- * once: every author route goes through `loadOwned`, and anything not yours is a 404.
+ * Loading a submission for its author, and shaping it for the API. Access is checked here,
+ * once: every author route goes through `loadOwned` (to change it: the submitter or a co-author
+ * who may edit) or `loadVisible` (to read it: any co-author, once submitted), and anything else
+ * is a 404 (access.ts).
  */
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 
@@ -18,16 +20,32 @@ import { readSupplements } from '~/shared/supplements'
 import type { Db } from '../db'
 import { fileUrl } from '../files'
 import { HttpError } from '../http'
+import { submissionRole, type SubmissionRole } from './access'
 
 export type SubmissionRow = typeof schema.submissions.$inferSelect
 
+/** A submission this user may change: theirs, or one they are a co-author of with `edit`. */
 export async function loadOwned(d: Db, id: string, userId: string): Promise<SubmissionRow> {
-  const [row] = await d
-    .select()
-    .from(schema.submissions)
-    .where(and(eq(schema.submissions.id, id), eq(schema.submissions.submitterId, userId)))
-  if (!row) throw new HttpError(404, 'No such submission')
+  const { row, role } = await loadVisible(d, id, userId)
+  if (role === 'view') throw new HttpError(403, 'You can view this submission but not change it.')
   return row
+}
+
+/** A submission this user may read, and their role on it. */
+export async function loadVisible(
+  d: Db,
+  id: string,
+  userId: string,
+): Promise<{ row: SubmissionRow; role: SubmissionRole }> {
+  const [row] = await d.select().from(schema.submissions).where(eq(schema.submissions.id, id))
+  const role =
+    row && row.submitterId === userId
+      ? 'submitter'
+      : row
+        ? await submissionRole(d.$client, userId, id)
+        : null
+  if (!row || !role) throw new HttpError(404, 'No such submission')
+  return { row, role }
 }
 
 /** Decisions a moderator takes; their public message is what the author needs to read. */
@@ -104,6 +122,7 @@ export async function detail(
   d: Db,
   row: SubmissionRow,
   submitterHasOrcid: boolean,
+  myRole: SubmissionRole = 'submitter',
 ): Promise<SubmissionDetail> {
   const authors = await d
     .select()
@@ -152,6 +171,8 @@ export async function detail(
   return {
     id: row.id,
     state: row.state,
+    myRole,
+    submitterId: row.submitterId,
     version: row.version,
     preprintId: row.preprintId,
     preprint,
@@ -189,6 +210,7 @@ export async function detail(
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,
       corresponding: i === correspondingIndex(authors),
+      access: a.access,
       userId: a.userId,
       personId: a.personId,
     })),

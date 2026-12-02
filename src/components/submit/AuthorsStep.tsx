@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
-import { connectUrl } from '~/lib/context'
+import { connectUrl, useAppContext } from '~/lib/context'
 import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import {
@@ -209,6 +209,7 @@ export function AuthorsStep({
       )
   }
 
+  const me = useAppContext().data?.user?.id ?? null
   const list = rows.map((r) => r.a)
   const problems = authorProblems(list)
   const corresponding = correspondingIndex(list)
@@ -549,8 +550,11 @@ export function AuthorsStep({
                   </>
                 ) : null}
                 <span className="text-ink text-sm font-semibold">Author {n}</span>
-                {a.userId ? (
+                {a.userId && a.userId === me ? (
                   <span className="badge border-brand-200 bg-brand-50 text-brand-700">You</span>
+                ) : null}
+                {a.userId && a.userId === sub.submitterId ? (
+                  <span className="badge border-line text-muted">Submitter</span>
                 ) : null}
                 {editable ? (
                   <label className="text-ink-soft inline-flex items-center gap-1.5 text-sm">
@@ -692,6 +696,17 @@ export function AuthorsStep({
                   )
                 })}
               </div>
+              {a.userId && a.userId === sub.submitterId ? null : (
+                <AccessField
+                  id={`author-${r.k}-access`}
+                  value={a.access ?? 'view'}
+                  disabled={!editable}
+                  signedIn={!!a.userId}
+                  onChange={(v) =>
+                    update(rows.map((x) => (x.k === r.k ? { ...x, a: { ...x.a, access: v } } : x)))
+                  }
+                />
+              )}
               {a.orcid ? (
                 <p className="text-muted mt-2 text-xs">
                   ORCID iD{' '}
@@ -921,5 +936,48 @@ function PositionInput({
       aria-label={`Position of author ${n} (1 to ${max})`}
       title="Position"
     />
+  )
+}
+
+/**
+ * What a co-author may do with the submission and the preprint it becomes (SIPS, 2026-12-02).
+ * They get it when they sign in with the email on their row.
+ */
+function AccessField({
+  id,
+  value,
+  disabled,
+  signedIn,
+  onChange,
+}: {
+  id: string
+  value: 'edit' | 'view'
+  disabled: boolean
+  signedIn: boolean
+  onChange: (v: 'edit' | 'view') => void
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor={id} className="text-ink-soft">
+        Access
+      </label>
+      <select
+        id={id}
+        className="input h-8 w-auto py-0 text-sm"
+        value={value}
+        disabled={disabled}
+        aria-describedby={`${id}-hint`}
+        onChange={(e) => onChange(e.target.value === 'edit' ? 'edit' : 'view')}
+      >
+        <option value="view">Can view</option>
+        <option value="edit">Can edit</option>
+      </select>
+      <span id={`${id}-hint`} className="text-muted text-xs">
+        {value === 'edit'
+          ? 'Can change this submission and the preprint, as you can.'
+          : 'Sees it under My preprints, with no changes.'}{' '}
+        {signedIn ? 'Signed in.' : 'Applies once they sign in with this email.'}
+      </span>
+    </div>
   )
 }
