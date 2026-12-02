@@ -3,7 +3,8 @@
  * that had to be saved with a button was lost when the author moved on without it (beta
  * feedback #77). Reorder by dragging, by position number, or with the arrow buttons (the
  * keyboard route); insert anywhere; select several to remove; paste a long list; or find people
- * already in the catalog. An ORCID iD fills in the name and affiliation when they are blank.
+ * already in the catalog or in ORCID's registry. ORCID iDs are not typed: each comes from that
+ * author's own account, once they sign in and connect ORCID (#199).
  * Affiliations suggest institutions from ROR as they are typed, and pasted or ORCID-filled ones
  * are matched to ROR where ROR is confident (beta feedback #39).
  */
@@ -12,7 +13,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { Notice } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
-import { connectUrl } from '~/lib/context'
+import { connectUrl, useAppContext } from '~/lib/context'
 import { joinName, splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import {
@@ -35,7 +36,10 @@ const blank = (): SubmissionAuthor => ({
   affiliation: '',
 })
 
-/** "Name, email, ORCID, affiliation" per line; commas or tabs; header row ignored. */
+/**
+ * "Name, email, affiliation" per line; commas or tabs; header row ignored. An ORCID iD in a line
+ * is dropped, since iDs come from authors' own accounts (#199).
+ */
 export function parseAuthorLines(text: string): SubmissionAuthor[] {
   return text
     .split(/\r?\n/)
@@ -46,11 +50,10 @@ export function parseAuthorLines(text: string): SubmissionAuthor[] {
     .map((cells) => {
       const [name = '', ...rest] = cells
       const email = rest.find((c) => /@/.test(c)) ?? ''
-      const orcid = rest.map((c) => normalizeOrcid(c)).find(Boolean) ?? ''
       // An affiliation often has commas of its own ("Dept. of Psychology, University of X"):
-      // whatever is left after the email and ORCID is the affiliation.
+      // whatever is left after the email and any ORCID iD is the affiliation.
       const affiliation = rest.filter((c) => c && c !== email && !normalizeOrcid(c)).join(', ')
-      return { name, email, orcid, affiliation }
+      return { name, email, orcid: null, affiliation }
     })
     .filter((a) => a.name)
 }
@@ -85,18 +88,13 @@ export function fromFullName(a: SubmissionAuthor): SubmissionAuthor {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const filled = (v: string | null | undefined) => !!v?.trim()
 export const isBlankAuthor = (a: SubmissionAuthor) =>
-  !filled(a.givenName) &&
-  !filled(a.familyName) &&
-  !filled(a.email) &&
-  !filled(a.orcid) &&
-  !filled(a.affiliation)
+  !filled(a.givenName) && !filled(a.familyName) && !filled(a.email) && !filled(a.affiliation)
 export const emailBad = (v: string | null | undefined) => filled(v) && !EMAIL.test(v!.trim())
-export const orcidBad = (v: string | null | undefined) => filled(v) && !normalizeOrcid(v!)
 
 /**
  * What stops the list from saving, one line per author. Empty rows are dropped when saving, so
  * they are not problems; a missing email is not either, since the Review step asks for it and a
- * draft can be saved without one.
+ * draft can be saved without one (every author needs one to submit).
  */
 export function authorProblems(list: SubmissionAuthor[]): string[] {
   const out: string[] = []
@@ -105,7 +103,6 @@ export function authorProblems(list: SubmissionAuthor[]): string[] {
     const what = [
       !filled(a.familyName) && 'a family name',
       emailBad(a.email) && 'a valid email address',
-      orcidBad(a.orcid) && 'a valid ORCID iD',
     ].filter(Boolean)
     if (what.length) out.push(`Author ${i + 1} needs ${what.join(' and ')}.`)
   })
@@ -127,13 +124,12 @@ export const newAffiliation = (f: FoundAuthor, a: SubmissionAuthor) =>
   !!f.affiliation && f.affiliation.trim() !== (a.affiliation ?? '').trim()
 
 /**
- * A person picked in the search: their names, iD, and affiliation; the email stays the row's. A
- * different affiliation drops the ROR id, which named the old text.
+ * A person picked in the search: their names and affiliation; the email stays the row's, and the
+ * iD is not taken (#199). A different affiliation drops the ROR id, which named the old text.
  */
 export const foundFields = (f: FoundAuthor, a: SubmissionAuthor): SubmissionAuthor => ({
   ...a,
   ...(f.familyName ? { givenName: f.givenName ?? '', familyName: f.familyName } : {}),
-  orcid: f.orcid ?? a.orcid,
   ...(newAffiliation(f, a) ? { affiliation: f.affiliation, affiliationRor: null } : {}),
 })
 
@@ -141,7 +137,7 @@ interface Row {
   /** A stable key, so inputs keep focus and drag works while rows move. */
   k: number
   a: SubmissionAuthor
-  /** A note under the ORCID field after a lookup. */
+  /** A note under the family name after a search fills the row. */
   note?: string | undefined
   /** The full name the two names were split from, until the author edits them. */
   split?: string | undefined
@@ -213,6 +209,7 @@ export function AuthorsStep({
       )
   }
 
+  const me = useAppContext().data?.user?.id ?? null
   const list = rows.map((r) => r.a)
   const problems = authorProblems(list)
   const corresponding = correspondingIndex(list)
@@ -231,7 +228,7 @@ export function AuthorsStep({
           ? {
               ...r,
               a: { ...r.a, [field]: v },
-              note: field === 'orcid' ? undefined : r.note,
+              note: field === 'givenName' || field === 'familyName' ? undefined : r.note,
               split: field === 'givenName' || field === 'familyName' ? undefined : r.split,
             }
           : r,
@@ -324,38 +321,6 @@ export function AuthorsStep({
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
-  // An ORCID iD fills in a blank name and affiliation from the public record.
-  const lookUpOrcid = async (k: number) => {
-    const row = rows.find((r) => r.k === k)
-    const id = row && normalizeOrcid(row.a.orcid ?? '')
-    if (!row || !id || (filled(row.a.familyName) && filled(row.a.affiliation))) return
-    let rec: AuthorSuggestion
-    try {
-      rec = await apiGet<AuthorSuggestion>(`/api/submissions/orcid/${id}`)
-    } catch {
-      return
-    }
-    setRows((cur) =>
-      cur.map((r) => {
-        if (r.k !== k || normalizeOrcid(r.a.orcid ?? '') !== id) return r
-        const names =
-          filled(r.a.familyName) || !rec.familyName
-            ? null
-            : { givenName: rec.givenName ?? '', familyName: rec.familyName }
-        const affiliation = filled(r.a.affiliation)
-          ? r.a.affiliation
-          : (rec.affiliation ?? r.a.affiliation)
-        if (!names && affiliation === r.a.affiliation) return r
-        edits.current++
-        const split = names ? undefined : r.split
-        return { ...r, a: { ...r.a, ...names, affiliation }, note: 'Filled in from ORCID.', split }
-      }),
-    )
-    setDirty(true)
-    if (!filled(row.a.affiliation) && rec.affiliation)
-      void matchAffiliations([{ k, affiliation: rec.affiliation }])
-  }
-
   const note = (f: FoundAuthor) =>
     f.source === 'orcid' ? 'Filled in from ORCID.' : 'Filled in from PsyArXiv.'
   // ORCID's search names past and present institutions; the record says which is current.
@@ -370,7 +335,7 @@ export function AuthorsStep({
     edits.current++
     setRows((cur) =>
       cur.map((r) =>
-        r.k === k && r.a.orcid === orcid && (r.a.affiliation ?? '') === (before ?? '')
+        r.k === k && (r.a.affiliation ?? '') === (before ?? '')
           ? { ...r, a: { ...r.a, affiliation: rec.affiliation, affiliationRor: null } }
           : r,
       ),
@@ -456,9 +421,11 @@ export function AuthorsStep({
   return (
     <div>
       <StepIntro title="Authors">
-        List all authors in the same order as on the manuscript. The corresponding author, the first
-        author unless you choose another, needs an email address; the others are optional. Every
-        author with an email is notified of the submission and of each decision on it.
+        List all authors in the same order as on the manuscript, each with an email address. Every
+        author is notified of the submission and of each decision on it. Email addresses are never
+        shown publicly. The corresponding author is the first author unless you choose another.
+        ORCID iDs are not typed in: co-authors add theirs by signing in to PsyArXiv with the email
+        listed here and connecting ORCID to their account.
       </StepIntro>
 
       {sub.missing.some((m) => m.key === 'orcid') ? (
@@ -583,8 +550,11 @@ export function AuthorsStep({
                   </>
                 ) : null}
                 <span className="text-ink text-sm font-semibold">Author {n}</span>
-                {a.userId ? (
+                {a.userId && a.userId === me ? (
                   <span className="badge border-brand-200 bg-brand-50 text-brand-700">You</span>
+                ) : null}
+                {a.userId && a.userId === sub.submitterId ? (
+                  <span className="badge border-line text-muted">Submitter</span>
                 ) : null}
                 {editable ? (
                   <label className="text-ink-soft inline-flex items-center gap-1.5 text-sm">
@@ -662,34 +632,31 @@ export function AuthorsStep({
                   [
                     ['givenName', 'Given names', 'As in the manuscript'],
                     ['familyName', 'Family name', 'Or the only name, if just one'],
-                    ['email', 'Email', i === corresponding ? 'Required' : 'Optional'],
-                    ['orcid', 'ORCID iD', '0000-0000-0000-0000'],
+                    ['email', 'Email', 'Required'],
                     ['affiliation', 'Affiliation', 'Institution'],
                   ] as const
                 ).map(([field, label, ph]) => {
                   const id = `author-${r.k}-${field}`
                   const started = !isBlankAuthor(a)
                   const message =
-                    field === 'orcid' && orcidBad(a.orcid)
-                      ? 'This ORCID iD is not valid.'
-                      : field === 'email' && emailBad(a.email)
-                        ? 'This email address is not valid.'
-                        : field === 'email' && started && i === corresponding && !filled(a.email)
-                          ? "The corresponding author's email is needed before you submit."
-                          : field === 'familyName' && started && !filled(a.familyName)
-                            ? 'Each author needs a family name.'
-                            : field === 'familyName' && r.split
-                              ? splitNote(r.split)
-                              : field === 'orcid' && r.note
-                                ? r.note
-                                : null
+                    field === 'email' && emailBad(a.email)
+                      ? 'This email address is not valid.'
+                      : field === 'email' && started && !filled(a.email)
+                        ? 'An email address is needed before you submit.'
+                        : field === 'familyName' && started && !filled(a.familyName)
+                          ? 'Each author needs a family name.'
+                          : field === 'familyName' && r.split
+                            ? splitNote(r.split)
+                            : field === 'familyName' && r.note
+                              ? r.note
+                              : null
                   const bad =
                     !!message && message !== r.note && !(r.split && message === splitNote(r.split))
                   return (
                     <div key={field}>
                       <label htmlFor={id} className="label text-xs">
                         {label}
-                        {field === 'familyName' || (field === 'email' && i === corresponding) ? (
+                        {field === 'familyName' || field === 'email' ? (
                           <span className="text-accent-600 ml-1" aria-hidden="true">
                             *
                           </span>
@@ -711,13 +678,10 @@ export function AuthorsStep({
                           value={a[field] ?? ''}
                           placeholder={ph}
                           disabled={!editable}
-                          required={
-                            field === 'familyName' || (field === 'email' && i === corresponding)
-                          }
+                          required={field === 'familyName' || field === 'email'}
                           aria-invalid={bad}
                           aria-describedby={message ? `${id}-hint` : undefined}
                           onChange={(e) => edit(r.k, field, e.target.value)}
-                          onBlur={field === 'orcid' ? () => void lookUpOrcid(r.k) : undefined}
                         />
                       )}
                       {message ? (
@@ -732,6 +696,31 @@ export function AuthorsStep({
                   )
                 })}
               </div>
+              {a.userId && a.userId === sub.submitterId ? null : (
+                <AccessField
+                  id={`author-${r.k}-access`}
+                  value={a.access ?? 'view'}
+                  disabled={!editable}
+                  signedIn={!!a.userId}
+                  onChange={(v) =>
+                    update(rows.map((x) => (x.k === r.k ? { ...x, a: { ...x.a, access: v } } : x)))
+                  }
+                />
+              )}
+              {a.orcid ? (
+                <p className="text-muted mt-2 text-xs">
+                  ORCID iD{' '}
+                  <a
+                    href={`https://orcid.org/${a.orcid}`}
+                    className="link"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {a.orcid}
+                  </a>
+                  , from their account
+                </p>
+              ) : null}
               {finding === r.k ? (
                 <FindAuthor
                   className="border-line mt-3 rounded-md border p-3"
@@ -825,10 +814,10 @@ export function AuthorsStep({
             Paste authors, one per line
           </label>
           <p className="hint mb-2">
-            Name, email, ORCID, and affiliation, separated by commas or tabs (rows copied from a
-            spreadsheet also work). Name and email are required; ORCID and affiliation are optional.
-            Write a name as Given Family, or as "Family, Given" in double quotes, which leaves no
-            doubt about where the family name starts.
+            Name, email, and affiliation, separated by commas or tabs (rows copied from a
+            spreadsheet also work). Name and email are required; affiliation is optional. Write a
+            name as Given Family, or as "Family, Given" in double quotes, which leaves no doubt
+            about where the family name starts.
           </p>
           <textarea
             id="bulk-authors"
@@ -836,7 +825,7 @@ export function AuthorsStep({
             className="input font-mono text-sm"
             value={bulk}
             placeholder={
-              'Jane Smith, jane@uni.edu, 0000-0002-1825-0097, University of Somewhere\n"van der Berg, Anna", anna@inst.org'
+              'Jane Smith, jane@uni.edu, University of Somewhere\n"van der Berg, Anna", anna@inst.org'
             }
             onChange={(e) => setBulk(e.target.value)}
           />
@@ -851,7 +840,6 @@ export function AuthorsStep({
                     <th className="py-1 pr-2 font-medium">Given names</th>
                     <th className="py-1 pr-2 font-medium">Family name</th>
                     <th className="py-1 pr-2 font-medium">Email</th>
-                    <th className="py-1 pr-2 font-medium">ORCID</th>
                     <th className="py-1 font-medium">Affiliation</th>
                   </tr>
                 </thead>
@@ -870,7 +858,6 @@ export function AuthorsStep({
                       <td className={`py-1 pr-2 ${emailBad(a.email) ? 'text-accent-700' : ''}`}>
                         {a.email || '–'}
                       </td>
-                      <td className="py-1 pr-2">{a.orcid || '–'}</td>
                       <td className="py-1">{a.affiliation || '–'}</td>
                     </tr>
                   ))}
@@ -949,5 +936,48 @@ function PositionInput({
       aria-label={`Position of author ${n} (1 to ${max})`}
       title="Position"
     />
+  )
+}
+
+/**
+ * What a co-author may do with the submission and the preprint it becomes (SIPS, 2026-12-02).
+ * They get it when they sign in with the email on their row.
+ */
+function AccessField({
+  id,
+  value,
+  disabled,
+  signedIn,
+  onChange,
+}: {
+  id: string
+  value: 'edit' | 'view'
+  disabled: boolean
+  signedIn: boolean
+  onChange: (v: 'edit' | 'view') => void
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <label htmlFor={id} className="text-ink-soft">
+        Access
+      </label>
+      <select
+        id={id}
+        className="input h-8 w-auto py-0 text-sm"
+        value={value}
+        disabled={disabled}
+        aria-describedby={`${id}-hint`}
+        onChange={(e) => onChange(e.target.value === 'edit' ? 'edit' : 'view')}
+      >
+        <option value="view">Can view</option>
+        <option value="edit">Can edit</option>
+      </select>
+      <span id={`${id}-hint`} className="text-muted text-xs">
+        {value === 'edit'
+          ? 'Can change this submission and the preprint, as you can.'
+          : 'Sees it under My preprints, with no changes.'}{' '}
+        {signedIn ? 'Signed in.' : 'Applies once they sign in with this email.'}
+      </span>
+    </div>
   )
 }

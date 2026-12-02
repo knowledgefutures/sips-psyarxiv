@@ -557,7 +557,9 @@ async function withAuthors(
       name: a.name,
       givenName: a.given_name,
       familyName: a.family_name,
-      orcid: a.orcid,
+      // A submission's ORCID iDs come only from authors' own accounts (#199); an iD typed on a
+      // draft before that is not sent.
+      orcid: 'submissionId' in of && !a.verified ? null : a.orcid,
       orcidVerified: !!a.verified,
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,

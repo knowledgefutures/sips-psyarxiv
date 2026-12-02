@@ -23,7 +23,7 @@ const complete: SubmissionDraft = {
   materialsStatus: 'not_applicable',
   materialsLinks: [],
   authorCount: 1,
-  correspondingWithoutEmail: false,
+  authorsWithoutEmail: 0,
   subjectCount: 2,
   submitterHasOrcid: true,
 }
@@ -71,10 +71,13 @@ describe('missingRequirements', () => {
     ])
   })
 
-  it("requires the corresponding author's email only (#179)", () => {
-    expect(keys({ correspondingWithoutEmail: true })).toEqual(['author_emails'])
-    expect(missingRequirements({ ...complete, correspondingWithoutEmail: true })[0]?.label).toBe(
-      'Add an email address for the corresponding author',
+  it("requires every author's email", () => {
+    expect(keys({ authorsWithoutEmail: 1 })).toEqual(['author_emails'])
+    expect(missingRequirements({ ...complete, authorsWithoutEmail: 1 })[0]?.label).toBe(
+      'Add the missing author email address',
+    )
+    expect(missingRequirements({ ...complete, authorsWithoutEmail: 3 })[0]?.label).toBe(
+      'Add the 3 missing author email addresses',
     )
   })
 
@@ -112,16 +115,16 @@ describe('parseAuthorLines', () => {
       {
         name: 'Jane Smith',
         email: 'jane@uni.edu',
-        orcid: '0000-0002-1825-0097',
+        orcid: null,
         affiliation: 'University of Somewhere',
       },
       {
         name: 'Raj Patel',
         email: 'raj@inst.org',
-        orcid: '',
+        orcid: null,
         affiliation: 'University of Elsewhere',
       },
-      { name: 'Lee, Ann', email: 'ann@x.org', orcid: '', affiliation: '' },
+      { name: 'Lee, Ann', email: 'ann@x.org', orcid: null, affiliation: '' },
     ])
   })
 })
@@ -143,11 +146,7 @@ describe('authorProblems', () => {
   it('names the author and what each needs', () => {
     expect(
       authorProblems([a('Smith', 'jane@'), a('', 'raj@inst.org'), a('Lee', '', '1234')]),
-    ).toEqual([
-      'Author 1 needs a valid email address.',
-      'Author 2 needs a family name.',
-      'Author 3 needs a valid ORCID iD.',
-    ])
+    ).toEqual(['Author 1 needs a valid email address.', 'Author 2 needs a family name.'])
   })
 
   it('needs at least one author', () => {

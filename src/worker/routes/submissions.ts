@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { MAX_STATEMENTS } from '~/shared/declarations'
 import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
@@ -37,18 +38,26 @@ import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAuthors, notifyModerators, notifyPreprintAuthors, systemNotice } from '../notify'
-import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE } from '../submissions/access'
+import {
+  COAUTHOR_SUBMISSIONS,
+  managesPreprint,
+  MY_PREPRINTS_WHERE,
+  MY_ROLE,
+} from '../submissions/access'
+import { claimAuthorRows, preprintPeople, setPreprintAccess } from '../submissions/coauthors'
+import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
   lastDecision,
   loadOwned,
+  loadVisible,
   openSubmissionFor,
   timeline,
   type SubmissionRow,
 } from '../submissions/load'
 import { carryCurrentFile, startNewVersion } from '../submissions/new-version'
-import { fillOwnOrcid } from '../submissions/orcid'
+import { accountOrcids, fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
 import { matchRor, ROR_ID, searchRor } from '../submissions/ror'
@@ -102,6 +111,8 @@ const AuthorsBody = z.object({
         orcid: z.string().max(60).nullable().optional(),
         affiliation: z.string().max(300).nullable().optional(),
         corresponding: z.boolean().optional(),
+        // What a co-author may do (SIPS, 2026-12-02); the submitter's row ignores it.
+        access: z.enum(schema.AUTHOR_ACCESS).optional(),
         affiliationRor: z
           .string()
           .regex(ROR_ID, 'Unknown ROR id')
@@ -115,6 +126,11 @@ const AuthorsBody = z.object({
 })
 
 const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(MAX_SUBJECTS) })
+
+const DeclarationAnswersBody = z.object({
+  setId: z.string().max(100),
+  answers: z.array(z.boolean()).max(MAX_STATEMENTS),
+})
 
 /**
  * `version`: a new version of that preprint. `correction`: one that keeps the current manuscript,
@@ -130,6 +146,12 @@ const WithdrawalBody = z.object({
 const ReplyBody = z.object({ message: z.string().trim().min(1).max(5000) })
 
 const PublicationDoiBody = z.object({ publicationDoi: z.string().max(200).nullable() })
+
+const AccessBody = z.object({
+  people: z
+    .array(z.object({ id: z.string().max(100), access: z.enum(schema.AUTHOR_ACCESS) }))
+    .max(500),
+})
 
 /** `10.1037/xyz`, also accepting a pasted https://doi.org/ link. */
 function normalizeDoi(raw: string | null | undefined): string | null {
@@ -173,8 +195,23 @@ function hasOrcid(user: UserRow) {
 
 async function respond(c: Context<AppEnv>, d: Db, id: string) {
   const user = c.get('user')
-  const row = await loadOwned(d, id, user.id)
-  return c.json(await detail(d, row, hasOrcid(user)))
+  const { row, role } = await visible(c, d, id)
+  return c.json(await detail(d, row, hasOrcid(user), role))
+}
+
+/**
+ * A submission this user may read. A co-author arriving from the email about it, before their
+ * rows know their account, has them claimed first (coauthors.ts).
+ */
+async function visible(c: Context<AppEnv>, d: Db, id: string) {
+  const user = c.get('user')
+  try {
+    return await loadVisible(d, id, user.id)
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 404) throw e
+    if (!(await claimAuthorRows(c.env.DB, user, c.get('session')?.emailVerified))) throw e
+    return loadVisible(d, id, user.id)
+  }
 }
 
 /** Move a submission along the state machine, or say why not. */
@@ -194,7 +231,12 @@ async function transition(
   }
 
   const patch: Partial<typeof schema.submissions.$inferInsert> = { updatedAt: now() }
+  let declared: { id: string; version: number } | null = null
   if (action === 'submit' || action === 'resubmit') {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      turnstileToken?: string
+      declarations?: unknown
+    }
     const full = await detail(d, row, hasOrcid(user))
     if (full.missing.length) {
       const orcid = full.missing.find((m) => m.key === 'orcid')
@@ -209,7 +251,6 @@ async function transition(
     if (action === 'submit') {
       // Bot deterrents (#152): a daily cap per account, and Turnstile when it is set up.
       await checkDailyLimit(c.env, user)
-      const body = (await c.req.json().catch(() => ({}))) as { turnstileToken?: string }
       await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
     if (row.preprintId) {
@@ -224,6 +265,12 @@ async function transition(
     } else {
       patch.version = 1
     }
+    // Confirmed again on every submit and resubmit, against the current wording (#195).
+    const answers = DeclarationAnswersBody.safeParse(body.declarations)
+    declared = await checkDeclarations(c.env.DB, answers.success ? answers.data : undefined)
+    patch.declarationSetId = declared.id
+    patch.declaredAt = now()
+    patch.declaredBy = user.id
     patch.submittedAt = now()
     patch.claimedBy = null
     patch.claimedAt = null
@@ -245,7 +292,13 @@ async function transition(
     kind,
     fromState: row.state,
     toState: to,
-    data: patch.version ? { version: patch.version } : null,
+    data:
+      patch.version || declared
+        ? {
+            ...(patch.version ? { version: patch.version } : {}),
+            ...(declared ? { declarations: declared.version } : {}),
+          }
+        : null,
   })
 
   if (action === 'submit' || action === 'resubmit') {
@@ -299,14 +352,21 @@ export const submissionRoutes = new Hono<AppEnv>()
   .get('/', async (c) => {
     const d = db(c)
     const user = c.get('user')
-    // Theirs, and the OSF-era ones (`osf:<guid>` submitters) of the OSF people claimed by
-    // this account (src/worker/osf-claim.ts).
+    // Rows other submitters listed this person on, by their verified email (coauthors.ts).
+    await claimAuthorRows(c.env.DB, user, c.get('session')?.emailVerified)
+    const { results: coauthored } = await c.env.DB.prepare(COAUTHOR_SUBMISSIONS)
+      .bind(user.id)
+      .all<{ id: string; role: 'edit' | 'view' }>()
+    const coauthorRole = new Map(coauthored.map((r) => [r.id, r.role]))
+    // Theirs, those they are a co-author of, and the OSF-era ones (`osf:<guid>` submitters)
+    // of the OSF people claimed by this account (src/worker/osf-claim.ts).
     const subs = await d
       .select()
       .from(schema.submissions)
       .where(
         or(
           eq(schema.submissions.submitterId, user.id),
+          inArray(schema.submissions.id, [...coauthorRole.keys()]),
           inArray(
             schema.submissions.submitterId,
             d
@@ -331,6 +391,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         decidedAt: s.decidedAt,
         lastMessage: s.state === 'draft' ? null : await lastDecision(d, s.id),
         source: s.source,
+        role: s.submitterId === user.id ? 'submitter' : (coauthorRole.get(s.id) ?? 'view'),
       })
     }
 
@@ -340,7 +401,9 @@ export const submissionRoutes = new Hono<AppEnv>()
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
-         (SELECT s.submitter_id = ?1 FROM submissions s WHERE s.preprint_id = p.id
+         (SELECT s.submitter_id = ?1 OR EXISTS (SELECT 1 FROM submission_authors sa
+              WHERE sa.submission_id = s.id AND sa.user_id = ?1 AND sa.access = 'edit')
+            FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionMine,
          (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at,
             'mine', w.requester_id = ?1)
@@ -360,6 +423,36 @@ export const submissionRoutes = new Hono<AppEnv>()
       }
     })
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
+  })
+
+  // --- Co-authors' access to a posted preprint (SIPS, 2026-12-02) ------------------
+
+  // The authors of its latest version and what each may do; the submitter, and co-authors who
+  // may edit, can change it.
+  .get('/preprints/:id/people', async (c) => {
+    const user = c.get('user')
+    const id = c.req.param('id')
+    if (!(await managesPreprint(c.env.DB, user.id, id)))
+      throw new HttpError(404, 'No such preprint of yours')
+    const found = await preprintPeople(c.env.DB, id)
+    return c.json({ people: found?.people ?? [] })
+  })
+
+  .put('/preprints/:id/people', async (c) => {
+    const user = c.get('user')
+    const id = c.req.param('id')
+    if (!(await managesPreprint(c.env.DB, user.id, id)))
+      throw new HttpError(404, 'No such preprint of yours')
+    const { people } = await readBody(c, AccessBody)
+    const after = await setPreprintAccess(c.env.DB, id, people)
+    await logEvent(db(c), {
+      entityType: 'preprint',
+      entityId: id,
+      actorId: user.id,
+      kind: 'access_changed',
+      data: { people },
+    })
+    return c.json({ people: after })
   })
 
   // --- The journal DOI of a posted preprint --------------------------------------
@@ -663,6 +756,13 @@ export const submissionRoutes = new Hono<AppEnv>()
     return c.json(await orcidAuthor(orcid))
   })
 
+  // The declarations asked before submitting (#195), in their current wording.
+  .get('/declarations', async (c) => {
+    const set = await currentDeclarations(c.env.DB)
+    if (!set) throw new HttpError(404, 'No declarations')
+    return c.json(set)
+  })
+
   .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))
 
   // ROR for affiliations (#39): suggestions while typing, and a best match for pasted lists.
@@ -695,7 +795,7 @@ export const submissionRoutes = new Hono<AppEnv>()
   .get('/:id/timeline', async (c) => {
     const d = db(c)
     const user = c.get('user')
-    const row = await loadOwned(d, c.req.param('id'), user.id)
+    const { row } = await visible(c, d, c.req.param('id'))
     return c.json({ timeline: await timeline(d, 'submission', row.id, user.id) })
   })
 
@@ -761,16 +861,17 @@ export const submissionRoutes = new Hono<AppEnv>()
     // One corresponding author: the first marked, else the first author (#179).
     const corresponding = correspondingIndex(body.authors)
 
+    // The rows as saved before: their account links (made when that author signed in with the
+    // address, submissions/coauthors.ts) and catalog people carry over by email.
+    const previous = await d
+      .select()
+      .from(schema.submissionAuthors)
+      .where(eq(schema.submissionAuthors.submissionId, row.id))
     const rows = body.authors.map((a, i) => {
       const familyName = a.familyName || null
       const givenName = familyName ? a.givenName || null : null
       const name = familyName ? joinName(givenName, familyName) : a.name || ''
       if (!name) throw new HttpError(422, 'Each author needs a family name.')
-      let orcid: string | null = null
-      if (a.orcid?.trim()) {
-        orcid = normalizeOrcid(a.orcid)
-        if (!orcid) throw new HttpError(422, `The ORCID iD for ${name} is not valid.`)
-      }
       const email = a.email ? a.email.trim().toLowerCase() : null
       return {
         submissionId: row.id,
@@ -779,19 +880,23 @@ export const submissionRoutes = new Hono<AppEnv>()
         givenName,
         familyName,
         email,
-        orcid,
         affiliation: a.affiliation?.trim() || null,
         // A ROR id only goes with an affiliation it names.
         affiliationRor: a.affiliation?.trim() ? a.affiliationRor || null : null,
         corresponding: i === corresponding,
-        userId: email === user.email.toLowerCase() ? user.id : null,
+        access: a.access ?? 'view',
+        userId:
+          email === user.email.toLowerCase()
+            ? user.id
+            : ((email && previous.find((p) => p.email === email && p.userId)?.userId) ?? null),
       }
     })
-    // Keep catalog person links for authors carried over from the previous version.
-    const previous = await d
-      .select()
-      .from(schema.submissionAuthors)
-      .where(eq(schema.submissionAuthors.submissionId, row.id))
+    // ORCID iDs come only from authors' own accounts, verified by signing in to ORCID (#199):
+    // a submitter can't vouch for someone else's iD. A typed one is ignored.
+    const orcids = await accountOrcids(
+      c.env.DB,
+      rows.map((r) => r.userId).filter((u): u is string => !!u),
+    )
     const personFor = (name: string, orcid: string | null) =>
       previous.find((p) => p.personId && ((orcid && p.orcid === orcid) || p.name === name))
         ?.personId ?? null
@@ -800,9 +905,12 @@ export const submissionRoutes = new Hono<AppEnv>()
     // could fail partway and leave the submission with only some of its authors.
     await d.batch([
       d.delete(schema.submissionAuthors).where(eq(schema.submissionAuthors.submissionId, row.id)),
-      ...rows.map((r) =>
-        d.insert(schema.submissionAuthors).values({ ...r, personId: personFor(r.name, r.orcid) }),
-      ),
+      ...rows.map((r) => {
+        const orcid = (r.userId && orcids.get(r.userId)) || null
+        return d
+          .insert(schema.submissionAuthors)
+          .values({ ...r, orcid, personId: personFor(r.name, orcid) })
+      }),
       d
         .update(schema.submissions)
         .set({ updatedAt: now() })

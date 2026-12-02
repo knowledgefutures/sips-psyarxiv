@@ -1,3 +1,4 @@
+import type { DeclarationRecord } from '~/shared/declarations'
 /** Shapes returned by /api/moderation (src/worker/routes/moderation.ts, moderation/review.ts). */
 import type { SupplementLink } from '~/shared/supplements'
 import type { ChecklistValue } from '~/shared/workflow'
@@ -125,6 +126,7 @@ export interface Review {
     publicationDoi: string | null
     changeNote: string | null
     submittedAt: string | null
+    declarations?: DeclarationRecord | null
     decidedAt: string | null
     createdAt: string
   }

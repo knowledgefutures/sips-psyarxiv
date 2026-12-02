@@ -13,6 +13,7 @@ import { readSupplements } from '~/shared/supplements'
 import { db } from '../db'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
+import { declarationRecord } from '../submissions/declarations'
 import { orcidRecord, type OrcidRecord } from './orcid'
 import {
   ACTOR_JOINS,
@@ -61,6 +62,8 @@ export interface SubmissionRow {
   file_mime: string | null
   change_note: string | null
   submitted_at: string | null
+  declaration_set_id: string | null
+  declared_at: string | null
   decided_at: string | null
   decided_by: string | null
   claimed_by: string | null
@@ -359,6 +362,8 @@ export async function reviewPayload(
   const at = queue.indexOf(id)
   const claimant = claimR!.results[0] as { id: string; name: string } | undefined
 
+  const declarations = await declarationRecord(env.DB, sub)
+
   const history: Record<string, number> = {}
   for (const r of historyR!.results as { state: string; n: number }[]) history[r.state] = r.n
 
@@ -393,6 +398,8 @@ export async function reviewPayload(
       publicationDoi: sub.publication_doi,
       changeNote: sub.change_note,
       submittedAt: sub.submitted_at,
+      /** What the submitter confirmed at the latest submit (#195); null for OSF history. */
+      declarations,
       decidedAt: sub.decided_at,
       createdAt: sub.created_at,
     },

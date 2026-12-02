@@ -61,6 +61,7 @@ const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
       { to: '/staff/people', label: 'People' },
       { to: '/staff/messages', label: 'Message templates' },
       { to: '/staff/checks', label: 'Moderation checks' },
+      { to: '/staff/declarations', label: 'Declarations' },
       { to: '/staff/subjects', label: 'Subjects' },
       { to: '/staff/members', label: 'Member institutions' },
     ],

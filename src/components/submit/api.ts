@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 
 import { api, ApiError, apiGet } from '~/lib/api-client'
+import type { DeclarationAnswers, DeclarationSet } from '~/shared/declarations'
 import type {
   MyPreprintRow,
   MySubmissionRow,
   OsfClaimNotice,
+  PreprintPerson,
   SubmissionAuthor,
   SubmissionDetail,
   TimelineEntry,
@@ -31,6 +33,36 @@ export function useMine() {
   }>({
     queryKey: ['my-submissions'],
     queryFn: () => apiGet('/api/submissions'),
+  })
+}
+
+/** The declarations asked before submitting, in their current wording (#195). */
+export function useDeclarations(enabled = true) {
+  return useQuery<DeclarationSet>({
+    queryKey: ['declarations'],
+    queryFn: () => apiGet('/api/submissions/declarations'),
+    enabled,
+  })
+}
+
+/** The authors of a posted preprint's latest version and their access (SIPS, 2026-12-02). */
+export function usePreprintPeople(preprintId: string, enabled: boolean) {
+  return useQuery<{ people: PreprintPerson[] }>({
+    queryKey: ['preprint-people', preprintId],
+    queryFn: () => apiGet(`/api/submissions/preprints/${preprintId}/people`),
+    enabled,
+  })
+}
+
+export function useSetPreprintAccess(preprintId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (people: { id: string; access: 'edit' | 'view' }[]) =>
+      api<{ people: PreprintPerson[] }>(`/api/submissions/preprints/${preprintId}/people`, {
+        method: 'PUT',
+        body: { people },
+      }),
+    onSuccess: (data) => qc.setQueryData(['preprint-people', preprintId], data),
   })
 }
 
@@ -86,10 +118,10 @@ export function useSubmissionWrite(id: string) {
             givenName: a.givenName?.trim() || null,
             familyName: a.familyName?.trim() || null,
             email: a.email || null,
-            orcid: a.orcid || null,
             affiliation: a.affiliation || null,
             affiliationRor: a.affiliationRor || null,
             corresponding: !!a.corresponding,
+            access: a.access ?? 'view',
           })),
         },
       }),
@@ -125,10 +157,17 @@ export function useSubmissionWrite(id: string) {
         | 'resubmit'
         | 'cancel'
         | 'retract'
-        | { action: 'submit'; turnstileToken: string | null },
+        | {
+            action: 'submit' | 'resubmit'
+            turnstileToken?: string | null
+            declarations: DeclarationAnswers
+          },
     ) => {
       const action = typeof v === 'string' ? v : v.action
-      const body = typeof v === 'string' ? undefined : { turnstileToken: v.turnstileToken }
+      const body =
+        typeof v === 'string'
+          ? undefined
+          : { turnstileToken: v.turnstileToken ?? null, declarations: v.declarations }
       return api<SubmissionDetail>(`/api/submissions/${id}/${action}`, {
         method: 'POST',
         ...(body ? { body } : {}),

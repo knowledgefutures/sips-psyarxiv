@@ -117,11 +117,21 @@ async function resolvePeople(
     }
     if (!id) {
       id = crypto.randomUUID()
+      // Only an iD the author's own account verified (#199): one typed on an older draft stays
+      // off the catalog.
       inserts.push(
         env.DB.prepare(
           `INSERT INTO people (id, name, given_name, family_name, orcid, orcid_verified, user_id)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(id, a.name, a.given_name, a.family_name, a.orcid, verified ? 1 : 0, a.user_id),
+        ).bind(
+          id,
+          a.name,
+          a.given_name,
+          a.family_name,
+          verified ? a.orcid : null,
+          verified ? 1 : 0,
+          a.user_id,
+        ),
       )
     } else if (own) {
       // Their own record: take the name as they gave it on this submission, and fill in
@@ -149,6 +159,7 @@ async function resolvePeople(
       env.DB.prepare('UPDATE submission_authors SET person_id = ? WHERE id = ?').bind(id, a.id),
     )
     ids.push(id)
+    if (!verified) a.orcid = null
   }
   return { ids, inserts }
 }

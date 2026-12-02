@@ -14,11 +14,13 @@ export async function fillOwnOrcid(
   /** The ORCID record's names, for an entry of theirs whose names the author has not given. */
   names?: NameParts | null,
 ): Promise<void> {
+  // Their entries on submissions still being written: their own, and since co-authors have
+  // accounts (coauthors.ts), those others listed them on.
   const open = `submission_id IN (
            SELECT id FROM submissions
-           WHERE submitter_id = ? AND state IN ('draft', 'revisions_requested')
+           WHERE state IN ('draft', 'revisions_requested')
              ${submissionId ? 'AND id = ?' : ''})`
-  const scope = [userId, ...(submissionId ? [submissionId] : [])]
+  const scope = submissionId ? [submissionId] : []
   await db
     .prepare(
       `UPDATE submission_authors SET orcid = ?
@@ -41,4 +43,20 @@ export async function fillOwnOrcid(
       ...scope,
     )
     .run()
+}
+
+/** The verified ORCID iD of each of these accounts that has one (#199). */
+export async function accountOrcids(
+  db: D1Database,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  if (!userIds.length) return new Map()
+  const { results } = await db
+    .prepare(
+      `SELECT id, orcid FROM users
+       WHERE id IN (SELECT value FROM json_each(?)) AND orcid IS NOT NULL AND orcid_verified = 1`,
+    )
+    .bind(JSON.stringify([...new Set(userIds)]))
+    .all<{ id: string; orcid: string }>()
+  return new Map(results.map((r) => [r.id, r.orcid]))
 }

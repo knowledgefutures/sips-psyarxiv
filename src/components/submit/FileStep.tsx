@@ -184,7 +184,9 @@ export function FileStep({
                   over ? 'border-brand-500 bg-brand-50' : 'border-line bg-surface/90'
                 }`}
               >
-                <p className="text-ink font-medium">Drop the file here to replace {sub.file.name}</p>
+                <p className="text-ink font-medium">
+                  Drop the file here to replace {sub.file.name}
+                </p>
               </div>
             ) : null}
             <DocumentPreview

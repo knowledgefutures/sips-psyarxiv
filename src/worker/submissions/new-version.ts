@@ -25,6 +25,7 @@ interface PreviousAuthor {
   affiliation_ror: string | null
   user_id: string | null
   person_id: string | null
+  access: string
 }
 
 /** What a version and the preprint row both carry, copied as is. */
@@ -101,7 +102,8 @@ export async function startNewVersion(
     ;({ results: authors } = await db
       .prepare(
         `SELECT a.name, a.given_name, a.family_name, sa.email, a.orcid, a.affiliation,
-           a.affiliation_ror, coalesce(sa.user_id, pe.user_id) AS user_id, a.person_id
+           a.affiliation_ror, coalesce(sa.user_id, pe.user_id) AS user_id, a.person_id,
+           coalesce(sa.access, 'view') AS access
          FROM version_authors a
          LEFT JOIN people pe ON pe.id = a.person_id
          LEFT JOIN submission_authors sa ON sa.id = (
@@ -132,7 +134,7 @@ export async function startNewVersion(
       .prepare(
         `SELECT pe.name, CASE WHEN pe.family_name IS NOT NULL THEN pe.given_name END AS given_name,
            pe.family_name, NULL AS email, pe.orcid, NULL AS affiliation, NULL AS affiliation_ror,
-           pe.user_id, pe.id AS person_id
+           pe.user_id, pe.id AS person_id, 'view' AS access
          FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
          WHERE pa.preprint_id = ? ORDER BY pa.position`,
       )
@@ -152,8 +154,8 @@ export async function startNewVersion(
       db
         .prepare(
           `INSERT INTO submission_authors (id, submission_id, position, name, given_name,
-             family_name, email, orcid, affiliation, affiliation_ror, user_id, person_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             family_name, email, orcid, affiliation, affiliation_ror, user_id, person_id, access)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           crypto.randomUUID(),
@@ -168,6 +170,7 @@ export async function startNewVersion(
           a.affiliation ? a.affiliation_ror : null,
           a.user_id,
           a.person_id,
+          a.access === 'edit' ? 'edit' : 'view',
         ),
     )
   })

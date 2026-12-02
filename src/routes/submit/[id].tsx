@@ -1,9 +1,9 @@
 /**
- * The submission editor: six steps with a progress rail, saved as you go. A submission can be
+ * The submission editor: seven steps with a progress rail, saved as you go. A submission can be
  * edited as a draft and when revisions are requested (workflow `edit`); otherwise this shows
  * what was sent, read-only.
  */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BackLink, PageLoading, SignInRequired, StatusPage } from '~/components/public/states'
 import { errorMessage, useSubmission, useSubmissionWrite } from '~/components/submit/api'
 import { AuthorsStep } from '~/components/submit/AuthorsStep'
+import { DeclarationsStep } from '~/components/submit/DeclarationsStep'
 import { DetailsStep } from '~/components/submit/DetailsStep'
 import { FileStep } from '~/components/submit/FileStep'
 import { ReviewStep } from '~/components/submit/ReviewStep'
@@ -29,6 +30,7 @@ export default function SubmissionEditor() {
   const { data: ctx } = useAppContext()
   const q = useSubmission(id)
   const write = useSubmissionWrite(id)
+  const qc = useQueryClient()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [authorsUnsaved, setAuthorsUnsaved] = useState(false)
   const visited = useVisitedSteps(id, (params.get('step') as EditorStep | null) ?? 'file')
@@ -69,7 +71,8 @@ export default function SubmissionEditor() {
   }
 
   const sub = q.data
-  const editable = canTake('edit', sub.state)
+  // A co-author who may only view sees it read-only (SIPS, 2026-12-02).
+  const editable = canTake('edit', sub.state) && sub.myRole !== 'view'
   const missingSteps = new Set(sub.missing.map((m) => m.step))
   // A fresh draft already satisfies Authors (the submitter is listed), so a step only shows as
   // complete once the author has opened it. Revisions start from a finished submission.
@@ -124,8 +127,8 @@ export default function SubmissionEditor() {
             <p className="whitespace-pre-line">{sub.lastDecision.message}</p>
           ) : null}
           <p className="mt-2 text-xs opacity-80">
-            Make the requested changes, then resubmit from the Review step. The submission returns
-            to the queue with this history attached.
+            Make the requested changes, then resubmit from the Declarations step. The submission
+            returns to the queue with this history attached.
           </p>
         </Notice>
       ) : null}
@@ -155,7 +158,11 @@ export default function SubmissionEditor() {
           <ol className="flex gap-1 overflow-x-auto lg:flex-col">
             {EDITOR_STEPS.map((s, i) => {
               const current = s.key === step
-              const done = s.key !== 'review' && !missingSteps.has(s.key) && seen(s.key)
+              const done =
+                s.key !== 'review' &&
+                s.key !== 'declarations' &&
+                !missingSteps.has(s.key) &&
+                seen(s.key)
               return (
                 <li key={s.key} className="shrink-0">
                   <button
@@ -227,20 +234,29 @@ export default function SubmissionEditor() {
               />
             ) : step === 'statements' ? (
               <StatementsStep sub={sub} editable={editable} save={save} />
-            ) : (
+            ) : step === 'review' ? (
               <ReviewStep
                 sub={sub}
                 goTo={goTo}
                 licenseName={license ? (license.shortName ?? license.name) : null}
+              />
+            ) : (
+              <DeclarationsStep
+                sub={sub}
+                goTo={goTo}
                 submitting={write.transition.isPending}
                 error={write.transition.error ? errorMessage(write.transition.error) : null}
-                onSubmit={(turnstileToken) =>
+                onSubmit={(declarations, turnstileToken) =>
                   write.transition.mutate(
-                    sub.state === 'revisions_requested'
-                      ? 'resubmit'
-                      : { action: 'submit', turnstileToken },
+                    {
+                      action: sub.state === 'revisions_requested' ? 'resubmit' : 'submit',
+                      turnstileToken,
+                      declarations,
+                    },
                     {
                       onSuccess: () => navigate(`/my/${sub.id}?submitted=1`),
+                      // A wording changed since the page was loaded comes back to be read again.
+                      onError: () => void qc.invalidateQueries({ queryKey: ['declarations'] }),
                     },
                   )
                 }

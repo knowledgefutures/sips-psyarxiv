@@ -9,6 +9,7 @@ import { Link } from 'react-router'
 import { SignInRequired } from '~/components/public/states'
 import { PublicationDoi } from '~/components/PublicationDoi'
 import { useMine } from '~/components/submit/api'
+import { PreprintPeople } from '~/components/submit/PreprintPeople'
 import {
   Empty,
   ErrorNote,
@@ -33,7 +34,11 @@ const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] 
     hint: 'Usually decided within 24–72 hours.',
     states: ['pending'],
   },
-  { title: 'Drafts', hint: 'Only you can see these.', states: ['draft'] },
+  {
+    title: 'Drafts',
+    hint: 'Only you and co-authors who can edit see these.',
+    states: ['draft'],
+  },
   { title: 'Decided', hint: '', states: ['accepted', 'rejected', 'declined', 'canceled'] },
 ]
 
@@ -56,7 +61,8 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
 
 function SubmissionItem({ s }: { s: MySubmissionRow }) {
   if (s.source === 'osf') return <OsfSubmissionItem s={s} />
-  const editable = s.state === 'draft' || s.state === 'revisions_requested'
+  const viewOnly = s.role === 'view'
+  const editable = !viewOnly && (s.state === 'draft' || s.state === 'revisions_requested')
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -69,6 +75,11 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
         <StateBadge state={s.state} />
         {s.version && s.version > 1 ? (
           <span className="badge border-line text-muted">Version {s.version}</span>
+        ) : null}
+        {s.role && s.role !== 'submitter' ? (
+          <span className="badge border-line text-muted">
+            {viewOnly ? 'Co-author, can view' : 'Co-author, can edit'}
+          </span>
         ) : null}
       </div>
       <div className="text-muted mt-1 text-xs">
@@ -103,7 +114,7 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
 
 function PreprintItem({ p }: { p: MyPreprintRow }) {
   const pendingWithdrawal = p.withdrawal?.state === 'pending'
-  // Read permission on OSF lists it here with no actions (#128, #146).
+  // Read permission on OSF, or a co-author who can view, lists it here with no actions.
   const readOnly = p.role === 'read'
   return (
     <li className="py-4">
@@ -123,11 +134,8 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         )}
         <span className="badge border-line text-muted">Version {p.currentVersion}</span>
         {p.role && p.role !== 'submitter' ? (
-          <span
-            className="badge border-line text-muted"
-            title="From your permission on this preprint on OSF"
-          >
-            {p.role === 'read' ? 'Co-author, read only' : 'Co-author, can edit'}
+          <span className="badge border-line text-muted">
+            {p.role === 'read' ? 'Co-author, can view' : 'Co-author, can edit'}
           </span>
         ) : null}
       </div>
@@ -171,7 +179,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
         <div className="mt-2 flex flex-wrap gap-2">
           {p.openSubmissionId && p.openSubmissionMine === false ? (
             <span className="text-ink-soft text-sm">
-              A co-author has a new version in progress.
+              Another author has a new version in progress.
             </span>
           ) : p.openSubmissionId ? (
             <Link to={`/submit/${p.openSubmissionId}`} className="btn btn-secondary btn-sm">
@@ -199,6 +207,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
           ) : null}
         </div>
       ) : null}
+      {!readOnly ? <PreprintPeople preprintId={p.id} /> : null}
     </li>
   )
 }

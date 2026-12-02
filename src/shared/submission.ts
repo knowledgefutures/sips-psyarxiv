@@ -12,6 +12,7 @@ export const EDITOR_STEPS = [
   { key: 'subjects', label: 'Subjects' },
   { key: 'statements', label: 'Statements' },
   { key: 'review', label: 'Review' },
+  { key: 'declarations', label: 'Declarations' },
 ] as const
 export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
 
@@ -44,10 +45,10 @@ export interface SubmissionDraft {
   materialsLinks: string[]
   authorCount: number
   /**
-   * The corresponding author has no email address. Only theirs is required (beta feedback
-   * #179); before, every author's was (#15).
+   * Authors with no email address. Every author's is required (#15; SIPS, 2026-12-02, after a
+   * spell of only the corresponding author's, #179).
    */
-  correspondingWithoutEmail: boolean
+  authorsWithoutEmail: number
   subjectCount: number
   /**
    * Whether the submitter's account has a verified ORCID iD, one they signed in to ORCID with
@@ -88,10 +89,13 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
   }
   if (s.authorCount < 1)
     out.push({ key: 'authors', label: 'List at least one author', step: 'authors' })
-  if (s.authorCount > 0 && s.correspondingWithoutEmail) {
+  if (s.authorCount > 0 && s.authorsWithoutEmail > 0) {
     out.push({
       key: 'author_emails',
-      label: 'Add an email address for the corresponding author',
+      label:
+        s.authorsWithoutEmail === 1
+          ? 'Add the missing author email address'
+          : `Add the ${s.authorsWithoutEmail} missing author email addresses`,
       step: 'authors',
     })
   }
@@ -162,8 +166,13 @@ export interface SubmissionAuthor {
   affiliation: string | null
   /** The affiliation's ROR id, when picked from ROR or matched (#39). */
   affiliationRor?: string | null
-  /** The corresponding author, whose email is required (#179); the first author by default. */
+  /** The corresponding author (#179), who handles correspondence; the first author by default. */
   corresponding?: boolean
+  /**
+   * What a co-author may do with the submission and the preprint (SIPS, 2026-12-02): `edit`,
+   * what the submitter may; `view`, see it with no actions. Ignored on the submitter's row.
+   */
+  access?: 'edit' | 'view'
   userId?: string | null
   personId?: string | null
 }
@@ -217,6 +226,9 @@ export interface PublicDecision {
 export interface SubmissionDetail {
   id: string
   state: import('~/db/schema').SubmissionState
+  /** The viewer's part in it: its submitter, or a co-author who may edit or only view. */
+  myRole?: 'submitter' | 'edit' | 'view'
+  submitterId?: string
   version: number | null
   preprintId: string | null
   /** For a new version: the preprint it versions. */
@@ -245,6 +257,8 @@ export interface SubmissionDetail {
   /** The most recent moderator decision with a message, e.g. what to revise. */
   lastDecision: PublicDecision | null
   submittedAt: string | null
+  /** When the declarations were last confirmed, at the latest submit (#195). */
+  declaredAt?: string | null
   decidedAt: string | null
   createdAt: string
   updatedAt: string
@@ -272,6 +286,8 @@ export interface MySubmissionRow {
   lastMessage: PublicDecision | null
   /** `osf`: from OSF's history, through the OSF account linked here. Read-only. */
   source?: 'native' | 'osf'
+  /** The viewer's part in it: its submitter, or a co-author who may edit or only view. */
+  role?: 'submitter' | 'edit' | 'view'
 }
 
 /** The last OSF claim on this account (src/worker/osf-claim.ts), for My preprints' notice. */
@@ -291,16 +307,26 @@ export interface MyPreprintRow {
   doi: string | null
   /** The journal article it became, which the submitter can add or change at any time. */
   publicationDoi: string | null
-  /** An open submission for a new version, if any, and whether this user started it. */
+  /** An open submission for a new version, if any, and whether this user may edit it. */
   openSubmissionId: string | null
   openSubmissionMine?: boolean
   /** The latest withdrawal request; `mine` when this user made it (only they see its thread). */
   withdrawal: { id: string; state: string; createdAt: string; mine?: boolean } | null
   /**
-   * How this user is on it (#128, #146): its submitter, or their OSF permission. `read` has no
-   * actions here, as on OSF.
+   * How this user is on it: its submitter, their OSF permission (#128, #146), or their access as
+   * a co-author of its latest version (`write` may edit, `read` only view). `read` has no actions.
    */
   role?: 'submitter' | 'admin' | 'write' | 'read'
+}
+
+/** One author of a posted preprint's latest version and their access, for the people panel. */
+export interface PreprintPerson {
+  id: string
+  name: string
+  email: string | null
+  access: 'edit' | 'view'
+  submitter: boolean
+  signedIn: boolean
 }
 
 export interface WithdrawalThread {

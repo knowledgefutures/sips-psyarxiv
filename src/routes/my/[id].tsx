@@ -57,7 +57,8 @@ export default function MySubmission() {
     )
   }
   const sub = q.data
-  const actions = authorActions(sub.state)
+  // A co-author who may only view sees it with no actions (SIPS, 2026-12-02).
+  const actions = sub.myRole === 'view' ? [] : authorActions(sub.state)
 
   return (
     <Page width="reading">

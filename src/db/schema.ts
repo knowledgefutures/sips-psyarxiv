@@ -551,6 +551,13 @@ export const submissions = sqliteTable(
     /** What changed, for a new version or a resubmission. Shown to moderators. */
     changeNote: text('change_note'),
     submittedAt: text('submitted_at'),
+    /**
+     * The declarations confirmed at the latest submit or resubmit (#195): the wording's version
+     * (`declaration_sets`), when, and who. Asked again on every submit; never remembered.
+     */
+    declarationSetId: text('declaration_set_id'),
+    declaredAt: text('declared_at'),
+    declaredBy: text('declared_by'),
     decidedAt: text('decided_at'),
     decidedBy: text('decided_by'),
     /** Soft lock (M10): who has it open, and since when. Advisory only. */
@@ -586,24 +593,44 @@ export const submissionAuthors = sqliteTable(
     givenName: text('given_name'),
     /** Required by the form; null on rows saved before it asked, which the DOI record splits. */
     familyName: text('family_name'),
-    /** Required for the corresponding author only (beta feedback #179). */
+    /**
+     * Required for every author (SIPS, 2026-12-02; #179 had asked only the corresponding
+     * author's). Never public: not on the site, in the API or in DOI records.
+     */
     email: text('email'),
     orcid: text('orcid'),
     affiliation: text('affiliation'),
     /** The affiliation's ROR id (`https://ror.org/…`), when picked or matched (#39). */
     affiliationRor: text('affiliation_ror'),
     /**
-     * The corresponding author, whose email is required (#179). One per submission, saved with
-     * the list; when no row has it (rows saved before), the first author is.
+     * The corresponding author (#179). One per submission, saved with the list; when no row has
+     * it (rows saved before), the first author is.
      */
     corresponding: integer('corresponding', { mode: 'boolean' }).notNull().default(false),
-    /** The account this author is, when known (the submitter always is). */
+    /**
+     * The account this author is, when known: the submitter always; a co-author once they sign
+     * in with a verified email matching `email` (submissions/coauthors.ts).
+     */
     userId: text('user_id'),
     /** The catalog person, once accepted. */
     personId: text('person_id'),
+    /**
+     * What this co-author may do (SIPS, 2026-12-02): `edit`, what the submitter may, on the
+     * submission and the preprint it becomes; `view`, listed under My preprints with no
+     * actions. Ignored on the submitter's own row. On a posted preprint the latest accepted
+     * submission's rows count (submissions/access.ts).
+     */
+    access: text('access').notNull().$type<AuthorAccess>().default('view'),
   },
-  (t) => [index('submission_authors_submission_idx').on(t.submissionId, t.position)],
+  (t) => [
+    index('submission_authors_submission_idx').on(t.submissionId, t.position),
+    index('submission_authors_user_idx').on(t.userId),
+    index('submission_authors_email_idx').on(t.email),
+  ],
 )
+
+export const AUTHOR_ACCESS = ['edit', 'view'] as const
+export type AuthorAccess = (typeof AUTHOR_ACCESS)[number]
 
 export const submissionSubjects = sqliteTable(
   'submission_subjects',
@@ -763,6 +790,25 @@ export const moderationChecks = sqliteTable('moderation_checks', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   ...timestamps,
 })
+
+/**
+ * The declarations a submitter confirms before submitting (#195), as versions of their wording:
+ * the newest is the one asked. Admins edit them under Staff, Declarations, which adds a version;
+ * old ones stay, since submissions name the version they confirmed. Statements are plain text.
+ */
+export const declarationSets = sqliteTable(
+  'declaration_sets',
+  {
+    id: uuid(),
+    version: integer('version').notNull(),
+    statements: text('statements', { mode: 'json' }).$type<string[]>().notNull(),
+    createdBy: text('created_by'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [uniqueIndex('declaration_sets_version_idx').on(t.version)],
+)
 
 /** SIPS's member institutions, listed on /about. Admins keep the list (Staff, Member institutions). */
 export const memberInstitutions = sqliteTable('member_institutions', {
