@@ -45,8 +45,11 @@ const timestamps = {
  * A ladder: each role can do everything the ones below it can. See src/shared/roles.ts.
  * `author` is anyone signed in — reading needs no account, and every account may submit.
  */
-export const ROLES = ['author', 'moderator', 'admin'] as const
-export type Role = (typeof ROLES)[number]
+// Kept in src/shared/role-names.ts, which imports nothing, so the SPA can use them without
+// bundling this file and Drizzle (#200).
+import { ROLES, type Role } from '../shared/role-names'
+
+export { ROLES, type Role }
 
 export const USER_STATUSES = ['active', 'blocked'] as const
 export type UserStatus = (typeof USER_STATUSES)[number]

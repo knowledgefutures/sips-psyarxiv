@@ -6,7 +6,7 @@
  * `moderator` works the queue and withdrawals. `admin` adds people, the message templates, the
  * subject taxonomy and data.
  */
-import { type Role, ROLES } from '~/db/schema'
+import { type Role, ROLES } from './role-names'
 
 export type { Role }
 export { ROLES }
