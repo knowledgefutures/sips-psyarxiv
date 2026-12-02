@@ -204,8 +204,9 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
 }
 
 /**
- * "We found N preprints from your OSF account": the last claim that found any, until this
- * browser dismisses it.
+ * "We linked your OSF account": after the last claim that found any preprints, until this browser
+ * dismisses it. No count: the one counted at the claim went stale as later imports (OSF
+ * permissions, #128) added more (#198), and Posted preprints shows them all.
  */
 function OsfClaimBanner({ claim }: { claim: OsfClaimNotice }) {
   const key = `psyarxiv:osf-claim-seen:${claim.id}`
@@ -220,9 +221,8 @@ function OsfClaimBanner({ claim }: { claim: OsfClaimNotice }) {
   return (
     <div className="card mb-6 flex items-start gap-3 p-4" role="status">
       <p className="text-ink m-0 flex-1 text-sm">
-        We found {claim.preprints} {claim.preprints === 1 ? 'preprint' : 'preprints'} from your OSF
-        account. {claim.preprints === 1 ? 'It is' : 'They are'} listed under Posted preprints, where
-        you can add new versions or request a withdrawal.
+        We linked your OSF account. Your preprints from OSF are listed under Posted preprints. Where
+        you could edit one on OSF, you can add new versions or request a withdrawal here.
       </p>
       <button
         type="button"
