@@ -33,6 +33,7 @@ export async function decisionCounts(
     'to_state IN (SELECT value FROM json_each(?))',
     "entity_type IN ('preprint', 'submission')",
     "kind != 'osf_edit_comment'",
+    "NOT (to_state = 'canceled' AND from_state = 'draft')",
   ]
   const binds: unknown[] = [JSON.stringify(all)]
   // Pending on OSF is a count of submissions, so a year means the year they were submitted.
@@ -75,6 +76,7 @@ export async function decisionCounts(
     rejected: (byState['rejected'] ?? 0) + (byState['declined'] ?? 0),
     revisions: byState['revisions_requested'] ?? 0,
     withdrawn: byState['withdrawn'] ?? 0,
+    canceled: byState['canceled'] ?? 0,
     pending: pending!.results[0]?.n ?? 0,
   }
   countsCache.set(key, { at: Date.now(), value })

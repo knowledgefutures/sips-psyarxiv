@@ -30,7 +30,14 @@ import { Pager } from '~/components/moderation/Pager'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
-type Outcome = 'accepted' | 'rejected' | 'declined' | 'revisions' | 'withdrawn' | 'pending'
+type Outcome =
+  | 'accepted'
+  | 'rejected'
+  | 'declined'
+  | 'revisions'
+  | 'withdrawn'
+  | 'canceled'
+  | 'pending'
 
 interface DecisionRow {
   id: string
@@ -53,7 +60,10 @@ interface DecisionsResponse {
   total: number
   page: number
   perPage: number
-  counts: Record<'accepted' | 'rejected' | 'revisions' | 'withdrawn' | 'pending', number>
+  counts: Record<
+    'accepted' | 'rejected' | 'revisions' | 'withdrawn' | 'canceled' | 'pending',
+    number
+  >
   /** Moderators and admins here; OSF decisions count once an OSF account is linked. */
   moderators: { id: string; name: string; osfLinked: boolean }[]
 }
@@ -67,6 +77,8 @@ const OUTCOME: Record<
   declined: { label: 'Declined', tone: 'danger' },
   revisions: { label: 'Revisions requested', tone: 'info' },
   withdrawn: { label: 'Withdrawn', tone: 'neutral' },
+  // Pulled by the author before a decision (#194): listed, never counted as a decision.
+  canceled: { label: 'Canceled', tone: 'neutral' },
   pending: { label: 'Pending on OSF', tone: 'warning' },
 }
 
@@ -207,6 +219,7 @@ function DecisionList() {
           { key: 'rejected', label: 'Rejected', count: c?.rejected },
           { key: 'revisions', label: 'Revisions requested', count: c?.revisions },
           { key: 'withdrawn', label: 'Withdrawn', count: c?.withdrawn },
+          { key: 'canceled', label: 'Canceled', count: c?.canceled },
           { key: 'pending', label: 'Pending on OSF', count: c?.pending },
         ]}
       />

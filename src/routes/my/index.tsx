@@ -8,7 +8,7 @@ import { Link } from 'react-router'
 
 import { SignInRequired } from '~/components/public/states'
 import { PublicationDoi } from '~/components/PublicationDoi'
-import { useMine } from '~/components/submit/api'
+import { errorMessage, useMine, useSubmissionWrite } from '~/components/submit/api'
 import {
   Empty,
   ErrorNote,
@@ -21,6 +21,7 @@ import {
 import { doiUrl } from '~/lib/catalog'
 import { connectUrl, useAppContext } from '~/lib/context'
 import type { MyPreprintRow, MySubmissionRow, OsfClaimNotice } from '~/shared/submission'
+import { canTake } from '~/shared/workflow'
 
 const GROUPS: { title: string; hint: string; states: MySubmissionRow['state'][] }[] = [
   {
@@ -51,6 +52,47 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
         {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
       </div>
     </li>
+  )
+}
+
+/**
+ * "Cancel submission", confirmed inline: a submission taken out of moderation before a decision
+ * is canceled, never a withdrawal (#194).
+ */
+function CancelButton({ id }: { id: string }) {
+  const [confirm, setConfirm] = useState(false)
+  const write = useSubmissionWrite(id)
+  if (!confirm)
+    return (
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirm(true)}>
+        Cancel submission
+      </button>
+    )
+  return (
+    <div className="border-line w-full rounded border p-3 text-sm">
+      <p className="text-ink font-medium">Cancel this submission?</p>
+      <p className="text-ink-soft mt-1">
+        It leaves moderation and cannot be reopened. It was never public, so it is not a withdrawal.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          className="btn btn-danger btn-sm"
+          disabled={write.transition.isPending}
+          onClick={() => write.transition.mutate('cancel', { onSuccess: () => setConfirm(false) })}
+        >
+          Cancel submission
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>
+          Keep it
+        </button>
+      </div>
+      {write.transition.error ? (
+        <p role="alert" className="text-accent-700 mt-2">
+          {errorMessage(write.transition.error)}
+        </p>
+      ) : null}
+    </div>
   )
 }
 
@@ -96,6 +138,7 @@ function SubmissionItem({ s }: { s: MySubmissionRow }) {
             View preprint
           </Link>
         ) : null}
+        {canTake('cancel', s.state) ? <CancelButton id={s.id} /> : null}
       </div>
     </li>
   )

@@ -122,8 +122,12 @@ export default function MySubmission() {
           </button>
         ) : null}
         {actions.includes('cancel') && !confirmCancel ? (
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirmCancel(true)}>
-            Cancel submission…
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setConfirmCancel(true)}
+          >
+            Cancel submission
           </button>
         ) : null}
       </div>

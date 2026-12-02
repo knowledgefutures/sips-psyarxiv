@@ -840,7 +840,9 @@ export const moderationRoutes = new Hono<AppEnv>()
       revisions: ['revisions_requested'],
       withdrawn: ['withdrawn'],
     }
+    // Decisions; a submission its author canceled (#194) is listed under its own tab only.
     const ALL = Object.values(OUTCOMES).flat()
+    const CANCELED = ['canceled']
     const outcome = c.req.query('outcome') ?? ''
     const source = c.req.query('source')
     const text = c.req.query('q')?.trim()
@@ -853,7 +855,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const [countsOut, moderators] = await Promise.all([
       decisionCounts(
         db,
-        ALL,
+        [...ALL, ...CANCELED],
         Number.isInteger(year) && year > 2000 ? year : null,
         source === 'osf' || source === 'here' ? source : undefined,
         moderator,
@@ -912,11 +914,13 @@ export const moderationRoutes = new Hono<AppEnv>()
       })
     }
 
-    const states = OUTCOMES[outcome] ?? ALL
+    const states = outcome === 'canceled' ? CANCELED : (OUTCOMES[outcome] ?? ALL)
     const where = [
       'e.to_state IN (SELECT value FROM json_each(?))',
       "e.entity_type IN ('preprint', 'submission')",
       "e.kind != 'osf_edit_comment'",
+      // A draft thrown away was never in the queue.
+      "NOT (e.to_state = 'canceled' AND e.from_state = 'draft')",
     ]
     const binds: unknown[] = [JSON.stringify(states)]
     if (source === 'osf') where.push("json_extract(e.data, '$.source') = 'osf'")
@@ -953,7 +957,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     // the year and source).
     const byOutcomeOnly = !text
     const knownTotal = byOutcomeOnly
-      ? (outcome in OUTCOMES ? [outcome] : Object.keys(OUTCOMES)).reduce(
+      ? (outcome in OUTCOMES || outcome === 'canceled' ? [outcome] : Object.keys(OUTCOMES)).reduce(
           (n, k) => n + (countsOut[k] ?? 0),
           0,
         )
@@ -1009,6 +1013,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       declined: 'declined',
       revisions_requested: 'revisions',
       withdrawn: 'withdrawn',
+      canceled: 'canceled',
     }
     return c.json({
       results: (rows!.results as Row[]).map((r) => ({
