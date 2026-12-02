@@ -2,7 +2,8 @@
  * An author's affiliation, with suggestions from ROR as they type (modeled on
  * Zenodo). Picking one stores its ROR id; typing over it clears the id, and free text is still
  * allowed. A combobox in the ARIA pattern: arrows move through the list, Enter picks, Escape
- * closes.
+ * closes. Typing a word for "no affiliation" ("none", "n/a") brings no suggestions, and a hint
+ * above the field, laid over the label so nothing moves, says to leave it blank instead.
  */
 import { useQuery } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
@@ -14,6 +15,14 @@ export interface RorOrg {
   id: string
   name: string
   country: string | null
+}
+
+/** What people type for "no affiliation"; leaving the field blank is how to say it. */
+const NO_AFFILIATION =
+  /^(none|no|na|n\/a|n\.a\.?|nil|null|-+|no affiliation|not applicable|unaffiliated)$/i
+
+export function meansNoAffiliation(value: string): boolean {
+  return NO_AFFILIATION.test(value.trim())
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -41,7 +50,8 @@ export function AffiliationField({
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
-  const q = useDebounced(value.trim(), 250)
+  const none = meansNoAffiliation(value)
+  const q = useDebounced(none ? '' : value.trim(), 250)
   const { data } = useQuery({
     queryKey: ['ror', q.toLowerCase()],
     queryFn: () =>
@@ -59,6 +69,14 @@ export function AffiliationField({
 
   return (
     <div className="relative">
+      {none && !disabled ? (
+        <p
+          role="status"
+          className="border-line bg-surface text-ink-soft absolute bottom-full left-0 z-10 mb-1 rounded border px-2 py-0.5 text-xs shadow-sm"
+        >
+          Leave blank for no affiliation.
+        </p>
+      ) : null}
       <input
         id={id}
         className="input"
