@@ -391,7 +391,7 @@ describe('submissionRecord', () => {
     return d1
   }
 
-  it('reads stored names and ROR ids, splits the old row, and authenticates only the signed-in owner', async () => {
+  it("reads stored names and ROR ids, splits the old row, and sends only the owner's iD", async () => {
     const r = await submissionRecord(setup(), 's1', null)
     const input = depositInput(r!, 'https://x.org')
     expect(input.contributors).toEqual([
@@ -408,8 +408,8 @@ describe('submissionRecord', () => {
       },
       { kind: 'person', familyName: 'Plato', role: 'author' },
       { kind: 'person', givenName: 'Old Row', familyName: 'van Dijk', role: 'author' },
-      // The submitter's iD picked from a search for another row is not that row's to authenticate.
-      { kind: 'person', givenName: 'Second', familyName: 'Anna', orcid: ORCID, role: 'author' },
+      // An iD typed on another row (before #199) is not that row's: it is not sent at all.
+      { kind: 'person', givenName: 'Second', familyName: 'Anna', role: 'author' },
     ])
   })
 })

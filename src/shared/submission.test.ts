@@ -115,16 +115,16 @@ describe('parseAuthorLines', () => {
       {
         name: 'Jane Smith',
         email: 'jane@uni.edu',
-        orcid: '0000-0002-1825-0097',
+        orcid: null,
         affiliation: 'University of Somewhere',
       },
       {
         name: 'Raj Patel',
         email: 'raj@inst.org',
-        orcid: '',
+        orcid: null,
         affiliation: 'University of Elsewhere',
       },
-      { name: 'Lee, Ann', email: 'ann@x.org', orcid: '', affiliation: '' },
+      { name: 'Lee, Ann', email: 'ann@x.org', orcid: null, affiliation: '' },
     ])
   })
 })
@@ -146,11 +146,7 @@ describe('authorProblems', () => {
   it('names the author and what each needs', () => {
     expect(
       authorProblems([a('Smith', 'jane@'), a('', 'raj@inst.org'), a('Lee', '', '1234')]),
-    ).toEqual([
-      'Author 1 needs a valid email address.',
-      'Author 2 needs a family name.',
-      'Author 3 needs a valid ORCID iD.',
-    ])
+    ).toEqual(['Author 1 needs a valid email address.', 'Author 2 needs a family name.'])
   })
 
   it('needs at least one author', () => {
