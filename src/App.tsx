@@ -70,7 +70,9 @@ function ScrollToTop() {
 /**
  * Once the first page is up and the browser is idle, fetch the code for the signed-in areas
  * this person can use, so their first visit to Submit or the staff area doesn't wait on a
- * download. Readers who aren't signed in fetch nothing extra.
+ * download. Readers who aren't signed in fetch nothing extra. For staff, only the pages of the
+ * daily moderation work: the admin pages (OSF import, feedback, people, …) and their charts load
+ * when opened, which kept a moderator's home page from fetching ~0.7 MB it never showed (#200).
  */
 function usePrefetchAreas() {
   const { data: ctx } = useAppContext()
@@ -79,7 +81,15 @@ function usePrefetchAreas() {
   useEffect(() => {
     if (!signedIn) return
     const prefixes = ['./routes/submit', './routes/my', './routes/account']
-    if (moderator) prefixes.push('./routes/staff')
+    if (moderator) {
+      prefixes.push(
+        './routes/staff/index',
+        './routes/staff/submissions',
+        './routes/staff/preprints',
+        './routes/staff/withdrawals',
+        './routes/staff/decisions',
+      )
+    }
     const run = () => {
       for (const [path, load] of Object.entries(onDemand)) {
         if (prefixes.some((p) => path.startsWith(p))) void load()

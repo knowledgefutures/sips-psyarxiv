@@ -3,15 +3,18 @@
  * series), and each moderator's decisions. Moderators and admins; new feedback is admins' only.
  */
 import { useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 import { Table, TBODY, TD, TH, THEAD_ROW } from '~/components/admin/AdminNav'
 import { RoleGate } from '~/components/moderation/Gate'
-import { Trends } from '~/components/staff/Trends'
 import { ErrorNote, formatDate, Loading, Page, PageHeader, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { useAppContext } from '~/lib/context'
+
+// The charts' library (recharts, about 370 kB) loads only when the overview draws them, not with
+// the page or when the staff pages are fetched ahead of time (#200).
+const Trends = lazy(() => import('~/components/staff/Trends').then((m) => ({ default: m.Trends })))
 
 interface Overview {
   queue: {
@@ -139,7 +142,9 @@ export default function StaffOverview() {
               </div>
             </section>
 
-            <Trends />
+            <Suspense fallback={<Loading label="Loading the charts" rows={4} />}>
+              <Trends />
+            </Suspense>
 
             <section aria-labelledby="moderators-h">
               <h2 id="moderators-h" className="mb-3 text-lg">
