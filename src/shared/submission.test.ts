@@ -23,7 +23,7 @@ const complete: SubmissionDraft = {
   materialsStatus: 'not_applicable',
   materialsLinks: [],
   authorCount: 1,
-  correspondingWithoutEmail: false,
+  authorsWithoutEmail: 0,
   subjectCount: 2,
   submitterHasOrcid: true,
 }
@@ -71,10 +71,13 @@ describe('missingRequirements', () => {
     ])
   })
 
-  it("requires the corresponding author's email only (#179)", () => {
-    expect(keys({ correspondingWithoutEmail: true })).toEqual(['author_emails'])
-    expect(missingRequirements({ ...complete, correspondingWithoutEmail: true })[0]?.label).toBe(
-      'Add an email address for the corresponding author',
+  it("requires every author's email", () => {
+    expect(keys({ authorsWithoutEmail: 1 })).toEqual(['author_emails'])
+    expect(missingRequirements({ ...complete, authorsWithoutEmail: 1 })[0]?.label).toBe(
+      'Add the missing author email address',
+    )
+    expect(missingRequirements({ ...complete, authorsWithoutEmail: 3 })[0]?.label).toBe(
+      'Add the 3 missing author email addresses',
     )
   })
 

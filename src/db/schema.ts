@@ -583,15 +583,18 @@ export const submissionAuthors = sqliteTable(
     givenName: text('given_name'),
     /** Required by the form; null on rows saved before it asked, which the DOI record splits. */
     familyName: text('family_name'),
-    /** Required for the corresponding author only (beta feedback #179). */
+    /**
+     * Required for every author (SIPS, 2026-12-02; #179 had asked only the corresponding
+     * author's). Never public: not on the site, in the API or in DOI records.
+     */
     email: text('email'),
     orcid: text('orcid'),
     affiliation: text('affiliation'),
     /** The affiliation's ROR id (`https://ror.org/…`), when picked or matched (#39). */
     affiliationRor: text('affiliation_ror'),
     /**
-     * The corresponding author, whose email is required (#179). One per submission, saved with
-     * the list; when no row has it (rows saved before), the first author is.
+     * The corresponding author (#179). One per submission, saved with the list; when no row has
+     * it (rows saved before), the first author is.
      */
     corresponding: integer('corresponding', { mode: 'boolean' }).notNull().default(false),
     /** The account this author is, when known (the submitter always is). */

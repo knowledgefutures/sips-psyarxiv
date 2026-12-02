@@ -191,8 +191,8 @@ export function ReviewStep({
                 : 'Submit for moderation'}
           </button>
           <p className="text-muted text-xs">
-            Authors with an email address will receive a confirmation. Most submissions receive a
-            decision within 24–72 hours.
+            Every author will receive a confirmation. Most submissions receive a decision within
+            24–72 hours.
           </p>
           {error ? (
             <p role="alert" className="text-accent-700 text-sm">

@@ -44,10 +44,10 @@ export interface SubmissionDraft {
   materialsLinks: string[]
   authorCount: number
   /**
-   * The corresponding author has no email address. Only theirs is required (beta feedback
-   * #179); before, every author's was (#15).
+   * Authors with no email address. Every author's is required (#15; SIPS, 2026-12-02, after a
+   * spell of only the corresponding author's, #179).
    */
-  correspondingWithoutEmail: boolean
+  authorsWithoutEmail: number
   subjectCount: number
   /**
    * Whether the submitter's account has a verified ORCID iD, one they signed in to ORCID with
@@ -88,10 +88,13 @@ export function missingRequirements(s: SubmissionDraft): Requirement[] {
   }
   if (s.authorCount < 1)
     out.push({ key: 'authors', label: 'List at least one author', step: 'authors' })
-  if (s.authorCount > 0 && s.correspondingWithoutEmail) {
+  if (s.authorCount > 0 && s.authorsWithoutEmail > 0) {
     out.push({
       key: 'author_emails',
-      label: 'Add an email address for the corresponding author',
+      label:
+        s.authorsWithoutEmail === 1
+          ? 'Add the missing author email address'
+          : `Add the ${s.authorsWithoutEmail} missing author email addresses`,
       step: 'authors',
     })
   }
@@ -162,7 +165,7 @@ export interface SubmissionAuthor {
   affiliation: string | null
   /** The affiliation's ROR id, when picked from ROR or matched (#39). */
   affiliationRor?: string | null
-  /** The corresponding author, whose email is required (#179); the first author by default. */
+  /** The corresponding author (#179), who handles correspondence; the first author by default. */
   corresponding?: boolean
   userId?: string | null
   personId?: string | null

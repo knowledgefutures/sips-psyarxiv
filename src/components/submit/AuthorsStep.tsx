@@ -96,7 +96,7 @@ export const orcidBad = (v: string | null | undefined) => filled(v) && !normaliz
 /**
  * What stops the list from saving, one line per author. Empty rows are dropped when saving, so
  * they are not problems; a missing email is not either, since the Review step asks for it and a
- * draft can be saved without one.
+ * draft can be saved without one (every author needs one to submit).
  */
 export function authorProblems(list: SubmissionAuthor[]): string[] {
   const out: string[] = []
@@ -456,9 +456,9 @@ export function AuthorsStep({
   return (
     <div>
       <StepIntro title="Authors">
-        List all authors in the same order as on the manuscript. The corresponding author, the first
-        author unless you choose another, needs an email address; the others are optional. Every
-        author with an email is notified of the submission and of each decision on it.
+        List all authors in the same order as on the manuscript, each with an email address. Every
+        author is notified of the submission and of each decision on it. Email addresses are never
+        shown publicly. The corresponding author is the first author unless you choose another.
       </StepIntro>
 
       {sub.missing.some((m) => m.key === 'orcid') ? (
@@ -662,7 +662,7 @@ export function AuthorsStep({
                   [
                     ['givenName', 'Given names', 'As in the manuscript'],
                     ['familyName', 'Family name', 'Or the only name, if just one'],
-                    ['email', 'Email', i === corresponding ? 'Required' : 'Optional'],
+                    ['email', 'Email', 'Required'],
                     ['orcid', 'ORCID iD', '0000-0000-0000-0000'],
                     ['affiliation', 'Affiliation', 'Institution'],
                   ] as const
@@ -674,8 +674,8 @@ export function AuthorsStep({
                       ? 'This ORCID iD is not valid.'
                       : field === 'email' && emailBad(a.email)
                         ? 'This email address is not valid.'
-                        : field === 'email' && started && i === corresponding && !filled(a.email)
-                          ? "The corresponding author's email is needed before you submit."
+                        : field === 'email' && started && !filled(a.email)
+                          ? 'An email address is needed before you submit.'
                           : field === 'familyName' && started && !filled(a.familyName)
                             ? 'Each author needs a family name.'
                             : field === 'familyName' && r.split
@@ -689,7 +689,7 @@ export function AuthorsStep({
                     <div key={field}>
                       <label htmlFor={id} className="label text-xs">
                         {label}
-                        {field === 'familyName' || (field === 'email' && i === corresponding) ? (
+                        {field === 'familyName' || field === 'email' ? (
                           <span className="text-accent-600 ml-1" aria-hidden="true">
                             *
                           </span>
@@ -711,9 +711,7 @@ export function AuthorsStep({
                           value={a[field] ?? ''}
                           placeholder={ph}
                           disabled={!editable}
-                          required={
-                            field === 'familyName' || (field === 'email' && i === corresponding)
-                          }
+                          required={field === 'familyName' || field === 'email'}
                           aria-invalid={bad}
                           aria-describedby={message ? `${id}-hint` : undefined}
                           onChange={(e) => edit(r.k, field, e.target.value)}

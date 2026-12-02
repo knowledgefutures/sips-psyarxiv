@@ -143,7 +143,7 @@ export async function detail(
     materialsStatus: row.materialsStatus,
     materialsLinks: row.materialsLinks,
     authorCount: authors.length,
-    correspondingWithoutEmail: !authors[correspondingIndex(authors)]?.email?.trim(),
+    authorsWithoutEmail: authors.filter((a) => !a.email?.trim()).length,
     subjectCount: subjects.length,
     submitterHasOrcid,
     previousLicenseId: preprint?.licenseId,
