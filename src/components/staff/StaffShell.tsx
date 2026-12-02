@@ -73,6 +73,7 @@ const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
     heading: 'Site',
     admin: true,
     links: [
+      { to: '/staff/news', label: 'News' },
       { to: '/staff/feedback', label: 'Feedback', count: 'feedback' },
       { to: '/staff/email', label: 'Email log' },
       { to: '/staff/data', label: 'Bulk data' },

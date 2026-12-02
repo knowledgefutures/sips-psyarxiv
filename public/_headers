@@ -19,5 +19,5 @@
 /brand/*
   Cache-Control: public, max-age=604800
 
-/data/*
-  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/images/*
+  Cache-Control: public, max-age=604800

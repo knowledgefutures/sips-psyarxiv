@@ -30,6 +30,7 @@ import { adminRoutes } from './routes/admin'
 import { CONNECTABLE, type Connectable, connectLoginUrl, context } from './routes/context'
 import { meRoutes } from './routes/me'
 import { moderationRoutes } from './routes/moderation'
+import { serveNewsImage } from './routes/news'
 import { pages } from './routes/pages'
 import { sitemap } from './routes/sitemap'
 import { submissionRoutes } from './routes/submissions'
@@ -226,6 +227,7 @@ app.get('/assets/*', async (c) => {
 // --- Files ---
 
 app.get('/files/osf/:version/:rev/:name?', serveOsfCopy)
+app.get('/files/news/:name', serveNewsImage)
 app.get('/files/:hash/:name?', serveFile)
 
 // --- API ---

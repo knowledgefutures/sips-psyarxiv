@@ -17,6 +17,9 @@ Cloudflare Worker, deployed by the KF Console (`kf.project.jsonc`: staging on `m
   submission state machine, the checklist, preprint actions).
 - Everything else under `src/` is the SPA: `routes/**` are pages (filesystem routing,
   `[param]`, `_`-prefixed files are not routes), `components/`, `layouts/`, `lib/`.
+- News (`/news`) is Markdown in `news_posts`, written in a TipTap editor under Staff → News
+  (`routes/staff/news/`, API in `src/worker/routes/news.ts`). What the editor can make is
+  `src/shared/news-markdown.ts`; a test checks every stored post survives it unchanged.
 - Moderation and administration are one staff area under `/staff` (`routes/staff/`): a
   sidebar (`components/staff/StaffShell.tsx`) in groups, moderators seeing Moderation,
   admins everything. Old `/moderation` and `/admin` paths redirect (`App.tsx`). Staff pages

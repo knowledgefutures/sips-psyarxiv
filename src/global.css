@@ -239,6 +239,43 @@
   .prose-body pre code {
     @apply bg-transparent p-0 text-inherit;
   }
+  .prose-body h4 {
+    @apply mt-5 mb-2 text-lg;
+  }
+  .prose-body hr {
+    @apply border-line my-8;
+  }
+  .prose-body table {
+    @apply my-6 block w-full border-collapse overflow-x-auto text-sm;
+  }
+  .prose-body th,
+  .prose-body td {
+    @apply border-line border px-3 py-2 text-left align-top;
+  }
+  .prose-body th {
+    @apply bg-paper text-ink font-semibold;
+  }
+  .prose-body th p,
+  .prose-body td p {
+    @apply my-0;
+  }
+  /* The news editor's text area (components/news/NewsEditor.tsx). */
+  .news-editor-text {
+    @apply min-h-96 px-5 py-4 outline-none;
+  }
+  .news-editor:focus-within {
+    @apply ring-brand-600 ring-2;
+  }
+  .news-editor-text p.is-editor-empty:first-child::before {
+    @apply text-muted pointer-events-none float-left h-0;
+    content: attr(data-placeholder);
+  }
+  .news-editor-text img.ProseMirror-selectednode {
+    @apply outline-brand-600 outline-2 outline-offset-2;
+  }
+  .news-editor-text .selectedCell {
+    @apply bg-brand-50;
+  }
   mark {
     @apply bg-accent-100 text-ink rounded-sm px-0.5;
   }

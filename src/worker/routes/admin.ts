@@ -1,6 +1,6 @@
 /**
- * Admin: people and roles, the moderators' message templates, the subject taxonomy, the
- * email log, the bulk dumps, and the moderation numbers.
+ * Admin: people and roles, the moderators' message templates, the subject taxonomy, news posts
+ * (routes/news.ts), the email log, the bulk dumps, and the moderation numbers.
  */
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -33,6 +33,7 @@ import { listPeople, peopleCsv } from '../people'
 import { files } from '../storage'
 import { allDeclarations, saveDeclarations } from '../submissions/declarations'
 import { startViewAs } from '../view-as'
+import { newsAdmin } from './news'
 
 const LabelBody = z.object({
   name: z.string().trim().min(1).max(40),
@@ -1008,6 +1009,10 @@ export const adminRoutes = new Hono<AppEnv>()
     )
     return c.json({ ok: true })
   })
+
+  // --- News (/news) ------------------------------------------------------------
+
+  .route('/news', newsAdmin)
 
   // --- Member institutions (/about) -------------------------------------------
 

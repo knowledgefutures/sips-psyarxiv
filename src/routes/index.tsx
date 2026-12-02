@@ -9,14 +9,16 @@ import { Link, useNavigate } from 'react-router'
 import { MoreLink, SectionTitle } from '~/components/public/bits'
 import { PreprintCard, PreprintListSkeleton } from '~/components/public/PreprintCard'
 import { formatDate } from '~/components/ui'
-import { formatNumber, stripHtml, useBlog, useSearch, useStats } from '~/lib/catalog'
+import { formatNumber, useSearch, useStats } from '~/lib/catalog'
+import { useNewsList } from '~/lib/news'
+import type { NewsSummary } from '~/shared/news'
 import { HOME_RECENT_QUERY } from '~/shared/preload'
 
 function useHome() {
   const recent = useSearch(HOME_RECENT_QUERY)
   const { data: stats } = useStats()
-  const blog = useBlog()
-  return { recent: recent.data?.results ?? null, stats, blog: blog.data ?? null }
+  const news = useNewsList()
+  return { recent: recent.data?.results ?? null, stats, news: news.data ?? null }
 }
 
 function useSearchSubmit() {
@@ -70,26 +72,20 @@ function SearchForm({
   )
 }
 
-function BlogTeaser({
-  post,
-}: {
-  post: { slug: string; title: string; date: string; excerpt: string | null; html: string }
-}) {
+function NewsTeaser({ post }: { post: NewsSummary }) {
   return (
     <Link to={`/news/${post.slug}`} className="group block">
-      <div className="text-muted text-xs">{formatDate(post.date)}</div>
+      <div className="text-muted text-xs">{formatDate(post.publishedAt)}</div>
       <div className="group-hover:text-brand-700 text-ink mt-1 font-serif text-lg leading-snug">
-        {stripHtml(post.title)}
+        {post.title}
       </div>
-      <p className="text-ink-soft mt-1 line-clamp-2 text-sm">
-        {stripHtml(post.excerpt ?? post.html).slice(0, 180)}
-      </p>
+      <p className="text-ink-soft mt-1 line-clamp-2 text-sm">{post.excerpt}</p>
     </Link>
   )
 }
 
 function ClassicHome() {
-  const { recent, stats, blog } = useHome()
+  const { recent, stats, news } = useHome()
   return (
     <>
       <section className="bg-brand-900 relative overflow-hidden text-white">
@@ -143,7 +139,7 @@ function ClassicHome() {
           </div>
         </div>
         <SubjectColumns stats={stats} />
-        {blog?.length ? (
+        {news?.length ? (
           <section>
             <SectionTitle
               title="News and updates"
@@ -151,9 +147,9 @@ function ClassicHome() {
               action={<MoreLink to="/news">All posts</MoreLink>}
             />
             <div className="grid gap-5 md:grid-cols-3">
-              {blog.slice(0, 3).map((post) => (
+              {news.slice(0, 3).map((post) => (
                 <div key={post.slug} className="card p-5">
-                  <BlogTeaser post={post} />
+                  <NewsTeaser post={post} />
                 </div>
               ))}
             </div>

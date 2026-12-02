@@ -1,24 +1,26 @@
 /**
- * PsyArXiv news, the old blog carried over from blog.psyarxiv.com into the same site. A dated list in
- * year groups divided by rules, deliberately not cards: cards are how the site shows preprints.
+ * PsyArXiv news: posts written under Staff → News, the old blog (blog.psyarxiv.com) among them.
+ * A dated list in year groups divided by rules, deliberately not cards: cards are how the site
+ * shows preprints.
  */
 import { Link } from 'react-router'
 
 import { ErrorNote, formatDate, Loading, Page, PageHeader } from '~/components/ui'
-import { postTags, stripHtml, useBlog, type BlogPost } from '~/lib/catalog'
+import { useNewsList } from '~/lib/news'
+import { newsDate, type NewsSummary } from '~/shared/news'
 
-export default function BlogIndex() {
-  const { data, error, isLoading } = useBlog()
-  const years = new Map<string, BlogPost[]>()
+export default function NewsIndex() {
+  const { data, error, isLoading } = useNewsList()
+  const years = new Map<string, NewsSummary[]>()
   for (const p of data ?? []) {
-    const y = p.date.slice(0, 4)
+    const y = p.publishedAt.slice(0, 4)
     years.set(y, [...(years.get(y) ?? []), p])
   }
   return (
     <Page width="reading">
       <PageHeader
         title="News and updates"
-        subtitle="Announcements and policy from the PsyArXiv team, carried over from blog.psyarxiv.com."
+        subtitle="Announcements and policy from the PsyArXiv team."
       />
       {isLoading ? <Loading label="Loading posts" rows={4} /> : null}
       {error ? <ErrorNote error={error} /> : null}
@@ -32,35 +34,35 @@ export default function BlogIndex() {
               {year}
             </h2>
             <ol className="divide-line divide-y">
-              {posts.map((post) => {
-                const tags = postTags(post)
-                return (
-                  <li
-                    key={post.slug}
-                    className="grid gap-1 py-5 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-6"
+              {posts.map((post) => (
+                <li
+                  key={post.slug}
+                  className="grid gap-1 py-5 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-6"
+                >
+                  <time
+                    dateTime={newsDate(post.publishedAt)}
+                    className="text-muted pt-1 text-sm tabular-nums"
                   >
-                    <time dateTime={post.date} className="text-muted pt-1 text-sm tabular-nums">
-                      {formatDate(post.date)}
-                    </time>
-                    <div>
-                      <h3 className="text-xl leading-snug">
-                        <Link
-                          to={`/news/${post.slug}`}
-                          className="text-ink hover:text-brand-700 hover:underline"
-                        >
-                          {stripHtml(post.title)}
-                        </Link>
-                      </h3>
-                      <p className="text-ink-soft mt-1.5 line-clamp-2 text-sm leading-relaxed">
-                        {stripHtml(post.excerpt ?? post.html).slice(0, 280)}
-                      </p>
-                      <p className="text-muted mt-2 text-xs">
-                        {[post.authorName, ...tags.slice(0, 3)].filter(Boolean).join(' · ')}
-                      </p>
-                    </div>
-                  </li>
-                )
-              })}
+                    {formatDate(post.publishedAt)}
+                  </time>
+                  <div>
+                    <h3 className="text-xl leading-snug">
+                      <Link
+                        to={`/news/${post.slug}`}
+                        className="text-ink hover:text-brand-700 hover:underline"
+                      >
+                        {post.title}
+                      </Link>
+                    </h3>
+                    <p className="text-ink-soft mt-1.5 line-clamp-2 text-sm leading-relaxed">
+                      {post.excerpt}
+                    </p>
+                    <p className="text-muted mt-2 text-xs">
+                      {[post.authorName, ...post.tags.slice(0, 3)].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ol>
           </section>
         ))}

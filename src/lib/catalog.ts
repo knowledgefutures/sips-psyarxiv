@@ -292,21 +292,6 @@ export interface DumpFile {
   url: string
 }
 
-export interface BlogPost {
-  title: string
-  slug: string
-  date: string
-  modified: string | null
-  authorName: string | null
-  html: string
-  excerpt: string | null
-  link: string
-  tags: string[]
-}
-
-/** A post's tags without WordPress's "Uncategorized", which every post carries. */
-export const postTags = (p: BlogPost) => p.tags.filter((t) => t.toLowerCase() !== 'uncategorized')
-
 // --- Search state <-> URL ---------------------------------------------------
 
 /** The search parameters the site keeps in its URL, same names as the API's. */
@@ -416,28 +401,10 @@ export function useDumps() {
   })
 }
 
-export function useBlog() {
-  return useQuery<BlogPost[]>({
-    queryKey: ['blog'],
-    queryFn: async () => {
-      const res = await fetch('/data/blog.json')
-      if (!res.ok) throw new Error('The blog could not be loaded')
-      const posts = (await res.json()) as BlogPost[]
-      return [...posts].sort((a, b) => b.date.localeCompare(a.date))
-    },
-    staleTime: Infinity,
-  })
-}
-
 // --- Formatting -------------------------------------------------------------
 
 export const formatNumber = (n: number | null | undefined) =>
   n == null ? '–' : n.toLocaleString('en-US')
-
-export function stripHtml(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim()
-}
 
 export const doiUrl = (doi: string) => `https://doi.org/${doi}`
 

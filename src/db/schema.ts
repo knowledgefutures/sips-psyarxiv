@@ -741,7 +741,7 @@ export const withdrawalRequests = sqliteTable(
  * thing that was wrong.
  */
 /** `user`: things done to an account, such as an invitation sent through KF Auth. */
-export const EVENT_ENTITIES = ['submission', 'preprint', 'withdrawal', 'user'] as const
+export const EVENT_ENTITIES = ['submission', 'preprint', 'withdrawal', 'user', 'news'] as const
 export type EventEntity = (typeof EVENT_ENTITIES)[number]
 
 export const events = sqliteTable(
@@ -849,6 +849,34 @@ export const memberInstitutions = sqliteTable('member_institutions', {
   position: integer('position').notNull().default(0),
   ...timestamps,
 })
+
+/**
+ * News posts (/news), written under Staff → News. `body` is Markdown as the editor writes it.
+ * A null `publishedAt` is a draft; a later one is scheduled. `revision` counts saves, so an
+ * autosave can't overwrite an edit it hasn't seen.
+ */
+export const newsPosts = sqliteTable(
+  'news_posts',
+  {
+    id: uuid(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull().default(''),
+    body: text('body').notNull().default(''),
+    authorName: text('author_name'),
+    tags: text('tags', { mode: 'json' })
+      .notNull()
+      .$type<string[]>()
+      .default(sql`'[]'`),
+    publishedAt: text('published_at'),
+    revision: integer('revision').notNull().default(1),
+    updatedBy: text('updated_by'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('news_posts_slug_idx').on(t.slug),
+    index('news_posts_published_idx').on(t.publishedAt),
+  ],
+)
 
 export const emailLog = sqliteTable(
   'email_log',

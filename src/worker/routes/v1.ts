@@ -40,6 +40,7 @@ import type { AppEnv } from '../env'
 import { HttpError, intParam } from '../http'
 import { files, httpEtag } from '../storage'
 import { usageStats } from '../usage'
+import { newsPublic } from './news'
 
 /**
  * The query parameters each route reads, and so the only ones in its cache key (`cacheKey`):
@@ -311,6 +312,9 @@ export const v1 = new Hono<AppEnv>()
       NO_PARAMS,
     ),
   )
+
+  // News posts, for /news. Not part of the documented API.
+  .route('/news', newsPublic)
 
   // SIPS's member institutions, for /about. Not part of the documented API.
   .get('/members', (c) =>
