@@ -18,6 +18,18 @@ export function isReadOnly(env: Pick<WorkerEnv, 'READ_ONLY'>): boolean {
   return env.READ_ONLY === '1'
 }
 
+/**
+ * The staging environment, whose host the console names `staging-<account>-<project>`: the
+ * page carries a banner saying so.
+ */
+export function isStaging(env: Pick<WorkerEnv, 'APP_URL'>): boolean {
+  try {
+    return new URL(env.APP_URL).hostname.startsWith('staging-')
+  } catch {
+    return false
+  }
+}
+
 /** True when this request came to `APP_URL`'s host (or to a local one). */
 export function onCanonicalHost(env: Pick<WorkerEnv, 'APP_URL'>, url: string): boolean {
   const host = new URL(url).hostname

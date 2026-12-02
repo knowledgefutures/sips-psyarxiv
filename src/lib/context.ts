@@ -32,6 +32,8 @@ export interface AppContext {
   devLogin: boolean
   /** Writes are off for maintenance: submitting, moderating and editing wait. */
   readOnly?: boolean
+  /** The staging copy of the site: emails logged, test DOIs, a sample of the catalog. */
+  staging?: boolean
 }
 
 const CACHE_KEY = 'psyarxiv:context'

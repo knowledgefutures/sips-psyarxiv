@@ -726,7 +726,7 @@ function ReviewScreen() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(24rem,1fr)]">
-        <div className="lg:sticky lg:top-16 lg:h-[calc(100vh-5rem)]">
+        <div className="lg:sticky lg:top-[calc(4rem_+_var(--banner-h,0px))] lg:h-[calc(100vh_-_5rem_-_var(--banner-h,0px))]">
           <div className="h-[70vh] lg:h-full">
             <Manuscript r={r} />
           </div>

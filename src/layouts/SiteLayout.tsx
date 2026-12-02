@@ -4,7 +4,7 @@
  * sidebar (StaffShell), so the site never feels like two products.
  */
 import { LogIn, Menu, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 
 import { FeedbackButton } from '~/components/FeedbackButton'
@@ -99,7 +99,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const bar = inStaff ? 'px-4 sm:px-6' : 'page'
 
   return (
-    <div className="flex min-h-screen flex-col">
+    // --banner-h moves what sticks below the header (the staff sidebar, the manuscript pane)
+    // down by the staging banner's height.
+    <div
+      className="flex min-h-screen flex-col"
+      style={ctx?.staging ? ({ '--banner-h': '1.5rem' } as CSSProperties) : undefined}
+    >
       <a
         href="#main"
         className="focus:bg-surface focus:text-ink sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:px-3 focus:py-2"
@@ -110,6 +115,17 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         className="site-header sticky top-0 z-40"
         style={{ background: 'var(--header-bg)', color: 'var(--header-fg)' }}
       >
+        {ctx?.staging ? (
+          <div
+            role="note"
+            className="text-ink flex h-6 items-center justify-center bg-amber-300 px-4 text-center text-xs font-medium"
+          >
+            <span className="truncate">
+              <strong className="font-semibold tracking-wide uppercase">Staging</strong> · A test
+              copy of PsyArXiv. Emails are not sent and DOIs are test DOIs.
+            </span>
+          </div>
+        ) : null}
         <div className={`${bar} flex items-center justify-between gap-4 py-2.5`}>
           <Link to="/" className="flex shrink-0 items-center" aria-label="PsyArXiv home">
             <Logo className="h-9 w-auto" />

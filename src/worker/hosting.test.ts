@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
 
 import type { AppEnv } from './env'
-import { canonicalRedirect, onCanonicalHost, readOnlyGuard } from './hosting'
+import { canonicalRedirect, isStaging, onCanonicalHost, readOnlyGuard } from './hosting'
 import { inBootstrapAccounts } from './middleware'
 import { pages } from './routes/pages'
 
@@ -49,6 +49,15 @@ describe('canonical host', () => {
     expect(await other.text()).toBe('User-agent: *\nDisallow: /\n')
     const own = await pages.request('https://next.psyarxiv.org/robots.txt', {}, env)
     expect(await own.text()).toMatch(/^User-agent: \*\nAllow: \//)
+  })
+})
+
+describe('isStaging', () => {
+  it('is the console staging- host only', () => {
+    expect(isStaging({ APP_URL: 'https://staging-sips-psyarxiv.kfutures.org' })).toBe(true)
+    expect(isStaging({ APP_URL: 'https://next.psyarxiv.org' })).toBe(false)
+    expect(isStaging({ APP_URL: 'http://localhost:4770' })).toBe(false)
+    expect(isStaging({ APP_URL: '' })).toBe(false)
   })
 })
 

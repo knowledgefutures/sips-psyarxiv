@@ -5,7 +5,7 @@ import { isAdmin, isModerator } from '~/shared/roles'
 
 import { listChecks } from '../checks'
 import type { AppEnv, WorkerEnv } from '../env'
-import { isReadOnly } from '../hosting'
+import { isReadOnly, isStaging } from '../hosting'
 
 /** The logins this app may ask KF to connect: they arrive in the identities claim. */
 export const CONNECTABLE = ['osf', 'orcid'] as const
@@ -82,5 +82,7 @@ export const context = new Hono<AppEnv>()
       devLogin,
       /** Writes are off for maintenance (READ_ONLY=1): the page says so. */
       readOnly: isReadOnly(c.env),
+      /** The staging copy: a banner across the top says so. */
+      staging: isStaging(c.env),
     })
   })

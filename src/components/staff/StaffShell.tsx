@@ -102,7 +102,7 @@ function StaffNav({ admin }: { admin: boolean }) {
     <>
       <nav
         aria-label="Staff"
-        className="sticky top-[57px] hidden max-h-[calc(100vh-57px)] overflow-y-auto px-2 py-6 lg:block"
+        className="sticky top-[calc(57px_+_var(--banner-h,0px))] hidden max-h-[calc(100vh_-_57px_-_var(--banner-h,0px))] overflow-y-auto px-2 py-6 lg:block"
       >
         <div className="space-y-5">
           {groups.map((g) => (
