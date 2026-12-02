@@ -68,6 +68,9 @@ export interface SubmissionRow {
   /** `osf` — imported history, decided on OSF; read-only here. */
   source: 'native' | 'osf'
   osf_id: string | null
+  /** An author's appeal of this rejection (submissions/appeal.ts). */
+  appeal_state: 'requested' | 'denied' | 'granted' | null
+  appeal_at: string | null
   created_at: string
   updated_at: string
 }
@@ -352,6 +355,7 @@ export async function reviewPayload(
     privateNote: e['private_note'] as string | null,
     data: e['data'] ? (JSON.parse(e['data'] as string) as Record<string, unknown>) : null,
     createdAt: e['created_at'] as string,
+    supersededBy: (e['superseded_by'] as string | null) ?? null,
   }))
   const lastDecision = [...events].reverse().find((e) => e.data && 'checklist' in e.data)
 

@@ -74,6 +74,70 @@ export interface Published {
   isNew: boolean
   /** A new version named a journal article the earlier versions' DOIs don't carry yet. */
   journalDoiChanged: boolean
+  /** Catalog people made for this accept, for taking it back (moderation/unpublish.ts). */
+  newPeople: string[]
+  /** What a new version replaced on the preprint, for taking it back; null for a new preprint. */
+  before: PreprintSnapshot | null
+}
+
+/**
+ * The preprint row's latest-version fields, its authors and subjects, and its search entry, as
+ * they were before a new version replaced them. Kept in the accept's event so a changed decision
+ * can put them back exactly (moderation/unpublish.ts).
+ */
+export interface PreprintSnapshot {
+  row: Record<string, unknown>
+  authors: { person_id: string; position: number }[]
+  subjects: string[]
+  fts: { author: string | null; tag: string | null; subject: string | null } | null
+}
+
+/** The preprint columns a new version overwrites (the UPDATE below). */
+export const SNAPSHOT_COLUMNS = [
+  'title',
+  'abstract',
+  'current_version',
+  'version_posted_at',
+  'modified_at',
+  'license_id',
+  'publication_doi',
+  'has_coi',
+  'coi_statement',
+  'data_status',
+  'data_links',
+  'prereg_status',
+  'prereg_links',
+  'materials_status',
+  'materials_links',
+  'tags',
+  'language',
+  'author_count',
+  'first_author',
+] as const
+
+async function snapshot(
+  env: WorkerEnv,
+  preprintId: string,
+  seq: number,
+): Promise<PreprintSnapshot> {
+  const [row, authors, subjects, fts] = await env.DB.batch([
+    env.DB.prepare(`SELECT ${SNAPSHOT_COLUMNS.join(', ')} FROM preprints WHERE id = ?`).bind(
+      preprintId,
+    ),
+    env.DB.prepare(
+      'SELECT person_id, position FROM preprint_authors WHERE preprint_id = ? ORDER BY position',
+    ).bind(preprintId),
+    env.DB.prepare('SELECT subject_id FROM preprint_subjects WHERE preprint_id = ?').bind(
+      preprintId,
+    ),
+    env.DB.prepare('SELECT author, tag, subject FROM preprints_fts WHERE rowid = ?').bind(seq),
+  ])
+  return {
+    row: (row!.results[0] ?? {}) as Record<string, unknown>,
+    authors: authors!.results as { person_id: string; position: number }[],
+    subjects: (subjects!.results as { subject_id: string }[]).map((r) => r.subject_id),
+    fts: (fts!.results[0] as PreprintSnapshot['fts']) ?? null,
+  }
 }
 
 /**
@@ -89,9 +153,10 @@ export interface Published {
 async function resolvePeople(
   env: WorkerEnv,
   authors: AuthorRow[],
-): Promise<{ ids: string[]; inserts: D1PreparedStatement[] }> {
+): Promise<{ ids: string[]; inserts: D1PreparedStatement[]; created: string[] }> {
   const ids: string[] = []
   const inserts: D1PreparedStatement[] = []
+  const created: string[] = []
   for (const a of authors) {
     const verified =
       !!a.orcid &&
@@ -117,6 +182,7 @@ async function resolvePeople(
     }
     if (!id) {
       id = crypto.randomUUID()
+      created.push(id)
       inserts.push(
         env.DB.prepare(
           `INSERT INTO people (id, name, given_name, family_name, orcid, orcid_verified, user_id)
@@ -150,7 +216,7 @@ async function resolvePeople(
     )
     ids.push(id)
   }
-  return { ids, inserts }
+  return { ids, inserts, created }
 }
 
 export async function publishSubmission(env: WorkerEnv, submissionId: string): Promise<Published> {
@@ -215,7 +281,12 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   }
 
   const versionId = crypto.randomUUID()
-  const { ids: personIds, inserts: personStmts } = await resolvePeople(env, authors)
+  const before = isNew ? null : await snapshot(env, preprintId, seq)
+  const {
+    ids: personIds,
+    inserts: personStmts,
+    created: newPeople,
+  } = await resolvePeople(env, authors)
   const stmts: D1PreparedStatement[] = [...personStmts]
   if (!isNew) {
     // The version this one follows keeps its own abstract: an imported version that was current
@@ -387,7 +458,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   )
 
   await env.DB.batch(stmts)
-  return { preprintId, version, versionId, isNew, journalDoiChanged }
+  return { preprintId, version, versionId, isNew, journalDoiChanged, newPeople, before }
 }
 
 function safeList(s: string | null): string[] {

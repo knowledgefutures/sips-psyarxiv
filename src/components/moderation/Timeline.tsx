@@ -57,6 +57,20 @@ const LABELS: Record<string, string> = {
   osf_reject: 'Rejected',
   osf_withdraw: 'Withdrawn',
   osf_edit_comment: 'Edited the decision message',
+  // Changed decisions and appeals (shared/decision-change.ts, shared/appeals.ts)
+  decision_changed: 'Changed the decision',
+  unpublished: 'Taken out of the catalog',
+  appeal_requested: 'Appealed the decision',
+  appeal_denied: 'Turned down the appeal',
+  appeal_granted: 'Granted the appeal',
+}
+
+/** What a changed decision went from and to, in words. */
+const OUTCOME: Record<string, string> = {
+  accept: 'Accepted',
+  request_revisions: 'Revisions requested',
+  reject: 'Rejected',
+  decline: 'Declined',
 }
 
 /** Events the author wrote; their message came from them, not to them. */
@@ -69,6 +83,7 @@ const FROM_AUTHOR = new Set([
   'submit',
   'resubmit',
   'osf_submit',
+  'appeal_requested',
 ])
 
 const DOI_STATUS: Record<string, string> = {
@@ -109,10 +124,15 @@ function labelled(checks: ModerationCheck[], checklist: Record<string, string>) 
 export function Timeline({ events }: { events: TimelineEvent[] }) {
   const checks = useChecks()
   if (!events.length) return <p className="text-muted text-sm">Nothing recorded yet.</p>
+  const byId = new Map(events.map((e) => [e.id, e]))
   return (
     <ol className="space-y-4">
       {events.map((e) => {
         const data = dataOf(e)
+        // A decision replaced later: struck through, with who changed it and when.
+        const replacedBy = e.supersededBy ? byId.get(e.supersededBy) : undefined
+        const from = OUTCOME[String(data['from'])]
+        const to = OUTCOME[String(data['to'])]
         const checklist = data['checklist'] as Record<string, string> | undefined
         const flag = data['flag'] as string | undefined
         const label = LABELS[e.kind] ?? e.kind.replace(/_/g, ' ')
@@ -130,8 +150,9 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
               {onOsf ? (
                 <span className="badge border-brand-200 bg-brand-50 text-brand-700">On OSF</span>
               ) : null}
-              <span className="text-ink font-medium">
+              <span className={`text-ink font-medium ${e.supersededBy ? 'line-through' : ''}`}>
                 {label}
+                {e.kind === 'decision_changed' && from && to ? `: ${from} to ${to}` : ''}
                 {flag
                   ? `: ${FLAG_LABELS[flag] ?? flag}${data['value'] ? ` (${String(data['value']).toUpperCase()})` : ''}`
                   : ''}
@@ -152,7 +173,23 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
               {data['bulk'] ? (
                 <span className="badge border-line text-muted">bulk action</span>
               ) : null}
+              {e.supersededBy ? (
+                <span className="badge border-line text-muted">
+                  Replaced
+                  {replacedBy
+                    ? ` by ${replacedBy.actorName ?? 'a moderator'}, ${formatDate(replacedBy.createdAt, true)}`
+                    : ''}
+                </span>
+              ) : null}
             </div>
+            {e.kind === 'appeal_requested' && typeof data['reason'] === 'string' ? (
+              <MessageBlock
+                icon={<MessageSquare className="h-3 w-3" aria-hidden="true" />}
+                label="From the author"
+              >
+                {data['reason']}
+              </MessageBlock>
+            ) : null}
             {e.publicMessage ? (
               <MessageBlock
                 icon={<MessageSquare className="h-3 w-3" aria-hidden="true" />}

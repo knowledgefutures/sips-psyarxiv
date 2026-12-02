@@ -49,6 +49,8 @@ export interface ChangeFacts {
     latest: boolean
     /** Another submission (a new version) is open against the preprint. */
     newerOpen: boolean
+    /** The authors have asked to withdraw it, and nobody has answered yet. */
+    withdrawalOpen?: boolean
     doi: DoiProgress
   }
 }
@@ -73,7 +75,13 @@ export function changeRule(f: ChangeFacts): ChangeRule {
     }
     if (!a.latest) return { ok: false, reason: 'A later version has been accepted since.' }
     if (a.newerOpen) {
-      return { ok: false, reason: 'A new version of this preprint has been submitted since.' }
+      return { ok: false, reason: 'A new version of this preprint has been started since.' }
+    }
+    if (a.withdrawalOpen) {
+      return {
+        ok: false,
+        reason: 'The authors have asked to withdraw it. Answer that request instead.',
+      }
     }
     if (a.doi === 'sending') {
       return {

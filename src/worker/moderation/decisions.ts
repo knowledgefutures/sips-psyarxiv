@@ -33,6 +33,8 @@ export async function decisionCounts(
     'to_state IN (SELECT value FROM json_each(?))',
     "entity_type IN ('preprint', 'submission')",
     "kind != 'osf_edit_comment'",
+    // A decision changed later counts as the one that replaced it (migration 0044).
+    'superseded_by IS NULL',
   ]
   const binds: unknown[] = [JSON.stringify(all)]
   // Pending on OSF is a count of submissions, so a year means the year they were submitted.

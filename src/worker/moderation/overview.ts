@@ -91,6 +91,7 @@ export async function overviewModerators(db: D1Database): Promise<ModeratorRow[]
            max(e.created_at) AS lastAt
          FROM actors a JOIN events e INDEXED BY events_actor_idx ON e.actor_id = a.actor
          WHERE e.kind IN ('accept','request_revisions','reject','decline','osf_accept','osf_reject')
+           AND e.superseded_by IS NULL
          GROUP BY a.uid
        ) d ON d.uid = m.id
        ORDER BY active DESC, last30 DESC, here DESC, osf DESC, m.name COLLATE NOCASE`,
@@ -142,7 +143,7 @@ export async function overviewTrends(db: D1Database, unit: TrendUnit): Promise<T
          (julianday(e.created_at) - julianday(s.submitted_at)) * 24 AS hours
        FROM submissions s CROSS JOIN events e
          ON e.entity_type = 'submission' AND e.entity_id = s.id
-       WHERE s.source = 'native' AND e.kind IN ${DECISIONS}`,
+       WHERE s.source = 'native' AND e.kind IN ${DECISIONS} AND e.superseded_by IS NULL`,
     ),
   ])
 
