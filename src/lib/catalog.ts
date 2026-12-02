@@ -255,12 +255,40 @@ export interface Stats {
     firstPosted: string | null
     lastPosted: string | null
   }
-  byYear: { year: number; count: number }[]
+  /** The rest of each row is absent in stats computed before 2026-12. */
+  byYear: ({ year: number; count: number } & Partial<YearDetail>)[]
   monthly: { month: string; count: number }[]
   topSubjects: { id: string; name: string; count: number }[]
   licenses: { id: string; name: string; count: number }[]
+  /** The top two levels of the taxonomy, by year first posted. */
+  subjectsByYear?: {
+    subjects: { id: string; name: string; parentId: string | null; depth: number; count: number }[]
+    years: number[]
+    counts: Record<string, number[]>
+  }
+  /** Licenses in use, by year first posted; `none` keys preprints with none recorded. */
+  licensesByYear?: {
+    licenses: { id: string | null; name: string }[]
+    years: number[]
+    counts: Record<string, number[]>
+  }
   /** Views and downloads. Absent in stats computed before they were counted. */
   usage?: UsageStats
+}
+
+/** How a year's preprints answered one open science statement. */
+export interface StatementCounts {
+  available: number
+  no: number
+  notApplicable: number
+  unanswered: number
+}
+
+export interface YearDetail {
+  withPublicationDoi: number
+  revised: number
+  data: StatementCounts
+  prereg: StatementCounts
 }
 
 export interface UsageStats extends UsageCounts {

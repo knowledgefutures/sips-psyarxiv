@@ -18,7 +18,7 @@ import { citationDoi } from '~/shared/dois'
 import { lastPage, MAX_PAGED_RESULTS, pastPagingLimit } from '~/shared/paging'
 
 import { cacheKey, edgeCached, POLICIES } from '../cache'
-import { aggregate } from '../catalog/aggregates'
+import { aggregate, store } from '../catalog/aggregates'
 import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
 import { EXPORT_FORMATS, EXPORT_TYPES, render, type ExportFormat } from '../catalog/export'
 import { suggestKeywords } from '../catalog/keywords'
@@ -34,10 +34,10 @@ import {
   type SearchParams,
   type Sort,
 } from '../catalog/search'
-import { computeStats } from '../catalog/stats'
+import { computeStats, isCurrentStats } from '../catalog/stats'
 import { readReplica } from '../db'
 import type { AppEnv } from '../env'
-import { HttpError, intParam } from '../http'
+import { HttpError, intParam, now } from '../http'
 import { files, httpEtag } from '../storage'
 import { usageStats } from '../usage'
 import { newsPublic } from './news'
@@ -340,7 +340,12 @@ export const v1 = new Hono<AppEnv>()
         const db = readReplica(c.env).DB
         const [usage, stats] = await Promise.all([
           aggregate(db, 'usage', () => usageStats(db)),
-          aggregate(db, 'stats', () => computeStats(db)),
+          aggregate(db, 'stats', () => computeStats(db)).then(async (v) => {
+            if (isCurrentStats(v)) return v
+            const fresh = await computeStats(db)
+            await store(db, 'stats', fresh, now())
+            return fresh
+          }),
         ])
         // `usage` last: a `stats` stored before the split still carries an old copy.
         return c.json({ ...stats, usage })

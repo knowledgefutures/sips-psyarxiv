@@ -284,7 +284,12 @@ export function openApiSpec(baseUrl: string) {
       '/stats': {
         get: {
           summary: 'Catalog totals and time series',
-          responses: { 200: { description: 'Stats.' } },
+          responses: {
+            200: {
+              description:
+                'totals; monthly (new preprints a month); byYear (count, withPublicationDoi, revised, and the data and prereg statements as available, no, notApplicable, unanswered); subjectsByYear (the top two taxonomy levels, a count per year each); licensesByYear; licenses; topSubjects; usage (views and downloads).',
+            },
+          },
         },
       },
       '/dumps': {

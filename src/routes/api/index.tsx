@@ -33,7 +33,10 @@ const ENDPOINTS: [string, string][] = [
   ],
   ['/api/v1/subjects', 'The subject taxonomy (three levels) with counts.'],
   ['/api/v1/licenses', 'Licenses with counts.'],
-  ['/api/v1/stats', 'Catalog totals, with series by year and by month.'],
+  [
+    '/api/v1/stats',
+    'Catalog totals; new preprints by month; by year, the open data and preregistration statements, journal articles, licenses, and subjects.',
+  ],
   ['/api/v1/dumps', 'Bulk files: the full catalog as gzipped JSON Lines, one file per year.'],
   [
     '/api/v1/openapi.json',
