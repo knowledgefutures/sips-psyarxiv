@@ -2,8 +2,9 @@
  * An author's affiliation, with suggestions from ROR as they type (modeled on
  * Zenodo). Picking one stores its ROR id; typing over it clears the id, and free text is still
  * allowed. A combobox in the ARIA pattern: arrows move through the list, Enter picks, Escape
- * closes. Typing a word for "no affiliation" ("none", "n/a") brings no suggestions, and a hint
- * above the field, laid over the label so nothing moves, says to leave it blank instead.
+ * closes. Typing a word for "no affiliation" ("none", "n/a") brings no suggestions, and a
+ * yellow hint over the field's right edge, clear of its label and taking no space, says to
+ * leave it blank instead.
  */
 import { useQuery } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
@@ -72,7 +73,7 @@ export function AffiliationField({
       {none && !disabled ? (
         <p
           role="status"
-          className="border-line bg-surface text-ink-soft absolute bottom-full left-0 z-10 mb-1 rounded border px-2 py-0.5 text-xs shadow-sm"
+          className="border-caution-500 bg-caution-100 text-ink absolute right-0 bottom-full z-10 mb-1 rounded border px-2 py-0.5 text-xs font-medium shadow-sm"
         >
           Leave blank for no affiliation.
         </p>

@@ -22,12 +22,14 @@
   --surface: #ffffff;
   --header-bg: color-mix(in oklab, var(--brand) 42%, black);
   --header-fg: #ffffff;
+  /* The site's yellow: hints that ask for attention, and the third chart series. */
+  --caution: #d08c1c;
   /* Chart series, in this order, never cycled (/stats). The three hues pass the color-blind
      and normal-vision separation checks as a set on --surface; the ochre is under 3:1 there,
      so every chart has a table. The neutrals are for "Other" and context series. */
   --chart-1: #2f5aa8;
   --chart-2: #1f9a8a;
-  --chart-3: #d08c1c;
+  --chart-3: var(--caution);
   --chart-neutral: #9aa0ad;
   --chart-neutral-light: #d5d8df;
   /* ORCID's own green, for its iD icon (orcid.org brand guidelines); not a theme color. */
@@ -81,6 +83,9 @@
   --color-accent-500: var(--accent);
   --color-accent-600: color-mix(in oklab, var(--accent) 86%, black);
   --color-accent-700: color-mix(in oklab, var(--accent) 70%, black);
+
+  --color-caution-100: color-mix(in oklab, var(--caution) 24%, white);
+  --color-caution-500: var(--caution);
 
   --radius-xs: calc(var(--radius-unit) * 0.5);
   --radius-sm: calc(var(--radius-unit) * 1);
