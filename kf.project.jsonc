@@ -49,6 +49,9 @@
             "BOOTSTRAP_ADMIN_ACCOUNTS": "kf",
             "MIRROR_FILES": "0",
             "READ_ONLY": "0",
+            // The Feedback button files notes in production's list (src/worker/feedback.ts), so
+            // there is one list; production decides who may file.
+            "FEEDBACK_RELAY_URL": "https://next.psyarxiv.org",
           },
           "secrets": {
             "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
@@ -90,6 +93,9 @@
             "MIRROR_FILES": "1",
             // "1" while the database is moved (console-deploy-plan.md §6).
             "READ_ONLY": "0",
+            // Staging's feedback notes are collected from here, and only here
+            // (src/worker/feedback.ts), into this site's list.
+            "FEEDBACK_RELAY_FROM": "https://staging-sips-psyarxiv.kfutures.org",
           },
           "secrets": {
             "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",

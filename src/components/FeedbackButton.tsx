@@ -224,7 +224,7 @@ export function FeedbackButton() {
     if (open) noteRef.current?.focus()
   }, [open])
 
-  if (!ctx?.capabilities.isBetaTester) return null
+  if (!ctx?.capabilities.canFeedback) return null
 
   const path = location.pathname + location.search
   const send = async () => {

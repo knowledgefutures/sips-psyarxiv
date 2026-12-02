@@ -984,6 +984,11 @@ export const feedback = sqliteTable(
      * after the page changes, when the selector may no longer find the element.
      */
     screenshotKey: text('screenshot_key'),
+    /**
+     * The site the note was left on when another one relayed it here (staging's origin,
+     * src/worker/feedback.ts); null for a note left on this site.
+     */
+    site: text('site'),
     status: text('status').notNull().$type<FeedbackStatus>().default('new'),
     ...timestamps,
   },
@@ -992,6 +997,22 @@ export const feedback = sqliteTable(
     uniqueIndex('feedback_number_idx').on(t.number),
   ],
 )
+
+/**
+ * Staging only: a note waiting for production to collect it (src/worker/feedback.ts), under the
+ * SHA-256 of its one-time token, for two minutes at most.
+ */
+export const feedbackOutbox = sqliteTable('feedback_outbox', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: text('user_id').notNull(),
+  email: text('email').notNull(),
+  /** The note's fields as JSON, without the screenshot (in the file store). */
+  body: text('body').notNull(),
+  hasScreenshot: integer('has_screenshot', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`(datetime('now'))`),
+})
 
 /**
  * Admins' planning comments on a note. Never shown to testers. The author's profile picture

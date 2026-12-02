@@ -20,6 +20,7 @@ import { doiStatus } from './dois/status'
 import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
 import { receiveDoiEvent } from './dois/webhook'
 import type { AppEnv } from './env'
+import { handOverFeedback, RELAY_PATH, receiveRelayedFeedback } from './feedback'
 import { serveFile, serveOsfCopy } from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
 import { HttpError } from './http'
@@ -78,6 +79,7 @@ app.use('/api/*', (c, next) =>
   // there would cost a D1 round trip per call for nothing.
   c.req.path.startsWith('/api/v1') ||
   c.req.path === DOI_EVENTS ||
+  c.req.path.startsWith(RELAY_PATH) ||
   c.req.path.startsWith('/api/dois/')
     ? next()
     : loadUser(c, next),
@@ -144,6 +146,10 @@ app.post(DOI_EVENTS, async (c) => {
   if (applied?.resend) sendDoisSoon(c.env, c.executionCtx, applied.resend)
   return response
 })
+
+/** The feedback relay (feedback.ts): production collects staging's notes by one-time token. */
+app.post(RELAY_PATH, receiveRelayedFeedback)
+app.get(`${RELAY_PATH}/:token`, handOverFeedback)
 
 /** A preprint's version DOIs as they stand, for pages waiting on one (dois/status.ts). */
 app.get('/api/dois/:id', async (c) => {

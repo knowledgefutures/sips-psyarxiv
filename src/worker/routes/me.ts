@@ -3,7 +3,7 @@
  * come from KF: an ORCID is connected through KF's Logins page (`/auth/connect/orcid`), never
  * typed here.
  */
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
@@ -14,25 +14,9 @@ import { LANGUAGE_CODES } from '~/shared/submission'
 import { listBetaUpdates } from '../beta-updates'
 import { db } from '../db'
 import type { AppEnv, UserRow } from '../env'
+import { canFileFeedback, FeedbackBody, fileFeedback, relayFeedback } from '../feedback'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { files } from '../storage'
-
-const FeedbackBody = z.object({
-  path: z.string().trim().min(1).max(500),
-  selector: z.string().max(1000).nullable().optional(),
-  elementText: z.string().max(500).nullable().optional(),
-  note: z.string().trim().min(1).max(5000),
-  viewport: z.string().max(40).nullable().optional(),
-  look: z.string().max(40).nullable().optional(),
-  /** A JPEG of the window as the tester saw it, as a data URL (about 4 MB at most). */
-  screenshot: z
-    .string()
-    .max(5_500_000)
-    .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/)
-    .nullable()
-    .optional(),
-})
 
 const ProfileBody = z.object({
   orcid: z.string().max(60).nullable().optional(),
@@ -97,35 +81,18 @@ export const meRoutes = new Hono<AppEnv>()
     return c.json({ updates: await listBetaUpdates(c.env.DB, user.id) })
   })
 
-  /** A beta tester's note on a page; admins review them under Staff, Feedback. */
+  /**
+   * A beta tester's note on a page; admins review them under Staff, Feedback. Staging relays it
+   * to production's list, which decides who may file (feedback.ts).
+   */
   .post('/feedback', async (c) => {
     const user = c.get('user')
-    if (!user.betaTester && !isAdmin(user.role)) {
+    const body = await readBody(c, FeedbackBody)
+    // view-as already refuses writes; the relay files under the account's email, so say it twice.
+    if (c.get('viewer')) throw new HttpError(409, 'Stop viewing as someone else first.')
+    if (c.env.FEEDBACK_RELAY_URL) return c.json(await relayFeedback(c.env, user, body), 201)
+    if (!canFileFeedback(user)) {
       throw new HttpError(403, 'Only people who can submit feedback can send it.')
     }
-    const body = await readBody(c, FeedbackBody)
-    const id = crypto.randomUUID()
-    let screenshotKey: string | null = null
-    if (body.screenshot) {
-      const bytes = Uint8Array.from(atob(body.screenshot.split(',')[1]!), (ch) => ch.charCodeAt(0))
-      screenshotKey = `feedback/${id}.jpg`
-      await files(c.env).put(screenshotKey, bytes, { contentType: 'image/jpeg' })
-    }
-    const [row] = await db(c)
-      .insert(schema.feedback)
-      .values({
-        id,
-        // The next number, taken inside the insert so two notes at once can't share one.
-        number: sql`(SELECT coalesce(max(number), 0) + 1 FROM feedback)`,
-        screenshotKey,
-        userId: user.id,
-        path: body.path,
-        selector: body.selector ?? null,
-        elementText: body.elementText?.trim() || null,
-        note: body.note,
-        viewport: body.viewport ?? null,
-        look: body.look ?? null,
-      })
-      .returning({ id: schema.feedback.id, number: schema.feedback.number })
-    return c.json({ id: row!.id, number: row!.number }, 201)
+    return c.json(await fileFeedback(c, user.id, body, null), 201)
   })

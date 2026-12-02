@@ -29,6 +29,12 @@ export type WorkerEnv = Widen<Env> & {
   /** Cloudflare Turnstile on submit (#152): both set, or neither. */
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
+  /**
+   * The feedback relay (feedback.ts). Staging: production's address, where its Feedback button
+   * files notes. Production: staging's address, the one place it collects relayed notes from.
+   */
+  FEEDBACK_RELAY_URL?: string
+  FEEDBACK_RELAY_FROM?: string
   /** From the console (kf/storage@1): the file store. Unset under plain `pnpm dev`. */
   KF_STORAGE_URL?: string
   /** From the console (kf/gauge@1): signed server-side events, downloads among them. */

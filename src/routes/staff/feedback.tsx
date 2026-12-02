@@ -24,6 +24,7 @@ import { Avatar } from '~/components/UserMenu'
 import { api, apiGet, apiPost } from '~/lib/api-client'
 import { dayToTimestamp, formatDay, localDay } from '~/lib/beta'
 import { useAppContext } from '~/lib/context'
+import { notePageUrl } from '~/lib/relayed-note'
 import type { BetaUpdate } from '~/shared/beta'
 
 interface Tester {
@@ -44,6 +45,8 @@ interface FeedbackRow {
   viewport: string | null
   look: string | null
   hasScreenshot: boolean
+  /** The site that relayed the note here (staging's origin); null when it was left here. */
+  site: string | null
   status: 'new' | 'reviewed' | 'resolved'
   createdAt: string
   userName: string | null
@@ -1026,9 +1029,18 @@ function FeedbackList() {
               <p className="text-muted mt-0.5 text-xs">
                 <span title={f.userEmail ?? undefined}>{who}</span> ·{' '}
                 <span title={formatDate(f.createdAt, true)}>{timeAgo(f.createdAt)}</span> ·{' '}
-                <Link to={f.path} className="hover:text-ink break-all underline">
-                  {f.path}
-                </Link>
+                {f.site ? (
+                  <>
+                    <Badge tone="warning">Staging</Badge>{' '}
+                    <a href={`${f.site}${f.path}`} className="hover:text-ink break-all underline">
+                      {f.path}
+                    </a>
+                  </>
+                ) : (
+                  <Link to={f.path} className="hover:text-ink break-all underline">
+                    {f.path}
+                  </Link>
+                )}
                 {update ? (
                   <>
                     {' '}
@@ -1140,12 +1152,15 @@ function FeedbackList() {
                   {formatDate(f.createdAt, true)}
                 </Detail>
                 <Detail label="Page">
-                  <Link
-                    to={`${f.path}${f.path.includes('?') ? '&' : '?'}px-feedback=${f.id}`}
-                    className="link"
-                  >
-                    View on page, with the element outlined
-                  </Link>
+                  {f.site ? (
+                    <a href={notePageUrl(f)} className="link">
+                      View on {new URL(f.site).host}, with the element outlined
+                    </a>
+                  ) : (
+                    <Link to={notePageUrl(f)} className="link">
+                      View on page, with the element outlined
+                    </Link>
+                  )}
                 </Detail>
                 {update ? (
                   <Detail label="Update">

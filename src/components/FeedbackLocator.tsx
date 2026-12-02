@@ -4,16 +4,21 @@
  * CSS path when that still matches its text; otherwise by its text, since paths shift as the
  * site changes; and when neither finds it, the card says so and offers the snapshot taken at
  * the time.
+ *
+ * On staging, whose notes go to production's list, production's link carries the note itself in
+ * `?px-note=` (lib/relayed-note.ts), since this site's database doesn't have it.
  */
 import { X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { apiGet } from '~/lib/api-client'
 import { useAppContext } from '~/lib/context'
+import { decodeRelayedNote, RELAYED_NOTE_PARAM } from '~/lib/relayed-note'
 
 interface Note {
   id: string
+  number?: number | null
   path: string
   selector: string | null
   elementText: string | null
@@ -59,22 +64,29 @@ export function FeedbackLocator() {
   const { data: ctx } = useAppContext()
   const [params, setParams] = useSearchParams()
   const id = params.get('px-feedback')
-  const [note, setNote] = useState<Note | null>(null)
+  const [fetched, setFetched] = useState<Note | null>(null)
   const [found, setFound] = useState<Found | 'searching'>('searching')
   const [rect, setRect] = useState<DOMRect | null>(null)
   const admin = !!ctx?.capabilities.isAdmin
+  const relayedParam = ctx?.staging ? params.get(RELAYED_NOTE_PARAM) : null
+  const relayed = !!relayedParam
+  const relayedNote = useMemo<Note | null>(() => {
+    const n = relayedParam ? decodeRelayedNote(relayedParam) : null
+    return n && { id: '', path: '', hasScreenshot: false, userName: null, ...n }
+  }, [relayedParam])
+  const note = relayed ? relayedNote : fetched
 
   useEffect(() => {
-    if (!id || !admin) return
+    if (relayed || !id || !admin) return
     let live = true
     apiGet<Note>(`/api/admin/feedback/${id}`).then(
-      (n) => live && setNote(n),
-      () => live && setNote(null),
+      (n) => live && setFetched(n),
+      () => live && setFetched(null),
     )
     return () => {
       live = false
     }
-  }, [id, admin])
+  }, [id, admin, relayed])
 
   // The page's data may still be loading: look for up to six seconds.
   useEffect(() => {
@@ -104,10 +116,11 @@ export function FeedbackLocator() {
     return () => cancelAnimationFrame(frame)
   }, [found])
 
-  if (!id || !admin || !note) return null
+  if (!note || (!relayed && (!id || !admin))) return null
 
   const close = () => {
     params.delete('px-feedback')
+    params.delete(RELAYED_NOTE_PARAM)
     setParams(params, { replace: true })
   }
 
@@ -131,7 +144,11 @@ export function FeedbackLocator() {
         className="card fixed bottom-4 left-4 z-[9999] w-[min(24rem,calc(100vw-2rem))] p-4 text-sm shadow-xl"
       >
         <div className="mb-1 flex items-start justify-between gap-2">
-          <div className="text-muted text-xs">Feedback from {note.userName ?? 'someone'}</div>
+          <div className="text-muted text-xs">
+            {relayed
+              ? `Note${note.number ? ` #${note.number}` : ''} from the feedback list`
+              : `Feedback from ${note.userName ?? 'someone'}`}
+          </div>
           <button
             type="button"
             className="btn btn-ghost btn-sm -mt-1 -mr-2"
@@ -164,9 +181,11 @@ export function FeedbackLocator() {
               Snapshot from the time
             </a>
           ) : null}
-          <Link className="link" to="/staff/feedback">
-            All feedback
-          </Link>
+          {relayed ? null : (
+            <Link className="link" to="/staff/feedback">
+              All feedback
+            </Link>
+          )}
         </div>
       </div>
     </div>

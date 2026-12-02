@@ -20,7 +20,13 @@ export interface AppContext {
     /** KF profile picture; null for initials. */
     image: string | null
   } | null
-  capabilities: { isModerator: boolean; isAdmin: boolean; isBetaTester?: boolean }
+  capabilities: {
+    isModerator: boolean
+    isAdmin: boolean
+    isBetaTester?: boolean
+    /** Sees the Feedback button: a tester, or anyone signed in on staging. */
+    canFeedback?: boolean
+  }
   /** Set while an admin views the site as `user`, read only (#150). */
   viewingAs?: { adminName: string } | null
   accountUrl?: string

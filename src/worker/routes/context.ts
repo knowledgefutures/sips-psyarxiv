@@ -72,6 +72,8 @@ export const context = new Hono<AppEnv>()
         isModerator: isModerator(user?.role),
         isAdmin: isAdmin(user?.role),
         isBetaTester: !!user?.betaTester,
+        /** Staging files notes in production's list, which decides; anyone signed in sees the button. */
+        canFeedback: !!user && (!!user.betaTester || !!c.env.FEEDBACK_RELAY_URL),
       },
       accountUrl: c.env.OIDC_ACCOUNT_URL,
       /** An admin viewing as `user`, read only (#150): the page shows a banner to stop. */
