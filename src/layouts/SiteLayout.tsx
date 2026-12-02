@@ -60,6 +60,8 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
     links: [
       ['/about', 'About PsyArXiv'],
       ['/about/accessibility', 'Accessibility'],
+      ['/terms', 'Terms of use'],
+      ['/privacy', 'Privacy policy'],
     ],
   },
 ]

@@ -10,6 +10,8 @@ import { Link } from 'react-router'
 import { ErrorNote, Loading, Page, PageHeader } from '~/components/ui'
 import { loginUrl } from '~/lib/context'
 
+import { LegalLinks } from './LegalLinks'
+
 /** A page whose data hasn't arrived: the skeleton inside the standard container. */
 export function PageLoading({
   label = 'Loading',
@@ -74,6 +76,7 @@ export function SignInRequired({
           one on the next screen.
         </p>
       )}
+      <LegalLinks className="mt-3" />
     </StatusPage>
   )
 }

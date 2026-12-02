@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
+import { LegalLinks } from '~/components/public/LegalLinks'
 import { Page, PageHeader } from '~/components/ui'
 import { loginUrl, useAppContext } from '~/lib/context'
 
@@ -26,6 +27,7 @@ export default function Login() {
         Posted preprints on OSF? Choose <strong>Continue with OSF</strong> on the next screen and
         the preprints you submitted there come with you.
       </p>
+      <LegalLinks className="mt-2 max-w-md" />
       {data?.devLogin ? (
         <form
           className="card mt-8 max-w-md space-y-3 p-5"
