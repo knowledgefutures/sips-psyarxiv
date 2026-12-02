@@ -31,7 +31,7 @@ export interface PreprintSummary {
   title: string
   abstract: string | null
   snippet: string | null
-  state: 'published' | 'withdrawn' | 'removed'
+  state: 'published' | 'withdrawn'
   version: number
   doi: string | null
   publicationDoi: string | null
@@ -105,7 +105,7 @@ export interface PreprintVersion {
   /** Accepted here, its DOI on its way (`/api/dois/:id` has the rest). Absent in older cached records. */
   doiPending?: boolean
   postedAt: string | null
-  state: 'published' | 'withdrawn' | 'removed'
+  state: 'published' | 'withdrawn'
   withdrawnAt: string | null
   /** Our copy (`/files/…`); OSF's link only for the few imported files not copied. */
   fileUrl: string | null
@@ -170,9 +170,13 @@ export interface PreprintRecord extends PreprintSummary {
   modifiedAt: string | null
   withdrawnAt: string | null
   withdrawalReason: string | null
-  /** A legal or ethical takedown (#82): the page is a tombstone. */
-  removedAt?: string | null
-  removalReason?: string | null
+  /**
+   * False when it was withdrawn with its files removed: the page keeps its metadata and banner,
+   * without the download or reader. Absent in older cached records.
+   */
+  filesAvailable?: boolean
+  /** When an admin purged its content (files, abstract, authors). */
+  purgedAt?: string | null
   hasCoi: boolean | null
   coiStatement: string | null
   dataStatus: string | null

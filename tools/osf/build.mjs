@@ -8,9 +8,9 @@
  * Replaces everything imported from OSF — the demo snapshot's rows too (`source = 'osf'`,
  * `osf:`/`name:` people) — and leaves anything submitted here alone. What this site changed on
  * an imported preprint is kept and put back (`CLEAR_IMPORT`, `HOLD_LOCAL`, `RESTORE_LOCAL` in
- * model.mjs): a version accepted here, a claim, a base or journal-article DOI, a withdrawal or
- * removal. The claim, the DOIs and the state go back in the same file as the rows, so a removed
- * preprint is never public while the load runs. Re-run it as later scrape phases land (file
+ * model.mjs): a version accepted here, a claim, a base or journal-article DOI, a withdrawal
+ * (with its files removed or not). The claim, the DOIs and the state go back in the same file as
+ * the rows, so a withdrawn preprint is never up while the load runs. Re-run it as later scrape phases land (file
  * revisions fill in `preprint_versions.file_revisions`).
  *
  * What goes where:
@@ -370,6 +370,9 @@ catalog.forEach((w, i) => {
       q(ts(a.date_modified)),
       q(withdrawn ? ts(a.date_withdrawn) : null),
       q(withdrawn ? clean(a.withdrawal_justification) || 'Withdrawn' : null),
+      // OSF takes a withdrawn preprint's files down (#192): withdrawn here, files removed.
+      q(withdrawn ? ts(a.date_withdrawn) : null),
+      q(withdrawn ? 'osf' : null),
       q(c.relationships?.license?.data?.id ?? null),
       q(clean(a.doi) || null),
       q(a.has_coi),
@@ -610,7 +613,7 @@ insertRows(
   PEOPLE_UPSERT,
 )
 insertRows(
-  `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at, version_posted_at, modified_at, withdrawn_at, withdrawal_reason, license_id, publication_doi, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, author_count, first_author, source, osf_url, osf_download_url, osf_submitter_id, osf_node_id, osf_node_status)`,
+  `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at, version_posted_at, modified_at, withdrawn_at, withdrawal_reason, removed_at, removal_category, license_id, publication_doi, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, author_count, first_author, source, osf_url, osf_download_url, osf_submitter_id, osf_node_id, osf_node_status)`,
   preprintRows,
 )
 insertRows(

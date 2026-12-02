@@ -459,12 +459,12 @@ export const CLEAR_FILES = [
   [
     `CREATE TABLE IF NOT EXISTS import_keep (preprint_id TEXT PRIMARY KEY, submitter_id TEXT,
   base_doi TEXT, publication_doi TEXT, state TEXT, withdrawn_at TEXT, withdrawal_reason TEXT,
-  removed_at TEXT, removal_reason TEXT, purged_at TEXT);`,
+  removed_at TEXT, removal_reason TEXT, purged_at TEXT, removal_category TEXT);`,
     `INSERT OR IGNORE INTO import_keep SELECT id, submitter_id, base_doi,
   CASE WHEN submitter_id IS NOT NULL OR ${NATIVE_VERSION} THEN publication_doi END,
-  state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at
+  state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at, removal_category
 FROM preprints WHERE source = 'osf' AND (submitter_id IS NOT NULL OR base_doi IS NOT NULL
-  OR state IN ('withdrawn', 'removed') OR ${NATIVE_VERSION});`,
+  OR state = 'withdrawn' OR ${NATIVE_VERSION});`,
     // Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
     `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
     `UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`,
@@ -537,9 +537,9 @@ const LATEST_IS_NATIVE = `SELECT p.id FROM preprints p
 
 /**
  * What `CLEAR_IMPORT` kept that is the preprint's alone, put back on the rows loaded so far: the
- * claim, the base and journal-article DOIs, and a withdrawal or removal. build.mjs ends every
+ * claim, the base and journal-article DOIs, and a withdrawal. build.mjs ends every
  * file that inserts preprints or versions with these, so a row is never committed without them:
- * a removed preprint is not public while the load runs, and a claimed one stays its submitter's.
+ * a withdrawn one is not up while the load runs, and a claimed one stays its submitter's.
  * Safe to run any number of times.
  */
 export const HOLD_LOCAL = [
@@ -547,19 +547,17 @@ export const HOLD_LOCAL = [
   base_doi = coalesce(k.base_doi, preprints.base_doi),
   publication_doi = coalesce(k.publication_doi, preprints.publication_doi)
 FROM import_keep k WHERE k.preprint_id = preprints.id;`,
-  // A withdrawal or removal made here stands, whatever OSF still shows (as withdrawal.ts and
-  // removal.ts write them). A purged preprint comes back unpurged: the import brought its
-  // metadata back, so Staff → Removed purges it again.
+  // A withdrawal made here stands, whatever OSF still shows, with its files removed or not (as
+  // moderation/withdrawal.ts writes them). A purged preprint comes back unpurged: the import
+  // brought its metadata back, so Staff → Files removed purges it again.
   `UPDATE preprints SET state = k.state, withdrawn_at = k.withdrawn_at,
   withdrawal_reason = k.withdrawal_reason, removed_at = k.removed_at,
-  removal_reason = k.removal_reason, purged_at = NULL
-FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state IN ('withdrawn', 'removed');`,
+  removal_reason = k.removal_reason, removal_category = k.removal_category, purged_at = NULL
+FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state = 'withdrawn';`,
   `UPDATE preprint_versions SET state = 'withdrawn',
   withdrawn_at = coalesce(withdrawn_at, (SELECT k.withdrawn_at FROM import_keep k WHERE k.preprint_id = preprint_versions.preprint_id))
 WHERE state = 'published'
   AND preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'withdrawn');`,
-  `UPDATE preprint_versions SET state = 'removed'
-WHERE preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'removed');`,
 ]
 
 /**

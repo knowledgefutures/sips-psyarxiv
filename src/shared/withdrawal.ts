@@ -11,6 +11,3 @@ export function displayTitle(title: string, state: string): string {
   if (state !== 'withdrawn' || /^withdrawn\b/i.test(title.trim())) return title
   return `${WITHDRAWN_PREFIX}${title}`
 }
-
-/** A removed preprint's title everywhere the public can see it. */
-export const REMOVED_TITLE = 'Removed preprint'

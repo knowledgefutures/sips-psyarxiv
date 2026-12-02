@@ -372,7 +372,8 @@ describe('the import, loaded', () => {
 describe('a re-import keeps what was done here', () => {
   /**
    * After a first import: Ada claimed `abc12` and posted v3 here (by her and Dee, at Uni Z, under
-   * CC BY, with a journal article), and staff removed `rm001`, another imported preprint.
+   * CC BY, with a journal article), and staff withdrew `rm001`, another imported preprint, with
+   * its files removed, and purged it.
    */
   function afterLocalChanges() {
     const { d1, sqlite } = createTestD1()
@@ -391,8 +392,8 @@ describe('a re-import keeps what was done here', () => {
       INSERT INTO version_authors (version_id, position, person_id, name, affiliation)
         VALUES ('v-here', 0, 'osf:ada01', 'Ada Lovelace', 'Uni Z'), ('v-here', 1, 'p-dee', 'Dee Day', 'Uni Z');
       INSERT INTO version_subjects (version_id, subject_id) VALUES ('v-here', 'sub-a');
-      INSERT INTO preprints (id, seq, title, state, current_version, source, removed_at, removal_reason, purged_at)
-        VALUES ('rm001', 2, 'Removed preprint', 'removed', 1, 'osf', '2026-11-01 10:00:00', 'Court order', '2026-11-02 10:00:00');
+      INSERT INTO preprints (id, seq, title, state, current_version, source, withdrawn_at, withdrawal_reason, removed_at, removal_category, purged_at)
+        VALUES ('rm001', 2, 'Withdrawn preprint', 'withdrawn', 1, 'osf', '2026-11-01 10:00:00', 'Court order', '2026-11-01 10:00:00', 'legal', '2026-11-02 10:00:00');
     `)
     return { d1, sqlite }
   }
@@ -464,11 +465,15 @@ describe('a re-import keeps what was done here', () => {
       publication_doi: '10.9999/journal',
     })
     expect(
-      sqlite.prepare(`SELECT state, removal_reason FROM preprints WHERE id = 'rm001'`).get(),
-    ).toEqual({ state: 'removed', removal_reason: 'Court order' })
+      sqlite
+        .prepare(
+          `SELECT state, withdrawal_reason, removal_category FROM preprints WHERE id = 'rm001'`,
+        )
+        .get(),
+    ).toEqual({ state: 'withdrawn', withdrawal_reason: 'Court order', removal_category: 'legal' })
   })
 
-  it('while the load runs, a removed preprint is not public and a claim stays', () => {
+  it('while the load runs, a withdrawn preprint stays withdrawn and a claim stays', () => {
     const { sqlite } = afterLocalChanges()
     for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
     // One file of the load, as build.mjs writes it: rows from OSF, then `HOLD_LOCAL`.
@@ -480,12 +485,12 @@ describe('a re-import keeps what was done here', () => {
         VALUES ('rm001_v1', 'rm001', 1, 'Back from OSF', 'rm001_v1');
     `)
     for (const sql of HOLD_LOCAL) sqlite.exec(sql)
-    expect(sqlite.prepare(`SELECT state FROM preprints WHERE id = 'rm001'`).get()).toEqual({
-      state: 'removed',
-    })
+    expect(
+      sqlite.prepare(`SELECT state, removed_at FROM preprints WHERE id = 'rm001'`).get(),
+    ).toEqual({ state: 'withdrawn', removed_at: '2026-11-01 10:00:00' })
     expect(
       sqlite.prepare(`SELECT state FROM preprint_versions WHERE preprint_id = 'rm001'`).get(),
-    ).toEqual({ state: 'removed' })
+    ).toEqual({ state: 'withdrawn' })
     expect(
       sqlite.prepare(`SELECT submitter_id, base_doi FROM preprints WHERE id = 'abc12'`).get(),
     ).toEqual({ submitter_id: 'u-ada', base_doi: '10.31234/abc12' })
@@ -493,7 +498,7 @@ describe('a re-import keeps what was done here', () => {
     expect(sqlite.prepare(`SELECT count(*) AS n FROM import_keep`).get()).toEqual({ n: 2 })
   })
 
-  it('a removal made here stands, unpurged for staff to purge again', () => {
+  it('a withdrawal with files removed made here stands, unpurged for staff to purge again', () => {
     const { sqlite } = afterLocalChanges()
     for (const sql of CLEAR_IMPORT) sqlite.exec(sql)
     // OSF still lists it, so the import brings it back as published.
@@ -507,12 +512,21 @@ describe('a re-import keeps what was done here', () => {
     for (const sql of RESTORE_LOCAL) sqlite.exec(sql)
     expect(
       sqlite
-        .prepare(`SELECT state, removal_reason, purged_at FROM preprints WHERE id = 'rm001'`)
+        .prepare(
+          `SELECT state, withdrawal_reason, removed_at, removal_category, purged_at
+           FROM preprints WHERE id = 'rm001'`,
+        )
         .get(),
-    ).toEqual({ state: 'removed', removal_reason: 'Court order', purged_at: null })
+    ).toEqual({
+      state: 'withdrawn',
+      withdrawal_reason: 'Court order',
+      removed_at: '2026-11-01 10:00:00',
+      removal_category: 'legal',
+      purged_at: null,
+    })
     expect(
       sqlite.prepare(`SELECT state FROM preprint_versions WHERE preprint_id = 'rm001'`).get(),
-    ).toEqual({ state: 'removed' })
+    ).toEqual({ state: 'withdrawn' })
   })
 })
 

@@ -15,12 +15,13 @@ const copy = (over: Partial<CopyRow> = {}): CopyRow => ({
   contentType: 'application/pdf',
   versionState: 'published',
   preprintState: 'published',
+  filesRemoved: false,
   ...over,
 })
 
 describe('copyAccess', () => {
-  it('keeps a removed preprint to admins', () => {
-    const row = copy({ versionState: 'removed', preprintState: 'removed' })
+  it('keeps a withdrawn preprint whose files were removed to admins', () => {
+    const row = copy({ versionState: 'withdrawn', preprintState: 'withdrawn', filesRemoved: 1 })
     expect(copyAccess(row, undefined)).toBeNull()
     expect(copyAccess(row, 'author')).toBeNull()
     expect(copyAccess(row, 'moderator')).toBeNull()
@@ -150,10 +151,10 @@ describe('serveOsfCopy', () => {
     expect(res.headers.get('content-security-policy')).toBe('sandbox')
   })
 
-  it('serves a withdrawn version to anyone, and a removed one to admins only', async () => {
+  it('serves a withdrawn version to anyone, and removed files to admins only', async () => {
     const withdrawn = copy({ versionState: 'withdrawn', preprintState: 'withdrawn' })
     expect((await app(withdrawn).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(200)
-    const removed = copy({ versionState: 'removed', preprintState: 'removed' })
+    const removed = copy({ ...withdrawn, filesRemoved: 1 })
     expect((await app(removed).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
     expect((await app(removed, 'moderator').fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
     const res = await app(removed, 'admin').fetch('/files/osf/qup53_v1/2/a.pdf')

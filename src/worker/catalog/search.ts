@@ -11,7 +11,7 @@ import { documentKind } from '~/shared/documents'
 import { normalizeOrcid } from '~/shared/orcid'
 import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
 import { readSupplements, type SupplementLink } from '~/shared/supplements'
-import { displayTitle, REMOVED_TITLE } from '~/shared/withdrawal'
+import { displayTitle } from '~/shared/withdrawal'
 
 import type { WorkerEnv } from '../env'
 import { fileUrl as ownFileUrl, osfCopyUrl } from '../files'
@@ -46,11 +46,10 @@ export interface SearchParams {
   hasPrereg?: boolean | undefined
   author?: string | undefined
   language?: string | undefined
-  /**
-   * `published` (default), `withdrawn`, or `all` (which leaves out removed preprints). `removed`
-   * is for staff lists only; the public API refuses it.
-   */
-  state?: 'published' | 'withdrawn' | 'removed' | 'all' | undefined
+  /** `published` (default), `withdrawn`, or `all`. A purged preprint is in no list. */
+  state?: 'published' | 'withdrawn' | 'all' | undefined
+  /** Staff lists: purged preprints too. */
+  includePurged?: boolean | undefined
   sort?: Sort | undefined
   page?: number | undefined
   perPage?: number | undefined
@@ -192,10 +191,9 @@ export function build(p: SearchParams): Built {
     // author of 15, on production 2026-11-25) instead of looking up the author's few (46).
     where.push(p.author ? '+p.state = ?' : 'p.state = ?')
     binds.push(state)
-  } else {
-    // Removed preprints are out of every list, `all` included (#82).
-    where.push("p.state != 'removed'")
   }
+  // A purged preprint has no title or authors left to list (#82).
+  if (state !== 'published' && !p.includePurged) where.push('p.purged_at IS NULL')
   if (p.subject?.length) {
     // A subject matches itself and everything under it (the taxonomy is three levels deep).
     where.push(`p.id IN (
@@ -838,10 +836,13 @@ export async function loadVersionMetadata(
 export interface PreprintRecord extends PreprintSummary {
   modifiedAt: string | null
   withdrawnAt: string | null
+  /** The public statement shown with a withdrawal. */
   withdrawalReason: string | null
-  /** A takedown (#82): when, and the public reason on its tombstone. */
-  removedAt: string | null
-  removalReason: string | null
+  /**
+   * False when the preprint was withdrawn with its files removed: the record keeps its metadata,
+   * with no file links (Kailey and Katie, 2026-12-01; once #82's removed preprints).
+   */
+  filesAvailable: boolean
   /** When an admin purged its content (files, abstract, authors). */
   purgedAt: string | null
   hasCoi: boolean | null
@@ -884,7 +885,7 @@ export interface PreprintRecord extends PreprintSummary {
 export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintRecord | null> {
   const row = await env.DB.prepare(
     `SELECT ${SUMMARY_COLUMNS}, p.modified_at, p.withdrawn_at, p.withdrawal_reason, p.removed_at,
-       p.removal_reason, p.purged_at, p.has_coi,
+       p.purged_at, p.has_coi,
        p.coi_statement, p.data_links, p.prereg_links, p.materials_status, p.materials_links,
        p.source, p.osf_url, p.osf_download_url, p.submitter_id, p.osf_node_id, p.osf_node_status,
        p.base_doi,
@@ -900,7 +901,6 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
         withdrawn_at: string | null
         withdrawal_reason: string | null
         removed_at: string | null
-        removal_reason: string | null
         purged_at: string | null
         has_coi: number | null
         coi_statement: string | null
@@ -1037,8 +1037,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     modifiedAt: row.modified_at,
     withdrawnAt: row.withdrawn_at,
     withdrawalReason: row.withdrawal_reason,
-    removedAt: row.removed_at,
-    removalReason: row.removal_reason,
+    filesAvailable: row.removed_at == null,
     purgedAt: row.purged_at,
     hasCoi: row.has_coi == null ? null : !!row.has_coi,
     coiStatement: row.coi_statement,
@@ -1051,7 +1050,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     source: row.source,
     osfUrl: row.osf_url,
     fileUrl: current?.fileUrl ?? null,
-    viewUrl: current && current.state !== 'removed' ? current.viewUrl : null,
+    viewUrl: current?.viewUrl ?? null,
     versions: versionList,
     submitterId: row.submitter_id,
     supplements: row.osf_node_id
@@ -1085,7 +1084,7 @@ export function recordAtVersion(rec: PreprintRecord, n: number): PreprintRecord 
     doi: v.doi,
     versionPostedAt: v.postedAt,
     fileUrl: v.fileUrl,
-    viewUrl: v.state === 'removed' ? null : v.viewUrl,
+    viewUrl: v.viewUrl,
     url: `/preprint/${rec.id}/v${v.version}`,
   }
 }
@@ -1094,56 +1093,39 @@ const NO_FILE = { fileUrl: null, viewUrl: null, osfFileUrl: null }
 
 /**
  * A record as the public sees it. Posted and withdrawn preprints are shown whole, files included:
- * withdrawal changes the metadata, not who can read the files. A removed one keeps only its
- * dates, DOIs and reason (`removedRecord`).
+ * withdrawal changes the metadata, not who can read the files. One withdrawn with its files
+ * removed keeps its metadata and the public statement, with no file links (`withoutFiles`).
  */
 export function publicRecord(rec: PreprintRecord): PreprintRecord {
-  return rec.state === 'removed' ? removedRecord(rec) : rec
+  if (rec.purgedAt) return purgedRecord(rec)
+  return rec.filesAvailable === false ? withoutFiles(rec) : rec
 }
 
 /**
- * A removed preprint as the public sees it: a tombstone with the dates, the public reason and the
- * DOIs, so citations still resolve somewhere. No title, authors, abstract or files: a takedown may
- * be over any of them (#82).
+ * A purged preprint: its content was cleared, and nothing its versions' submissions still hold
+ * (authors, abstracts) is read back into the record (#82).
  */
-export function removedRecord(rec: PreprintRecord): PreprintRecord {
+function purgedRecord(rec: PreprintRecord): PreprintRecord {
+  const bare = withoutFiles(rec)
   return {
-    ...rec,
-    title: REMOVED_TITLE,
+    ...bare,
     abstract: null,
-    snippet: null,
     authors: [],
     authorCount: 0,
-    subjects: [],
-    tags: [],
-    hasData: false,
-    hasPrereg: false,
-    publicationDoi: null,
-    license: null,
-    withdrawalReason: null,
-    hasCoi: null,
-    coiStatement: null,
-    dataStatus: null,
-    dataLinks: [],
-    preregStatus: null,
-    preregLinks: [],
-    materialsStatus: null,
-    materialsLinks: [],
-    osfUrl: null,
-    fileUrl: null,
-    viewUrl: null,
-    submitterId: null,
-    supplements: null,
-    supplementLinks: [],
+    versions: bare.versions.map((v) => ({ ...v, abstract: null, metadata: null })),
+  }
+}
+
+/** A record with every file link taken out: the files were removed, for admins only. */
+export function withoutFiles(rec: PreprintRecord): PreprintRecord {
+  return {
+    ...rec,
+    ...NO_FILE,
     versions: rec.versions.map((v) => ({
       ...v,
       ...NO_FILE,
-      title: REMOVED_TITLE,
-      abstract: null,
-      metadata: null,
       fileName: null,
       contentType: null,
-      withdrawalReason: null,
       subVersions: [],
     })),
   }

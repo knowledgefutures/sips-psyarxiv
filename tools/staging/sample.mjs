@@ -64,7 +64,7 @@ add(
 add(ids(`SELECT id FROM preprints WHERE state = 'withdrawn' ORDER BY random() LIMIT 40`))
 add(
   ids(
-    `SELECT id FROM preprints WHERE state = 'removed' AND purged_at IS NULL ORDER BY random() LIMIT 9`,
+    `SELECT id FROM preprints WHERE removed_at IS NOT NULL AND removal_category != 'osf' AND purged_at IS NULL ORDER BY random() LIMIT 9`,
   ),
 )
 add(ids(`SELECT id FROM preprints WHERE purged_at IS NOT NULL ORDER BY random() LIMIT 1`))
