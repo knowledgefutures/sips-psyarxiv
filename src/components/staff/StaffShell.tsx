@@ -21,6 +21,8 @@ export interface StaffSummary {
   feedback: number | null
   /** Version DOIs in trouble (staff/dois.tsx), and one more for a banner there. */
   dois: number
+  /** Rejections the authors have appealed, waiting for an admin. */
+  appeals?: number
 }
 
 /** What is waiting, for the sidebar's counts. Refreshed every minute while staff are here. */
@@ -48,6 +50,7 @@ const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
     links: [
       { to: '/staff', label: 'Overview', end: true },
       { to: '/staff/submissions', label: 'Submissions', count: 'pending' },
+      { to: '/staff/submissions?tab=appeal_requests', label: 'Appeal requests', count: 'appeals' },
       { to: '/staff/withdrawals', label: 'Withdrawal requests', count: 'withdrawals' },
       { to: '/staff/decisions', label: 'Decisions' },
       { to: '/staff/preprints', label: 'Preprints' },
@@ -78,9 +81,16 @@ const GROUPS: { heading: string; admin: boolean; links: StaffLink[] }[] = [
 ]
 
 function useIsCurrent() {
-  const { pathname } = useLocation()
-  return (l: StaffLink) =>
-    l.end ? pathname === l.to : pathname === l.to || pathname.startsWith(`${l.to}/`)
+  const { pathname, search } = useLocation()
+  const here = `${pathname}${search}`
+  // A link with a query (a view of a list) is current only on that view, and its list's own
+  // link is not.
+  const views = GROUPS.flatMap((g) => g.links).filter((l) => l.to.includes('?'))
+  return (l: StaffLink) => {
+    if (l.to.includes('?')) return here === l.to
+    if (views.some((v) => v.to.startsWith(`${l.to}?`) && here === v.to)) return false
+    return l.end ? pathname === l.to : pathname === l.to || pathname.startsWith(`${l.to}/`)
+  }
 }
 
 function StaffNav({ admin }: { admin: boolean }) {
