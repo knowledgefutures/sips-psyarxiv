@@ -130,9 +130,11 @@ export default function Workflow() {
         <section className="prose-body mt-10">
           <h2>How decisions work</h2>
           <ul>
+            {/* Worded as the legend above, from STATES in src/shared/workflow.ts (#188). */}
             <li>
-              <strong>Reject and decline are different.</strong> <em>Reject</em> means "not in this
-              form; you may submit again". <em>Decline</em> means "please do not send this back".
+              <strong>Reject and decline are different.</strong> Either way the preprint is not
+              accepted to the service. A <em>rejected</em> submission's decision is open to appeal;
+              a <em>declined</em> submission's is not.
             </li>
             <li>
               <strong>Revisions stay in one submission.</strong> A request for changes goes back to
