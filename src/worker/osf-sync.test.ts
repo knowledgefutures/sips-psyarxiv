@@ -98,6 +98,12 @@ const fakeOsf: typeof fetch = async (input) => {
     const data = osf.filter((v) => v.id.startsWith(`${versions[1]}_v`))
     return data.length ? json({ data, links: { next: null } }) : json({}, 404)
   }
+  const node = /^\/nodes\/([a-z0-9]+)\/$/.exec(path)
+  if (node) {
+    if (node[1] === 'gone1') return json({}, 410)
+    if (node[1] === 'priv1') return json({}, 403)
+    return json({ data: { id: node[1], attributes: { public: true } } })
+  }
   if (/^\/files\/[^/]+\/versions\/$/.test(path)) {
     return json({
       data: [
@@ -257,6 +263,28 @@ describe('the rolling OSF sync', () => {
     expect(one(`SELECT title FROM preprint_versions WHERE id = 'abcde_v1'`)).toEqual({
       title: 'Edited on OSF',
     })
+  })
+
+  it('records whether a linked OSF project is public, private or gone, once', async () => {
+    const linked = (guid: string, node: string) => {
+      const v = version(guid, 1)
+      v.relationships!['node'] = { data: { id: node } }
+      return v
+    }
+    osf = [linked('aaaaa', 'pub01'), linked('bbbbb', 'priv1'), linked('ccccc', 'gone1')]
+    await run()
+    expect(
+      sqlite.prepare(`SELECT id, osf_node_id, osf_node_status FROM preprints ORDER BY id`).all(),
+    ).toEqual([
+      { id: 'aaaaa', osf_node_id: 'pub01', osf_node_status: 'public' },
+      { id: 'bbbbb', osf_node_id: 'priv1', osf_node_status: 'private' },
+      { id: 'ccccc', osf_node_id: 'gone1', osf_node_status: 'deleted' },
+    ])
+    // Synced again for an edit: the status is kept, not asked for again.
+    calls = []
+    osf[0]!.attributes['date_modified'] = '2026-11-29T00:00:00.000000'
+    await run()
+    expect(calls.some((c) => c.includes('/nodes/'))).toBe(false)
   })
 
   it('pauses when OSF throttles, and keeps its place', async () => {

@@ -101,11 +101,13 @@ export interface OsfClient {
   page(path: string): Promise<Page | null>
   /** Every page of a list; null as above. */
   all(path: string): Promise<OsfResource[] | null>
+  /** A linked OSF project's access, as build.mjs records it (`osf_node_status`). */
+  project(id: string): Promise<'public' | 'private' | 'deleted'>
 }
 
 export function osfClient(fetcher: typeof fetch = fetch, gapMs = GAP_MS): OsfClient {
   let nextAt = 0
-  async function page(path: string): Promise<Page | null> {
+  async function get(path: string): Promise<Response> {
     const wait = nextAt - Date.now()
     if (wait > 0) await new Promise((r) => setTimeout(r, wait))
     nextAt = Date.now() + gapMs
@@ -116,9 +118,14 @@ export function osfClient(fetcher: typeof fetch = fetch, gapMs = GAP_MS): OsfCli
       signal: AbortSignal.timeout(30_000),
     })
     if (res.status === 429) throw new Throttled('OSF throttled')
-    if ([403, 404, 410].includes(res.status)) return null
-    if (!res.ok) throw new Error(`OSF answered ${res.status} for ${url}`)
-    return (await res.json()) as Page
+    if (!res.ok && ![403, 404, 410].includes(res.status)) {
+      throw new Error(`OSF answered ${res.status} for ${url}`)
+    }
+    return res
+  }
+  async function page(path: string): Promise<Page | null> {
+    const res = await get(path)
+    return res.ok ? ((await res.json()) as Page) : null
   }
   async function all(path: string): Promise<OsfResource[] | null> {
     const out: OsfResource[] = []
@@ -131,7 +138,14 @@ export function osfClient(fetcher: typeof fetch = fetch, gapMs = GAP_MS): OsfCli
     }
     return out
   }
-  return { page, all }
+  async function project(id: string): Promise<'public' | 'private' | 'deleted'> {
+    const res = await get(`/nodes/${encodeURIComponent(id)}/`)
+    if (res.status === 410) return 'deleted'
+    if (!res.ok) return 'private'
+    const body = (await res.json()) as { data?: OsfResource }
+    return body.data?.attributes['public'] ? 'public' : 'private'
+  }
+  return { page, all, project }
 }
 
 // --- One work --------------------------------------------------------------------
@@ -142,6 +156,8 @@ interface Existing {
   source: string
   submitterId: string | null
   purgedAt: string | null
+  nodeId: string | null
+  nodeStatus: string | null
   /** A version accepted here (no OSF id) is the work's latest. */
   nativeLatest: number
 }
@@ -204,6 +220,7 @@ export async function syncWork(
   const existing = await db
     .prepare(
       `SELECT seq, state, source, submitter_id AS submitterId, purged_at AS purgedAt,
+         osf_node_id AS nodeId, osf_node_status AS nodeStatus,
          coalesce((SELECT max(v.version) FROM preprint_versions v
                    WHERE v.preprint_id = p.id AND v.osf_id IS NULL), 0) AS nativeLatest
        FROM preprints p WHERE id = ?`,
@@ -306,6 +323,12 @@ export async function syncWork(
     osf_download_url: downloadOf(c),
     osf_submitter_id: adminId ? `osf:${adminId}` : null,
     osf_node_id: nodeId,
+    // Looked up once per project; a project linked later is looked up then.
+    osf_node_status: !nodeId
+      ? null
+      : existing?.nodeStatus && existing.nodeId === nodeId
+        ? existing.nodeStatus
+        : await osf.project(nodeId),
   }
   if (!keepWork) {
     Object.assign(work, {

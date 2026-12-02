@@ -36,6 +36,15 @@ withdrawal requests still need a scrape with a provider token. Its watermark and
 `osf_records` (`osf_sync`) and on Staff → OSF migration. A full import after it is still safe: it
 replaces these rows like any other OSF rows.
 
+OSF's view and download counts are not part of the sync: OSF gives them one version at a time,
+and they keep changing until the switchover. They come in once, from a snapshot taken after OSF
+stops counting. That phase takes its versions from the scrape's preprint list, which predates the
+sync, so take the snapshot in a fresh folder with a fresh list:
+`OSF_OUT=~/psyarxiv-osf-final OSF_API_TOKEN=none node tools/osf/scrape.mjs preprints metrics`, then
+`OSF_OUT=~/psyarxiv-osf-final node tools/osf/metrics.mjs` and load it. (Reusing the old folder
+without a token would skip the wrong pages: the list is shorter without the rejected and pending
+versions, so its pages shift.)
+
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
 `osf_files` (one row per file revision, `pending` until the store holds it at the length OSF sent),
 re-seeded hourly from the import; each run that does anything writes a `mirror_runs` row.
