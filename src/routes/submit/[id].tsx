@@ -306,7 +306,7 @@ export default function SubmissionEditor() {
   )
 }
 
-/** "Cancel submission…", confirmed inline (never a browser dialog). */
+/** "Cancel submission", confirmed inline (never a browser dialog). */
 function CancelSubmission({
   open,
   setOpen,
@@ -318,12 +318,8 @@ function CancelSubmission({
 }) {
   if (!open) {
     return (
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm text-muted"
-        onClick={() => setOpen(true)}
-      >
-        Cancel submission…
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(true)}>
+        Cancel submission
       </button>
     )
   }

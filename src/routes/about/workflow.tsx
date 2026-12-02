@@ -222,16 +222,17 @@ export default function Workflow() {
             request, and admins can also withdraw a preprint themselves. A withdrawn preprint keeps
             its page, with a banner at the top saying it was withdrawn and why, and its title reads
             "Withdrawn: …" in its metadata and DOI record so that citation tools and indexes show
-            it. Nothing is deleted: the manuscript and earlier versions stay available, and the DOI
-            keeps resolving to the page. Being published in a journal, or needing a correction, is
-            not a reason to withdraw: post a new version instead.
+            it. The manuscript and earlier versions usually stay available, and the DOI keeps
+            resolving to the page. Being published in a journal, or needing a correction, is not a
+            reason to withdraw: post a new version instead.
           </p>
-          <h3>Removal</h3>
+          <h3>Withdrawal with the files removed</h3>
           <p>
-            PsyArXiv removes a preprint only for legal or ethical reasons, such as a court order, a
-            copyright claim, or personal data that should not be public. A removed preprint's page
-            becomes a short notice with its dates, DOI, and the reason; its title, authors,
-            abstract, and files are no longer shown.
+            When the files themselves pose a risk to a person or to the public, or raise a copyright
+            or legal problem, an admin can also remove them. The preprint is withdrawn in the same
+            way, with the same banner, and its page says the files are no longer available.
+            Withdrawn preprints are left out of the default search and can be found with the status
+            filter.
           </p>
         </section>
 

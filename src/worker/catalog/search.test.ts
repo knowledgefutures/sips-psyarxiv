@@ -42,8 +42,22 @@ const version = (v: number, state: PreprintVersion['state']): PreprintVersion =>
   })),
 })
 
-const record = (state: PreprintRecord['state'], versions: PreprintVersion[]) =>
-  ({ id: 'abcde', state, version: 2, ...file(2, 2), versions }) as unknown as PreprintRecord
+const record = (
+  state: PreprintRecord['state'],
+  versions: PreprintVersion[],
+  filesAvailable = true,
+) =>
+  ({
+    id: 'abcde',
+    title: 'Memory and sleep',
+    abstract: 'An abstract',
+    authors: [{ id: 'p1', name: 'Ada' }],
+    state,
+    version: 2,
+    filesAvailable,
+    ...file(2, 2),
+    versions,
+  }) as unknown as PreprintRecord
 
 const links = (r: PreprintRecord) =>
   r.versions.flatMap((v) => [v, ...v.subVersions]).map((x) => [x.fileUrl, x.viewUrl, x.osfFileUrl])
@@ -59,14 +73,16 @@ describe('publicRecord', () => {
     expect(publicRecord(rec)).toEqual(rec)
   })
 
-  it('keeps only the dates, DOIs and reason of a removed preprint', () => {
-    const rec = record('removed', [version(2, 'removed'), version(1, 'removed')])
-    const out = publicRecord({ ...rec, removalReason: 'Court order', abstract: 'secret' })
-    expect(out.title).toBe('Removed preprint')
-    expect(out.abstract).toBeNull()
-    expect(out.authors).toEqual([])
-    expect(out.removalReason).toBe('Court order')
-    expect(out.versions.map((v) => v.title)).toEqual(['Removed preprint', 'Removed preprint'])
+  it('keeps the metadata of a preprint withdrawn with its files removed, with no file links', () => {
+    const rec = record('withdrawn', [version(2, 'withdrawn'), version(1, 'withdrawn')], false)
+    const out = publicRecord(rec)
+    expect(out.filesAvailable).toBe(false)
+    expect(out.title).toBe('Memory and sleep')
+    expect(out.abstract).toBe('An abstract')
+    expect(out.authors).toEqual([{ id: 'p1', name: 'Ada' }])
+    expect(out.versions.map((v) => v.title)).toEqual(['t', 't'])
+    expect([out.fileUrl, out.viewUrl]).toEqual([null, null])
+    expect(out.versions.every((v) => v.subVersions.length === 0 && v.fileName === null)).toBe(true)
     expect(
       links(out)
         .flat()

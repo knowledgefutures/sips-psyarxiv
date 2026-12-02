@@ -208,8 +208,7 @@ export const v1 = new Hono<AppEnv>()
       async () => {
         const found = await getPreprint(readReplica(c.env), c.req.param('id'))
         if (!found) throw new HttpError(404, 'No such preprint')
-        // A withdrawn preprint is shown whole, files included; a removed one keeps only its dates,
-        // DOIs and reason.
+        // A withdrawn preprint is shown whole, files included unless they were removed.
         const rec = publicRecord(found)
         const format = exportFormat(c)
         if (format) {

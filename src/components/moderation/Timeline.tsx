@@ -38,6 +38,12 @@ const LABELS: Record<string, string> = {
   declined: 'Declined the withdrawal',
   requested: 'Requested withdrawal',
   withdrawn: 'Withdrawn',
+  // Withdrawals with the files removed (Kailey and Katie, 2026-12-01); `removed` is #82's
+  // takedown from before, now read as one.
+  removed: 'Withdrawn, files removed',
+  files_removed: 'Removed the files',
+  restored: 'Restored',
+  purged: 'Purged the content',
   published: 'Published',
   version_published: 'New version published',
   author_reply: 'Author replied',
@@ -91,6 +97,13 @@ const DOI_STATUS: Record<string, string> = {
   removed: 'marked removed',
 }
 
+const CATEGORY: Record<string, string> = {
+  person: 'risk to a person',
+  public: 'risk to the public',
+  legal: 'copyright or legal',
+  other: 'other',
+}
+
 const FLAG_LABELS: Record<string, string> = {
   tricky: 'tricky',
   language: 'language',
@@ -135,7 +148,11 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
         const to = OUTCOME[String(data['to'])]
         const checklist = data['checklist'] as Record<string, string> | undefined
         const flag = data['flag'] as string | undefined
-        const label = LABELS[e.kind] ?? e.kind.replace(/_/g, ' ')
+        const category = CATEGORY[String(data['removalCategory'])]
+        const label =
+          (e.kind === 'withdrawn' && data['filesRemoved']
+            ? 'Withdrawn, files removed'
+            : (LABELS[e.kind] ?? e.kind.replace(/_/g, ' '))) + (category ? ` (${category})` : '')
         const onOsf = data['source'] === 'osf'
         const version = typeof data['version'] === 'number' ? (data['version'] as number) : null
         // A DOI update that marked the version withdrawn or removed at Crossref.

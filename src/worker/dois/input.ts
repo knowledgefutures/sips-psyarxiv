@@ -11,14 +11,15 @@
  * `<id>` as its item number and no `version`, and lists every version's DOI as `hasVersion`. The
  * journal article, when the authors name one, is the work's, so every record carries it.
  *
- * A withdrawn or removed preprint's records carry Crossref's `status` (Doily's
- * `postedContentStatusSchema`): withdrawn, with the title as it reads off the site
- * ("Withdrawn: …"); removed, with only what the tombstone shows (the dates, the DOIs, the public
- * reason) and the tombstone's title, since Crossref requires one.
+ * A withdrawn preprint's records carry Crossref's `status` (Doily's `postedContentStatusSchema`)
+ * as withdrawn, with the title as it reads off the site ("Withdrawn: …"), whether or not its
+ * files were removed (Kailey and Katie, 2026-12-01). A purged one's records keep only what a purge
+ * leaves (the dates, the DOIs, the public statement) and its cleared title, since Crossref
+ * requires one.
  */
 import type { DoiMode } from '~/db/schema'
 import { nameParts } from '~/shared/names'
-import { displayTitle, REMOVED_TITLE } from '~/shared/withdrawal'
+import { displayTitle } from '~/shared/withdrawal'
 
 import { HAS_OWN_RECORD } from '../catalog/own-record'
 
@@ -47,9 +48,9 @@ export interface PreprintRelation {
   identifier: string
 }
 
-/** Crossref's `posted_content/status`: why a preprint was withdrawn or removed, and when. */
+/** Crossref's `posted_content/status`: why a preprint was withdrawn, and when. */
 export interface PreprintStatus {
-  type: 'withdrawn' | 'removed'
+  type: 'withdrawn'
   /** `YYYY-MM-DD`. */
   date?: string
   /** The public reason, for readers. */
@@ -60,7 +61,7 @@ export interface PreprintDepositInput {
   url: string
   title: string
   abstract?: string
-  /** Left out of a removed preprint's record. */
+  /** Left out of a purged preprint's record. */
   contributors?: PreprintContributor[]
   language?: string
   license?: { url: string; startDate: string }
@@ -80,6 +81,8 @@ export interface Takedown {
   at: string | null
   /** The public reason; null when none was recorded. */
   reason: string | null
+  /** Purged: the title, authors and abstract were cleared, so the record carries none. */
+  purged?: boolean
 }
 
 /** What a deposit is built from (`loadVersionRecord`, `loadBaseRecord`). */
@@ -115,7 +118,7 @@ export interface VersionRecord {
   baseDoi: string | null
   previousDoi: string | null
   versionDois: string[]
-  /** Withdrawn or removed; null while it is up. */
+  /** Withdrawn; null while it is up. */
   takedown: Takedown | null
 }
 
@@ -126,7 +129,7 @@ const ROR = /^0[a-z0-9]{6}\d{2}$/
 export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositInput {
   const postedDate = (r.postedAt ?? new Date().toISOString()).slice(0, 10)
   const base = r.kind === 'base'
-  // A version's DOI resolves to that version's page (a tombstone, once removed); the base DOI to
+  // A version's DOI resolves to that version's page (with the banner, once withdrawn); the base DOI to
   // the preprint's, which goes to the latest version.
   const page = `${appUrl.replace(/\/$/, '')}/preprint/${encodeURIComponent(r.preprintId)}`
   const url = base ? page : `${page}/v${r.version}`
@@ -136,12 +139,12 @@ export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositI
   const versions = base
     ? unique(r.versionDois).map((identifier) => relation('hasVersion', identifier))
     : unique([r.baseDoi, r.previousDoi]).map((identifier) => relation('isVersionOf', identifier))
-  if (r.takedown?.type === 'removed') {
-    // What the tombstone shows, and nothing it hides: no authors, abstract, license, language or
-    // journal article. Crossref requires a title, so the tombstone's.
+  if (r.takedown?.purged) {
+    // What a purge leaves, and nothing it cleared: no authors, abstract, license, language or
+    // journal article. Crossref requires a title, so the cleared one.
     return {
       url,
-      title: REMOVED_TITLE,
+      title: r.title,
       ...(versions.length ? { relations: versions } : {}),
       postedDate,
       groupTitle: 'PsyArXiv',
@@ -276,16 +279,17 @@ interface States {
   versionState: string
   withdrawnAt: string | null
   withdrawalReason: string | null
-  removedAt: string | null
-  removalReason: string | null
+  purged: number
 }
 
 function takedownOf(s: States): Takedown | null {
-  if (s.preprintState === 'removed' || s.versionState === 'removed') {
-    return { type: 'removed', at: s.removedAt, reason: s.removalReason }
-  }
-  if (s.preprintState === 'withdrawn' || s.versionState === 'withdrawn') {
-    return { type: 'withdrawn', at: s.withdrawnAt, reason: s.withdrawalReason }
+  if (s.preprintState === 'withdrawn' || s.versionState === 'withdrawn' || s.purged) {
+    return {
+      type: 'withdrawn',
+      at: s.withdrawnAt,
+      reason: s.withdrawalReason,
+      ...(s.purged ? { purged: true } : {}),
+    }
   }
   return null
 }
@@ -299,8 +303,8 @@ function takedownOf(s: States): Takedown | null {
  * the latest, and for a DOI made before that rule. `mode` is the one
  * Doily runs in now (null when unknown): DOIs deposited in it are named, other modes' are not.
  *
- * A removed version reads only what its tombstone shows (the dates, the DOIs, the reason), all of
- * which a purge keeps: never its title, authors or abstract, which the tombstone hides.
+ * A purged version reads only what the purge kept (the dates, the DOIs, the reason, the cleared
+ * title): never its authors or abstract, which may linger in its submission.
  */
 export async function loadVersionRecord(
   db: D1Database,
@@ -313,21 +317,21 @@ export async function loadVersionRecord(
          p.state AS preprintState, v.state AS versionState,
          coalesce(v.withdrawn_at, p.withdrawn_at) AS withdrawnAt,
          coalesce(v.withdrawal_reason, p.withdrawal_reason) AS withdrawalReason,
-         p.removed_at AS removedAt, p.removal_reason AS removalReason
+         p.purged_at IS NOT NULL AS purged, p.title AS purgedTitle
        FROM preprint_versions v JOIN preprints p ON p.id = v.preprint_id
        WHERE v.id = ?`,
     )
     .bind(versionId)
-    .first<Pick<Loaded, 'preprintId' | 'version' | 'postedAt'> & States>()
+    .first<Pick<Loaded, 'preprintId' | 'version' | 'postedAt'> & States & { purgedTitle: string }>()
   if (!s) return null
   const takedown = takedownOf(s)
-  if (takedown?.type === 'removed') {
+  if (takedown?.purged) {
     const related = await relatedDoisQuery(db, s.preprintId, mode).all<RelatedRow>()
     return {
       kind: 'version',
       preprintId: s.preprintId,
       version: s.version,
-      title: REMOVED_TITLE,
+      title: s.purgedTitle,
       abstract: null,
       postedAt: s.postedAt,
       language: null,
@@ -361,8 +365,7 @@ export async function loadVersionRecord(
 }
 
 /**
- * The preprint's base DOI record: its latest version that is not removed (the latest, when all
- * are), with every version's DOI as `hasVersion`. Null when the preprint has no versions. `own`
+ * The preprint's base DOI record: its latest version, with every version's DOI as `hasVersion`. Null when the preprint has no versions. `own`
  * is the base's DOI when known before Doily has it (the first create names it): never listed as a
  * version of itself, as an old OSF version 1's plain DOI would be.
  */
@@ -373,10 +376,7 @@ export async function loadBaseRecord(
   own: string | null = null,
 ): Promise<VersionRecord | null> {
   const latest = await db
-    .prepare(
-      `SELECT id FROM preprint_versions WHERE preprint_id = ?
-       ORDER BY state = 'removed', version DESC LIMIT 1`,
-    )
+    .prepare(`SELECT id FROM preprint_versions WHERE preprint_id = ? ORDER BY version DESC LIMIT 1`)
     .bind(preprintId)
     .first<{ id: string }>()
   const r = latest ? await loadVersionRecord(db, latest.id, mode) : null

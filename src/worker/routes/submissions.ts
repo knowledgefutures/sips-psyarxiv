@@ -457,7 +457,8 @@ export const submissionRoutes = new Hono<AppEnv>()
     const body = await readBody(c, PublicationDoiBody)
     const id = c.req.param('id')
     const p = await c.env.DB.prepare(
-      `SELECT submitter_id AS submitterId, publication_doi AS publicationDoi, source, state
+      `SELECT submitter_id AS submitterId, publication_doi AS publicationDoi, source, state,
+         purged_at IS NOT NULL AS purged
        FROM preprints WHERE id = ?`,
     )
       .bind(id)
@@ -466,6 +467,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         publicationDoi: string | null
         source: string
         state: string
+        purged: number
       }>()
     const mayEdit =
       p && (atLeast(user.role, 'moderator') || (await managesPreprint(c.env.DB, user.id, id)))
@@ -489,7 +491,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     await markCatalogChanged(c.env.DB)
     // Each DOI record carries the article as `isPreprintOf`. An edit gives the preprint its base
     // DOI if it has none yet (`series`), and its versions their `_v<n>` ones.
-    if (p.state !== 'removed') {
+    if (!p.purged) {
       const base = requestBaseDoi(c.env.DB, c.env, { preprintId: id, fromOsf: p.source === 'osf' })
       if (base.length) await c.env.DB.batch(base)
     }

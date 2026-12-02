@@ -20,7 +20,11 @@ import { useAppContext } from '~/lib/context'
 interface Row {
   id: string
   title: string
-  state: 'published' | 'withdrawn' | 'removed'
+  state: 'published' | 'withdrawn'
+  /** Withdrawn with its files removed. */
+  filesRemoved: boolean
+  removalCategory: string | null
+  purged: boolean
   version: number
   firstPostedAt: string | null
   versionPostedAt: string | null
@@ -66,13 +70,12 @@ function authors(r: Row): string {
 function Status({ r }: { r: Row }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      {r.state === 'removed' ? (
-        <Badge tone="danger">Removed</Badge>
-      ) : r.state === 'withdrawn' ? (
-        <Badge>Withdrawn</Badge>
-      ) : (
-        <Badge tone="success">Posted</Badge>
-      )}
+      {r.state === 'withdrawn' ? <Badge>Withdrawn</Badge> : <Badge tone="success">Posted</Badge>}
+      {r.purged ? (
+        <Badge tone="danger">Purged</Badge>
+      ) : r.filesRemoved && r.removalCategory !== 'osf' ? (
+        <Badge tone="danger">Files removed</Badge>
+      ) : null}
       {r.pendingVersion ? (
         <Link to={`/staff/preprints/${r.id}`} className="text-xs text-amber-800">
           v{r.pendingVersion} waiting
@@ -130,7 +133,7 @@ export default function StaffPreprints() {
           { key: 'published', label: 'Posted', count: c?.published },
           { key: 'version', label: 'New version waiting', count: c?.version },
           { key: 'withdrawn', label: 'Withdrawn', count: c?.withdrawn },
-          { key: 'removed', label: 'Removed', count: c?.removed },
+          { key: 'removed', label: 'Files removed', count: c?.removed },
         ]}
       />
       {status === 'removed' && ctx?.capabilities.isAdmin ? <PurgeRemoved /> : null}

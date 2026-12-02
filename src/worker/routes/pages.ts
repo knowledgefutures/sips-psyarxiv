@@ -221,12 +221,10 @@ export const pages = new Hono<AppEnv>()
     const file = sub ?? v
     // The latest version cites the base once it is real; an older one its own DOI.
     const doi = citationDoi(n === rec.version, rec.baseDoi, v.doi)
-    // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable).
+    // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable; the
+    // public record has no links to removed ones).
     const pdf =
-      rec.state !== 'removed' &&
-      v.state !== 'removed' &&
-      file.fileUrl &&
-      documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
+      file.fileUrl && documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
         ? file.fileUrl
         : null
     const meta: [string, string][] = [
@@ -259,9 +257,9 @@ export const pages = new Hono<AppEnv>()
       ['og:description', (shown.abstract ?? '').slice(0, 300)],
       ['twitter:card', 'summary'],
     ]
-    // A removed preprint is a tombstone: no citation metadata, and out of search engines (#82).
-    const removed = rec.state === 'removed'
-    const tags = (removed ? [] : meta)
+    // A purged preprint has no metadata left: none to cite, and out of search engines (#82).
+    const purged = !!rec.purgedAt
+    const tags = (purged ? [] : meta)
       .filter(([, value]) => value)
       .map(([k, value]) =>
         k.startsWith('og:')
@@ -269,7 +267,7 @@ export const pages = new Hono<AppEnv>()
           : `<meta name="${k}" content="${attr(value)}">`,
       )
     tags.push(`<link rel="canonical" href="${attr(url)}">`)
-    if (removed) tags.push('<meta name="robots" content="noindex">')
+    if (purged) tags.push('<meta name="robots" content="noindex">')
     // RFC 5829 version links, so an older version or file points at the latest.
     if (n !== rec.version || sub)
       tags.push(

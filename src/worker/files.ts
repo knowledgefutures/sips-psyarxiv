@@ -7,7 +7,8 @@
  * Who may read one:
  *  - a file of a published or withdrawn version: anyone. Withdrawal changes the metadata (a
  *    banner, a "Withdrawn:" title), not who can read the files (Travis, 2026-11-24);
- *  - a file of a removed preprint (a takedown, #82): admins only, until an admin purges it;
+ *  - a file of a preprint withdrawn with its files removed (`preprints.removed_at`, once #82's
+ *    removed preprints): admins only, until an admin purges it;
  *  - a submission's file: its submitter and moderators.
  * Everyone else gets 404, so a private file's existence isn't confirmed.
  */
@@ -85,7 +86,7 @@ async function access(
     `SELECT v.preprint_id AS preprintId, v.version FROM preprint_versions v
      CROSS JOIN preprints p ON p.id = v.preprint_id
      WHERE v.file_hash = ? AND v.state IN ('published', 'withdrawn')
-       AND p.state IN ('published', 'withdrawn')
+       AND p.state IN ('published', 'withdrawn') AND p.removed_at IS NULL
      ORDER BY v.version DESC LIMIT 1`,
   )
     .bind(hash)
@@ -93,10 +94,10 @@ async function access(
   if (published) return { who: 'public', version: published }
   if (!user) return null
   if (isAdmin(user.role)) return { who: 'private' }
-  // A removed preprint's files are for admins only, its own submitter included (#82).
+  // Removed files are for admins only, the preprint's own submitter included (#82).
   const removed = await c.env.DB.prepare(
     `SELECT 1 FROM preprint_versions v CROSS JOIN preprints p ON p.id = v.preprint_id
-     WHERE v.file_hash = ? AND p.state = 'removed' LIMIT 1`,
+     WHERE v.file_hash = ? AND p.removed_at IS NOT NULL LIMIT 1`,
   )
     .bind(hash)
     .first()
@@ -208,20 +209,23 @@ export interface CopyRow {
   contentType: string | null
   versionState: string
   preprintState: string
+  /** The preprint was withdrawn with its files removed. */
+  filesRemoved: number | boolean
 }
 
 /**
  * The rule `access` applies to uploads: anyone when the version and its preprint are posted or
- * withdrawn, admins only once removed, nobody when there is no copy or no such version.
+ * withdrawn, admins only once the files are removed, nobody when there is no copy or no such
+ * version.
  */
 export function copyAccess(
   row: CopyRow | null,
   role: Role | undefined,
 ): 'public' | 'private' | null {
   if (!row) return null
+  if (row.filesRemoved) return isAdmin(role) ? 'private' : null
   const shown = ['published', 'withdrawn']
   if (shown.includes(row.versionState) && shown.includes(row.preprintState)) return 'public'
-  if (row.preprintState === 'removed') return isAdmin(role) ? 'private' : null
   return isModerator(role) ? 'private' : null
 }
 
@@ -233,7 +237,7 @@ export async function serveOsfCopy(c: Context<AppEnv>): Promise<Response> {
   }
   const row = await c.env.DB.prepare(
     `SELECT f.r2_key AS r2Key, f.file_name AS fileName, f.content_type AS contentType,
-       v.state AS versionState, p.state AS preprintState
+       v.state AS versionState, p.state AS preprintState, p.removed_at IS NOT NULL AS filesRemoved
      FROM osf_files f
      JOIN preprint_versions v ON v.preprint_id = f.preprint_id AND v.osf_id = f.osf_version_id
      JOIN preprints p ON p.id = v.preprint_id

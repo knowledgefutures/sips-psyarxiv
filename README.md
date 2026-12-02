@@ -145,12 +145,12 @@ connection or the setup rather than one record, a banner at the top of Staff →
 is and how many DOIs are waiting, and the sidebar counts it.
 
 **The base DOI** resolves to `/preprint/<id>`, which goes to the latest version, carries the
-latest version that is not removed, and lists every version's DOI as `hasVersion`; each version
+latest version, and lists every version's DOI as `hasVersion`; each version
 names the base and the version before it as `isVersionOf`. The base is sent with the first
 version at Accept, and again when a version is accepted, the metadata changes (the journal
-article), or the preprint is withdrawn or removed. A preprint gets a base only when it gets a
+article), or the preprint is withdrawn or restored. A preprint gets a base only when it gets a
 new version or an edit, never in bulk: the OSF preprints nobody touches have none. When one
-does, every version that is not removed and lacks its `<base>_v<n>` DOI gets one too, its record
+does, every version (none once purged) that lacks its `<base>_v<n>` DOI gets one too, its record
 read from that version's own metadata: an OSF preprint posted before 2025-01-27 had only its
 plain `10.31234/osf.io/<id>`, which was version 1's, and which now becomes the base, so version 1
 gets `10.31234/osf.io/<id>_v1`. Its page shows the plain DOI until the new one is registered. A
@@ -166,14 +166,14 @@ own. Every DOI is written as `https://doi.org/…`, a link once real. The citati
 box and the work's RIS and BibTeX name the base on the latest version once it is real, and the
 version's own DOI otherwise (`citationDoi`).
 
-**Withdrawn and removed.** Withdrawing a preprint sends each version's record (and the base's)
-again with
-Crossref's `status` withdrawn, the date and the public reason, and the title as it reads off the
-site ("Withdrawn: …"); nothing else changes. Removing one sends each registered DOI one more
-record with `status` removed, the date, the reason and only what the tombstone shows: the title
-"Removed preprint" (Crossref requires one), no authors, abstract, license or journal article.
-A DOI the removed preprint never registered gets nothing. Both go through the sweep, so a Doily
-outage only delays them, and neither needs what a purge clears. A withdrawal cannot be undone.
+**Withdrawn, files removed, purged, restored.** Withdrawing a preprint sends each version's
+record (and the base's) again with Crossref's `status` withdrawn, the date and the public reason,
+and the title as it reads off the site ("Withdrawn: …"); nothing else changes. Whether its files
+were removed makes no difference to Crossref. Once an admin purges it, a "Send again" sends only
+what the purge kept: the title "Withdrawn preprint" (Crossref requires one), the dates, the
+reason, no authors, abstract, license or journal article, and a DOI it never registered gets
+nothing. An admin can restore a withdrawal made here until it is purged: the records go again
+without the status. All of it goes through the sweep, so a Doily outage only delays it.
 
 **What the DOI looks like** (`src/worker/dois/scheme.ts`): PsyArXiv names every DOI, and Doily
 only checks it is free. The base is `<prefix>/<id>` for a preprint begun here and
@@ -241,10 +241,12 @@ rebuild the search index from Staff → Bulk data if the load replaced it, and r
 Re-run the build after any change to it, too: it writes each public version's own record
 (`version_authors`, `version_subjects` and the version row), which pages and DOI records read.
 The load keeps what this site changed on an imported preprint (a version accepted here, a
-claim, a base or journal-article DOI, a withdrawal or removal). The claim, the DOIs, and the
-state go back in the same file as the rows, so a removed preprint is never public while the load
-runs; a version accepted here becomes the current one again at the end. A purged preprint comes
-back unpurged, for Staff → Removed to purge again. `pnpm test` covers its
+claim, a base or journal-article DOI, a withdrawal, with its files removed or not). The claim,
+the DOIs, and the state go back in the same file as the rows, so a preprint withdrawn here is
+never up while the load runs; a version accepted here becomes the current one again at the end.
+A purged preprint comes back unpurged, for Staff → Preprints → Files removed to purge again.
+An OSF version withdrawn before it was ever posted is a canceled submission, not a preprint
+(`isPublic`). `pnpm test` covers its
 transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped like the scrape.
 Each import file is one transaction, and the first ones only delete OSF rows, a table at a time
 and in pieces: D1 gives up on a transaction that rewrites most of the database. A load that

@@ -135,7 +135,16 @@ export function peopleRegistry() {
 
 // --- Works ----------------------------------------------------------------------------
 
-export const PUBLIC = new Set(['accepted', 'withdrawn'])
+/**
+ * Whether a version was ever public: accepted, or withdrawn after it was posted. OSF also calls a
+ * submission its author pulled from the queue before a decision "withdrawn"; it has no
+ * `date_published` (and no DOI), OSF shows it to nobody but moderators, and here it is a canceled
+ * submission, not a withdrawn preprint (#194; 1,574 versions in the scrape of 2026-10, 1,225 of them
+ * whole works).
+ */
+export const isPublic = (v) =>
+  v.attributes.reviews_state === 'accepted' ||
+  (v.attributes.reviews_state === 'withdrawn' && !!v.attributes.date_published)
 
 const PERMISSION_RANK = { read: 1, write: 2, admin: 3 }
 
@@ -166,7 +175,7 @@ export function permissionRows(catalog, extraContributors) {
 /**
  * Versions by work: `catalog` (works with a public version: `{ id, versions, current }`, the
  * public versions oldest first, `current` the highest accepted, or the highest withdrawn if none
- * was accepted) and `history` (rejected and pending versions, `{ v, workIsPublic }`).
+ * was accepted) and `history` (rejected, pending and canceled versions, `{ v, workIsPublic }`).
  */
 export function groupWorks(versions) {
   const works = new Map()
@@ -179,9 +188,8 @@ export function groupWorks(versions) {
   const history = []
   for (const [g, vs] of works) {
     vs.sort((a, b) => a.attributes.version - b.attributes.version)
-    const pub = vs.filter((v) => PUBLIC.has(v.attributes.reviews_state))
-    for (const v of vs)
-      if (!PUBLIC.has(v.attributes.reviews_state)) history.push({ v, workIsPublic: pub.length > 0 })
+    const pub = vs.filter(isPublic)
+    for (const v of vs) if (!isPublic(v)) history.push({ v, workIsPublic: pub.length > 0 })
     if (!pub.length) continue
     const accepted = pub.filter((v) => v.attributes.reviews_state === 'accepted')
     const current = (accepted.length ? accepted : pub).at(-1)
@@ -281,8 +289,16 @@ export function versionRecordSql({ authors, subjects }) {
 /** The `submissions` row a rejected or pending OSF version is kept as. */
 export const submissionId = (versionId) => `osf-${versionId}`
 
+/** A history version's submission state: canceled when its author pulled it before a decision. */
+const historyState = (a) =>
+  a.reviews_state === 'rejected'
+    ? 'rejected'
+    : a.reviews_state === 'withdrawn'
+      ? 'canceled'
+      : 'pending'
+
 /**
- * A rejected or pending OSF version as a `source = 'osf'` submission, with its authors and
+ * A rejected, pending or canceled OSF version as a `source = 'osf'` submission, with its authors and
  * subjects: OSF's moderation history, which feeds the moderators' trust signals. Never in this
  * site's queue. Public versions are not submissions here (`versionRecord`).
  *
@@ -303,7 +319,7 @@ export function versionSubmission(v, o) {
       preprintId: o.preprintId,
       version: a.version,
       submitterId: o.submitter ?? 'osf:unknown',
-      state: a.reviews_state === 'rejected' ? 'rejected' : 'pending',
+      state: historyState(a),
       title: clean(a.title) || '',
       abstract: clean(a.description) || '',
       licenseId: v.relationships?.license?.data?.id ?? null,
@@ -315,7 +331,11 @@ export function versionSubmission(v, o) {
       preregLinks: a.prereg_links ?? [],
       tags: a.tags ?? [],
       submittedAt: ts(submit?.attributes.date_created ?? a.date_created),
-      decidedAt: decision ? ts(decision.attributes.date_created) : null,
+      decidedAt: decision
+        ? ts(decision.attributes.date_created)
+        : a.reviews_state === 'withdrawn'
+          ? ts(a.date_withdrawn)
+          : null,
       decidedBy: decision ? `osf:${decision.relationships.creator.data.id}` : null,
       osfId: v.id,
       createdAt: ts(a.date_created),
@@ -439,12 +459,12 @@ export const CLEAR_FILES = [
   [
     `CREATE TABLE IF NOT EXISTS import_keep (preprint_id TEXT PRIMARY KEY, submitter_id TEXT,
   base_doi TEXT, publication_doi TEXT, state TEXT, withdrawn_at TEXT, withdrawal_reason TEXT,
-  removed_at TEXT, removal_reason TEXT, purged_at TEXT);`,
+  removed_at TEXT, removal_reason TEXT, purged_at TEXT, removal_category TEXT);`,
     `INSERT OR IGNORE INTO import_keep SELECT id, submitter_id, base_doi,
   CASE WHEN submitter_id IS NOT NULL OR ${NATIVE_VERSION} THEN publication_doi END,
-  state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at
+  state, withdrawn_at, withdrawal_reason, removed_at, removal_reason, purged_at, removal_category
 FROM preprints WHERE source = 'osf' AND (submitter_id IS NOT NULL OR base_doi IS NOT NULL
-  OR state IN ('withdrawn', 'removed') OR ${NATIVE_VERSION});`,
+  OR state = 'withdrawn' OR ${NATIVE_VERSION});`,
     // Native preprints keep their FTS rows; move their seqs clear of the import's 1..N.
     `UPDATE preprints_fts SET rowid = rowid + 1000000 WHERE rowid IN (SELECT seq FROM preprints WHERE source = 'native' AND seq < 1000000);`,
     `UPDATE preprints SET seq = seq + 1000000 WHERE source = 'native' AND seq < 1000000;`,
@@ -517,9 +537,9 @@ const LATEST_IS_NATIVE = `SELECT p.id FROM preprints p
 
 /**
  * What `CLEAR_IMPORT` kept that is the preprint's alone, put back on the rows loaded so far: the
- * claim, the base and journal-article DOIs, and a withdrawal or removal. build.mjs ends every
+ * claim, the base and journal-article DOIs, and a withdrawal. build.mjs ends every
  * file that inserts preprints or versions with these, so a row is never committed without them:
- * a removed preprint is not public while the load runs, and a claimed one stays its submitter's.
+ * a withdrawn one is not up while the load runs, and a claimed one stays its submitter's.
  * Safe to run any number of times.
  */
 export const HOLD_LOCAL = [
@@ -527,19 +547,17 @@ export const HOLD_LOCAL = [
   base_doi = coalesce(k.base_doi, preprints.base_doi),
   publication_doi = coalesce(k.publication_doi, preprints.publication_doi)
 FROM import_keep k WHERE k.preprint_id = preprints.id;`,
-  // A withdrawal or removal made here stands, whatever OSF still shows (as withdrawal.ts and
-  // removal.ts write them). A purged preprint comes back unpurged: the import brought its
-  // metadata back, so Staff → Removed purges it again.
+  // A withdrawal made here stands, whatever OSF still shows, with its files removed or not (as
+  // moderation/withdrawal.ts writes them). A purged preprint comes back unpurged: the import
+  // brought its metadata back, so Staff → Files removed purges it again.
   `UPDATE preprints SET state = k.state, withdrawn_at = k.withdrawn_at,
   withdrawal_reason = k.withdrawal_reason, removed_at = k.removed_at,
-  removal_reason = k.removal_reason, purged_at = NULL
-FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state IN ('withdrawn', 'removed');`,
+  removal_reason = k.removal_reason, removal_category = k.removal_category, purged_at = NULL
+FROM import_keep k WHERE k.preprint_id = preprints.id AND k.state = 'withdrawn';`,
   `UPDATE preprint_versions SET state = 'withdrawn',
   withdrawn_at = coalesce(withdrawn_at, (SELECT k.withdrawn_at FROM import_keep k WHERE k.preprint_id = preprint_versions.preprint_id))
 WHERE state = 'published'
   AND preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'withdrawn');`,
-  `UPDATE preprint_versions SET state = 'removed'
-WHERE preprint_id IN (SELECT preprint_id FROM import_keep WHERE state = 'removed');`,
 ]
 
 /**

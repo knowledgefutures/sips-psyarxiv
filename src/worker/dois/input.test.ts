@@ -228,21 +228,23 @@ describe('a withdrawn version', () => {
   })
 })
 
-describe('a removed version', () => {
-  it('sends only what the tombstone shows, whatever the record holds', () => {
+describe('a purged version', () => {
+  it('sends only what the purge kept, whatever the record holds', () => {
     const input = depositInput(
       record({
+        title: 'Withdrawn preprint',
         takedown: {
-          type: 'removed',
+          type: 'withdrawn',
           at: '2026-11-25 08:00:00',
-          reason: 'Removed for legal reasons',
+          reason: 'Withdrawn for legal reasons',
+          purged: true,
         },
       }),
       'https://next.psyarxiv.org',
     )
     expect(input).toEqual({
       url: 'https://next.psyarxiv.org/preprint/abc23/v3',
-      title: 'Removed preprint',
+      title: 'Withdrawn preprint',
       relations: [
         {
           relationshipType: 'isVersionOf',
@@ -259,7 +261,7 @@ describe('a removed version', () => {
       groupTitle: 'PsyArXiv',
       itemNumber: 'abc23_v3',
       version: '3',
-      status: { type: 'removed', date: '2026-11-25', description: 'Removed for legal reasons' },
+      status: { type: 'withdrawn', date: '2026-11-25', description: 'Withdrawn for legal reasons' },
     })
   })
 })
@@ -309,20 +311,23 @@ describe('a base DOI', () => {
     ])
   })
 
-  it('withdrawn or removed, it says so as the versions do', () => {
+  it('withdrawn or purged, it says so as the versions do', () => {
     const withdrawn = base({ takedown: { type: 'withdrawn', at: null, reason: 'An error' } })
     expect(withdrawn.title).toBe('Withdrawn: Fear & loathing in labs')
     expect(withdrawn.status).toEqual({ type: 'withdrawn', description: 'An error' })
-    const removed = base({ takedown: { type: 'removed', at: null, reason: null } })
-    expect(removed).toMatchObject({
-      url: 'https://next.psyarxiv.org/preprint/abc23',
-      title: 'Removed preprint',
-      itemNumber: 'abc23',
-      status: { type: 'removed' },
+    const purged = base({
+      title: 'Withdrawn preprint',
+      takedown: { type: 'withdrawn', at: null, reason: null, purged: true },
     })
-    expect(removed).not.toHaveProperty('version')
-    expect(removed).not.toHaveProperty('contributors')
-    expect(removed.relations).toHaveLength(3)
+    expect(purged).toMatchObject({
+      url: 'https://next.psyarxiv.org/preprint/abc23',
+      title: 'Withdrawn preprint',
+      itemNumber: 'abc23',
+      status: { type: 'withdrawn' },
+    })
+    expect(purged).not.toHaveProperty('version')
+    expect(purged).not.toHaveProperty('contributors')
+    expect(purged.relations).toHaveLength(3)
   })
 })
 

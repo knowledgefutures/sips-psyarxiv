@@ -188,8 +188,11 @@ describe('a version reads its own metadata', () => {
     expect(old.authors.map((a) => a.name)).toEqual(['Olga Old'])
   })
 
-  it('a removed preprint keeps no version metadata', async () => {
-    sqlite.exec(`UPDATE preprints SET state = 'removed' WHERE id = 'abcde'`)
+  it('a purged preprint keeps no version metadata', async () => {
+    sqlite.exec(
+      `UPDATE preprints SET state = 'withdrawn', removed_at = '2026-11-01', purged_at = '2026-11-02'
+       WHERE id = 'abcde'`,
+    )
     const rec = publicRecord((await getPreprint(env(), 'abcde'))!)
     expect(rec.authors).toEqual([])
     expect(rec.versions.map((v) => [v.metadata, v.abstract])).toEqual([

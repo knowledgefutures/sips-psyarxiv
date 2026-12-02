@@ -8,9 +8,9 @@
  * Replaces everything imported from OSF — the demo snapshot's rows too (`source = 'osf'`,
  * `osf:`/`name:` people) — and leaves anything submitted here alone. What this site changed on
  * an imported preprint is kept and put back (`CLEAR_IMPORT`, `HOLD_LOCAL`, `RESTORE_LOCAL` in
- * model.mjs): a version accepted here, a claim, a base or journal-article DOI, a withdrawal or
- * removal. The claim, the DOIs and the state go back in the same file as the rows, so a removed
- * preprint is never public while the load runs. Re-run it as later scrape phases land (file
+ * model.mjs): a version accepted here, a claim, a base or journal-article DOI, a withdrawal
+ * (with its files removed or not). The claim, the DOIs and the state go back in the same file as
+ * the rows, so a withdrawn preprint is never up while the load runs. Re-run it as later scrape phases land (file
  * revisions fill in `preprint_versions.file_revisions`).
  *
  * What goes where:
@@ -370,6 +370,9 @@ catalog.forEach((w, i) => {
       q(ts(a.date_modified)),
       q(withdrawn ? ts(a.date_withdrawn) : null),
       q(withdrawn ? clean(a.withdrawal_justification) || 'Withdrawn' : null),
+      // OSF takes a withdrawn preprint's files down (#192): withdrawn here, files removed.
+      q(withdrawn ? ts(a.date_withdrawn) : null),
+      q(withdrawn ? 'osf' : null),
       q(c.relationships?.license?.data?.id ?? null),
       q(clean(a.doi) || null),
       q(a.has_coi),
@@ -430,7 +433,7 @@ catalog.forEach((w, i) => {
   )
 })
 
-// --- History: rejected and pending submissions -------------------------------------
+// --- History: rejected, pending and canceled submissions ----------------------
 
 const submissionIdOf = new Map()
 for (const { v, workIsPublic } of historySubmissions) {
@@ -471,6 +474,9 @@ for (const a of actions) {
     continue
   }
   const at = a.attributes
+  // A submission's "withdrawn" on OSF is its author pulling it before a decision: canceled here.
+  const toState =
+    entityType === 'submission' && at.to_state === 'withdrawn' ? 'canceled' : at.to_state
   eventRows.push(
     row(
       q(`osf-act-${a.id}`),
@@ -479,7 +485,7 @@ for (const a of actions) {
       q(`osf:${a.relationships.creator.data.id}`),
       q(`osf_${at.trigger}`),
       q(at.from_state),
-      q(at.to_state),
+      q(toState),
       q(clean(at.comment) || null),
       'NULL',
       json({ source: 'osf', version: Number(t.split('_v')[1] ?? 1), osfVersion: t }),
@@ -503,6 +509,26 @@ for (const r of requests) {
   if (!t) continue
   const acts = requestActions.get(r.id) ?? []
   const decision = acts.find((x) => ['accept', 'reject'].includes(x.attributes.trigger))
+  // A request on a work that was never public pulled a submission from the queue: the author's
+  // cancellation of that submission (#194), kept on it, not a withdrawal request.
+  if (!catalogIds.has(base(t)) && submissionIdOf.has(t)) {
+    eventRows.push(
+      row(
+        q(`osf-req-cancel-${r.id}`),
+        q('submission'),
+        q(submissionIdOf.get(t)),
+        q(`osf:${r.relationships.creator.data.id}`),
+        q('canceled'),
+        q('pending'),
+        q('canceled'),
+        q(clean(a.comment) || null),
+        'NULL',
+        json({ source: 'osf', withdrawalRequestId: r.id }),
+        q(ts(a.date_last_transitioned ?? a.created)),
+      ),
+    )
+    continue
+  }
   requestRows.push(
     row(
       q(r.id),
@@ -587,7 +613,7 @@ insertRows(
   PEOPLE_UPSERT,
 )
 insertRows(
-  `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at, version_posted_at, modified_at, withdrawn_at, withdrawal_reason, license_id, publication_doi, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, author_count, first_author, source, osf_url, osf_download_url, osf_submitter_id, osf_node_id, osf_node_status)`,
+  `INSERT INTO preprints (id, seq, title, abstract, state, current_version, first_posted_at, version_posted_at, modified_at, withdrawn_at, withdrawal_reason, removed_at, removal_category, license_id, publication_doi, has_coi, coi_statement, data_status, data_links, prereg_status, prereg_links, tags, author_count, first_author, source, osf_url, osf_download_url, osf_submitter_id, osf_node_id, osf_node_status)`,
   preprintRows,
 )
 insertRows(
@@ -790,7 +816,8 @@ const summary = {
   publicVersions: versionRows.length,
   historySubmissions: {
     rejected: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'rejected').length,
-    pending: historySubmissions.filter((h) => h.v.attributes.reviews_state !== 'rejected').length,
+    pending: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'pending').length,
+    canceled: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'withdrawn').length,
   },
   // Each public version's own authors and subjects (`version_authors`, `version_subjects`).
   versionAuthors: versionAuthorRows.length,

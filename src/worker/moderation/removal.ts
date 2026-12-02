@@ -1,54 +1,21 @@
 /**
- * Removed preprints (beta feedback #82): a legal or ethical takedown, unlike a withdrawal. The
- * page becomes a tombstone (dates, DOIs, the public reason), the preprint leaves every list, and
- * its files are for admins only. Later an admin purges removed content: the files are deleted from
- * R2 and the title, abstract, authors and links cleared (the DOI rows' copy of the first deposit
- * too), keeping the id, DOIs, dates, the reason and the event history, so the DOI still resolves
- * to the tombstone.
- *
- * At removal each registered DOI is owed one more record, marked removed, with only what the
- * tombstone shows (dois/input.ts). It needs nothing a purge clears: a purge sends nothing itself,
- * and a record still owed (Doily was down) goes after it.
+ * Purging a withdrawn preprint whose files were removed (moderation/withdrawal.ts; was #82's
+ * removed preprints): the files are deleted from R2 and the title, abstract, authors and links
+ * cleared (the DOI rows' copy of the first deposit too), keeping the id, DOIs, dates, the public
+ * statement and the event history, so the DOI still resolves to the withdrawn page. A purge sends
+ * nothing to Crossref itself; the records it leaves name no authors.
  */
-import { markDoisStale } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { FILE_PREFIX } from '../files'
-import { HttpError, now } from '../http'
+import { now } from '../http'
 import { files } from '../storage'
 
-const REMOVABLE = ['published', 'withdrawn']
+/** The title a purged preprint is left with; it reads as withdrawn without a prefix. */
+export const PURGED_TITLE = 'Withdrawn preprint'
 
-/** Take a preprint down. Returns the state it was in. */
-export async function removePreprint(
-  env: WorkerEnv,
-  preprintId: string,
-  publicReason: string,
-  actorId: string,
-): Promise<string> {
-  const row = await env.DB.prepare('SELECT state FROM preprints WHERE id = ?')
-    .bind(preprintId)
-    .first<{ state: string }>()
-  if (!row) throw new HttpError(404, 'No such preprint')
-  if (!REMOVABLE.includes(row.state)) throw new HttpError(409, 'This preprint is already removed')
-  const stamp = now()
-  const res = await env.DB.batch([
-    env.DB.prepare(
-      `UPDATE preprints SET state = 'removed', removed_at = ?, removal_reason = ?, modified_at = ?,
-         updated_at = ? WHERE id = ? AND state = ?`,
-    ).bind(stamp, publicReason, stamp, stamp, preprintId, row.state),
-    env.DB.prepare(
-      `UPDATE preprint_versions SET state = 'removed', updated_at = ? WHERE preprint_id = ?`,
-    ).bind(stamp, preprintId),
-    // A pending author request is moot once the preprint is gone.
-    env.DB.prepare(
-      `UPDATE withdrawal_requests SET state = 'approved', decided_by = ?, decided_at = ?,
-         updated_at = ? WHERE preprint_id = ? AND state = 'pending'`,
-    ).bind(actorId, stamp, stamp, preprintId),
-  ])
-  if (!res[0]!.meta.changes) throw new HttpError(409, 'This preprint changed; reload and try again')
-  await markDoisStale(env.DB, preprintId)
-  return row.state
-}
+/** Withdrawn with its files removed here, and not yet purged: what bulk purging takes. */
+export const PURGEABLE = `state = 'withdrawn' AND removed_at IS NOT NULL AND purged_at IS NULL
+  AND removal_category != 'osf'`
 
 export interface PurgeResult {
   preprints: string[]
@@ -56,8 +23,10 @@ export interface PurgeResult {
 }
 
 /**
- * Purge removed preprints not yet purged: all of them, those removed at least `olderThanDays`
- * ago, or one by id (#82, Travis 2026-11-24).
+ * Purge withdrawn preprints whose files were removed here, not yet purged: all of them, those
+ * removed at least `olderThanDays` ago, or one by id (#82, Travis 2026-11-24). Withdrawals OSF
+ * made (`removal_category` `osf`) are purged only one at a time: their metadata stays unless an
+ * admin chooses otherwise.
  */
 export async function purgeRemoved(
   env: WorkerEnv,
@@ -66,12 +35,13 @@ export async function purgeRemoved(
   const { results } =
     'id' in which
       ? await env.DB.prepare(
-          `SELECT id, seq FROM preprints WHERE id = ? AND state = 'removed' AND purged_at IS NULL`,
+          `SELECT id, seq FROM preprints WHERE id = ? AND state = 'withdrawn'
+             AND removed_at IS NOT NULL AND purged_at IS NULL`,
         )
           .bind(which.id)
           .all<{ id: string; seq: number }>()
       : await env.DB.prepare(
-          `SELECT id, seq FROM preprints WHERE state = 'removed' AND purged_at IS NULL
+          `SELECT id, seq FROM preprints WHERE ${PURGEABLE}
              AND (? IS NULL OR removed_at <= datetime('now', '-' || ? || ' days'))
            ORDER BY removed_at LIMIT 200`,
         )
@@ -83,8 +53,8 @@ export async function purgeRemoved(
 }
 
 /**
- * Delete one removed preprint's files and clear its content. A native file is deleted only when
- * no preprint that is still up uses the same bytes. Returns how many files were deleted.
+ * Delete one preprint's files and clear its content. A native file is deleted only when no
+ * preprint whose files are kept uses the same bytes. Returns how many files were deleted.
  */
 async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise<number> {
   const [native, copies] = await env.DB.batch([
@@ -92,7 +62,7 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
       `SELECT DISTINCT v.file_hash AS hash FROM preprint_versions v
        WHERE v.preprint_id = ? AND v.file_hash IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM preprint_versions o JOIN preprints op ON op.id = o.preprint_id
-           WHERE o.file_hash = v.file_hash AND op.id != v.preprint_id AND op.state != 'removed')`,
+           WHERE o.file_hash = v.file_hash AND op.id != v.preprint_id AND op.removed_at IS NULL)`,
     ).bind(p.id),
     env.DB.prepare(
       `SELECT id, r2_key AS key FROM osf_files WHERE preprint_id = ? AND r2_key IS NOT NULL`,
@@ -106,18 +76,18 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
   const stamp = now()
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE preprints SET title = 'Removed preprint', abstract = NULL, tags = '[]',
+      `UPDATE preprints SET title = ?, abstract = NULL, tags = '[]',
          data_links = '[]', prereg_links = '[]', materials_links = '[]', coi_statement = NULL,
          first_author = NULL, author_count = 0, osf_url = NULL, osf_download_url = NULL,
          osf_node_id = NULL, purged_at = ?, updated_at = ? WHERE id = ?`,
-    ).bind(stamp, stamp, p.id),
+    ).bind(PURGED_TITLE, stamp, stamp, p.id),
     env.DB.prepare(
-      `UPDATE preprint_versions SET title = 'Removed preprint', abstract = NULL, file_name = NULL,
+      `UPDATE preprint_versions SET title = ?, abstract = NULL, file_name = NULL,
          file_history = NULL, osf_download_url = NULL, tags = '[]', data_links = '[]',
          prereg_links = '[]', materials_links = '[]', supplement_links = '[]', coi_statement = NULL,
          updated_at = ?
        WHERE preprint_id = ?`,
-    ).bind(stamp, p.id),
+    ).bind(PURGED_TITLE, stamp, p.id),
     env.DB.prepare(
       `DELETE FROM version_authors
        WHERE version_id IN (SELECT id FROM preprint_versions WHERE preprint_id = ?)`,

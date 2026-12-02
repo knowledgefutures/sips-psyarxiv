@@ -212,11 +212,16 @@ export const PREPRINT_ACTIONS = {
   withdraw: {
     label: 'Withdraw',
     actor: 'admin',
-    hint: 'The page and files stay, with a banner and the public reason; the title reads "Withdrawn: …" in its metadata and DOI record.',
+    hint: 'The page stays, with a banner and the public reason; the title reads "Withdrawn: …" in its metadata and DOI record. The files stay unless the admin also removes them.',
   },
-  remove: {
-    label: 'Remove',
+  remove_files: {
+    label: 'Remove the files',
     actor: 'admin',
-    hint: 'For legal or ethical takedowns. The page becomes a tombstone and the preprint leaves every list; admins later purge its files.',
+    hint: 'For a risk to a person or the public, or a copyright or legal matter. The withdrawn page stays without its download or reader; admins later purge the files.',
+  },
+  restore: {
+    label: 'Restore',
+    actor: 'admin',
+    hint: 'Undoes a withdrawal made here, with a note: posted again, its files back unless purged.',
   },
 } as const

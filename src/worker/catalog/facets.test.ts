@@ -15,7 +15,7 @@ const env = () => ({ DB: db }) as unknown as WorkerEnv
 /**
  * Six preprints: four published (2020 CC BY with data; 2020 CC0 with data and a preregistration;
  * 2021 under a license the catalog no longer lists; one with no date, license or statements),
- * one withdrawn and one removed. Ada wrote three of them, and is listed twice on one.
+ * one withdrawn and one withdrawn and purged. Ada wrote three of them, and is listed twice on one.
  */
 beforeEach(() => {
   ;({ d1: db, sqlite } = createTestD1())
@@ -29,7 +29,8 @@ beforeEach(() => {
              ('ccccc', 3, 'Attitudes', 'About attitudes.', 'published', '2021-05-01 10:00:00', '2021-05-01 10:00:00', 'gone', NULL, 'not_applicable'),
              ('ddddd', 4, 'Undated', NULL, 'published', NULL, NULL, NULL, NULL, NULL),
              ('eeeee', 5, 'Withdrawn', NULL, 'withdrawn', '2020-01-01 10:00:00', '2020-01-01 10:00:00', 'by', 'available', NULL),
-             ('fffff', 6, 'Removed', NULL, 'removed', '2020-01-01 10:00:00', '2020-01-01 10:00:00', 'by', 'available', 'available');
+             ('fffff', 6, 'Withdrawn preprint', NULL, 'withdrawn', '2020-01-01 10:00:00', '2020-01-01 10:00:00', 'by', 'available', 'available');
+    UPDATE preprints SET removed_at = '2026-11-01', purged_at = '2026-11-02' WHERE id = 'fffff';
     INSERT INTO preprint_authors (preprint_id, person_id, position)
       VALUES ('aaaaa', 'osf:ada01', 0), ('aaaaa', 'p-bob', 1), ('aaaaa', 'osf:ada01', 2),
              ('bbbbb', 'p-bob', 0), ('ccccc', 'osf:ada01', 0), ('eeeee', 'osf:ada01', 0), ('fffff', 'osf:ada01', 0);
@@ -256,7 +257,7 @@ describe('the author filter', () => {
     ).toEqual(['ccccc', 'aaaaa'])
   })
 
-  it('keeps to the state asked for, and never lists a removed preprint', async () => {
+  it('keeps to the state asked for, and never lists a purged preprint', async () => {
     expect(
       (await search(env(), { author: 'ada01', state: 'withdrawn' })).results.map((x) => x.id),
     ).toEqual(['eeeee'])

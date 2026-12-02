@@ -154,12 +154,21 @@ export const people = sqliteTable(
 )
 
 /**
- * `withdrawn`: the authors or an admin took it back; the page stays with a banner and its title
- * reads "Withdrawn: …" in the metadata. `removed`: a legal or ethical takedown; a tombstone,
- * out of every list (beta feedback #82).
+ * `withdrawn`: the authors or an admin took it back; the page stays with a banner and the public
+ * statement, and its title reads "Withdrawn: …" in the metadata. Whether its files stay is part
+ * of the withdrawal (`preprints.removed_at`), not another state: removals are withdrawals whose
+ * files were removed (Kailey and Katie, 2026-12-01, after openRxiv's model; was #82's separate
+ * `removed`, migration 0047).
  */
-export const PREPRINT_STATES = ['published', 'withdrawn', 'removed'] as const
+export const PREPRINT_STATES = ['published', 'withdrawn'] as const
 export type PreprintState = (typeof PREPRINT_STATES)[number]
+
+/**
+ * Why a withdrawn preprint's files were removed, for staff only: a risk to a person, a risk to the
+ * public, copyright or legal, other; `osf` for a withdrawal made on OSF, which took the files down.
+ */
+export const REMOVAL_CATEGORIES = ['person', 'public', 'legal', 'other', 'osf'] as const
+export type RemovalCategory = (typeof REMOVAL_CATEGORIES)[number]
 
 export const ASSERTION_STATES = ['available', 'no', 'not_applicable'] as const
 export type AssertionState = (typeof ASSERTION_STATES)[number]
@@ -190,8 +199,13 @@ export const preprints = sqliteTable(
     withdrawnAt: text('withdrawn_at'),
     /** Shown on the tombstone. The specific explanation goes to the authors only (W2). */
     withdrawalReason: text('withdrawal_reason'),
-    /** A takedown: when, the public reason on the tombstone, and when an admin purged the content. */
+    /**
+     * A withdrawal whose files were removed: when, why (staff only), and when an admin purged the
+     * content. Null while the files are kept. `removalReason` is the old removal's public reason,
+     * no longer used: the public statement is `withdrawalReason` (migration 0047).
+     */
     removedAt: text('removed_at'),
+    removalCategory: text('removal_category').$type<RemovalCategory>(),
     removalReason: text('removal_reason'),
     purgedAt: text('purged_at'),
     licenseId: text('license_id'),
@@ -253,7 +267,7 @@ export const preprints = sqliteTable(
  * Accept copies it here from the submission (moderation/publish.ts), and the OSF import writes
  * it from the scrape: title, abstract, license, statements, keywords and language on this row,
  * the authors as printed in `version_authors`, the subjects in `version_subjects`. Only a
- * removal purge blanks it. The `preprints` row carries a copy of the latest version's.
+ * purge blanks it. The `preprints` row carries a copy of the latest version's.
  * planning/sips/psyarxiv/version-model.md.
  */
 export const preprintVersions = sqliteTable(

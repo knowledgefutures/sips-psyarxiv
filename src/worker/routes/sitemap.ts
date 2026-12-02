@@ -2,7 +2,7 @@
  * Sitemaps for search engines (beta feedback #161, crum I1), served only while `INDEXING` is on,
  * like robots.txt. `/sitemap.xml` is an index: the site's own pages, then every posted and
  * withdrawn preprint's latest version in files of at most 40,000 URLs (the protocol allows
- * 50,000). Removed preprints are left out. Each file is edge-cached like other reference data,
+ * 50,000). Purged preprints are left out. Each file is edge-cached like other reference data,
  * so a crawl costs one D1 read per file every quarter hour at most.
  */
 import { Hono, type Context } from 'hono'
@@ -26,7 +26,7 @@ const PAGES = [
   '/stats',
 ]
 
-const SHOWN = `state IN ('published', 'withdrawn')`
+const SHOWN = `state IN ('published', 'withdrawn') AND purged_at IS NULL`
 
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

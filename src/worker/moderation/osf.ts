@@ -113,7 +113,7 @@ export async function osfHistory(
         `SELECT s.id, s.title, s.state, coalesce(s.decided_at, s.submitted_at) AS date,
            (SELECT e.public_message FROM events e WHERE e.entity_type = 'submission'
               AND e.entity_id = s.id AND e.kind = 'osf_reject' ORDER BY e.created_at DESC LIMIT 1) AS message
-         FROM ${OSF_SUBMISSIONS_OF} WHERE s.source = 'osf'
+         FROM ${OSF_SUBMISSIONS_OF} WHERE s.source = 'osf' AND s.state IN ('rejected', 'pending')
          ORDER BY date DESC LIMIT 6`,
       ).bind(personId),
       env.DB.prepare(

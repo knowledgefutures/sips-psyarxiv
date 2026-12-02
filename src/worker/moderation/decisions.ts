@@ -35,6 +35,7 @@ export async function decisionCounts(
     "kind != 'osf_edit_comment'",
     // A decision changed later counts as the one that replaced it (migration 0044).
     'superseded_by IS NULL',
+    "NOT (to_state = 'canceled' AND from_state = 'draft')",
   ]
   const binds: unknown[] = [JSON.stringify(all)]
   // Pending on OSF is a count of submissions, so a year means the year they were submitted.
@@ -77,6 +78,7 @@ export async function decisionCounts(
     rejected: (byState['rejected'] ?? 0) + (byState['declined'] ?? 0),
     revisions: byState['revisions_requested'] ?? 0,
     withdrawn: byState['withdrawn'] ?? 0,
+    canceled: byState['canceled'] ?? 0,
     pending: pending!.results[0]?.n ?? 0,
   }
   countsCache.set(key, { at: Date.now(), value })

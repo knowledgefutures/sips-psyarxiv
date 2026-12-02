@@ -6,13 +6,13 @@ import { DoiPanel } from '~/components/moderation/DoiPanel'
 import { Badge, Breadcrumb, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { OsfHistoryCard } from '~/components/moderation/OsfHistoryCard'
-import { TakedownPanel } from '~/components/moderation/TakedownPanel'
+import { TakedownPanel, type Takedown } from '~/components/moderation/TakedownPanel'
 import { Timeline } from '~/components/moderation/Timeline'
 import type { OsfHistory, TimelineEvent } from '~/components/moderation/types'
 /**
  * A preprint, as staff see it: its history (submissions, versions, requests) and, for admins,
- * the withdraw and remove actions (crum W1, beta feedback #82). A removed preprint's files are
- * for admins.
+ * the withdraw, remove-files, restore and purge actions (crum W1, beta feedback #82). The files
+ * of one withdrawn with its files removed are for admins.
  */
 import { PublicationDoi } from '~/components/PublicationDoi'
 import {
@@ -33,15 +33,13 @@ interface Detail {
   preprint: {
     id: string
     title: string
-    state: 'published' | 'withdrawn' | 'removed'
+    state: 'published' | 'withdrawn'
     version: number
     doi: string | null
     publicationDoi: string | null
     firstPostedAt: string | null
     withdrawnAt: string | null
     withdrawalReason: string | null
-    removedAt: string | null
-    removalReason: string | null
     purgedAt: string | null
     authors: { id: string; name: string }[]
     source: 'osf' | 'native'
@@ -57,6 +55,7 @@ interface Detail {
     }[]
     supplements: { url: string; status: string | null } | null
   }
+  takedown: Takedown
   events: TimelineEvent[]
   withdrawalRequests: {
     id: string
@@ -151,9 +150,7 @@ function PreprintModeration() {
                     ) : null}
                     {v.state !== 'published' ? (
                       <span className="ml-2">
-                        <Badge tone="danger">
-                          {v.state === 'removed' ? 'Removed' : 'Withdrawn'}
-                        </Badge>
+                        <Badge tone="danger">Withdrawn</Badge>
                       </span>
                     ) : null}
                     {v.fileRevisions && v.fileRevisions > 1 ? (
@@ -167,7 +164,7 @@ function PreprintModeration() {
                   </span>
                   {v.fileUrl ? (
                     <a className="link text-xs" href={v.fileUrl} target="_blank" rel="noreferrer">
-                      {v.state === 'removed' ? 'Read (admins only)' : 'File'}
+                      {data.takedown.filesRemovedAt ? 'Read (admins only)' : 'File'}
                     </a>
                   ) : null}
                 </li>
@@ -279,6 +276,7 @@ function PreprintModeration() {
           ) : null}
           <TakedownPanel
             p={p}
+            takedown={data.takedown}
             isAdmin={!!ctx?.capabilities.isAdmin}
             onDone={(message) => {
               setDone(message)

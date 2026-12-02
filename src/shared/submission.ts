@@ -302,7 +302,7 @@ export interface OsfClaimNotice {
 export interface MyPreprintRow {
   id: string
   title: string
-  state: 'published' | 'withdrawn' | 'removed'
+  state: 'published' | 'withdrawn'
   currentVersion: number
   firstPostedAt: string | null
   versionPostedAt: string | null

@@ -177,7 +177,7 @@ export const baseRowId = (preprintId: string) => `base:${preprintId}`
 
 /**
  * The statements that ask for the preprint's base DOI: a new base row, or the base sent again (a
- * new version, an edit), and a row for each version not removed that has neither one nor its
+ * new version, an edit), and a row for each version (none once purged) that has neither one nor its
  * `<base>_v<n>` DOI, so an imported version 1 whose plain DOI becomes the base gets its own
  * `_v1`, once it has a record of its own (`HAS_OWN_RECORD`); until then it is left as it is.
  * Run after the new version's row, in the same batch. None while `DOI_PREFIX` is wrong (nothing
@@ -212,7 +212,7 @@ export function requestBaseDoi(
       .prepare(
         `INSERT OR IGNORE INTO version_dois (version_id, preprint_id, version)
          SELECT pv.id, pv.preprint_id, pv.version FROM preprint_versions pv
-         WHERE pv.preprint_id = ? AND pv.state != 'removed'
+         WHERE pv.preprint_id = ? AND NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = pv.preprint_id AND rp.purged_at IS NOT NULL)
            AND NOT EXISTS (SELECT 1 FROM version_dois d WHERE d.version_id = pv.id)
            AND (pv.doi IS NULL OR lower(pv.doi) != lower(? || '_v' || pv.version))
            AND ${HAS_OWN_RECORD()}`,
@@ -244,7 +244,7 @@ export async function versionsWithoutRecord(
   const { results } = await db
     .prepare(
       `SELECT pv.version FROM preprint_versions pv
-       WHERE pv.preprint_id = ? AND pv.state != 'removed'
+       WHERE pv.preprint_id = ? AND NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = pv.preprint_id AND rp.purged_at IS NOT NULL)
          AND EXISTS (SELECT 1 FROM version_dois b WHERE b.version_id = ?)
          AND NOT EXISTS (SELECT 1 FROM version_dois d WHERE d.version_id = pv.id)
          AND (pv.doi IS NULL OR lower(pv.doi) != lower(? || '_v' || pv.version))
@@ -461,7 +461,7 @@ async function send(deps: DoiDeps, row: Row): Promise<SendResult> {
       doi: d.doi,
       depositId: d.id,
       mode: d.mode,
-      // Marked withdrawn or removed at Crossref.
+      // Marked withdrawn at Crossref.
       ...(sent.status ? { status: sent.status.type } : {}),
     })
     // Simulated mode answers registered at once.
@@ -759,7 +759,7 @@ export async function pollDois(deps: DoiDeps): Promise<number> {
 
 /**
  * Moderators asked for a DOI to be sent again (after fixing what was wrong). False when there is
- * nothing it may send: a removed preprint's DOI that was never registered (`sendable`).
+ * nothing it may send: a purged preprint's DOI that was never registered (`sendable`).
  */
 export async function retryDoi(db: D1Database, versionId: string): Promise<boolean> {
   const r = await db
@@ -792,24 +792,24 @@ const LIVE_DOI = `mode IS 'live' AND doi IS NOT NULL AND status != 'failed'`
 
 /**
  * An admin asked for a version's DOI to be deposited again: a test or simulated one once the
- * project is live, or a refused one. The row starts over under a new idempotency key. A removed
+ * project is live, or a refused one. The row starts over under a new idempotency key. A purged
  * preprint gets no new DOI.
  */
 export async function registerAgain(
   db: D1Database,
   versionId: string,
-): Promise<'reset' | 'live' | 'removed' | 'busy' | 'missing'> {
+): Promise<'reset' | 'live' | 'purged' | 'busy' | 'missing'> {
   const row = await db
     .prepare(
       `SELECT ${LIVE_DOI} AS live,
          EXISTS (SELECT 1 FROM preprints p
-                 WHERE p.id = version_dois.preprint_id AND p.state = 'removed') AS removed
+                 WHERE p.id = version_dois.preprint_id AND p.purged_at IS NOT NULL) AS purged
        FROM version_dois WHERE version_id = ?`,
     )
     .bind(versionId)
-    .first<{ live: number; removed: number }>()
+    .first<{ live: number; purged: number }>()
   if (!row) return 'missing'
-  if (row.removed) return 'removed'
+  if (row.purged) return 'purged'
   if (row.live) return 'live'
   const r = await db
     .prepare(
