@@ -7,7 +7,7 @@
  *
  * A posted preprint: the person who submitted it; the co-authors on its latest accepted
  * submission, by their access there (`edit` as `write`, `view` as `read`, and that submission's
- * own submitter as `write`); and anyone who could edit it on OSF (beta feedback #128, #146): a
+ * own submitter as `write`); and anyone who could edit it on OSF: a
  * claimed catalog person (`people.user_id`, osf-claim.ts) carries their OSF permission from
  * `preprint_permissions`. `admin` and `write` may add versions, request a withdrawal, set the
  * journal DOI and change co-authors' access; `read` sees it under My preprints with no actions.

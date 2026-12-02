@@ -1,21 +1,21 @@
 /**
- * The submission and version state machine (crum V7): every state, every action, and who may
+ * The submission and version state machine: every state, every action, and who may
  * take it. The Worker enforces it, the SPA draws its buttons from it, and /about/workflow
  * renders it, so the three can't disagree.
  *
- * Decisions this encodes, from the team's recordings:
+ * Decisions this encodes:
  *
- *  - **Two ways to say no** (M4). `reject` means "not like this, you may submit again";
+ *  - **Two ways to say no**. `reject` means "not like this, you may submit again";
  *    `decline` means "do not send this back", and closes the work to new submissions from
  *    the same preprint.
  *  - **Revisions go back to the author** in the same submission, not as a new one, so the
- *    moderator's checklist and the thread stay with it (M5).
- *  - **An author's own exit before acceptance is a cancellation, not a withdrawal** (W5). Only
+ *    moderator's checklist and the thread stay with it.
+ *  - **An author's own exit before acceptance is a cancellation, not a withdrawal**. Only
  *    a published preprint can be withdrawn, so withdrawal counts mean retractions.
- *  - **Versions come only from the published preprint** (V2, V3). A new version is a new
+ *  - **Versions come only from the published preprint**. A new version is a new
  *    submission against an accepted preprint, numbered current + 1 when submitted, one at a
  *    time. A rejected or declined submission has nothing to version on top of.
- *  - **No action is preselected** (M3). The SPA renders decisions as equal choices; accepting
+ *  - **No action is preselected**. The SPA renders decisions as equal choices; accepting
  *    requires choosing it.
  */
 import type { SubmissionState, TemplateKind } from '~/db/schema'
@@ -87,7 +87,7 @@ export interface ActionInfo {
   actor: Actor
   from: SubmissionState[]
   to: SubmissionState | null
-  /** The canned messages this decision offers (M13). */
+  /** The canned messages this decision offers. */
   template?: TemplateKind
   /** One line for the moderator, shown under the button. */
   hint: string
@@ -116,7 +116,7 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     hint: 'Returns it to the queue with your changes.',
   },
   // Changing a submission the moderators have not decided means taking it back first, so it never
-  // changes under a moderator reviewing it (#76, #134).
+  // changes under a moderator reviewing it.
   retract: {
     label: 'Take back to edit',
     actor: 'author',
@@ -191,7 +191,7 @@ export function authorActions(state: SubmissionState): SubmissionAction[] {
 }
 
 /**
- * What a moderator verified is recorded with each decision (M5), by check key; `fail` items
+ * What a moderator verified is recorded with each decision, by check key; `fail` items
  * are what the next moderator checks first on resubmission. The checks themselves are rows of
  * `moderation_checks`, kept by admins (src/shared/checks.ts).
  */

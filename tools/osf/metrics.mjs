@@ -56,7 +56,9 @@ const all = [...rows.values()]
 for (let i = 0; i < all.length; i += 500) {
   const values = all
     .slice(i, i + 500)
-    .map((r) => `(${q(r.id)}, ${q(r.preprint)}, ${r.version}, ${r.views}, ${r.downloads}, ${q(r.at)})`)
+    .map(
+      (r) => `(${q(r.id)}, ${q(r.preprint)}, ${r.version}, ${r.views}, ${r.downloads}, ${q(r.at)})`,
+    )
   lines.push(
     `INSERT INTO osf_metrics (osf_id, preprint_id, version, views, downloads, captured_at) VALUES\n${values.join(',\n')};`,
   )

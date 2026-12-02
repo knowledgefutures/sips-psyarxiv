@@ -139,7 +139,7 @@ const Purge = z.object({
 
 const nonEmpty = (s: string | undefined) => (s && s.length ? s : null)
 
-/** Withdrawing and removing are for admins only (beta feedback #148, #82). */
+/** Withdrawing and removing are for admins only. */
 function requireAdmin(c: AppContext, what: string): void {
   if (!isAdmin(c.get('user').role)) throw new HttpError(403, `Only admins can ${what}.`)
 }
@@ -791,7 +791,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   })
 
   /**
-   * After a successful appeal (#96): an admin takes a rejected or declined submission back to
+   * After a successful appeal: an admin takes a rejected or declined submission back to
    * the queue for a new decision, flagged as an appeal so it is easy to find. The authors hear
    * when there is a message for them.
    */
@@ -1198,7 +1198,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       revisions: ['revisions_requested'],
       withdrawn: ['withdrawn'],
     }
-    // Decisions; a submission its author canceled (#194) is listed under its own tab only.
+    // Decisions; a submission its author canceled is listed under its own tab only.
     const ALL = Object.values(OUTCOMES).flat()
     const CANCELED = ['canceled']
     const outcome = c.req.query('outcome') ?? ''
@@ -1504,7 +1504,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       .bind(id)
       .all()
     // The preprint's other withdrawal requests and their exchanges, so a repeated request is
-    // read with what was said before (beta feedback #80).
+    // read with what was said before.
     const { results: others } = await c.env.DB.prepare(
       `SELECT w.id, w.reason, w.state, w.source, w.created_at AS createdAt,
          w.decided_at AS decidedAt, coalesce(u.name, pe.name) AS requesterName
@@ -1580,7 +1580,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     }
     const to = body.action === 'approve' ? 'approved' : 'declined'
     // Take the request first; the state guard makes a second moderator's decision lose cleanly.
-    // The requester's reason stays on the row, whatever the outcome (W3).
+    // The requester's reason stays on the row, whatever the outcome.
     const res = await c.env.DB.prepare(
       `UPDATE withdrawal_requests SET state = ?, decided_by = ?, decided_at = ?, updated_at = ?
        WHERE id = ? AND state = 'pending'`,
@@ -1631,7 +1631,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       })
     }
     await bumpTemplate(c, body.templateId)
-    // The decision goes to every author and the requester (#160).
+    // The decision goes to every author and the requester.
     {
       await notifyPreprintAuthors(
         d,
@@ -1769,7 +1769,7 @@ export const moderationRoutes = new Hono<AppEnv>()
   })
 
   /**
-   * Remove the files of a withdrawn preprint that still has them (#82, M11): the page stays, with
+   * Remove the files of a withdrawn preprint that still has them: the page stays, with
    * its banner, and the download and reader go. Admins only; the category is for staff.
    */
   .post('/preprints/:id/remove-files', async (c) => {
@@ -1841,7 +1841,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     return c.json(result)
   })
 
-  /** Purge one withdrawn preprint whose files were removed (#82), from its staff page. */
+  /** Purge one withdrawn preprint whose files were removed, from its staff page. */
   .post('/preprints/:id/purge', async (c) => {
     requireAdmin(c, 'purge a withdrawn preprint')
     const id = c.req.param('id')

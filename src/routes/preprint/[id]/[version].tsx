@@ -8,12 +8,11 @@
  * The page: the header, the abstract and the manuscript itself in the main column (kept for
  * article content: the PDF now, HTML later), and the metadata in a dense sidebar whose longer
  * sections fold. The manuscript loads only when the reader asks for it, so the page itself
- * stays light (beta feedback: arXiv and bioRxiv link rather than embed). Versions each have
- * their own DOI (crum V1); pre-2025 versions list their replaced files as sub-versions (1.1,
+ * stays light (arXiv and bioRxiv link rather than embed). Versions each have
+ * their own DOI; pre-2025 versions list their replaced files as sub-versions (1.1,
  * 1.2…), which share it.
- * A withdrawn preprint keeps its whole page, with a banner saying so and the public statement
- * (beta feedback #82), and its files unless they were removed with the withdrawal (Kailey and
- * Katie, 2026-12-01): then the page says so in place of the download and reader. Moderators get a link to its history; the submitter of a posted
+ * A withdrawn preprint keeps its whole page, with a banner saying so and the public statement,
+ * and its files unless they were removed with the withdrawal: then the page says so in place of the download and reader. Moderators get a link to its history; the submitter of a posted
  * preprint gets "new version" and "request withdrawal".
  */
 import {
@@ -190,7 +189,7 @@ function VersionNotice({
   )
 }
 
-/** At the top of a withdrawn preprint's page: when, and the public reason (#82, #132). */
+/** At the top of a withdrawn preprint's page: when, and the public reason. */
 function WithdrawnBanner({ p }: { p: PreprintRecord }) {
   return (
     <div

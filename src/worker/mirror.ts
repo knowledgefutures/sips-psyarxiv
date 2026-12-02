@@ -22,7 +22,8 @@ import type { WorkerEnv } from './env'
 import { disposition } from './files'
 import { files } from './storage'
 
-const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
+const UA =
+  'psyarxiv-migration/1 (Knowledge Futures; +https://github.com/knowledgefutures/sips-psyarxiv)'
 /** Stop starting new copies after this long, so a run ends well inside the minute. */
 const BUDGET_MS = 45_000
 /**

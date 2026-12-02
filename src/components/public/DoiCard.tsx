@@ -92,11 +92,7 @@ export function DoiCard({
     )
   if (publicationDoi)
     entries.push(
-      <Entry
-        key="journal"
-        label="Published as"
-        shown={{ kind: 'real', doi: publicationDoi }}
-      />,
+      <Entry key="journal" label="Published as" shown={{ kind: 'real', doi: publicationDoi }} />,
     )
   if (!entries.length) return null
   return (

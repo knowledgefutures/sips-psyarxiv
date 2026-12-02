@@ -1,5 +1,5 @@
 /**
- * Claiming OSF-era records at sign-in (planning: kf/console/osf-login-plan.md §PsyArXiv).
+ * Claiming OSF-era records at sign-in.
  *
  * The import keeps OSF's people as `people` rows `osf:<guid>`, and each preprint's OSF submitter
  * as `preprints.osf_submitter_id` with no `submitter_id`. When someone signs in and KF Auth's

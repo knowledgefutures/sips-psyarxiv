@@ -13,7 +13,7 @@ import { apiGet } from '~/lib/api-client'
 import { useAppContext } from '~/lib/context'
 
 // The charts' library (recharts, about 370 kB) loads only when the overview draws them, not with
-// the page or when the staff pages are fetched ahead of time (#200).
+// the page or when the staff pages are fetched ahead of time.
 const Trends = lazy(() => import('~/components/staff/Trends').then((m) => ({ default: m.Trends })))
 
 interface Overview {

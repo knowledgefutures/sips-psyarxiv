@@ -94,7 +94,7 @@ describe('missingRequirements', () => {
 })
 
 describe('parseAuthorLines', () => {
-  it('keeps an affiliation that has commas in it whole (#39)', () => {
+  it('keeps an affiliation that has commas in it whole', () => {
     const [a] = parseAuthorLines(
       'Ada Test, ada@example.com, Department of Psychology, University of Amsterdam',
     )

@@ -18,7 +18,7 @@
  *  - **Works** (`preprints`): every base guid with an accepted or withdrawn version. The current
  *    version is the highest accepted one (or the highest withdrawn, if none was accepted).
  *    `first_posted_at` is the earliest public version's date, so a 2019 paper versioned in
- *    2026 still counts as 2019 (crum Q1).
+ *    2026 still counts as 2019.
  *  - **Versions** (`preprint_versions`): every public version, with its own DOI, file id,
  *    download link, public withdrawal reason, and — once scraped — its file revision count.
  *  - **People**: registered contributors as `osf:<user guid>` with account creation date,
@@ -370,7 +370,7 @@ catalog.forEach((w, i) => {
       q(ts(a.date_modified)),
       q(withdrawn ? ts(a.date_withdrawn) : null),
       q(withdrawn ? clean(a.withdrawal_justification) || 'Withdrawn' : null),
-      // OSF takes a withdrawn preprint's files down (#192): withdrawn here, files removed.
+      // OSF takes a withdrawn preprint's files down: withdrawn here, files removed.
       q(withdrawn ? ts(a.date_withdrawn) : null),
       q(withdrawn ? 'osf' : null),
       q(c.relationships?.license?.data?.id ?? null),
@@ -510,7 +510,7 @@ for (const r of requests) {
   const acts = requestActions.get(r.id) ?? []
   const decision = acts.find((x) => ['accept', 'reject'].includes(x.attributes.trigger))
   // A request on a work that was never public pulled a submission from the queue: the author's
-  // cancellation of that submission (#194), kept on it, not a withdrawal request.
+  // cancellation of that submission, kept on it, not a withdrawal request.
   if (!catalogIds.has(base(t)) && submissionIdOf.has(t)) {
     eventRows.push(
       row(
@@ -637,7 +637,7 @@ insertRows(
   eventRows,
 )
 
-// --- Message set from history (crum M13) -----------------------------------------------
+// --- Message set from history -----------------------------------------------
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim()
 const msgCounts = new Map()
@@ -648,7 +648,7 @@ const countMsg = (kind, text) => {
   msgCounts.set(key, (msgCounts.get(key) ?? 0) + 1)
 }
 /**
- * OSF has one "reject", used for two things the new workflow separates (crum M4): fixable
+ * OSF has one "reject", used for two things the new workflow separates: fixable
  * problems ("please resubmit", author mismatch, missing contact email) become Request
  * revisions messages; final grounds (scope, integrity) stay Reject.
  */

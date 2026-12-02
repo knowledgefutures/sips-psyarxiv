@@ -1,6 +1,6 @@
 /**
  * The append-only log (schema `events`). Every decision, flag, comment and reply goes through
- * here, so the timeline on each moderation screen and the enduring record (crum M16) are the
+ * here, so the timeline on each moderation screen and the enduring record are the
  * same rows.
  */
 import * as schema from '~/db/schema'

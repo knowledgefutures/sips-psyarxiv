@@ -43,7 +43,7 @@ describe('pasted names', () => {
     ])
   })
 
-  it('drops a pasted ORCID iD, keeping the affiliation (#199)', () => {
+  it('drops a pasted ORCID iD, keeping the affiliation', () => {
     const [a] = parseAuthorLines('Jane Smith, jane@x.org, 0000-0002-1825-0097, Uni X')
     expect([a?.orcid, a?.affiliation]).toEqual([null, 'Uni X'])
   })
@@ -133,7 +133,7 @@ describe('picking a person for a row', () => {
     institutions: [],
   })
 
-  it("doesn't take the picked person's ORCID iD (#199)", () => {
+  it("doesn't take the picked person's ORCID iD", () => {
     expect(foundFields(found(null), row).orcid).toBeNull()
   })
 

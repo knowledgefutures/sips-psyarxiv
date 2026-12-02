@@ -1,7 +1,7 @@
 /**
- * Step 5: the author's statements. Nothing is preselected (crum S10, the same default-button
- * problem as M3 on the author side); materials sit beside data and preregistration (S9); and
- * the license is CC BY or CC0, with no "no license" (S5).
+ * Step 5: the author's statements. Nothing is preselected (the same default-button
+ * problem as with decisions, on the author side); materials sit beside data and preregistration; and
+ * the license is CC BY or CC0, with no "no license".
  */
 import { useQuery } from '@tanstack/react-query'
 
@@ -47,7 +47,7 @@ export function StatementsStep({
     queryFn: () => apiGet('/api/v1/licenses'),
     staleTime: 10 * 60_000,
   })
-  // A new version may move to a more permissive license, never back (#151).
+  // A new version may move to a more permissive license, never back.
   const selectable = (data?.licenses ?? []).filter((l) => l.selectable)
   const licenses = selectable.filter((l) => licenseAllowedAfter(sub.preprint?.licenseId, l.id))
   const narrowed = licenses.length < selectable.length

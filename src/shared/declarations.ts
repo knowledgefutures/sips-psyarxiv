@@ -1,5 +1,5 @@
 /**
- * The declarations a submitter confirms before submitting (beta feedback #195). The wording is
+ * The declarations a submitter confirms before submitting. The wording is
  * versioned (`declaration_sets`): admins edit it and the newest version is the one asked. Each
  * statement is answered Yes or No, nothing preselected, and submitting needs every one Yes.
  */

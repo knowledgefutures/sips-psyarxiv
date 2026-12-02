@@ -1,4 +1,4 @@
-/** The cite box and share links on a preprint page (crum E1). */
+/** The cite box and share links on a preprint page. */
 import { Check, Copy, Link2, Mail, Quote, Share2 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -60,7 +60,7 @@ export function CiteBox({ p, latest }: { p: PreprintRecord; latest?: number }) {
 }
 
 /**
- * The link every share button sends (beta feedback #87): the DOI whenever there is one, since it
+ * The link every share button sends: the DOI whenever there is one, since it
  * outlives any change of host. The base DOI first, which resolves to the latest version like the
  * work's page; then the shown version's DOI; then the work's page. Only registered, live DOIs
  * reach the record, so a pending or test DOI never goes out.

@@ -13,8 +13,7 @@ export type Connectable = (typeof CONNECTABLE)[number]
 
 /**
  * KF's Logins page, asked to connect a login (OSF, ORCID) for this app and come back through a
- * silent sign-in that reads the new identity and claims (planning: osf-login-plan.md §Connect
- * OSF). `returnTo` is a path here, already checked with `safeReturnTo`. Only `/auth/connect/:provider`
+ * silent sign-in that reads the new identity and claims. `returnTo` is a path here, already checked with `safeReturnTo`. Only `/auth/connect/:provider`
  * (index.ts) calls this: pages link there through `connectUrl` (src/lib/context.ts), so every
  * login is connected the same way.
  */
@@ -76,9 +75,9 @@ export const context = new Hono<AppEnv>()
         canFeedback: !!user && (!!user.betaTester || !!c.env.FEEDBACK_RELAY_URL),
       },
       accountUrl: c.env.OIDC_ACCOUNT_URL,
-      /** An admin viewing as `user`, read only (#150): the page shows a banner to stop. */
+      /** An admin viewing as `user`, read only: the page shows a banner to stop. */
       viewingAs: c.get('viewer') && user ? { adminName: c.get('viewer')!.name } : null,
-      /** Turnstile on the submit button (#152), when it is set up. */
+      /** Turnstile on the submit button, when it is set up. */
       turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
       gaugeScript: gaugeScript(c.env),
       devLogin,

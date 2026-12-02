@@ -69,7 +69,7 @@ describe('withdrawing', () => {
     expect(rec.fileUrl).not.toBeNull()
   })
 
-  it('with the files removed: one status, the metadata public, no file links (#82, M11)', async () => {
+  it('with the files removed: one status, the metadata public, no file links', async () => {
     await withdrawPreprint(db, 'abcde', 'Withdrawn at the request of a third party.', 'person')
     expect(row('abcde')).toEqual({
       state: 'withdrawn',

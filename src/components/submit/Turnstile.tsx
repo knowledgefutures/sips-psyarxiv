@@ -1,5 +1,5 @@
 /**
- * Cloudflare Turnstile above the Submit button (beta feedback #152), shown only when the site has
+ * Cloudflare Turnstile above the Submit button, shown only when the site has
  * a Turnstile site key (`/api/context`). Usually it passes without asking anything; the token it
  * gives goes with the submit, and the Worker checks it with Cloudflare.
  */

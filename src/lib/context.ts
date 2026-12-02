@@ -27,10 +27,10 @@ export interface AppContext {
     /** Sees the Feedback button: a tester, or anyone signed in on staging. */
     canFeedback?: boolean
   }
-  /** Set while an admin views the site as `user`, read only (#150). */
+  /** Set while an admin views the site as `user`, read only. */
   viewingAs?: { adminName: string } | null
   accountUrl?: string
-  /** Turnstile on the submit button, when the site has it set up (#152). */
+  /** Turnstile on the submit button, when the site has it set up. */
   turnstileSiteKey?: string | null
   /** Gauge's page script for readers' pages (src/lib/gauge.ts); null when off. */
   gaugeScript?: string | null

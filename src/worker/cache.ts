@@ -51,7 +51,7 @@ export const POLICIES = {
    * Search results, listings, stats: change whenever a moderator accepts something, about twenty
    * times a day. A minute fresh, then up to fifteen while the catalog is unchanged: each data
    * center keeps its own copy, so a one-minute refresh cost every busy data center a recount of
-   * each list it served, every minute (scale review 2026-10-29, D1 review 2026-11-25).
+   * each list it served, every minute.
    */
   list: { fresh: 60, stale: 86_400, browser: 30, untilChanged: 900 },
   /** One preprint, one author: change rarely. */

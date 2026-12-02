@@ -9,8 +9,8 @@ import { Link } from 'react-router'
 import { SignInRequired } from '~/components/public/states'
 import { PublicationDoi } from '~/components/PublicationDoi'
 import { errorMessage, useMine, useSubmissionWrite } from '~/components/submit/api'
-import { PreprintPeople } from '~/components/submit/PreprintPeople'
 import { AppealBox, SubmitAgain } from '~/components/submit/Appeal'
+import { PreprintPeople } from '~/components/submit/PreprintPeople'
 import {
   Empty,
   ErrorNote,
@@ -71,7 +71,7 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
 
 /**
  * "Cancel submission", confirmed inline: a submission taken out of moderation before a decision
- * is canceled, never a withdrawal (#194).
+ * is canceled, never a withdrawal.
  */
 function CancelButton({ id }: { id: string }) {
   const [confirm, setConfirm] = useState(false)
@@ -240,7 +240,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
               <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
                 <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Submit a new version
               </Link>
-              {/* Every change to a posted preprint is a new version, moderated (#76, #134). */}
+              {/* Every change to a posted preprint is a new version, moderated. */}
               <Link
                 to={`/submit/new?version=${p.id}&correction=1`}
                 className="btn btn-ghost btn-sm"
@@ -265,7 +265,7 @@ function PreprintItem({ p }: { p: MyPreprintRow }) {
 /**
  * "We linked your OSF account": after the last claim that found any preprints, until this browser
  * dismisses it. No count: the one counted at the claim went stale as later imports (OSF
- * permissions, #128) added more (#198), and Posted preprints shows them all.
+ * permissions) added more, and Posted preprints shows them all.
  */
 function OsfClaimBanner({ claim }: { claim: OsfClaimNotice }) {
   const key = `psyarxiv:osf-claim-seen:${claim.id}`

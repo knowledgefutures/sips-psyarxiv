@@ -1,4 +1,4 @@
--- Each version keeps its own metadata (planning/sips/psyarxiv/version-model.md): the version
+-- Each version keeps its own metadata: the version
 -- row takes the license, statements, keywords and language, `version_authors` the authors as
 -- printed, `version_subjects` the subjects. Accept copies them from the submission; the OSF
 -- import writes them from the scrape. Versions accepted here are filled from their submissions

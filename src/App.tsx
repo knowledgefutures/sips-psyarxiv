@@ -72,7 +72,7 @@ function ScrollToTop() {
  * this person can use, so their first visit to Submit or the staff area doesn't wait on a
  * download. Readers who aren't signed in fetch nothing extra. For staff, only the pages of the
  * daily moderation work: the admin pages (OSF import, feedback, people, …) and their charts load
- * when opened, which kept a moderator's home page from fetching ~0.7 MB it never showed (#200).
+ * when opened, which kept a moderator's home page from fetching ~0.7 MB it never showed.
  */
 function usePrefetchAreas() {
   const { data: ctx } = useAppContext()
@@ -136,7 +136,7 @@ function OldStaffPath() {
   return <Navigate replace to={`${staffPathFor(pathname.replace(/\/$/, ''))}${search}${hash}`} />
 }
 
-/** The blog became News (beta feedback #111); old /blog links keep working. */
+/** The blog became News; old /blog links keep working. */
 function OldBlogPath() {
   const { pathname, search, hash } = useLocation()
   return <Navigate replace to={`${pathname.replace(/^\/blog/, '/news')}${search}${hash}`} />

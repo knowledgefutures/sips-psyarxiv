@@ -1,5 +1,5 @@
 /**
- * ROR (Research Organization Registry) for author affiliations (beta feedback #39): suggestions
+ * ROR (Research Organization Registry) for author affiliations: suggestions
  * as an author types, and a best match for affiliations pasted in a list. Read from ROR's public
  * API (no key) through the edge cache, so a repeated query costs nothing. A local copy of ROR's
  * data dump would answer faster; the API keeps this small until we know it is too slow.

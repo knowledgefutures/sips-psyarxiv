@@ -3,13 +3,12 @@
  * Staging's database from production's: about a thousand preprints, with their versions,
  * authors, subjects, files and counts, and none of the personal data that stays in production
  * (accounts, email addresses, submissions in review, moderation, email, feedback, raw usage).
- * Planning: console-deploy-plan.md §7.
  *
  *   node tools/staging/sample.mjs prod.db [--size 1000] [--out data/staging]
  *
  * `prod.db` is production loaded into SQLite on this machine, from
  * `npx wrangler@latest d1 export <db> --remote --compatibility sqlite3_cli_only` and `sqlite3 prod.db <
- * prod.sql` (§6). It is opened read-only. Writes, in --out:
+ * prod.sql`. It is opened read-only. Writes, in --out:
  *   - staging.sql  data only, each table emptied first (so it can be loaded again):
  *                  `npx wrangler d1 execute kf-sips-psyarxiv--staging--db --remote --file …`,
  *                  then Staff → Bulk data → Rebuild search index, and Rebuild all;

@@ -1,5 +1,5 @@
 /**
- * Notifications to every author of a submission (crum S15) — not just the submitter, which is
+ * Notifications to every author of a submission — not just the submitter, which is
  * what OSF does today. One message per address, each logged in `email_log`.
  *
  * The moderator's message (a canned one, possibly edited) is the body; this adds the link to
@@ -76,7 +76,7 @@ export async function notifyAuthors(
 }
 
 /**
- * Every author of a posted preprint, about a withdrawal (beta feedback #160): the authors of the
+ * Every author of a posted preprint, about a withdrawal: the authors of the
  * submission it was last accepted from, and `also` (the requester), each once. A preprint
  * imported from OSF has no such submission, so only `also` hears.
  */

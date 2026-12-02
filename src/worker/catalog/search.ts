@@ -118,7 +118,7 @@ export interface SearchResult {
   perPage: number
   results: PreprintSummary[]
   facets?: Facets
-  /** The FTS5 expression the query became, for the "how was this searched" note (Q8). */
+  /** The FTS5 expression the query became, for the "how was this searched" note. */
   interpreted: string | null
 }
 
@@ -147,8 +147,8 @@ export interface Built {
 /** The FROM/WHERE shared by the result query and every facet query. */
 /**
  * `author=` takes an author id (`osf:ph9rr`, or a native one), an ORCID iD (with or without
- * https://orcid.org/), or a bare OSF user id. Braces copied from the docs' `{id}` are dropped
- * (beta feedback #129). An ORCID matches every catalog person carrying it.
+ * https://orcid.org/), or a bare OSF user id. Braces copied from the docs' `{id}` are dropped.
+ * An ORCID matches every catalog person carrying it.
  */
 export function authorFilter(raw: string): { orcid: string } | { personId: string } {
   const v = raw
@@ -192,7 +192,7 @@ export function build(p: SearchParams): Built {
     where.push(p.author ? '+p.state = ?' : 'p.state = ?')
     binds.push(state)
   }
-  // A purged preprint has no title or authors left to list (#82).
+  // A purged preprint has no title or authors left to list.
   if (state !== 'published' && !p.includePurged) where.push('p.purged_at IS NULL')
   if (p.subject?.length) {
     // A subject matches itself and everything under it (the taxonomy is three levels deep).
@@ -625,7 +625,7 @@ export interface VersionMetadata {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
-  /** Typed links to supplementary material (#159). */
+  /** Typed links to supplementary material. */
   supplementLinks: SupplementLink[]
 }
 
@@ -840,7 +840,7 @@ export interface PreprintRecord extends PreprintSummary {
   withdrawalReason: string | null
   /**
    * False when the preprint was withdrawn with its files removed: the record keeps its metadata,
-   * with no file links (Kailey and Katie, 2026-12-01; once #82's removed preprints).
+   * with no file links.
    */
   filesAvailable: boolean
   /** When an admin purged its content (files, abstract, authors). */
@@ -866,7 +866,7 @@ export interface PreprintRecord extends PreprintSummary {
    * `private` (OSF refuses it to us), `deleted`, or null when not yet checked.
    */
   supplements: { url: string; status: string | null } | null
-  /** The current version's typed supplement links (#159); each version has its own. */
+  /** The current version's typed supplement links; each version has its own. */
   supplementLinks: SupplementLink[]
   /**
    * Views and downloads of the work, all versions: OSF's counts to `osf.capturedAt` plus this
@@ -1103,7 +1103,7 @@ export function publicRecord(rec: PreprintRecord): PreprintRecord {
 
 /**
  * A purged preprint: its content was cleared, and nothing its versions' submissions still hold
- * (authors, abstracts) is read back into the record (#82).
+ * (authors, abstracts) is read back into the record.
  */
 function purgedRecord(rec: PreprintRecord): PreprintRecord {
   const bare = withoutFiles(rec)

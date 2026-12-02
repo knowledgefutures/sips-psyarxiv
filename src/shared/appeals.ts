@@ -1,5 +1,5 @@
 /**
- * An author's appeal of a rejection (beta feedback #197, #196; Travis, 2026-12-02). Rules shared
+ * An author's appeal of a rejection. Rules shared
  * by the Worker and the author's page:
  *
  *  - Only a rejection: a decline is not eligible for appeal.

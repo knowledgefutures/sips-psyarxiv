@@ -3,7 +3,7 @@
  * version's DOI record is sent again marked withdrawn (dois/input.ts). It goes through the sweep
  * like any change, so a Doily outage only delays it.
  *
- * Removals are withdrawals whose files were removed (Kailey and Katie, 2026-12-01, after
+ * Removals are withdrawals whose files were removed (after
  * openRxiv's model): the same status and banner, the page without its download or reader, the
  * files readable by admins until an admin purges them (removal.ts). The files can be removed with
  * the withdrawal or later, with a category for staff (schema `REMOVAL_CATEGORIES`).

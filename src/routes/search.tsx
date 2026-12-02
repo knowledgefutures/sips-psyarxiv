@@ -1,5 +1,5 @@
 /**
- * Search and browse (crum Q11, Q12, Q1, Q2, Q5–Q8, A5). Built for systematic reviewers: Boolean
+ * Search and browse. Built for systematic reviewers: Boolean
  * and field syntax, a readout of how the query was read, facets, exports of the result set,
  * and the API URL for the same search. Every setting lives in the URL, so a search is a link.
  *

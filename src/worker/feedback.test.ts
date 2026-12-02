@@ -99,7 +99,7 @@ beforeEach(() => {
   store = memoryStorage()
   setStorageForTests(store)
   prodSql.exec(`INSERT INTO users (id, email, name, role, beta_tester) VALUES
-    ('tester', 'Helena@Example.org', 'Helena', 'author', 1),
+    ('tester', 'Grace@Example.org', 'Grace', 'author', 1),
     ('reader', 'reader@example.org', 'Reader', 'author', 0),
     ('blocked', 'blocked@example.org', 'Blocked', 'admin', 0)`)
   prodSql.exec(`UPDATE users SET status = 'blocked' WHERE id = 'blocked'`)
@@ -115,7 +115,7 @@ describe('the relay, end to end', () => {
     const fetch = wire()
     const out = await relayFeedback(
       stagingEnv,
-      { id: 'staging-helena', email: 'helena@example.org' },
+      { id: 'staging-grace', email: 'grace@example.org' },
       { ...note, screenshot: SHOT },
     )
     expect(out.number).toBe(1)
@@ -170,7 +170,7 @@ describe('the relay, end to end', () => {
     await expect(
       relayFeedback(
         stagingEnv,
-        { id: 's', email: 'helena@example.org' },
+        { id: 's', email: 'grace@example.org' },
         { ...note, screenshot: SHOT },
       ),
     ).rejects.toMatchObject({ status: 502 })
@@ -182,7 +182,7 @@ describe('the relay, end to end', () => {
 describe('production, collecting', () => {
   it('fetches from its configured staging address only, and files the site it knows', async () => {
     const fetch = wire(() =>
-      Response.json({ ...note, email: 'helena@example.org', site: 'https://evil.example' }),
+      Response.json({ ...note, email: 'grace@example.org', site: 'https://evil.example' }),
     )
     expect((await tokenPost(TOKEN)).status).toBe(201)
     expect(fetch).toHaveBeenCalledTimes(1)
@@ -221,7 +221,7 @@ describe('production, collecting', () => {
       { ...note, note: 'x'.repeat(5001) },
       { ...note, email: 'not an email' },
     ]) {
-      wire(() => Response.json({ email: 'helena@example.org', ...bad }))
+      wire(() => Response.json({ email: 'grace@example.org', ...bad }))
       expect((await tokenPost(TOKEN)).status).toBe(422)
     }
     expect(filed()).toEqual([])
@@ -233,7 +233,7 @@ describe('staging, handing over', () => {
     stagingSql
       .prepare(
         `INSERT INTO feedback_outbox (token_hash, user_id, email, body, created_at)
-         VALUES (?, 's', 'helena@example.org', ?, datetime('now', ?))`,
+         VALUES (?, 's', 'grace@example.org', ?, datetime('now', ?))`,
       )
       .run(await sha256(token), JSON.stringify(note), age)
 
@@ -242,7 +242,7 @@ describe('staging, handing over', () => {
     const first = await handOver(TOKEN)
     expect(first.status).toBe(200)
     expect(first.headers.get('Cache-Control')).toBe('no-store')
-    expect(await first.json()).toEqual({ ...note, email: 'helena@example.org', screenshot: null })
+    expect(await first.json()).toEqual({ ...note, email: 'grace@example.org', screenshot: null })
     expect((await handOver(TOKEN)).status).toBe(404)
   })
 
@@ -256,7 +256,7 @@ describe('staging, handing over', () => {
       return Response.json({ error: 'stop' }, { status: 500 })
     })
     await expect(
-      relayFeedback(stagingEnv, { id: 's', email: 'helena@example.org' }, note),
+      relayFeedback(stagingEnv, { id: 's', email: 'grace@example.org' }, note),
     ).rejects.toMatchObject({ status: 502 })
   })
 

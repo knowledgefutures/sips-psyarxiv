@@ -100,7 +100,7 @@ describe('depositInput', () => {
     ])
   })
 
-  it("sends an affiliation's ROR id with its name (#39)", () => {
+  it("sends an affiliation's ROR id with its name", () => {
     const author = (affiliation: string | null, affiliationRor: string | null) => ({
       name: 'Ada Lovelace',
       givenName: 'Ada',
@@ -413,7 +413,7 @@ describe('submissionRecord', () => {
       },
       { kind: 'person', familyName: 'Plato', role: 'author' },
       { kind: 'person', givenName: 'Old Row', familyName: 'van Dijk', role: 'author' },
-      // An iD typed on another row (before #199) is not that row's: it is not sent at all.
+      // An iD typed on another row is not that row's: it is not sent at all.
       { kind: 'person', givenName: 'Second', familyName: 'Anna', role: 'author' },
     ])
   })

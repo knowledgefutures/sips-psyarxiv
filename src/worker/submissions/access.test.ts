@@ -11,10 +11,10 @@ let sqlite: DatabaseSync
 
 beforeEach(() => {
   ;({ d1: db, sqlite } = createTestD1())
-  for (const u of ['katie', 'ada', 'reader', 'stranger'])
+  for (const u of ['grace', 'ada', 'reader', 'stranger'])
     sqlite.prepare('INSERT INTO users (id, email, name) VALUES (?, ?, ?)').run(u, `${u}@x.org`, u)
   const people: [string, string | null][] = [
-    ['osf:ph9rr', 'katie'],
+    ['osf:ph9rr', 'grace'],
     ['osf:hkw4x', 'ada'],
     ['osf:rd001', 'reader'],
     ['osf:nobody', null],
@@ -37,13 +37,13 @@ beforeEach(() => {
       .run(person, permission)
 })
 
-describe('rights on a posted preprint (#128, #146)', () => {
+describe('rights on a posted preprint', () => {
   it('gives the submitter and OSF editors the rights, and readers none', async () => {
     expect(await preprintRole(db, 'ada', 'qup53')).toBe('submitter')
-    expect(await preprintRole(db, 'katie', 'qup53')).toBe('write')
+    expect(await preprintRole(db, 'grace', 'qup53')).toBe('write')
     expect(await preprintRole(db, 'reader', 'qup53')).toBe('read')
     expect(await preprintRole(db, 'stranger', 'qup53')).toBeNull()
-    expect(await managesPreprint(db, 'katie', 'qup53')).toBe(true)
+    expect(await managesPreprint(db, 'grace', 'qup53')).toBe(true)
     expect(await managesPreprint(db, 'reader', 'qup53')).toBe(false)
     expect(await managesPreprint(db, 'stranger', 'qup53')).toBe(false)
   })
@@ -56,7 +56,7 @@ describe('rights on a posted preprint (#128, #146)', () => {
           .bind(u)
           .all<{ id: string; role: string }>()
       ).results
-    expect(await mine('katie')).toEqual([{ id: 'qup53', role: 'write' }])
+    expect(await mine('grace')).toEqual([{ id: 'qup53', role: 'write' }])
     expect(await mine('reader')).toEqual([{ id: 'qup53', role: 'read' }])
     expect(await mine('ada')).toEqual([{ id: 'qup53', role: 'submitter' }])
     expect(await mine('stranger')).toEqual([])

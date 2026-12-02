@@ -6,7 +6,7 @@
  *    own handlers, through its edge cache, so it is byte-for-byte what `/api/v1` serves and
  *    warms the same cache entries.
  *  - Preprint pages also carry citation metadata (Google Scholar reads the server's HTML, not
- *    the SPA's — crum I1), for the version shown: each version is its own page.
+ *    the SPA's), for the version shown: each version is its own page.
  *  - `/preprint/:id` redirects to the latest version; OSF's address forms (`<id>_v<n>`,
  *    `/preprints/psyarxiv/<id>`) redirect permanently. See src/shared/preprint-urls.ts.
  *  - robots.txt.
@@ -229,7 +229,7 @@ export const pages = new Hono<AppEnv>()
         : null
     const meta: [string, string][] = [
       ['citation_title', title],
-      // Scholar reads an author's ORCID and institution from the tags right after their name (#161).
+      // Scholar reads an author's ORCID and institution from the tags right after their name.
       ...shown.authors.flatMap((a): [string, string][] => [
         ['citation_author', a.name],
         ...(a.orcid
@@ -257,7 +257,7 @@ export const pages = new Hono<AppEnv>()
       ['og:description', (shown.abstract ?? '').slice(0, 300)],
       ['twitter:card', 'summary'],
     ]
-    // A purged preprint has no metadata left: none to cite, and out of search engines (#82).
+    // A purged preprint has no metadata left: none to cite, and out of search engines.
     const purged = !!rec.purgedAt
     const tags = (purged ? [] : meta)
       .filter(([, value]) => value)

@@ -226,7 +226,7 @@ export function ReviewSkeleton() {
 
 /**
  * One outcome in a decision (accept / revise / reject / decline; approve / decline a
- * withdrawal): a radio styled as an equal-weight card. Nothing is preselected (crum M3).
+ * withdrawal): a radio styled as an equal-weight card. Nothing is preselected.
  */
 export function ChoiceCard({
   name,

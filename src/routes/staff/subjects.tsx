@@ -1,5 +1,5 @@
 /**
- * The subject taxonomy, under PsyArXiv's own control (crum S7: today it's bepress-derived and
+ * The subject taxonomy, under PsyArXiv's own control (today it's bepress-derived and
  * fixed). Rename, add, reorder and retire terms. A retired term stays on the preprints that use
  * it but is no longer offered to authors. Renaming re-indexes search for affected preprints.
  */

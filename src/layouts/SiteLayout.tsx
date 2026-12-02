@@ -15,8 +15,7 @@ import { UserMenu } from '~/components/UserMenu'
 import { loginUrl, useAppContext } from '~/lib/context'
 
 /**
- * The header's links. Submit is not among them: it is the button beside them (beta feedback
- * #106). Search is only this link, with no box in the header (#105): the search page has the
+ * The header's links. Submit is not among them: it is the button beside them. Search is only this link, with no box in the header: the search page has the
  * filters a quick box can't offer.
  */
 const NAV = [
@@ -27,7 +26,7 @@ const NAV = [
   { to: '/about', label: 'About' },
 ]
 
-/** The footer's groups use the header's words, and About has its own group (#110, #119). */
+/** The footer's groups use the header's words, and About has its own group. */
 const FOOTER: { title: string; links: [string, string][] }[] = [
   {
     title: 'Browse',
@@ -256,7 +255,7 @@ function FooterList({ title, links }: { title: string; links: [string, string][]
 }
 
 /**
- * While an admin views the site as someone else (#150): loud, at the top of every page, with the
+ * While an admin views the site as someone else: loud, at the top of every page, with the
  * one way out. Nothing can be changed until it is stopped.
  */
 function ViewingAsBanner({ name, email }: { name: string; email: string }) {

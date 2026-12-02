@@ -118,7 +118,7 @@ const AuthorsBody = z.object({
         orcid: z.string().max(60).nullable().optional(),
         affiliation: z.string().max(300).nullable().optional(),
         corresponding: z.boolean().optional(),
-        // What a co-author may do (SIPS, 2026-12-02); the submitter's row ignores it.
+        // What a co-author may do; the submitter's row ignores it.
         access: z.enum(schema.AUTHOR_ACCESS).optional(),
         affiliationRor: z
           .string()
@@ -141,7 +141,7 @@ const DeclarationAnswersBody = z.object({
 
 /**
  * `version`: a new version of that preprint. `correction`: one that keeps the current manuscript,
- * for correcting its details (#76, #134); every change to a posted preprint is a new version.
+ * for correcting its details; every change to a posted preprint is a new version.
  */
 const CreateBody = z.object({ version: z.string().optional(), correction: z.boolean().optional() })
 
@@ -194,7 +194,7 @@ function requireEditable(row: SubmissionRow) {
 
 /**
  * Submitting needs a verified ORCID: one the person signed in to ORCID with, connected on KF
- * (beta feedback #158). A typed iD is not enough. Sign-in itself never needs one.
+ *. A typed iD is not enough. Sign-in itself never needs one.
  */
 function hasOrcid(user: UserRow) {
   return !!user.orcid && user.orcidVerified
@@ -256,7 +256,7 @@ async function transition(
       )
     }
     if (action === 'submit') {
-      // Bot deterrents (#152): a daily cap per account, and Turnstile when it is set up.
+      // Bot deterrents: a daily cap per account, and Turnstile when it is set up.
       await checkDailyLimit(c.env, user)
       await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
@@ -272,7 +272,7 @@ async function transition(
     } else {
       patch.version = 1
     }
-    // Confirmed again on every submit and resubmit, against the current wording (#195).
+    // Confirmed again on every submit and resubmit, against the current wording.
     const answers = DeclarationAnswersBody.safeParse(body.declarations)
     declared = await checkDeclarations(c.env.DB, answers.success ? answers.data : undefined)
     patch.declarationSetId = declared.id
@@ -284,7 +284,7 @@ async function transition(
     if (user.orcid) await fillOwnOrcid(c.env.DB, user.id, user.orcid, row.id)
   }
   if (action === 'retract') {
-    // Out of the queue, and out of any moderator's hands (#76, #134).
+    // Out of the queue, and out of any moderator's hands.
     patch.claimedBy = null
     patch.claimedAt = null
   }
@@ -418,7 +418,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
   })
 
-  // --- Co-authors' access to a posted preprint (SIPS, 2026-12-02) ------------------
+  // --- Co-authors' access to a posted preprint ------------------
 
   // The authors of its latest version and what each may do; the submitter, and co-authors who
   // may edit, can change it.
@@ -509,7 +509,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       .select()
       .from(schema.preprints)
       .where(eq(schema.preprints.id, body.preprintId))
-    // The submitter, or an admin or editor of it on OSF (#128, #146).
+    // The submitter, or an admin or editor of it on OSF.
     if (!p || !(await managesPreprint(c.env.DB, user.id, p.id))) {
       throw new HttpError(404, 'No such preprint of yours')
     }
@@ -561,7 +561,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       recipientName: user.name,
       reason: body.reason,
     }
-    // Every author hears of a request to withdraw their work, not only the one who asked (#160).
+    // Every author hears of a request to withdraw their work, not only the one who asked.
     await notifyPreprintAuthors(
       d,
       c.env,
@@ -657,7 +657,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         .from(schema.preprints)
         .where(eq(schema.preprints.id, body.version))
       if (!p) throw new HttpError(404, 'No such preprint')
-      // The submitter, or an admin or editor of it on OSF (#128, #146).
+      // The submitter, or an admin or editor of it on OSF.
       if (!(await managesPreprint(c.env.DB, user.id, p.id))) {
         throw new HttpError(
           403,
@@ -693,7 +693,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       })
     } else {
       await d.insert(schema.submissions).values({ id, submitterId: user.id })
-      // The submitter's names: the parts KF Auth stored for the account (#178), else their ORCID
+      // The submitter's names: the parts KF Auth stored for the account, else their ORCID
       // record's when ORCID answers in time, else the one name with no parts.
       const own = user.familyName
         ? { givenName: user.givenName, familyName: user.familyName }
@@ -737,7 +737,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     return c.json(await orcidAuthor(orcid))
   })
 
-  // The declarations asked before submitting (#195), in their current wording.
+  // The declarations asked before submitting, in their current wording.
   .get('/declarations', async (c) => {
     const set = await currentDeclarations(c.env.DB)
     if (!set) throw new HttpError(404, 'No declarations')
@@ -746,7 +746,7 @@ export const submissionRoutes = new Hono<AppEnv>()
 
   .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))
 
-  // ROR for affiliations (#39): suggestions while typing, and a best match for pasted lists.
+  // ROR for affiliations: suggestions while typing, and a best match for pasted lists.
   .get('/ror', async (c) => {
     const q = (c.req.query('q') ?? '').trim().slice(0, 200)
     if (q.length < 2) return c.json({ organizations: [] })
@@ -899,7 +899,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     const row = await loadOwned(d, c.req.param('id'), user.id)
     requireEditable(row)
     const body = await readBody(c, AuthorsBody)
-    // One corresponding author: the first marked, else the first author (#179).
+    // One corresponding author: the first marked, else the first author.
     const corresponding = correspondingIndex(body.authors)
 
     // The rows as saved before: their account links (made when that author signed in with the
@@ -932,7 +932,7 @@ export const submissionRoutes = new Hono<AppEnv>()
             : ((email && previous.find((p) => p.email === email && p.userId)?.userId) ?? null),
       }
     })
-    // ORCID iDs come only from authors' own accounts, verified by signing in to ORCID (#199):
+    // ORCID iDs come only from authors' own accounts, verified by signing in to ORCID:
     // a submitter can't vouch for someone else's iD. A typed one is ignored.
     const orcids = await accountOrcids(
       c.env.DB,

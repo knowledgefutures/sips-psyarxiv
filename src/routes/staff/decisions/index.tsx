@@ -81,7 +81,7 @@ const OUTCOME: Record<
   declined: { label: 'Declined', tone: 'danger' },
   revisions: { label: 'Revisions requested', tone: 'info' },
   withdrawn: { label: 'Withdrawn', tone: 'neutral' },
-  // Pulled by the author before a decision (#194): listed, never counted as a decision.
+  // Pulled by the author before a decision: listed, never counted as a decision.
   canceled: { label: 'Canceled', tone: 'neutral' },
   pending: { label: 'Pending on OSF', tone: 'warning' },
 }

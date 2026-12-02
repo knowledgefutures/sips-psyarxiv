@@ -26,7 +26,7 @@ export type WorkerEnv = Widen<Env> & {
    */
   KF_DOILY_URL?: string
   KF_DOILY_WEBHOOK_SECRET?: string
-  /** Cloudflare Turnstile on submit (#152): both set, or neither. */
+  /** Cloudflare Turnstile on submit: both set, or neither. */
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
   /**
@@ -58,12 +58,12 @@ export interface SessionUser {
   /**
    * KF Auth's `email_verified` claim. An ORCID sign-in can bring an address ORCID never
    * verified, so an existing row is adopted by email, and the bootstrap admin list honored,
-   * only when this is true (audit 2026-10-20 §Security 1, beta feedback #157).
+   * only when this is true.
    */
   emailVerified?: boolean
   /**
-   * KF Auth's `given_name` and `family_name`: the parts it stored, or null when it has none
-   * (beta feedback #178). Absent in cookies from before they were read, which leave the row as
+   * KF Auth's `given_name` and `family_name`: the parts it stored, or null when it has none.
+   * Absent in cookies from before they were read, which leave the row as
    * it is.
    */
   givenName?: string | null

@@ -1,6 +1,6 @@
 /**
  * Purge withdrawn preprints whose files were removed here, for admins on Staff → Preprints →
- * Files removed (beta feedback #82): delete their files from storage and clear their title,
+ * Files removed: delete their files from storage and clear their title,
  * abstract and authors, for all of them or those whose files were removed at least N days ago.
  * The withdrawn page, DOI, dates, public statement and history stay. Asks once more before it
  * runs, since it cannot be undone.

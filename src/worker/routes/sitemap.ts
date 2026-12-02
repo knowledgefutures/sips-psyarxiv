@@ -1,5 +1,5 @@
 /**
- * Sitemaps for search engines (beta feedback #161, crum I1), served only while `INDEXING` is on,
+ * Sitemaps for search engines, served only while `INDEXING` is on,
  * like robots.txt. `/sitemap.xml` is an index: the site's own pages, then every posted and
  * withdrawn preprint's latest version in files of at most 40,000 URLs (the protocol allows
  * 50,000). Purged preprints are left out. Each file is edge-cached like other reference data,

@@ -165,7 +165,7 @@ function ClassicHome() {
 }
 
 /**
- * For authors. The Submit button lives in the header (beta feedback #106), so this card points
+ * For authors. The Submit button lives in the header, so this card points
  * at what an author asks next: how moderation works and where their preprints are.
  */
 function SubmitCard() {
@@ -196,7 +196,7 @@ function SubmitCard() {
   )
 }
 
-/** The catalog in two numbers, with the ways into the data (#106: smaller than before). */
+/** The catalog in two numbers, with the ways into the data (smaller than before). */
 function DataCard({ stats }: { stats: ReturnType<typeof useStats>['data'] }) {
   return (
     <div className="card p-5">

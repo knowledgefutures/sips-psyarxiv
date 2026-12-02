@@ -1,5 +1,5 @@
 /**
- * The last step (beta feedback #195): each declaration answered Yes or No, nothing preselected,
+ * The last step: each declaration answered Yes or No, nothing preselected,
  * then Submit. Submit opens only when every one is Yes; a No says what to do instead. Answers are
  * never remembered: they are asked again on every submit and resubmit, and the Worker checks
  * them against the current wording (submissions/declarations.ts).

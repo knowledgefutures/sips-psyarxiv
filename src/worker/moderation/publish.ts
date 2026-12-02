@@ -3,8 +3,8 @@
  *
  * A new paper gets a new preprint (an OSF-style 5-character id) at version 1. A new version of
  * an existing paper updates the preprint in place — current version, its metadata, the version
- * date — and leaves `first_posted_at` alone, so year counts keep the paper where it started
- * (crum Q1). Either way a `preprint_versions` row records the version with its own DOI (V1),
+ * date — and leaves `first_posted_at` alone, so year counts keep the paper where it started.
+ * Either way a `preprint_versions` row records the version with its own DOI,
  * and it, `version_authors` and `version_subjects` keep the version's metadata as accepted.
  *
  * All catalog writes go in one D1 batch, which D1 runs as a transaction: a half-published
@@ -143,7 +143,7 @@ async function snapshot(
 /**
  * Find or create the catalog person for each author; returns person ids in author order.
  *
- * Only an author's own catalog person is matched by identity and updated (beta feedback #157):
+ * Only an author's own catalog person is matched by identity and updated:
  * the one already tied to their account, or the one carrying an ORCID iD their account verified
  * by signing in with ORCID. A typed ORCID that isn't verified never links to, renames or adds
  * itself to someone else's record; it goes on a new person, marked unverified. A person picked
@@ -183,7 +183,7 @@ async function resolvePeople(
     if (!id) {
       id = crypto.randomUUID()
       created.push(id)
-      // Only an iD the author's own account verified (#199): one typed on an older draft stays
+      // Only an iD the author's own account verified: one typed on an older draft stays
       // off the catalog.
       inserts.push(
         env.DB.prepare(
@@ -279,7 +279,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     seq = p.seq
     fromOsf = p.source === 'osf'
     journalDoiChanged = !!sub.publication_doi && sub.publication_doi !== p.publication_doi
-    // Contiguous numbering (V2): the version fixed at submit, unless something else has been
+    // Contiguous numbering: the version fixed at submit, unless something else has been
     // accepted since, in which case this one follows it.
     version = Math.max(sub.version ?? p.current_version + 1, p.current_version + 1)
   } else {

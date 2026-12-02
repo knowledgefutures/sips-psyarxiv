@@ -5,8 +5,7 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * A version's metadata never changes once public: a change is a new version
- * (planning/sips/psyarxiv/version-model.md). This reads the SQL in the Worker and the import
+ * A version's metadata never changes once public: a change is a new version. This reads the SQL in the Worker and the import
  * tools, and fails on any statement that would change it in place. A version's state, withdrawal
  * and DOI may change; its title, abstract, license, statements, keywords, language, authors and
  * subjects may not, except where listed below. A new writer has to be added here, on purpose.

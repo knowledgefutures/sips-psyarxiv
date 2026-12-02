@@ -13,7 +13,7 @@
  *
  * A withdrawn preprint's records carry Crossref's `status` (Doily's `postedContentStatusSchema`)
  * as withdrawn, with the title as it reads off the site ("Withdrawn: …"), whether or not its
- * files were removed (Kailey and Katie, 2026-12-01). A purged one's records keep only what a purge
+ * files were removed. A purged one's records keep only what a purge
  * leaves (the dates, the DOIs, the public statement) and its cleared title, since Crossref
  * requires one.
  */
@@ -557,7 +557,7 @@ async function withAuthors(
       name: a.name,
       givenName: a.given_name,
       familyName: a.family_name,
-      // A submission's ORCID iDs come only from authors' own accounts (#199); an iD typed on a
+      // A submission's ORCID iDs come only from authors' own accounts; an iD typed on a
       // draft before that is not sent.
       orcid: 'submissionId' in of && !a.verified ? null : a.orcid,
       orcidVerified: !!a.verified,

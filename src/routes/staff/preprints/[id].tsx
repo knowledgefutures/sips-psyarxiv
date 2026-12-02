@@ -11,7 +11,7 @@ import { Timeline } from '~/components/moderation/Timeline'
 import type { OsfHistory, TimelineEvent } from '~/components/moderation/types'
 /**
  * A preprint, as staff see it: its history (submissions, versions, requests) and, for admins,
- * the withdraw, remove-files, restore and purge actions (crum W1, beta feedback #82). The files
+ * the withdraw, remove-files, restore and purge actions. The files
  * of one withdrawn with its files removed are for admins.
  */
 import { PublicationDoi } from '~/components/PublicationDoi'

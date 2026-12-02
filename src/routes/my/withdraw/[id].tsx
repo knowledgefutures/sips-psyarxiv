@@ -1,6 +1,6 @@
 /**
  * Request withdrawal of one of your preprints, then follow the request. The reason and every
- * reply stay on record whatever the outcome (crum W3/W4), instead of vanishing into email.
+ * reply stay on record whatever the outcome, instead of vanishing into email.
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'

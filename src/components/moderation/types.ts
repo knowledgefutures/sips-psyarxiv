@@ -1,7 +1,7 @@
-import type { DeclarationRecord } from '~/shared/declarations'
 /** Shapes returned by /api/moderation (src/worker/routes/moderation.ts, moderation/review.ts). */
 import type { AppealState } from '~/db/schema'
 import type { ChangeRule } from '~/shared/decision-change'
+import type { DeclarationRecord } from '~/shared/declarations'
 import type { SupplementLink } from '~/shared/supplements'
 import type { ChecklistValue } from '~/shared/workflow'
 
@@ -33,7 +33,7 @@ export interface QueueRow {
   authorCount: number
   authorNames: string[]
   otherPending: number
-  /** The submitter's earlier submissions declined with no resubmission (#154). */
+  /** The submitter's earlier submissions declined with no resubmission. */
   priorDeclines: number
   flags: Flag[]
   /** In the Appeal requests view: where it was decided, and when the author appealed. */
@@ -178,7 +178,7 @@ export interface Review {
     history: Record<string, number>
     priorWithdrawals: number
     otherPending: { id: string; title: string; submittedAt: string | null }[]
-    /** Declined earlier, no resubmission (#154): the moderator judges whether this is the same work. */
+    /** Declined earlier, no resubmission: the moderator judges whether this is the same work. */
     priorDeclines: { id: string; title: string; decidedAt: string | null }[]
     submitterBlocked: boolean
     osf: OsfHistory | null

@@ -1,5 +1,5 @@
--- The withdrawal request receipt now goes to every author, not only the person who asked (beta
--- feedback #160), so it can't say "your request". Rewritten only if nobody has edited it under
+-- The withdrawal request receipt now goes to every author, not only the person who asked,
+-- so it can't say "your request". Rewritten only if nobody has edited it under
 -- Staff, Message templates since it was seeded (0008).
 UPDATE message_templates
 SET title = 'Withdrawal request received (to all authors)',

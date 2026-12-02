@@ -18,12 +18,12 @@ export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
 
 export const MAX_SUBJECTS = 5
 export const MAX_ABSTRACT = 5000
-/** SIPS asked for at least 200 characters (beta feedback #144); ideally 100 to 250 words. */
+/** SIPS asked for at least 200 characters; ideally 100 to 250 words. */
 export const MIN_ABSTRACT = 200
 
 /**
- * Licenses only get more permissive across versions: CC BY may become CC0, never the reverse
- * (beta feedback #151). The id is OSF's, kept in the licenses table.
+ * Licenses only get more permissive across versions: CC BY may become CC0, never the reverse.
+ * The id is OSF's, kept in the licenses table.
  */
 export const CC0_LICENSE_ID = '563c1cf88c5e4a3877f9e96c'
 export function licenseAllowedAfter(previous: string | null | undefined, next: string): boolean {
@@ -45,14 +45,13 @@ export interface SubmissionDraft {
   materialsLinks: string[]
   authorCount: number
   /**
-   * Authors with no email address. Every author's is required (#15; SIPS, 2026-12-02, after a
-   * spell of only the corresponding author's, #179).
+   * Authors with no email address. Every author's is required.
    */
   authorsWithoutEmail: number
   subjectCount: number
   /**
-   * Whether the submitter's account has a verified ORCID iD, one they signed in to ORCID with
-   * (crum S16, beta feedback #158). A typed one doesn't count.
+   * Whether the submitter's account has a verified ORCID iD, one they signed in to ORCID with.
+   * A typed one doesn't count.
    */
   submitterHasOrcid: boolean
   /** For a new version, the preprint's current license. */
@@ -164,12 +163,12 @@ export interface SubmissionAuthor {
   email: string | null
   orcid: string | null
   affiliation: string | null
-  /** The affiliation's ROR id, when picked from ROR or matched (#39). */
+  /** The affiliation's ROR id, when picked from ROR or matched. */
   affiliationRor?: string | null
-  /** The corresponding author (#179), who handles correspondence; the first author by default. */
+  /** The corresponding author, who handles correspondence; the first author by default. */
   corresponding?: boolean
   /**
-   * What a co-author may do with the submission and the preprint (SIPS, 2026-12-02): `edit`,
+   * What a co-author may do with the submission and the preprint: `edit`,
    * what the submitter may; `view`, see it with no actions. Ignored on the submitter's row.
    */
   access?: 'edit' | 'view'
@@ -179,7 +178,7 @@ export interface SubmissionAuthor {
 
 /**
  * Which author is the corresponding one: the one marked, else the first (rows saved before the
- * form asked, and new lists, #179).
+ * form asked, and new lists).
  */
 export function correspondingIndex(
   authors: { corresponding?: boolean | null | undefined }[],
@@ -244,7 +243,7 @@ export interface SubmissionDetail {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
-  /** Typed links to supplementary material (#159). */
+  /** Typed links to supplementary material. */
   supplementLinks: SupplementLink[]
   tags: string[]
   language: string
@@ -257,7 +256,7 @@ export interface SubmissionDetail {
   /** The most recent moderator decision with a message, e.g. what to revise. */
   lastDecision: PublicDecision | null
   submittedAt: string | null
-  /** When the declarations were last confirmed, at the latest submit (#195). */
+  /** When the declarations were last confirmed, at the latest submit. */
   declaredAt?: string | null
   decidedAt: string | null
   createdAt: string
@@ -315,7 +314,7 @@ export interface MyPreprintRow {
   /** The latest withdrawal request; `mine` when this user made it (only they see its thread). */
   withdrawal: { id: string; state: string; createdAt: string; mine?: boolean } | null
   /**
-   * How this user is on it: its submitter, their OSF permission (#128, #146), or their access as
+   * How this user is on it: its submitter, their OSF permission, or their access as
    * a co-author of its latest version (`write` may edit, `read` only view). `read` has no actions.
    */
   role?: 'submitter' | 'admin' | 'write' | 'read'

@@ -1,7 +1,7 @@
 /**
  * A person's PsyArXiv history on OSF, from the import (tools/osf/build.mjs): when their OSF
  * account was made, whether OSF verified their ORCID, what they submitted and what happened to
- * it. This is the trust signal moderators said they were about to lose (findings §1.2), carried
+ * it. This is the trust signal moderators said they were about to lose, carried
  * over: a native submitter is matched to their OSF self by ORCID.
  *
  * OSF people are `people` rows with ids `osf:<guid>`. Their rejected and pending submissions

@@ -1,5 +1,5 @@
 /**
- * Public ORCID records for the trust panel (findings §1.2: "does this author have works, and
+ * Public ORCID records for the trust panel ("does this author have works, and
  * are they in a related field?" — the check moderators make by hand today).
  *
  * Reads the public API (no key), caches each record in `orcid_cache` (refreshed after a day),

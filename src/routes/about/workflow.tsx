@@ -1,8 +1,8 @@
 /**
  * How moderation works: the diagram, a legend of the states, how decisions work in plain words,
  * and what can happen after posting (versions, withdrawal, removal). The full table of actions,
- * rendered from src/shared/workflow.ts (the same table the Worker enforces, crum V7), folds below
- * the plain-language section (beta feedback #113, #115, #116, #118).
+ * rendered from src/shared/workflow.ts (the same table the Worker enforces), folds below
+ * the plain-language section.
  */
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight } from 'lucide-react'
@@ -130,7 +130,7 @@ export default function Workflow() {
         <section className="prose-body mt-10">
           <h2>How decisions work</h2>
           <ul>
-            {/* Worded as the legend above, from STATES in src/shared/workflow.ts (#188). */}
+            {/* Worded as the legend above, from STATES in src/shared/workflow.ts. */}
             <li>
               <strong>Reject and decline are different.</strong> Either way the preprint is not
               accepted to the service. A <em>rejected</em> submission's decision is open to appeal;

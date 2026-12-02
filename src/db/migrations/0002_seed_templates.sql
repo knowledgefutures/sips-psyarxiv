@@ -1,4 +1,4 @@
--- The moderators' default message set (crum M13). Admins edit these under Admin → Messages.
+-- The moderators' default message set. Admins edit these under Admin → Messages.
 --
 -- Modelled on what the team described in their recordings: messages grouped by outcome and
 -- ordered by frequency ("email and author mismatch are by far the biggest issues"), worded to

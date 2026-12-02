@@ -38,8 +38,8 @@ const LABELS: Record<string, string> = {
   declined: 'Declined the withdrawal',
   requested: 'Requested withdrawal',
   withdrawn: 'Withdrawn',
-  // Withdrawals with the files removed (Kailey and Katie, 2026-12-01); `removed` is #82's
-  // takedown from before, now read as one.
+  // Withdrawals with the files removed; `removed` is the earlier separate takedown, now read
+  // as one.
   removed: 'Withdrawn, files removed',
   files_removed: 'Removed the files',
   restored: 'Restored',

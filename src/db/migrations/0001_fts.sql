@@ -1,4 +1,4 @@
--- Full-text search over the catalog (crum Q11, Q12).
+-- Full-text search over the catalog.
 --
 -- FTS5 gives the query language systematic reviewers asked for: AND / OR / NOT, "exact
 -- phrases", prefix truncation (memor*), NEAR(), and column filters (title: abstract: author:

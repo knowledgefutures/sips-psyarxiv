@@ -1,7 +1,7 @@
 /**
  * People and roles. An admin adds a moderator or admin by email; the account takes the role the
  * first time that person signs in with KF. Moderators' languages route non-English submissions
- * to someone who reads them (crum M7).
+ * to someone who reads them.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
@@ -306,7 +306,7 @@ export default function People() {
       return next
     })
 
-  /** Start viewing as this person (#150), then show their My preprints with a banner to stop. */
+  /** Start viewing as this person, then show their My preprints with a banner to stop. */
   const viewAs = async (id: string) => {
     await apiPost(`/api/admin/users/${id}/view-as`, {})
     window.location.assign('/my')

@@ -1,5 +1,5 @@
 /**
- * The moderators' checks and what each one tells the authors when it fails (beta feedback #81).
+ * The moderators' checks and what each one tells the authors when it fails.
  * A failed check's message goes into the decision message, where the moderator can edit it.
  * Checks are retired, not deleted, because past decisions record their results by key.
  */

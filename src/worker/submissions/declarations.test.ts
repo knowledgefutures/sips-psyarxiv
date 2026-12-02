@@ -16,7 +16,7 @@ beforeEach(() => {
   ;({ d1: db } = createTestD1())
 })
 
-describe('declarations (#195)', () => {
+describe('declarations', () => {
   it('starts with the five statements SIPS gave', async () => {
     const set = await currentDeclarations(db)
     expect(set?.version).toBe(1)

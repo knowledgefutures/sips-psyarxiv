@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createTestD1 } from '../../test/d1-sqlite'
 import { accountOrcids } from './orcid'
 
-describe("authors' ORCID iDs come from their accounts (#199)", () => {
+describe("authors' ORCID iDs come from their accounts", () => {
   it('gives only verified iDs', async () => {
     const { d1, sqlite } = createTestD1()
     const add = sqlite.prepare(

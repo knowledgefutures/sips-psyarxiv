@@ -1,5 +1,5 @@
 /**
- * Each imported preprint's OSF permissions (beta feedback #128, #146): who could edit it on OSF.
+ * Each imported preprint's OSF permissions: who could edit it on OSF.
  *
  *   node tools/osf/permissions.mjs            # writes data/import-osf-permissions/*.sql
  *   npx wrangler d1 execute <db> --local --file data/import-osf-permissions/permissions.sql

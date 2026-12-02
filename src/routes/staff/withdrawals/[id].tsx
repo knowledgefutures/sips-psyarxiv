@@ -1,7 +1,7 @@
 /**
- * One withdrawal request: the author's reason (kept permanently, crum W3), the preprint, the
- * exchange so far (W4 — replies stay on the record instead of moving to email), and the decision
- * with a public reason separate from the private message (W2).
+ * One withdrawal request: the author's reason (kept permanently), the preprint, the
+ * exchange so far (replies stay on the record instead of moving to email), and the decision
+ * with a public reason separate from the private message.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Quote } from 'lucide-react'
@@ -115,7 +115,7 @@ function WithdrawalScreen() {
     queryFn: () => apiGet<Detail>(`/api/moderation/withdrawals/${id}`),
   })
   const { data: ctx } = useAppContext()
-  // Approving withdraws the preprint, which only admins may do (#148); moderators can decline.
+  // Approving withdraws the preprint, which only admins may do; moderators can decline.
   const canApprove = !!ctx?.capabilities.isAdmin
   const [action, setAction] = useState<'approve' | 'decline' | null>(null)
   const [draft, setDraft] = useState<WithdrawDraft>(EMPTY_WITHDRAW)

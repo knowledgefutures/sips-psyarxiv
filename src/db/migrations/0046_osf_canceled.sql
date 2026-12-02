@@ -1,10 +1,10 @@
 -- OSF calls a submission its author pulled from the queue before a decision "withdrawn", and the
--- import kept those as withdrawn preprints with public tombstones (#194). They were never public:
+-- import kept those as withdrawn preprints with public tombstones. They were never public:
 -- no `date_published`, no DOI, and OSF shows them to nobody but moderators. Here they become what
 -- the site calls them, canceled submissions (`source = 'osf'`, as OSF's rejected ones are), and
 -- leave the catalog: their pages 404 and they count as no withdrawal.
 --
--- The rule, checked against the OSF scrape of 2026-10 (Travis, 2026-12-02): an imported version
+-- The rule, checked against the OSF scrape of 2026-10: an imported version
 -- withdrawn with no DOI was never posted, with one exception, ty68s_v4 (posted 2026-07-14, no DOI
 -- registered). In production that is 1,574 versions: 1,225 whole preprints and 349 later versions
 -- of preprints that stay. tools/osf/model.mjs `isPublic` is the same rule for later imports.

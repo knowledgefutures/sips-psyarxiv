@@ -1,5 +1,5 @@
 /**
- * One decision for a submitter's whole batch (crum M11: repeat spam submitters arrive a dozen at
+ * One decision for a submitter's whole batch (repeat spam submitters arrive a dozen at
  * a time). Shown on the queue when it is filtered to one submitter. Only Reject and Decline, as
  * the endpoint allows; each submission still gets its own decision, event and email, with its
  * own title and first author filled into the message by the server.

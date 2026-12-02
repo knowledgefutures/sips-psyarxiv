@@ -1,5 +1,5 @@
 /**
- * Triage flags on a submission (crum M1, M7, M11): mark it tricky, route it to someone who
+ * Triage flags on a submission: mark it tricky, route it to someone who
  * reads its language, ask for a second opinion, or mark possible spam. Flags are visible in the
  * queue and filterable there.
  */

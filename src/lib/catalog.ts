@@ -86,7 +86,7 @@ export interface VersionMetadata {
   preregLinks: string[]
   materialsStatus: string | null
   materialsLinks: string[]
-  /** Typed links to supplementary material (#159). Absent in older records. */
+  /** Typed links to supplementary material. Absent in older records. */
   supplementLinks?: SupplementLink[]
 }
 
@@ -192,7 +192,7 @@ export interface PreprintRecord extends PreprintSummary {
   versions: PreprintVersion[]
   submitterId: string | null
   supplements: Supplements | null
-  /** The version's typed supplement links (#159). Absent in older records. */
+  /** The version's typed supplement links. Absent in older records. */
   supplementLinks?: SupplementLink[]
   /** Views and downloads of the work, all versions. Absent in older records. */
   metrics?: PreprintMetrics

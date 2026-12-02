@@ -2,7 +2,7 @@
  * How a withdrawn preprint's title reads wherever it leaves the site: page titles, citation meta,
  * the API, exports and (with the DOI work) Crossref. The stored title stays as the authors gave
  * it; this prefix is added on the way out. bioRxiv has done the same since August 2023, and
- * OpenAlex reads a "Withdrawn:" title as a pulled work (beta feedback #82).
+ * OpenAlex reads a "Withdrawn:" title as a pulled work.
  */
 export const WITHDRAWN_PREFIX = 'Withdrawn: '
 

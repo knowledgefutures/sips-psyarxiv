@@ -1,5 +1,5 @@
 /**
- * Step 4: subjects from PsyArXiv's own taxonomy (crum S7), shown as the tree it is (Q5), most
+ * Step 4: subjects from PsyArXiv's own taxonomy, shown as the tree it is, most
  * used first at each level. Search narrows the tree to matches and their ancestors. Choosing
  * saves immediately.
  */

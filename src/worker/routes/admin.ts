@@ -1,6 +1,6 @@
 /**
- * Admin: people and roles, the moderators' message templates, the subject taxonomy (crum S7), the
- * email log, the bulk dumps, and the moderation numbers (M15).
+ * Admin: people and roles, the moderators' message templates, the subject taxonomy, the
+ * email log, the bulk dumps, and the moderation numbers.
  */
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -265,7 +265,7 @@ export const adminRoutes = new Hono<AppEnv>()
     })
   })
 
-  /** The same list as a CSV, every matching row (M2: mailing from their own tools). */
+  /** The same list as a CSV, every matching row (mailing from their own tools). */
   .get('/users.csv', async (c) => {
     const { rows } = await listPeople(
       c.env.DB,
@@ -279,7 +279,7 @@ export const adminRoutes = new Hono<AppEnv>()
     })
   })
 
-  /** View the site as this person, read only, until stopped or for two hours (#150). */
+  /** View the site as this person, read only, until stopped or for two hours. */
   .post('/users/:id/view-as', async (c) => {
     await startViewAs(c, c.req.param('id'))
     return c.json({ ok: true })
@@ -872,7 +872,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  // --- Declarations (#195) ----------------------------------------------------
+  // --- Declarations ----------------------------------------------------
 
   // Every version of the wording, newest (the one asked) first. Saving adds a version; old ones
   // stay, since each submission names the version it confirmed.
@@ -1107,7 +1107,7 @@ export const adminRoutes = new Hono<AppEnv>()
     return c.json(result)
   })
 
-  // --- Numbers (M15) ---------------------------------------------------------
+  // --- Numbers ---------------------------------------------------------
 
   /**
    * The OSF import (tools/osf/build.mjs): its summary, the monthly moderation statistics

@@ -1,7 +1,7 @@
 /**
  * Profile: name and email come from the KF account, and so does the person's ORCID: it is
  * connected by signing in to ORCID through KF (`connectUrl('orcid')`), never typed, because
- * submitting needs one that is proven theirs (crum S16, beta feedback #158). OSF is connected
+ * submitting needs one that is proven theirs. OSF is connected
  * the same way. Affiliation and (for moderators) languages are PsyArXiv's.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -200,7 +200,7 @@ function AccountForm({ ctx, user }: { ctx: AppContext; user: NonNullable<AppCont
           <p className="hint">Prefilled as your affiliation on new submissions.</p>
         </div>
 
-        {/* Only moderators read submissions; authors were confused by it (beta feedback). */}
+        {/* Only moderators read submissions; authors were confused by it. */}
         {atLeast(user.role, 'moderator') ? (
           <fieldset>
             <legend className="label">Languages you read</legend>

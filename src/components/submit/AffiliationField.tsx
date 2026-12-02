@@ -1,5 +1,5 @@
 /**
- * An author's affiliation, with suggestions from ROR as they type (beta feedback #39, modeled on
+ * An author's affiliation, with suggestions from ROR as they type (modeled on
  * Zenodo). Picking one stores its ROR id; typing over it clears the id, and free text is still
  * allowed. A combobox in the ARIA pattern: arrows move through the list, Enter picks, Escape
  * closes.

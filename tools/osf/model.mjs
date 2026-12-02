@@ -139,7 +139,7 @@ export function peopleRegistry() {
  * Whether a version was ever public: accepted, or withdrawn after it was posted. OSF also calls a
  * submission its author pulled from the queue before a decision "withdrawn"; it has no
  * `date_published` (and no DOI), OSF shows it to nobody but moderators, and here it is a canceled
- * submission, not a withdrawn preprint (#194; 1,574 versions in the scrape of 2026-10, 1,225 of them
+ * submission, not a withdrawn preprint (1,574 versions in the scrape of 2026-10, 1,225 of them
  * whole works).
  */
 export const isPublic = (v) =>
@@ -149,7 +149,7 @@ export const isPublic = (v) =>
 const PERMISSION_RANK = { read: 1, write: 2, admin: 3 }
 
 /**
- * Who could edit each catalog work on OSF (#128, #146): every contributor with an OSF account on
+ * Who could edit each catalog work on OSF: every contributor with an OSF account on
  * its current version, bibliographic or not, with their permission (`admin`, `write`, `read`);
  * the highest if they are listed twice. `[{ preprintId, personId, permission }]`.
  */
@@ -204,7 +204,7 @@ export function groupWorks(versions) {
  * A version's contributors as printed on it: the names typed on the paper, and their parts (OSF's
  * citation names for the account) only where that is the same name. The affiliation is the
  * institution on the person's OSF profile when it was scraped, on every version: OSF records none
- * per paper, and its pages show the profile's (Travis, 2026-11-25). `o`: `{ authors (`authorsOf`),
+ * per paper, and its pages show the profile's. `o`: `{ authors (`authorsOf`),
  * people }`.
  */
 function authorEntries(o) {

@@ -24,11 +24,11 @@
  *   files         each version's primary file and its revision history (one call each; long).
  *   metrics       view and download totals per version, as a dated snapshot (one call each; long).
  *
- * Output: `$OSF_OUT` (default `~/psyarxiv-osf`), outside Dropbox — a few hundred MB that changes
+ * Output: `$OSF_OUT` (default `~/psyarxiv-osf`), outside the repo — a few hundred MB that changes
  * constantly while running. One gzipped JSON:API page per file, untouched; the importer reads
  * them. `scrape.log` records every request.
  *
- * The token (OSF_API_TOKEN, from the environment or sips/psyarxiv/.env) belongs to a provider
+ * The token (OSF_API_TOKEN, from the environment or the repo's .env) belongs to a provider
  * admin and can accept, reject and withdraw. This script refuses anything but GET.
  */
 import {
@@ -49,14 +49,12 @@ const OUT = resolve(
   (process.env.OSF_OUT ?? join(homedir(), 'psyarxiv-osf')).replace(/^~/, homedir()),
 )
 const CONCURRENCY = Number(process.env.OSF_CONCURRENCY ?? 3)
-const UA = 'psyarxiv-migration/1 (Knowledge Futures; travis@knowledgefutures.org)'
+const UA =
+  'psyarxiv-migration/1 (Knowledge Futures; +https://github.com/knowledgefutures/sips-psyarxiv)'
 
 function token() {
   if (process.env.OSF_API_TOKEN) return process.env.OSF_API_TOKEN
-  for (const p of [
-    join(import.meta.dirname, '../../.env'),
-    join(homedir(), 'Dropbox/kf/code/sips/psyarxiv/.env'),
-  ]) {
+  for (const p of [join(import.meta.dirname, '../../.env')]) {
     if (!existsSync(p)) continue
     const line = readFileSync(p, 'utf8')
       .split('\n')
@@ -354,7 +352,7 @@ const PHASES = {
 
   /**
    * The OSF project linked to a preprint (its supplements: data, materials, code). OSF Projects
-   * are being sunset in November 2026 (findings §5, crum S1), so the record of what was linked
+   * are being sunset in November 2026, so the record of what was linked
    * is worth having whatever we decide to do with the contents. Private projects answer 403/404
    * and are recorded as such.
    */

@@ -1,5 +1,5 @@
 /**
- * The public API, `/api/v1` (crum Q10). Read-only, anonymous, CORS-open, documented at /api
+ * The public API, `/api/v1`. Read-only, anonymous, CORS-open, documented at /api
  * and described by `/api/v1/openapi.json`.
  *
  * The site reads the catalog through these same endpoints, so what metascientists get is what
@@ -179,7 +179,7 @@ export const v1 = new Hono<AppEnv>()
         const format = exportFormat(c)
         const p = searchParams(c)
         if (format) {
-          // Exports may take a bigger page: a systematic review exports hundreds at once (A5).
+          // Exports may take a bigger page: a systematic review exports hundreds at once.
           p.perPage = intParam(c.req.query('per_page'), 1000, 1000) || 1000
           p.facets = false
           checkDepth(p.page ?? 1, p.perPage)

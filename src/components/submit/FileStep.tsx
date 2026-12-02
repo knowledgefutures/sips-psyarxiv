@@ -1,7 +1,7 @@
 /**
- * Step 1: the manuscript. Drag-and-drop or pick (crum S13), then an inline preview so a wrong
- * file is caught here rather than by a moderator or after posting (S2). The file can be
- * replaced as long as the submission is editable (S3).
+ * Step 1: the manuscript. Drag-and-drop or pick, then an inline preview so a wrong
+ * file is caught here rather than by a moderator or after posting. The file can be
+ * replaced as long as the submission is editable.
  */
 import { FileText, UploadCloud } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'

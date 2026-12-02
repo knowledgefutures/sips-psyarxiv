@@ -1,6 +1,5 @@
 /**
- * Purging a withdrawn preprint whose files were removed (moderation/withdrawal.ts; was #82's
- * removed preprints): the files are deleted from R2 and the title, abstract, authors and links
+ * Purging a withdrawn preprint whose files were removed (moderation/withdrawal.ts): the files are deleted from R2 and the title, abstract, authors and links
  * cleared (the DOI rows' copy of the first deposit too), keeping the id, DOIs, dates, the public
  * statement and the event history, so the DOI still resolves to the withdrawn page. A purge sends
  * nothing to Crossref itself; the records it leaves name no authors.
@@ -24,7 +23,7 @@ export interface PurgeResult {
 
 /**
  * Purge withdrawn preprints whose files were removed here, not yet purged: all of them, those
- * removed at least `olderThanDays` ago, or one by id (#82, Travis 2026-11-24). Withdrawals OSF
+ * removed at least `olderThanDays` ago, or one by id. Withdrawals OSF
  * made (`removal_category` `osf`) are purged only one at a time: their metadata stays unless an
  * admin chooses otherwise.
  */

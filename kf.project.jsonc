@@ -87,7 +87,7 @@
             "OIDC_CLIENT_ID": "sips_psyarxiv",
             "EMAIL_TRANSPORT": "log",
             "EMAIL_SEND_TEMPLATES": "",
-            "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org,hello@tefkah.com",
+            "BOOTSTRAP_ADMIN_EMAILS": "",
             "BOOTSTRAP_ADMIN_ACCOUNTS": "",
             // PsyArXiv's own prefix, never KF's 10.21428. No kf/doily@1 here until the credentials
             // for it come over from COS: an accepted version's DOI waits, and is sent once Doily is

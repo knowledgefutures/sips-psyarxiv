@@ -1,8 +1,8 @@
 /**
- * The decision: four equal choices, none preselected (crum M3 — accidental accepts were
+ * The decision: four equal choices, none preselected (accidental accepts were
  * "somewhat common" when Accept was the default). Choosing one offers that outcome's canned
- * messages (M13), which fill an editable message to all the authors. The notes of checks marked
- * as a problem go into that message too (beta feedback #81), where the moderator can edit them.
+ * messages, which fill an editable message to all the authors. The notes of checks marked
+ * as a problem go into that message too, where the moderator can edit them.
  */
 import { useQuery } from '@tanstack/react-query'
 import { Send } from 'lucide-react'

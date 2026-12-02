@@ -36,7 +36,7 @@ export function useMine() {
   })
 }
 
-/** The declarations asked before submitting, in their current wording (#195). */
+/** The declarations asked before submitting, in their current wording. */
 export function useDeclarations(enabled = true) {
   return useQuery<DeclarationSet>({
     queryKey: ['declarations'],
@@ -45,7 +45,7 @@ export function useDeclarations(enabled = true) {
   })
 }
 
-/** The authors of a posted preprint's latest version and their access (SIPS, 2026-12-02). */
+/** The authors of a posted preprint's latest version and their access. */
 export function usePreprintPeople(preprintId: string, enabled: boolean) {
   return useQuery<{ people: PreprintPerson[] }>({
     queryKey: ['preprint-people', preprintId],

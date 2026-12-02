@@ -1,5 +1,5 @@
 /**
- * Accessibility statement (beta feedback #162; WCAG 2 AA is a funder requirement). Says what the
+ * Accessibility statement (WCAG 2 AA is a funder requirement). Says what the
  * site does, where author-supplied files fall short, and how to report a barrier.
  */
 import { Page, PageHeader } from '~/components/ui'

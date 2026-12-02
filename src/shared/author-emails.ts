@@ -1,5 +1,5 @@
 /**
- * Every email an author can receive, when it goes, and where its words come from (#187), for
+ * Every email an author can receive, when it goes, and where its words come from, for
  * Staff → Messages → Emails to authors. When code starts or stops sending an author an email,
  * change this list with it.
  *
@@ -92,12 +92,12 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
     name: 'Decision changed',
     when: 'A moderator changes a decision already sent. The new decision\'s message goes out, starting "This replaces our decision of <date>."',
     to: EVERY_AUTHOR,
-    subject: 'The new decision\'s subject, as above',
+    subject: "The new decision's subject, as above",
   },
   {
     key: 'appeal-denied',
     name: 'Appeal turned down',
-    when: 'An admin turns down an author\'s appeal of a rejection. The admin writes the message.',
+    when: "An admin turns down an author's appeal of a rejection. The admin writes the message.",
     to: 'The authors, and whoever appealed.',
     subject: 'Your appeal: <title>',
   },

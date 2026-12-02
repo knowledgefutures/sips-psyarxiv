@@ -6,9 +6,8 @@
  *
  * Who may read one:
  *  - a file of a published or withdrawn version: anyone. Withdrawal changes the metadata (a
- *    banner, a "Withdrawn:" title), not who can read the files (Travis, 2026-11-24);
- *  - a file of a preprint withdrawn with its files removed (`preprints.removed_at`, once #82's
- *    removed preprints): admins only, until an admin purges it;
+ *    banner, a "Withdrawn:" title), not who can read the files;
+ *  - a file of a preprint withdrawn with its files removed (`preprints.removed_at`): admins only, until an admin purges it;
  *  - a submission's file: its submitter and moderators.
  * Everyone else gets 404, so a private file's existence isn't confirmed.
  */
@@ -25,7 +24,7 @@ import { countsAsFetch, recordUsage, splitOsfVersionId } from './usage'
 
 export const FILE_PREFIX = 'files/'
 
-/** What an author may upload (S19): PDF, Word, Markdown, plain text. */
+/** What an author may upload: PDF, Word, Markdown, plain text. */
 export const ALLOWED_TYPES: Record<string, string> = {
   'application/pdf': 'pdf',
   'application/msword': 'doc',
@@ -94,7 +93,7 @@ async function access(
   if (published) return { who: 'public', version: published }
   if (!user) return null
   if (isAdmin(user.role)) return { who: 'private' }
-  // Removed files are for admins only, the preprint's own submitter included (#82).
+  // Removed files are for admins only, the preprint's own submitter included.
   const removed = await c.env.DB.prepare(
     `SELECT 1 FROM preprint_versions v CROSS JOIN preprints p ON p.id = v.preprint_id
      WHERE v.file_hash = ? AND p.removed_at IS NOT NULL LIMIT 1`,

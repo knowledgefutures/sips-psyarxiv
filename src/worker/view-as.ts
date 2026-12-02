@@ -1,5 +1,5 @@
 /**
- * Admins viewing the site as another person, read only (beta feedback #150): to see someone's
+ * Admins viewing the site as another person, read only: to see someone's
  * submissions, My preprints and drafts as they do, when helping them.
  *
  * A signed cookie names the person; it means something only on an admin's own session, so a

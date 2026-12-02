@@ -1,4 +1,4 @@
--- Declarations a submitter confirms before submitting (beta feedback #195; SIPS, 2026-12-02).
+-- Declarations a submitter confirms before submitting.
 -- The wording is kept once per version, never per submission: admins edit it under Staff,
 -- Declarations, which saves a new version, and the newest is the one asked. A submission records
 -- which version was confirmed, when, and by whom; submitting needs every statement confirmed.

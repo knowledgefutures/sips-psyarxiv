@@ -1,7 +1,7 @@
 /**
  * Rebuilding the search index (`preprints_fts`) from the catalog, a slice of `seq` at a time.
  * Accepting a preprint writes its row (moderation/publish.ts); this is for after a database has
- * been loaded from elsewhere (planning: console-deploy-plan.md §6), whose index was left behind.
+ * been loaded from elsewhere, whose index was left behind.
  * Each row is what publishing writes: title, abstract, authors, tags and subjects, `; `-joined.
  */
 import type { WorkerEnv } from '../env'

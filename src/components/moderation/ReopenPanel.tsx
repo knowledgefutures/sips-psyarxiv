@@ -1,5 +1,5 @@
 /**
- * After a successful appeal (beta feedback #96): admins take a rejected or declined submission
+ * After a successful appeal: admins take a rejected or declined submission
  * back to the queue, flagged as an appeal, for a new decision. A note for the record, and an
  * optional message to the authors.
  */

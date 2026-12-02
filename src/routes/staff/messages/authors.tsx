@@ -1,5 +1,5 @@
 /**
- * Emails to authors (#187): each email an author can receive, when it goes, who gets it, and its
+ * Emails to authors: each email an author can receive, when it goes, who gets it, and its
  * current words, on one printable page, so the moderation messages can be written to fit them.
  * The list is src/shared/author-emails.ts; the words are the live templates.
  */

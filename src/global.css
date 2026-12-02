@@ -7,7 +7,7 @@
  * Tailwind theme is derived from them. Color scales are mixed from one base color, so changing
  * `--brand` re-tints every shade.
  *
- * Accessibility (crum A1): the defaults meet WCAG AA for body text on paper, muted text on
+ * Accessibility: the defaults meet WCAG AA for body text on paper, muted text on
  * paper, and white on the brand color.
  */
 :root {

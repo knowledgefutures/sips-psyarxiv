@@ -89,7 +89,7 @@
 
     // Comma-separated addresses promoted to admin on sign-in (only ever upward). Everyone else
     // is added by an admin under Admin → People.
-    "BOOTSTRAP_ADMIN_EMAILS": "travis@pubpub.org",
+    "BOOTSTRAP_ADMIN_EMAILS": "",
     // Comma-separated KF console account slugs whose members are promoted to admin on sign-in
     // (only ever upward): `kf` on staging, so KF staff can run it.
     "BOOTSTRAP_ADMIN_ACCOUNTS": "",

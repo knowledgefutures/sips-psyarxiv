@@ -58,7 +58,7 @@ export default function MySubmission() {
     )
   }
   const sub = q.data
-  // A co-author who may only view sees it with no actions (SIPS, 2026-12-02).
+  // A co-author who may only view sees it with no actions.
   const actions = sub.myRole === 'view' ? [] : authorActions(sub.state)
 
   return (
@@ -104,7 +104,7 @@ export default function MySubmission() {
         ) : null}
         {sub.state === 'rejected' ? <SubmitAgain id={sub.id} /> : null}
         {actions.includes('retract') ? (
-          // Changing it means taking it back first, so it never changes under a moderator (#76).
+          // Changing it means taking it back first, so it never changes under a moderator.
           <button
             type="button"
             className="btn btn-secondary"

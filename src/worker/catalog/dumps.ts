@@ -1,8 +1,8 @@
 import type { PreprintState } from '~/db/schema'
 /**
  * Bulk data: the whole public catalog as gzipped JSON Lines, one file per first-posted year,
- * in the file store under `dumps/`. For metascientists who want everything rather than pages of an API
- * (crum Q10). Rebuilt by an admin (Staff → Bulk data) after an import; each year is its own
+ * in the file store under `dumps/`. For metascientists who want everything rather than pages of an API.
+ * Rebuilt by an admin (Staff → Bulk data) after an import; each year is its own
  * request, written through gzip a page at a time (`buildDump`).
  *
  * Each line is a preprint as search lists it (its latest version), with `versions`: every

@@ -1,5 +1,5 @@
 /**
- * Supplementary material a submission links to (beta feedback #159): after the OSF Projects
+ * Supplementary material a submission links to: after the OSF Projects
  * sunset there is no OSF project to hold it, so authors link to where it lives (OSF, Zenodo,
  * GitHub, a journal's site), each link with a label. Data, preregistration, and materials or code
  * keep their own statements; this is everything else.

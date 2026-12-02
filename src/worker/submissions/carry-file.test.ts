@@ -41,7 +41,7 @@ beforeEach(() => {
     .run()
 })
 
-describe('a correction keeps the manuscript (#76, #134)', () => {
+describe('a correction keeps the manuscript', () => {
   it("stores an imported version's OSF copy as the draft's file", async () => {
     sqlite
       .prepare(

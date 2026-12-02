@@ -237,7 +237,7 @@ describe('each OSF version', () => {
     })
   })
 
-  it('a version pulled from the queue before a decision is a canceled submission (#194)', () => {
+  it('a version pulled from the queue before a decision is a canceled submission', () => {
     const v = (id, version, state, published, withdrawn = null) => ({
       id,
       attributes: {

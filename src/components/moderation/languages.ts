@@ -1,4 +1,4 @@
-/** Languages a submission may be in, for the language flag and moderator routing (crum M7). */
+/** Languages a submission may be in, for the language flag and moderator routing. */
 export const LANGUAGES: [string, string][] = [
   ['en', 'English'],
   ['es', 'Spanish'],

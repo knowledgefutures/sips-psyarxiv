@@ -1,5 +1,5 @@
 /**
- * Declarations (#195): the wording's versions, and the check at submit. Nothing is stored before
+ * Declarations: the wording's versions, and the check at submit. Nothing is stored before
  * submitting; a submit or resubmit names the version it answered and the answers, and is refused
  * unless that is the current version and every answer is Yes.
  */

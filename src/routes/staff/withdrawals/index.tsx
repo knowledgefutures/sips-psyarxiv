@@ -1,6 +1,6 @@
 /**
  * Author withdrawal requests: the ones made here, pending first, and — as a second tab — OSF's
- * history, with each author's reason and, on a decline, the moderator's message (W2, W3).
+ * history, with each author's reason and, on a decline, the moderator's message.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'

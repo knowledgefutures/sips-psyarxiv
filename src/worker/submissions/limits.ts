@@ -1,5 +1,5 @@
 /**
- * Bot deterrents on submit (beta feedback #152, crum S17 and M11). Sign-in and the ORCID
+ * Bot deterrents on submit. Sign-in and the ORCID
  * requirement already stand in the way; these add:
  *
  *  - a daily cap per account: new submissions and new versions sent in the last 24 hours. Each

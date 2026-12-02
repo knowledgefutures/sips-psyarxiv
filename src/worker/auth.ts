@@ -1,19 +1,14 @@
 /**
- * KF Auth (OIDC) — discovery-first, per `kf-auth-v1/conventions/auth.md`.
+ * Sign-in through KF Auth (OpenID Connect), discovery-first. Needs an OAuth client in the KF
+ * Console with this site's `/auth/callback` among its redirect URIs. Without one, local
+ * development signs in through `devLogin` below, which refuses to run unless `DEV_LOGIN=1` and
+ * APP_URL is a localhost URL.
  *
- * Copied from vanderbilt/ameriquests (itself from jocn/forum). Needs an OAuth client `sips_psyarxiv`
- * in the KF console (KF staff → OAuth clients) with redirect URIs
- * `https://next.psyarxiv.org/auth/callback` (and www at cutover) and `http://localhost:4770/auth/callback`.
+ * PKCE S256, 24+ byte CSRF state, httpOnly/secure/sameSite cookies, access tokens used once for
+ * userinfo then discarded, relative-path-only return URLs.
  *
- * Until those credentials exist, local dev signs in through `devLogin` below, which refuses
- * to run unless `DEV_LOGIN=1` and APP_URL is a localhost URL.
- *
- * Security checklist from those conventions: PKCE S256, 24+ byte CSRF state,
- * httpOnly/secure/sameSite cookies, access tokens used once for userinfo then discarded,
- * relative-path-only return URLs.
- *
- * One deliberate difference from `hot`: the session cookie carries identity only. Roles come
- * from the `users` row, resolved per request in middleware — see the note in env.ts.
+ * The session cookie carries identity only. Roles come from the `users` row, resolved per
+ * request in middleware; see the note in env.ts.
  */
 import { getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
 
@@ -117,7 +112,7 @@ export async function startLogin(c: AppContext): Promise<Response> {
   // and opens on the emailed-code form with it filled in.
   const loginHint = c.req.query('login_hint')?.trim().toLowerCase()
   // `prompt=none`: sign in again without a screen, as the return from connecting OSF on KF
-  // does (planning: osf-login-plan.md §Connect OSF), so the callback reads the new identity.
+  // does, so the callback reads the new identity.
   const silent = c.req.query('prompt') === 'none'
 
   await setSignedCookie(
@@ -212,8 +207,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
    * well, which nothing here reads (roles come from the `users` row). Someone on twenty-odd
    * KF console accounts pushed the URL-encoded cookie past the 4,096 bytes a browser will
    * store, and a browser drops an oversized cookie without a word: sign-in completed, the
-   * redirect landed, and the next request arrived signed out (found on jocn/forum,
-   * 2026-10-08). The avatar is kept only as a short http(s) URL for the same reason — a
+   * redirect landed, and the next request arrived signed out. The avatar is kept only as a short http(s) URL for the same reason — a
    * `data:` URL would overflow it on its own.
    */
   const picture = info['picture'] ?? info['image']
@@ -362,9 +356,9 @@ export async function devLogin(c: AppContext): Promise<Response> {
   const email = (c.req.query('email') ?? '').trim().toLowerCase()
   if (!email.includes('@')) return c.text('?email= is required', 400)
   const name = c.req.query('name')?.trim() || email.split('@')[0]!
-  // `verified=0` tries an unverified address (the #157 check).
+  // `verified=0` tries an unverified address (the email-verification check).
   const emailVerified = c.req.query('verified') !== '0'
-  // `given=` and `family=` stand in for KF Auth's stored name parts (#178).
+  // `given=` and `family=` stand in for KF Auth's stored name parts.
   const user: SessionUser = {
     sub: `dev:${email}`,
     email,

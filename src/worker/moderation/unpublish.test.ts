@@ -36,12 +36,8 @@ const count = (sql: string, ...p: (string | number)[]) =>
 beforeEach(() => {
   ;({ d1: db, sqlite } = createTestD1())
   env = { DB: db, DOI_PREFIX: '10.21428' } as unknown as WorkerEnv
-  sqlite
-    .prepare(`INSERT INTO users (id, email, name) VALUES ('u-ada', 'ada@x.org', 'Ada')`)
-    .run()
-  sqlite
-    .prepare(`INSERT OR REPLACE INTO licenses (id, name) VALUES ('cc-by', 'CC BY 4.0')`)
-    .run()
+  sqlite.prepare(`INSERT INTO users (id, email, name) VALUES ('u-ada', 'ada@x.org', 'Ada')`).run()
+  sqlite.prepare(`INSERT OR REPLACE INTO licenses (id, name) VALUES ('cc-by', 'CC BY 4.0')`).run()
   sqlite.prepare(`INSERT INTO subjects (id, name) VALUES ('sub-1', 'Cognition')`).run()
 })
 
@@ -99,7 +95,9 @@ describe('taking back the accept of a new version', () => {
     const v1 = await publishSubmission(env, 's1')
     // v1's DOI went out long ago.
     sqlite
-      .prepare(`UPDATE version_dois SET doi = 'x/' || version_id, mint_request = '{}' WHERE preprint_id = ?`)
+      .prepare(
+        `UPDATE version_dois SET doi = 'x/' || version_id, mint_request = '{}' WHERE preprint_id = ?`,
+      )
       .run(v1.preprintId)
     submission('s2', 'Second version', { preprintId: v1.preprintId, version: 2 })
     const v2 = await publishSubmission(env, 's2')
@@ -115,9 +113,9 @@ describe('taking back the accept of a new version', () => {
 
     const r = await unpublishAccepted(env, 's2', { newPeople: v2.newPeople, before: v2.before })
     expect(r.removedPreprint).toBe(false)
-    expect(
-      one('SELECT title, current_version FROM preprints WHERE id = ?', v1.preprintId),
-    ).toEqual({ title: 'First paper', current_version: 1 })
+    expect(one('SELECT title, current_version FROM preprints WHERE id = ?', v1.preprintId)).toEqual(
+      { title: 'First paper', current_version: 1 },
+    )
     expect(
       count('SELECT count(*) n FROM preprint_versions WHERE preprint_id = ?', v1.preprintId),
     ).toBe(1)

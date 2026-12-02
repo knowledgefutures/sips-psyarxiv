@@ -1,7 +1,7 @@
 /**
  * The submitter's own author entry is copied from their account when the submission starts.
  * Submitting without an ORCID sends them to add one to their profile, which left that entry
- * without it, so moderators saw two ORCIDs for one person (beta feedback #24). An entry that
+ * without it, so moderators saw two ORCIDs for one person. An entry that
  * is theirs and has no ORCID takes the account's.
  */
 import { joinName, type NameParts } from '~/shared/names'
@@ -45,7 +45,7 @@ export async function fillOwnOrcid(
     .run()
 }
 
-/** The verified ORCID iD of each of these accounts that has one (#199). */
+/** The verified ORCID iD of each of these accounts that has one. */
 export async function accountOrcids(
   db: D1Database,
   userIds: string[],

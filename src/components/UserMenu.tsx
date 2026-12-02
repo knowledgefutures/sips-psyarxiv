@@ -1,7 +1,6 @@
 /**
  * The account control, as on KF's other sites: an avatar circle — KF's profile picture, else
  * initials — that opens a small menu with who you are, where you can go, and sign out.
- * Adapted from vanderbilt/ameriquests.
  */
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'

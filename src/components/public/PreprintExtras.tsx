@@ -224,7 +224,7 @@ function gapNote(from: number, to: number): string {
 }
 
 /**
- * Every version, newest first, each with its own DOI (crum V1), and the sub-versions of
+ * Every version, newest first, each with its own DOI, and the sub-versions of
  * pre-2025 versions, each a link to its page. `files` is false once the files were removed: the
  * history stays, the manuscripts don't. Folded by default unless there is a single version with a
  * single file.
@@ -295,7 +295,7 @@ export function VersionHistory({
 /** The OSF project linked as supplements (data, materials, code), by its status. */
 export function Supplements({ p }: { p: PreprintRecord }) {
   const s = p.supplements
-  // Typed links the authors gave (#159), shown before an imported OSF project.
+  // Typed links the authors gave, shown before an imported OSF project.
   const links = (p.supplementLinks ?? []).filter((l) => /^https?:\/\//.test(l.url))
   if (!s && !links.length) return null
   return (

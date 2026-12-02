@@ -1,4 +1,4 @@
--- A decision changed later (Travis, 2026-12-02): the replaced decision's event keeps its place in
+-- A decision changed later: the replaced decision's event keeps its place in
 -- the log and points at the `decision_changed` event that replaced it, so counts and charts take
 -- only the standing decision while the record keeps both. Few rows ever carry one.
 ALTER TABLE `events` ADD `superseded_by` text;--> statement-breakpoint

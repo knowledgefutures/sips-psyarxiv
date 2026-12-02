@@ -1,8 +1,8 @@
 /**
- * Co-authors' accounts (SIPS, 2026-12-02). A submitter lists each author with an email; when a
+ * Co-authors' accounts. A submitter lists each author with an email; when a
  * person signs in with a KF account whose verified email is one of those, their rows become
  * theirs (`user_id`), and with it the access the submitter gave them (access.ts) and the ORCID
- * iD their account verified (#199). An unverified address never claims a row.
+ * iD their account verified. An unverified address never claims a row.
  *
  * Only the rows of submissions made here: OSF history has its own people and permissions.
  */

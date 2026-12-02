@@ -1,8 +1,8 @@
 /**
  * The moderation queue. Oldest first by default, with the triage the team asked for: flags for
- * tricky, language and second-opinion cases so hard papers don't silt up (M1, M7), author counts
- * in plain sight (M6), filters by submitter and author count (M8), and a marker when one
- * submitter has several in the queue at once (M11).
+ * tricky, language and second-opinion cases so hard papers don't silt up, author counts
+ * in plain sight, filters by submitter and author count, and a marker when one
+ * submitter has several in the queue at once.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {

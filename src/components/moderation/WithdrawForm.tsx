@@ -1,6 +1,6 @@
 /**
  * Shared form for withdrawal decisions: a vague public reason for the banner, and a specific
- * message that goes privately to the authors (crum W2). Canned messages of the given kind fill
+ * message that goes privately to the authors. Canned messages of the given kind fill
  * both.
  */
 import { useQuery } from '@tanstack/react-query'

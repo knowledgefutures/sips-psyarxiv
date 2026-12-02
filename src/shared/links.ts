@@ -1,7 +1,7 @@
 /**
  * Whether a data, preregistration or materials link is a DOI or points at a repository that
- * keeps its links working. Others get a warning on the Statements step, not a block (beta
- * feedback #145): a lab page or a Google Drive folder tends to move or disappear.
+ * keeps its links working. Others get a warning on the Statements step, not a block: a lab
+ * page or a Google Drive folder tends to move or disappear.
  */
 const STABLE_HOSTS = [
   'doi.org',

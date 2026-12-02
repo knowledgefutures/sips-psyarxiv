@@ -2,9 +2,9 @@
 /**
  * Build the catalog import: OSF snapshot → SQL files for D1.
  *
- *   node tools/import/build.mjs [<snapshot-dir>]
+ *   node tools/import/build.mjs <snapshot-dir>
  *
- * Reads the snapshot the demo was built from (sips/demo-psyarxiv `public/data/`: licenses,
+ * Reads a catalog snapshot in the early demo's format (`public/data/`: licenses,
  * subjects, and `records/*.json` — one record per preprint, its latest version) and writes
  * `data/import/NNN.sql`, each under D1's per-file comfort size and every statement under its
  * 100 KB limit. `load.mjs` applies them.
@@ -12,7 +12,7 @@
  * Idempotent: the first file deletes every imported (`source = 'osf'`) row and its joins, so a
  * re-run replaces the import without touching anything submitted here.
  *
- * What the snapshot does not have yet, and the full OSF scrape will (planning/sips/psyarxiv):
+ * What the snapshot does not have yet, and the full OSF scrape will:
  * earlier versions (only the latest of each preprint is here, so `first_posted_at` is the
  * latest version's date for the ~260 preprints past v1), submitter account age, and the 26
  * records OSF lists as public but still `pending`, which are skipped.
@@ -20,11 +20,12 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-const SRC = resolve(
-  process.argv[2] ??
-    process.env.IMPORT_SRC ??
-    join(process.env.HOME ?? '', 'Dropbox/kf/code/sips/demo-psyarxiv/public/data'),
-)
+const src = process.argv[2] ?? process.env.IMPORT_SRC
+if (!src) {
+  console.error('Usage: node tools/import/build.mjs <snapshot dir>  (or IMPORT_SRC=<dir>)')
+  process.exit(1)
+}
+const SRC = resolve(src)
 const OUT = resolve(import.meta.dirname, '../../data/import')
 
 const STATEMENT_BYTES = 90_000

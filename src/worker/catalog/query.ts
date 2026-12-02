@@ -1,5 +1,5 @@
 /**
- * The search syntax, translated to an FTS5 MATCH expression (crum Q11, Q12).
+ * The search syntax, translated to an FTS5 MATCH expression.
  *
  * What a reader can type, documented on /help/search and in the API docs:
  *

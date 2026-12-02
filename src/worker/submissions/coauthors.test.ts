@@ -49,7 +49,7 @@ beforeEach(() => {
   `)
 })
 
-describe("co-authors' accounts (SIPS, 2026-12-02)", () => {
+describe("co-authors' accounts", () => {
   it('claims rows only for a verified email, and fills an open entry with their ORCID', async () => {
     expect(await claimAuthorRows(db, user('bea', ORCID), false)).toBe(0)
     expect(await submissionRole(db, 'bea', 's2')).toBeNull()

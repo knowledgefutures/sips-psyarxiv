@@ -2,7 +2,7 @@
  * Invitations to people an admin adds by hand (people who can send feedback, moderators), sent
  * by KF Auth.
  *
- * KF Auth's client invitations (kf-console `conventions/auth.md`, "Client invitations"): this
+ * KF Auth's client invitations: this
  * Worker asks, with its own OIDC client credentials, for an invitation to an address, and hands
  * over the subject and HTML body. KF emails the person a single-use 14-day link and never gives
  * it to us. Following it creates a verified, passwordless KF account for a new address (or

@@ -1,5 +1,5 @@
 /**
- * Co-authors' access to a posted preprint (SIPS, 2026-12-02): the authors of its latest version,
+ * Co-authors' access to a posted preprint: the authors of its latest version,
  * each able to edit or only view. The submitter keeps full access and isn't listed as a choice.
  * Shown to whoever may manage the preprint, under My preprints.
  */

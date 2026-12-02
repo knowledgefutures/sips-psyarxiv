@@ -1,12 +1,12 @@
 /**
- * Step 3: the author list, in order (crum S11). Saved as you go, like the other steps: a list
- * that had to be saved with a button was lost when the author moved on without it (beta
- * feedback #77). Reorder by dragging, by position number, or with the arrow buttons (the
+ * Step 3: the author list, in order. Saved as you go, like the other steps: a list
+ * that had to be saved with a button was lost when the author moved on without it.
+ * Reorder by dragging, by position number, or with the arrow buttons (the
  * keyboard route); insert anywhere; select several to remove; paste a long list; or find people
  * already in the catalog or in ORCID's registry. ORCID iDs are not typed: each comes from that
- * author's own account, once they sign in and connect ORCID (#199).
+ * author's own account, once they sign in and connect ORCID.
  * Affiliations suggest institutions from ROR as they are typed, and pasted or ORCID-filled ones
- * are matched to ROR where ROR is confident (beta feedback #39).
+ * are matched to ROR where ROR is confident.
  */
 import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Trash2, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
@@ -38,7 +38,7 @@ const blank = (): SubmissionAuthor => ({
 
 /**
  * "Name, email, affiliation" per line; commas or tabs; header row ignored. An ORCID iD in a line
- * is dropped, since iDs come from authors' own accounts (#199).
+ * is dropped, since iDs come from authors' own accounts.
  */
 export function parseAuthorLines(text: string): SubmissionAuthor[] {
   return text
@@ -125,7 +125,7 @@ export const newAffiliation = (f: FoundAuthor, a: SubmissionAuthor) =>
 
 /**
  * A person picked in the search: their names and affiliation; the email stays the row's, and the
- * iD is not taken (#199). A different affiliation drops the ROR id, which named the old text.
+ * iD is not taken. A different affiliation drops the ROR id, which named the old text.
  */
 export const foundFields = (f: FoundAuthor, a: SubmissionAuthor): SubmissionAuthor => ({
   ...a,
@@ -234,7 +234,7 @@ export function AuthorsStep({
           : r,
       ),
     )
-  /** One corresponding author (#179): marking one unmarks the rest. */
+  /** One corresponding author: marking one unmarks the rest. */
   const setCorresponding = (k: number) =>
     update(rows.map((r) => ({ ...r, a: { ...r.a, corresponding: r.k === k } })))
   const setAffiliation = (k: number, affiliation: string, ror: string | null) =>
@@ -243,7 +243,7 @@ export function AuthorsStep({
     )
 
   // Pasted and ORCID-filled affiliations get their ROR id where ROR is confident of the match;
-  // the text stays as the author gave it (#39).
+  // the text stays as the author gave it.
   const matchAffiliations = async (targets: { k: number; affiliation: string | null }[]) => {
     const unique = [
       ...new Set(targets.map((t) => (t.affiliation ?? '').trim()).filter((a) => a.length >= 3)),
@@ -940,7 +940,7 @@ function PositionInput({
 }
 
 /**
- * What a co-author may do with the submission and the preprint it becomes (SIPS, 2026-12-02).
+ * What a co-author may do with the submission and the preprint it becomes.
  * They get it when they sign in with the email on their row.
  */
 function AccessField({

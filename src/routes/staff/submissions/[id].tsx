@@ -1,7 +1,7 @@
 /**
- * The review screen, built for the 15-second accept (findings §1.1): the manuscript inline on
- * the left (M9), everything to compare it with on the right, a decision with nothing
- * preselected (M3), and on sending, straight on to the next submission — "the way we go
+ * The review screen, built for the 15-second accept: the manuscript inline on
+ * the left, everything to compare it with on the right, a decision with nothing
+ * preselected, and on sending, straight on to the next submission — "the way we go
  * through email".
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -130,7 +130,7 @@ function Changed({ on }: { on: boolean | undefined }) {
 
 /**
  * The author list as names, in order, with emails and affiliations behind a toggle: a long
- * list stays short, and the checks below it stay put (beta feedback #84). The submitter's own
+ * list stays short, and the checks below it stay put. The submitter's own
  * details are under About the submitter.
  */
 function Authors({ authors }: { authors: Review['authors'] }) {
@@ -205,7 +205,7 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
   return (
     <Panel id="meta-h" title="Submission">
       {/* While deciding, the panel keeps one height and scrolls inside, so the checks and the
-          decision below it don't move with the length of the abstract (beta feedback #83). */}
+          decision below it don't move with the length of the abstract. */}
       <div
         className={fixed ? 'lg:-mr-2 lg:h-[38vh] lg:overflow-y-auto lg:pr-2' : ''}
         {...(fixed ? { tabIndex: 0, role: 'region', 'aria-label': 'Submission details' } : {})}
@@ -473,7 +473,7 @@ function ReviewScreen() {
     }
   }, [showKeys])
 
-  // Soft lock (M10): say we have it open, let go on leaving.
+  // Soft lock: say we have it open, let go on leaving.
   useEffect(() => {
     if (!r || r.submission.state !== 'pending' || r.source === 'osf') return
     void apiPost(`/api/moderation/submissions/${id}/claim`).catch(() => {})
@@ -703,7 +703,7 @@ function ReviewScreen() {
           </Notice>
         ) : null}
         {r.trust.priorDeclines?.length ? (
-          // Nothing stops a declined author submitting the same work again (#154): say so here,
+          // Nothing stops a declined author submitting the same work again: say so here,
           // and let the moderator judge whether this is it.
           <Notice tone="warning" className="basis-full py-1.5">
             <span className="font-medium">Previously declined.</span> This submitter had{' '}
@@ -734,7 +734,7 @@ function ReviewScreen() {
         <div className="space-y-4">
           <Metadata r={r} fixed={pending} />
           {/* Checks and decision sit under the metadata, so both stay in view beside the
-              manuscript; the submitter's background follows (beta feedback). */}
+              manuscript; the submitter's background follows. */}
           {pending ? (
             <>
               <ChecklistPanel
@@ -841,7 +841,7 @@ export default function ModerationReview() {
   )
 }
 
-/** What the submitter confirmed at the latest submit (#195), with the wording they saw. */
+/** What the submitter confirmed at the latest submit, with the wording they saw. */
 function Declarations({ record }: { record: DeclarationRecord | null }) {
   if (!record) {
     return (

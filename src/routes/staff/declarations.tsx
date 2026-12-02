@@ -1,5 +1,5 @@
 /**
- * The declarations submitters confirm before submitting (beta feedback #195). Saving adds a
+ * The declarations submitters confirm before submitting. Saving adds a
  * version of the wording, which is then the one asked; earlier versions stay listed, since each
  * submission records the version it confirmed.
  */

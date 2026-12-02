@@ -1,6 +1,6 @@
 /**
- * Withdraw, remove the files of, restore, or purge a preprint, on the staff preprint page (beta
- * feedback #82, #148; Kailey and Katie, 2026-12-01). All for admins only; moderators see the state
+ * Withdraw, remove the files of, restore, or purge a preprint, on the staff preprint page. All
+ * for admins only; moderators see the state
  * and who to ask. Each form says what will and will not happen before anything is sent.
  *
  *  - Withdraw: the authors' or an admin's retraction. The page stays, with a banner; the title

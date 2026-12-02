@@ -1,7 +1,7 @@
 /**
  * Step 6: the same requirement list the Worker enforces (src/shared/submission.ts), each item
  * linking to the step that fixes it, and a summary of what moderators will see. Submit is on the
- * Declarations step after it (#195).
+ * Declarations step after it.
  */
 import { CheckCircle2, Circle } from 'lucide-react'
 

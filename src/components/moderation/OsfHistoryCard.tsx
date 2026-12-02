@@ -1,7 +1,7 @@
 /**
  * A person's PsyArXiv history on OSF, carried over by the import: when their OSF account was
  * made, whether OSF verified their ORCID, their institution, and what happened to what they
- * submitted. The signal moderators said they'd lose with the move (findings §1.2).
+ * submitted. The signal moderators said they'd lose with the move.
  */
 import { AlertTriangle, BadgeCheck, ExternalLink } from 'lucide-react'
 import { Link } from 'react-router'

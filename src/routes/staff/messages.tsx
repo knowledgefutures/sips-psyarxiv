@@ -1,5 +1,5 @@
 /**
- * The moderators' message templates (crum M13): the canned messages offered with each decision,
+ * The moderators' message templates: the canned messages offered with each decision,
  * replacing the external document they copy and paste from today. Ordered by how often each
  * is used; editable, reorderable, and retire-able without losing its history.
  */

@@ -6,7 +6,7 @@
  * one the project holds; Doily refuses a name Crossref has from someone else (live mode). An
  * `idempotencyKey` makes a retry of the same create answer the deposit the first one made.
  *
- * The published SDK's options have no `idempotencyKey` yet (kf-console#127); its HTTP client
+ * The published SDK's options have no `idempotencyKey` yet; its HTTP client
  * sends the options it is given as they are, so the cast reaches Doily. Drop it when the SDK has
  * the key.
  */

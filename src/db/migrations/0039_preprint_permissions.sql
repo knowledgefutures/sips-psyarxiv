@@ -1,4 +1,4 @@
--- Who could edit each imported preprint on OSF (beta feedback #128, #146): its contributors with
+-- Who could edit each imported preprint on OSF: its contributors with
 -- an OSF account and their permission (admin, write, read). Loaded from the scrape by
 -- tools/osf/permissions.mjs; rights read it (src/worker/submissions/access.ts).
 CREATE TABLE `preprint_permissions` (

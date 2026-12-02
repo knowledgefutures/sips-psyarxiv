@@ -1,5 +1,5 @@
 /**
- * Search syntax reference, with systematic-review examples (crum Q11, Q12, Q8). Mirrors the
+ * Search syntax reference, with systematic-review examples. Mirrors the
  * grammar in src/worker/catalog/query.ts and the ranking weights in catalog/search.ts.
  */
 import { Link } from 'react-router'

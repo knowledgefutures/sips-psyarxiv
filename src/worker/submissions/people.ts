@@ -1,5 +1,5 @@
 /**
- * Filling in authors on the Authors step (beta feedback #40): the name and current affiliation
+ * Filling in authors on the Authors step: the name and current affiliation
  * on a public ORCID record, and people already in the catalog. Neither gives an email address:
  * ORCID shows one only when its owner made it public, which is rare, so we don't ask.
  */

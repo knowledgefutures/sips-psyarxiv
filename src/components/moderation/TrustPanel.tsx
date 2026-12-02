@@ -1,6 +1,6 @@
 /**
- * The trust signals moderators check by hand today and are about to lose with OSF
- * (findings §1.2): account age, the ORCID record and what its works are about, history here,
+ * The trust signals moderators check by hand today and are about to lose with OSF:
+ * account age, the ORCID record and what its works are about, history here,
  * other submissions in the queue right now, and solo authorship.
  */
 import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react'

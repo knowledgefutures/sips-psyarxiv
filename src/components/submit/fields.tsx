@@ -74,7 +74,7 @@ export function TextField({
 }
 
 /**
- * Radio choices with nothing preselected (crum M3/S10): the author has to pick. `value` null
+ * Radio choices with nothing preselected: the author has to pick. `value` null
  * means unanswered.
  */
 export function Choice<T extends string>({

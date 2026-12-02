@@ -1,5 +1,5 @@
 /**
- * Keyword suggestions for the submission form (beta feedback #41): keywords on published
+ * Keyword suggestions for the submission form: keywords on published
  * preprints, most used first, matching what the author has typed.
  *
  * Counting every keyword reads each preprint's tag list (~525,000 rows, ~650 ms), so the count

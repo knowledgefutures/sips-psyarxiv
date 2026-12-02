@@ -1,5 +1,5 @@
 /**
- * Supplementary material as typed links (beta feedback #159): with OSF Projects gone, authors
+ * Supplementary material as typed links: with OSF Projects gone, authors
  * link to wherever it lives and say what each link is. Optional; saved as the list changes.
  */
 import { Plus, X } from 'lucide-react'

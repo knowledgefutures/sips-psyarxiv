@@ -1,6 +1,5 @@
 /**
- * Appeals from the author's side, and "Submit again" (beta feedback #196, #197; Travis,
- * 2026-12-02). The rules are shared/appeals.ts.
+ * Appeals from the author's side, and "Submit again". The rules are shared/appeals.ts.
  *
  * Who may: the submitter, or for a submission from OSF's history, the account that claimed its
  * OSF submitter (osf-claim.ts). The staff side (answering) is in routes/moderation.ts.

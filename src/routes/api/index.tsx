@@ -1,5 +1,5 @@
 /**
- * API documentation for programmers and metascientists (crum Q10): endpoints, the search
+ * API documentation for programmers and metascientists: endpoints, the search
  * syntax, exports, worked examples in curl / Python / R, a live "try it", and the bulk files.
  */
 import { Download, ExternalLink, Play } from 'lucide-react'

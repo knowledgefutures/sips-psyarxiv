@@ -1,5 +1,5 @@
 /**
- * Outbound mail. Adapted from vanderbilt/ameriquests (itself from jocn/forum).
+ * Outbound mail.
  *
  * Two transports, chosen by `EMAIL_TRANSPORT`:
  *

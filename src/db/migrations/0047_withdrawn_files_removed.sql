@@ -1,4 +1,4 @@
--- Removed becomes a kind of withdrawn (Kailey and Katie, 2026-12-01, after openRxiv's model):
+-- Removed becomes a kind of withdrawn (after openRxiv's model):
 -- one public status, Withdrawn, with a public statement; whether the files stay is part of the
 -- withdrawal. `removed_at` now says when the files were removed (null while they are kept), and
 -- `removal_category` why, for staff only: `person` (risk to a person), `public` (risk to the
@@ -24,7 +24,7 @@ UPDATE preprint_versions SET title = 'Withdrawn preprint'
 WHERE title = 'Removed preprint'
   AND preprint_id IN (SELECT id FROM preprints WHERE purged_at IS NOT NULL);
 --> statement-breakpoint
--- Withdrawn on OSF: OSF took the files down with the withdrawal (#192), unless the withdrawal
+-- Withdrawn on OSF: OSF took the files down with the withdrawal, unless the withdrawal
 -- was made here (an event of this site's own, no `source`).
 UPDATE preprints SET removed_at = coalesce(withdrawn_at, modified_at, updated_at), removal_category = 'osf'
 WHERE source = 'osf' AND state = 'withdrawn' AND removed_at IS NULL

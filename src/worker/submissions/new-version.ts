@@ -83,7 +83,7 @@ export async function startNewVersion(
            FROM preprints p, preprint_versions v WHERE p.id = ? AND v.id = ?`,
         )
         .bind(id, user.id, preprintId, prev.id),
-      // Supplements are a version's only (#159), so not among COPIED, which also reads preprints.
+      // Supplements are a version's only, so not among COPIED, which also reads preprints.
       db
         .prepare(
           `UPDATE submissions SET supplement_links =
@@ -145,7 +145,7 @@ export async function startNewVersion(
     const isMe = a.user_id === user.id
     // The submitter's own entry fills what it lacks from their account.
     const affiliation = a.affiliation ?? (isMe ? user.affiliation : null)
-    // And its name parts, when the earlier version had none, from the account's (#178).
+    // And its name parts, when the earlier version had none, from the account's.
     const parts =
       !a.family_name && isMe && user.familyName
         ? { given: user.givenName, family: user.familyName }
@@ -179,7 +179,7 @@ export async function startNewVersion(
 }
 
 /**
- * A correction (#76, #134) keeps the manuscript: the current version's file goes on the draft, so
+ * A correction keeps the manuscript: the current version's file goes on the draft, so
  * the author changes only what needs correcting. A version made here has its file by hash; an
  * imported one has PsyArXiv's copy of its OSF file, which is stored as an upload would be. False
  * when there is no file to carry (the author then uploads it).

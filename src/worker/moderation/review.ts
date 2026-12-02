@@ -4,9 +4,9 @@
  * moderators did, and the soft lock.
  *
  * Trust signals are the ones the team's moderators use by hand today and are about to lose with
- * OSF (findings §1.2): how old the submitter's account is, whether their ORCID has works and in
+ * OSF: how old the submitter's account is, whether their ORCID has works and in
  * what, their history here, other things they have in the queue right now (a batch is often
- * spam, M11), and solo authorship.
+ * spam), and solo authorship.
  */
 import { readSupplements } from '~/shared/supplements'
 
@@ -194,7 +194,7 @@ export async function reviewPayload(
       `SELECT pe.name FROM preprint_authors pa JOIN people pe ON pe.id = pa.person_id
        WHERE pa.preprint_id = ? ORDER BY pa.position`,
     ).bind(sub.preprint_id ?? ''),
-    // Declined earlier, "no resubmission" (beta feedback #154): nothing stops a new submission
+    // Declined earlier, "no resubmission": nothing stops a new submission
     // of the same work, so the moderator sees each one and judges whether this is it.
     env.DB.prepare(
       `SELECT id, title, decided_at AS decidedAt FROM submissions
@@ -402,7 +402,7 @@ export async function reviewPayload(
       publicationDoi: sub.publication_doi,
       changeNote: sub.change_note,
       submittedAt: sub.submitted_at,
-      /** What the submitter confirmed at the latest submit (#195); null for OSF history. */
+      /** What the submitter confirmed at the latest submit; null for OSF history. */
       declarations,
       decidedAt: sub.decided_at,
       createdAt: sub.created_at,

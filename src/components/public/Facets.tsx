@@ -1,6 +1,6 @@
 /**
- * The search sidebar: subjects as a tree (crum Q5), first-posted years in date order (Q1, Q2),
- * all three licenses (Q6), and the open-data / preregistration assertions. Counts are for the
+ * The search sidebar: subjects as a tree, first-posted years in date order,
+ * all three licenses, and the open-data / preregistration assertions. Counts are for the
  * current query and filters.
  */
 import { ChevronDown, ChevronRight } from 'lucide-react'

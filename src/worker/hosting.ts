@@ -5,7 +5,7 @@
  * (`sips-psyarxiv.kfutures.org` for production). Pages reached at any host but `APP_URL`'s
  * move there, and robots.txt shuts every other host out, so search engines see one site.
  *
- * `READ_ONLY=1` is for moving the database (planning: console-deploy-plan.md §6): reading
+ * `READ_ONLY=1` is for moving the database: reading
  * works, every write through the API answers 503, the cron does nothing, and the page says
  * why. The two rebuilds a move needs still run: they derive from what was loaded, and only
  * admins reach them. What is written to the old database in that window is not carried over.

@@ -1,7 +1,7 @@
 /**
  * Starts a submission and hands over to the editor. `?version=<preprintId>` starts a new
  * version of a published preprint, prefilled from the current one; with `&correction=1` it keeps
- * the current manuscript too, for correcting the details (#76, #134).
+ * the current manuscript too, for correcting the details.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'

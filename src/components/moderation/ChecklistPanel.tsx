@@ -1,5 +1,5 @@
 /**
- * What the moderator verified (crum M5). Recorded with the decision, so on resubmission the
+ * What the moderator verified. Recorded with the decision, so on resubmission the
  * next moderator sees which items failed last time and can check those first. The checks and
  * their messages to the authors are kept by admins (Staff, Moderation checks).
  */

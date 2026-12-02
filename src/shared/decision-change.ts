@@ -1,5 +1,5 @@
 /**
- * Changing a decision after it was taken (Travis, 2026-12-02): a moderator who clicked the
+ * Changing a decision after it was taken: a moderator who clicked the
  * wrong outcome, or one an admin overrules. The rules, shared by the Worker (which enforces them)
  * and the review screen (which offers the change):
  *
