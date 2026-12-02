@@ -73,8 +73,7 @@ export function DeclarationsStep({
   return (
     <div>
       <StepIntro title="Declarations">
-        Confirm each statement for this submission. They are asked every time you submit or
-        resubmit. See also the{' '}
+        Confirm each statement for this submission. See also the{' '}
         <Link to="/terms" className="link">
           terms of use
         </Link>{' '}
