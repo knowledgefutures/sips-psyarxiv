@@ -10,6 +10,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
+import { ACCEPT_DOI_NOTE } from '~/shared/author-emails'
 import {
   ACTION_FOR_STATE,
   changeRule,
@@ -360,6 +361,7 @@ async function decide(
     subject: DECISION_SUBJECT[action]!(sub.title),
     body: message,
     link: published ? `/preprint/${published.preprintId}` : `/my/${id}`,
+    ...(published ? { note: ACCEPT_DOI_NOTE } : {}),
     templateName: `decision:${action}`,
   })
   return { state: to, published }

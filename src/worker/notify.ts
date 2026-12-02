@@ -3,7 +3,8 @@
  * what OSF does today. One message per address, each logged in `email_log`.
  *
  * The moderator's message (a canned one, possibly edited) is the body; this adds the link to
- * the relevant page below it. No footer: the message's own sign-off closes it.
+ * the relevant page below it, and any `note` the site adds whatever the message (the DOI line on
+ * an acceptance). No footer: the message's own sign-off closes it.
  */
 import { eq } from 'drizzle-orm'
 
@@ -19,17 +20,20 @@ export interface Notice {
   body: string
   /** Path on this site the email links to, e.g. `/my/<id>` or `/preprint/<id>`. */
   link?: string
+  /** A line the site adds below the link, whatever message the moderator chose. */
+  note?: string
   templateName: string
 }
 
-function render(env: WorkerEnv, n: Notice): string {
+export function render(env: Pick<WorkerEnv, 'APP_URL'>, n: Notice): string {
   const paras = n.body
     .trim()
     .split(/\n{2,}/)
     .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
     .join('\n')
   const link = n.link ? `<p><a href="${env.APP_URL}${n.link}">${env.APP_URL}${n.link}</a></p>` : ''
-  return `${paras}\n${link}`
+  const note = n.note ? `<p>${escapeHtml(n.note)}</p>` : ''
+  return `${paras}\n${link}${note}`
 }
 
 /** Distinct addresses: the submitter's account email plus every author with an email. */

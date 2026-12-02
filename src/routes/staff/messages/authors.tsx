@@ -72,6 +72,12 @@ function Words({ e, templates }: { e: AuthorEmail; templates: Template[] }) {
           </li>
         ))}
       </ol>
+      {e.addendum ? (
+        <p className="mt-3 text-sm">
+          <span className="text-muted">Added after the message and the link, always:</span>{' '}
+          {e.addendum}
+        </p>
+      ) : null}
     </>
   )
 }

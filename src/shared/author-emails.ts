@@ -20,7 +20,16 @@ export interface AuthorEmail {
   subject?: string
   system?: string
   kind?: Exclude<TemplateKind, 'system'>
+  /** A line the site adds after the moderator's message and the link, whatever message is picked. */
+  addendum?: string
 }
+
+/**
+ * Added to every acceptance. The email goes at Accept, before Crossref has registered the DOI, and
+ * no second email follows when it does (Travis, 2026-12-02).
+ */
+export const ACCEPT_DOI_NOTE =
+  "The DOI is registered with Crossref shortly after acceptance and may take a few hours to resolve. It appears on the preprint's page once registered."
 
 const EVERY_AUTHOR = 'The submitter and every listed author with an email.'
 const PREPRINT_AUTHORS =
@@ -55,6 +64,7 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
     to: EVERY_AUTHOR,
     subject: 'Accepted on PsyArXiv: <title>',
     kind: 'accept',
+    addendum: ACCEPT_DOI_NOTE,
   },
   {
     key: 'revise',
