@@ -30,7 +30,7 @@ of those works whole (every public version, its contributors, its file history) 
 work's rows in one batch: the rows `build.mjs` writes for it, from the same functions in
 `model.mjs`, and the same things this site changed are kept (a claim, a journal article named
 here, a withdrawal or removal made here, a version accepted here). New files join the copy queue
-below. It stops after about 40 seconds a run; once caught up it looks every ten minutes. It sees
+below. It stops after about 40 seconds a run; once caught up it looks every fifteen minutes. It sees
 only what OSF shows anyone, so pending and rejected submissions, moderators' actions and
 withdrawal requests still need a scrape with a provider token. Its watermark and counts are in
 `osf_records` (`osf_sync`) and on Staff → OSF migration. A full import after it is still safe: it

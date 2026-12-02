@@ -7,7 +7,7 @@
  * public version with its contributors and file history, then writes that work's rows in one D1
  * batch: the same rows tools/osf/build.mjs writes for it, from the same functions
  * (tools/osf/model.mjs). It stops after about 40 seconds and goes on from there next minute.
- * Once caught up it looks every ten minutes.
+ * Once caught up it looks every fifteen minutes.
  *
  * What this site changed on an imported preprint stands, as in a re-import: a claim, a journal
  * article named here, a withdrawal or removal made here, and a version accepted here (the work's
@@ -48,7 +48,7 @@ const BUDGET_MS = 40_000
 const LEASE_MS = 5 * 60_000
 const PAGE = 50
 /** Once caught up, how often to look again. */
-const IDLE_MS = 10 * 60_000
+const IDLE_MS = 15 * 60_000
 
 export interface SyncState {
   /** Every version OSF changed at or before this (`date_modified`) is synced. */

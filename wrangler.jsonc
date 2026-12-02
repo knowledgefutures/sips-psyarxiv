@@ -98,7 +98,7 @@
     "READ_ONLY": "0",
 
     // The rolling OSF sync (src/worker/osf-sync.ts): "1" brings what is posted, versioned, edited
-    // or withdrawn on OSF into the catalog each minute until it is caught up, then every ten.
+    // or withdrawn on OSF into the catalog each minute until it is caught up, then every fifteen.
     // Anything else stops it. Until PsyArXiv stops taking submissions on OSF.
     "OSF_SYNC": "0",
 
