@@ -10,7 +10,6 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import * as schema from '~/db/schema'
-import { appealRule } from '~/shared/appeals'
 import {
   ACTION_FOR_STATE,
   changeRule,
