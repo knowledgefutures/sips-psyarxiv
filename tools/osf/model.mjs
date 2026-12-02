@@ -135,7 +135,16 @@ export function peopleRegistry() {
 
 // --- Works ----------------------------------------------------------------------------
 
-export const PUBLIC = new Set(['accepted', 'withdrawn'])
+/**
+ * Whether a version was ever public: accepted, or withdrawn after it was posted. OSF also calls a
+ * submission its author pulled from the queue before a decision "withdrawn"; it has no
+ * `date_published` (and no DOI), OSF shows it to nobody but moderators, and here it is a canceled
+ * submission, not a withdrawn preprint (#194; 1,574 versions in the scrape of 2026-10, 1,225 of them
+ * whole works).
+ */
+export const isPublic = (v) =>
+  v.attributes.reviews_state === 'accepted' ||
+  (v.attributes.reviews_state === 'withdrawn' && !!v.attributes.date_published)
 
 const PERMISSION_RANK = { read: 1, write: 2, admin: 3 }
 
@@ -166,7 +175,7 @@ export function permissionRows(catalog, extraContributors) {
 /**
  * Versions by work: `catalog` (works with a public version: `{ id, versions, current }`, the
  * public versions oldest first, `current` the highest accepted, or the highest withdrawn if none
- * was accepted) and `history` (rejected and pending versions, `{ v, workIsPublic }`).
+ * was accepted) and `history` (rejected, pending and canceled versions, `{ v, workIsPublic }`).
  */
 export function groupWorks(versions) {
   const works = new Map()
@@ -179,9 +188,8 @@ export function groupWorks(versions) {
   const history = []
   for (const [g, vs] of works) {
     vs.sort((a, b) => a.attributes.version - b.attributes.version)
-    const pub = vs.filter((v) => PUBLIC.has(v.attributes.reviews_state))
-    for (const v of vs)
-      if (!PUBLIC.has(v.attributes.reviews_state)) history.push({ v, workIsPublic: pub.length > 0 })
+    const pub = vs.filter(isPublic)
+    for (const v of vs) if (!isPublic(v)) history.push({ v, workIsPublic: pub.length > 0 })
     if (!pub.length) continue
     const accepted = pub.filter((v) => v.attributes.reviews_state === 'accepted')
     const current = (accepted.length ? accepted : pub).at(-1)
@@ -281,8 +289,16 @@ export function versionRecordSql({ authors, subjects }) {
 /** The `submissions` row a rejected or pending OSF version is kept as. */
 export const submissionId = (versionId) => `osf-${versionId}`
 
+/** A history version's submission state: canceled when its author pulled it before a decision. */
+const historyState = (a) =>
+  a.reviews_state === 'rejected'
+    ? 'rejected'
+    : a.reviews_state === 'withdrawn'
+      ? 'canceled'
+      : 'pending'
+
 /**
- * A rejected or pending OSF version as a `source = 'osf'` submission, with its authors and
+ * A rejected, pending or canceled OSF version as a `source = 'osf'` submission, with its authors and
  * subjects: OSF's moderation history, which feeds the moderators' trust signals. Never in this
  * site's queue. Public versions are not submissions here (`versionRecord`).
  *
@@ -303,7 +319,7 @@ export function versionSubmission(v, o) {
       preprintId: o.preprintId,
       version: a.version,
       submitterId: o.submitter ?? 'osf:unknown',
-      state: a.reviews_state === 'rejected' ? 'rejected' : 'pending',
+      state: historyState(a),
       title: clean(a.title) || '',
       abstract: clean(a.description) || '',
       licenseId: v.relationships?.license?.data?.id ?? null,
@@ -315,7 +331,11 @@ export function versionSubmission(v, o) {
       preregLinks: a.prereg_links ?? [],
       tags: a.tags ?? [],
       submittedAt: ts(submit?.attributes.date_created ?? a.date_created),
-      decidedAt: decision ? ts(decision.attributes.date_created) : null,
+      decidedAt: decision
+        ? ts(decision.attributes.date_created)
+        : a.reviews_state === 'withdrawn'
+          ? ts(a.date_withdrawn)
+          : null,
       decidedBy: decision ? `osf:${decision.relationships.creator.data.id}` : null,
       osfId: v.id,
       createdAt: ts(a.date_created),

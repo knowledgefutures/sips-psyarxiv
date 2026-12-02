@@ -430,7 +430,7 @@ catalog.forEach((w, i) => {
   )
 })
 
-// --- History: rejected and pending submissions -------------------------------------
+// --- History: rejected, pending and canceled submissions ----------------------
 
 const submissionIdOf = new Map()
 for (const { v, workIsPublic } of historySubmissions) {
@@ -471,6 +471,9 @@ for (const a of actions) {
     continue
   }
   const at = a.attributes
+  // A submission's "withdrawn" on OSF is its author pulling it before a decision: canceled here.
+  const toState =
+    entityType === 'submission' && at.to_state === 'withdrawn' ? 'canceled' : at.to_state
   eventRows.push(
     row(
       q(`osf-act-${a.id}`),
@@ -479,7 +482,7 @@ for (const a of actions) {
       q(`osf:${a.relationships.creator.data.id}`),
       q(`osf_${at.trigger}`),
       q(at.from_state),
-      q(at.to_state),
+      q(toState),
       q(clean(at.comment) || null),
       'NULL',
       json({ source: 'osf', version: Number(t.split('_v')[1] ?? 1), osfVersion: t }),
@@ -503,6 +506,26 @@ for (const r of requests) {
   if (!t) continue
   const acts = requestActions.get(r.id) ?? []
   const decision = acts.find((x) => ['accept', 'reject'].includes(x.attributes.trigger))
+  // A request on a work that was never public pulled a submission from the queue: the author's
+  // cancellation of that submission (#194), kept on it, not a withdrawal request.
+  if (!catalogIds.has(base(t)) && submissionIdOf.has(t)) {
+    eventRows.push(
+      row(
+        q(`osf-req-cancel-${r.id}`),
+        q('submission'),
+        q(submissionIdOf.get(t)),
+        q(`osf:${r.relationships.creator.data.id}`),
+        q('canceled'),
+        q('pending'),
+        q('canceled'),
+        q(clean(a.comment) || null),
+        'NULL',
+        json({ source: 'osf', withdrawalRequestId: r.id }),
+        q(ts(a.date_last_transitioned ?? a.created)),
+      ),
+    )
+    continue
+  }
   requestRows.push(
     row(
       q(r.id),
@@ -790,7 +813,8 @@ const summary = {
   publicVersions: versionRows.length,
   historySubmissions: {
     rejected: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'rejected').length,
-    pending: historySubmissions.filter((h) => h.v.attributes.reviews_state !== 'rejected').length,
+    pending: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'pending').length,
+    canceled: historySubmissions.filter((h) => h.v.attributes.reviews_state === 'withdrawn').length,
   },
   // Each public version's own authors and subjects (`version_authors`, `version_subjects`).
   versionAuthors: versionAuthorRows.length,

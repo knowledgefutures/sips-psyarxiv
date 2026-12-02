@@ -237,6 +237,45 @@ describe('each OSF version', () => {
     })
   })
 
+  it('a version pulled from the queue before a decision is a canceled submission (#194)', () => {
+    const v = (id, version, state, published, withdrawn = null) => ({
+      id,
+      attributes: {
+        version,
+        reviews_state: state,
+        date_published: published,
+        date_withdrawn: withdrawn,
+        date_created: '2025-09-01T10:00:00.000000',
+        title: id,
+      },
+      relationships: {},
+    })
+    const { catalog, history } = groupWorks([
+      // Posted, then withdrawn: a withdrawn preprint.
+      v('wdr11_v1', 1, 'withdrawn', '2025-01-01T00:00:00.000000'),
+      // Never posted: not a preprint at all.
+      v('cnc22_v1', 1, 'withdrawn', null, '2025-09-02T08:00:00.000000'),
+      // A public work with a later version pulled from the queue.
+      v('pub33_v1', 1, 'accepted', '2025-02-01T00:00:00.000000'),
+      v('pub33_v2', 2, 'withdrawn', null, '2025-09-03T08:00:00.000000'),
+    ])
+    expect(catalog.map((w) => [w.id, w.versions.map((x) => x.id)])).toEqual([
+      ['wdr11', ['wdr11_v1']],
+      ['pub33', ['pub33_v1']],
+    ])
+    expect(history.map((h) => [h.v.id, h.workIsPublic])).toEqual([
+      ['cnc22_v1', false],
+      ['pub33_v2', true],
+    ])
+    const sub = versionSubmission(history[0].v, { authors: [], subjects: [], people: new Map() })
+    expect(sub.submission).toMatchObject({
+      id: 'osf-cnc22_v1',
+      state: 'canceled',
+      decidedAt: '2025-09-02 08:00:00',
+      decidedBy: null,
+    })
+  })
+
   it('gives each author the institution on their OSF profile, on every version', () => {
     const { registry, records, subs } = build()
     expect(registry.people.get('osf:ada01').affiliation).toBe('Employer Now')
