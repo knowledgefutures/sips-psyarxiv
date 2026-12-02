@@ -205,8 +205,9 @@ function WithdrawnBanner({ p }: { p: PreprintRecord }) {
         {p.withdrawalReason ?? 'No reason was given.'}
       </p>
       <p className="text-ink-soft mt-2 text-sm">
-        It should not be cited as current work. It stays available, so that citations and its DOI
-        still resolve.
+        {p.filesAvailable === false
+          ? 'It should not be cited as current work. This record stays, so that citations and its DOI still resolve.'
+          : 'It should not be cited as current work. It stays available, so that citations and its DOI still resolve.'}
       </p>
     </div>
   )
