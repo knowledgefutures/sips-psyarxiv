@@ -2,6 +2,7 @@
   "name": "psyarxiv",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite build && wrangler dev --port 4770",

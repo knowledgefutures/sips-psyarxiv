@@ -4,6 +4,8 @@ APP_URL=http://localhost:4770
 DEV_LOGIN=1
 EMAIL_TRANSPORT=log
 INDEXING=on
+# Signing in locally as this address makes you an admin.
+BOOTSTRAP_ADMIN_EMAILS=admin@example.org
 
 # Signs this app's session cookies. openssl rand -hex 32
 SESSION_SECRET=
@@ -16,7 +18,7 @@ OIDC_CLIENT_SECRET=
 # stay pending.
 KF_DOILY_URL=memory://doily/?prefixes=10.21428
 KF_DOILY_WEBHOOK_SECRET=
-# The prefix DOIs are under (README "DOIs"); wrangler.jsonc has the default.
+# The prefix DOIs are under (docs/dois.md); wrangler.jsonc has the default.
 # DOI_PREFIX=10.21428
 
 # Turnstile on submit: Cloudflare's published test keys, which always pass. The production site
@@ -28,7 +30,7 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 # files are kept in memory until the dev server restarts (src/worker/storage.ts).
 # KF_STORAGE_URL=
 
-# The feedback relay (README "The feedback relay"). To try both sides locally, run two copies
+# The feedback relay (docs/deploying.md, "The feedback relay"). To try both sides locally, run two copies
 # with their own databases (apply migrations to each with `wrangler d1 migrations apply
 # sips-psyarxiv --local --persist-to <dir>`):
 #   production: wrangler dev --port 4770 --persist-to /tmp/p \

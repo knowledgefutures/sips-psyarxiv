@@ -2,11 +2,7 @@
 
 The new PsyArXiv: public catalog, search, API, submission, moderation and withdrawal, as one
 Cloudflare Worker, deployed by the KF Console (`kf.project.jsonc`: staging on `main`, production on
-`v*` tags). Hono + D1 + `kf/storage@1` + KF sign-in.
-Plan and status: `_meta/planning/sips/psyarxiv/_open.md`. **Read `README.md` first.**
-
-The earlier static demo is `sips/demo-psyarxiv`; its pages are the visual reference for the
-public site, and its data snapshot seeds the catalog here (`tools/import/`).
+`v*` tags). Hono + D1 + `kf/storage@1` + KF sign-in. **Read `README.md` and `docs/` first.**
 
 ## Layout
 
@@ -37,7 +33,7 @@ admin. Always `atLeast(role, 'moderator')` / `isModerator()`, never `===`. An ad
 by email; the row is adopted on first sign-in (`loadUser`).
 
 **The state machine is `src/shared/workflow.ts`.** Endpoints check `canTake(action, state)`;
-buttons are drawn from the same table. No decision is preselected (crum M3).
+buttons are drawn from the same table. No decision is preselected.
 
 **Everything that happens is an `events` row** (entity, actor, kind, from/to state, public
 message, private note, data). Decisions, flags, moderator discussion, withdrawal threads.
@@ -66,17 +62,19 @@ binding: the console refuses `r2_buckets`. Keys: `files/<sha256>`, `osf/<version
 **Never `wrangler deploy` or `--remote` migrations.** The console deploys and applies migrations;
 per-environment values live in `kf.project.jsonc`, defaults in `wrangler.jsonc`.
 
-**Email** goes through `sendEmail` (`src/worker/email/`) and is always logged. Production
-uses `EMAIL_TRANSPORT=log` until the team agrees to real sends.
+**Email** goes through `sendEmail` (`src/worker/email/`) and is always logged.
+With `EMAIL_TRANSPORT=log` nothing is sent except the templates listed in
+`EMAIL_SEND_TEMPLATES`.
 
 **Staging is marked and relays feedback.** A banner shows on a `staging.` or `staging-` host (`isStaging`), and
 staging's Feedback button files notes in production's list through a token relay with no shared
-secret (`src/worker/feedback.ts`, README "The feedback relay"). Keep `FEEDBACK_RELAY_URL` (staging)
+secret (`src/worker/feedback.ts`, docs/deploying.md, "The feedback relay"). Keep `FEEDBACK_RELAY_URL` (staging)
 and `FEEDBACK_RELAY_FROM` (production) pointing at each other; production never fetches from
 anywhere else.
 
 **Local sign-in:** `pnpm dev`, then `/login` (or `/auth/dev-login?email=…`). Only with
-`DEV_LOGIN=1` on localhost. `BOOTSTRAP_ADMIN_EMAILS` makes that address an admin.
+`DEV_LOGIN=1` on localhost. `BOOTSTRAP_ADMIN_EMAILS` (`admin@example.org` in
+`.dev.vars.example`) makes that address an admin.
 
 ## Commands
 
