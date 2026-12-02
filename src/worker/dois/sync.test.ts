@@ -8,8 +8,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
 import { publishSubmission } from '../moderation/publish'
-import { purgeRemoved, removePreprint } from '../moderation/removal'
-import { withdrawPreprint } from '../moderation/withdrawal'
+import { purgeRemoved } from '../moderation/removal'
+import { restorePreprint, withdrawPreprint } from '../moderation/withdrawal'
 import { setStorageForTests } from '../storage'
 import { FakeDoily } from './fake'
 import { doiHealth } from './health'
@@ -1136,7 +1136,7 @@ describe('withdrawn preprints', () => {
   })
 })
 
-describe('removed preprints', () => {
+describe('withdrawn with the files removed, purged, and restored', () => {
   const env = () => ({ DB: db }) as unknown as WorkerEnv
   setStorageForTests(memoryStorage())
   afterAll(() => setStorageForTests(undefined))
@@ -1144,55 +1144,25 @@ describe('removed preprints', () => {
     sqlite.prepare(`SELECT version_id FROM version_dois WHERE ${doiTrouble()}`).all()
 
   const inputOf = (versionId: string) => doily.inputs.get(doiRow(versionId).deposit_id!)!
+  const withdrawRemoving = (id: string, reason: string) => withdrawPreprint(db, id, reason, 'legal')
 
-  it('a registered DOI is sent once more, with only what the tombstone shows', async () => {
+  it('files removed or not, Crossref gets the same withdrawn record', async () => {
     const v1 = await accept('s1')
     await syncDois(deps)
     await applyDeposit(deps, settle(v1.versionId, 'registered'))
-    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
-    sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
-    await syncDois(deps)
-    await applyDeposit(deps, settle(v2.versionId, 'registered'))
-    expect(inputOf(v2.versionId).contributors).toHaveLength(2)
-
-    await removePreprint(env(), v1.preprintId, 'Removed for legal reasons', 'u-ada')
-    expect(await syncVersions()).toEqual({ [v1.versionId]: 'sent', [v2.versionId]: 'sent' })
-    const today = new Date().toISOString().slice(0, 10)
-    expect(inputOf(v2.versionId)).toEqual({
-      url: `https://next.psyarxiv.org/preprint/${v1.preprintId}/v2`,
-      title: 'Removed preprint',
-      relations: [
-        {
-          relationshipType: 'isVersionOf',
-          identifierType: 'doi',
-          identifier: `10.21428/${v1.preprintId}`,
-        },
-        {
-          relationshipType: 'isVersionOf',
-          identifierType: 'doi',
-          identifier: doiRow(v1.versionId).doi,
-        },
-      ],
-      postedDate: today,
-      groupTitle: 'PsyArXiv',
-      itemNumber: `${v1.preprintId}_v2`,
-      version: '2',
-      status: { type: 'removed', date: today, description: 'Removed for legal reasons' },
+    await withdrawRemoving(v1.preprintId, 'Withdrawn for legal reasons')
+    expect(await syncVersions()).toEqual({ [v1.versionId]: 'sent' })
+    expect(inputOf(v1.versionId)).toMatchObject({
+      title: 'Withdrawn: Title s1',
+      status: { type: 'withdrawn', description: 'Withdrawn for legal reasons' },
     })
-    expect(inputOf(v1.versionId)).toMatchObject({ title: 'Removed preprint', version: '1' })
-    expect(inputOf(v1.versionId)).not.toHaveProperty('contributors')
+    expect(inputOf(v1.versionId).contributors).toHaveLength(2)
     expect(events('doi_update_sent').at(-1)).toMatchObject({
-      data: expect.stringContaining('"status":"removed"'),
+      data: expect.stringContaining('"status":"withdrawn"'),
     })
-
-    // Once: the sweep sends nothing more of it.
-    await applyDeposit(deps, settle(v1.versionId, 'registered'))
-    await applyDeposit(deps, settle(v2.versionId, 'registered'))
-    expect(await syncVersions()).toEqual({})
-    expect(trouble()).toEqual([])
   })
 
-  it('a DOI never registered gets nothing, and "Send again" says so', async () => {
+  it('a purged DOI never registered gets nothing, and "Send again" says so', async () => {
     const p = await accept('s1')
     sqlite
       .prepare(
@@ -1200,35 +1170,38 @@ describe('removed preprints', () => {
       )
       .run(p.versionId)
     expect(trouble()).toEqual([{ version_id: p.versionId }])
-    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await withdrawRemoving(p.preprintId, 'A legal takedown')
+    await purgeRemoved(env(), { id: p.preprintId })
     expect(await syncVersions()).toEqual({})
     expect(doily.createCalls).toEqual([])
     expect(trouble()).toEqual([])
     expect(await retryDoi(db, p.versionId)).toBe(false)
-    expect(await registerAgain(db, p.versionId)).toBe('removed')
+    expect(await registerAgain(db, p.versionId)).toBe('purged')
     expect(await syncVersions()).toEqual({})
   })
 
-  it('a deposit queued at removal gets the reduced record once it settles', async () => {
+  it('a deposit queued at the purge gets the reduced record once it settles', async () => {
     const p = await accept('s1')
     await syncDois(deps)
     expect(doiRow(p.versionId)).toMatchObject({ status: 'pending', deposit_status: 'queued' })
-    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await withdrawRemoving(p.preprintId, 'A legal takedown')
+    await purgeRemoved(env(), { id: p.preprintId })
     expect(await syncVersions()).toEqual({ [p.versionId]: 'waiting' })
     const r = await applyDeposit(deps, settle(p.versionId, 'registered'))
     expect(r.resend).toBe(p.preprintId)
     expect(await syncVersions({ preprintId: p.preprintId })).toEqual({ [p.versionId]: 'sent' })
     expect(inputOf(p.versionId)).toMatchObject({
-      title: 'Removed preprint',
-      status: { type: 'removed' },
+      title: 'Withdrawn preprint',
+      status: { type: 'withdrawn' },
     })
+    expect(inputOf(p.versionId)).not.toHaveProperty('contributors')
   })
 
   it('a purge sends nothing; "Send again" after it sends the reduced record', async () => {
     const p = await accept('s1')
     await syncDois(deps)
     await applyDeposit(deps, settle(p.versionId, 'registered'))
-    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await withdrawRemoving(p.preprintId, 'A legal takedown')
     await syncDois(deps)
     await applyDeposit(deps, settle(p.versionId, 'registered'))
     const sends = doily.inputs.size
@@ -1241,10 +1214,11 @@ describe('removed preprints', () => {
     expect(await syncVersions()).toEqual({ [p.versionId]: 'sent' })
     expect(doily.inputs.size).toBe(sends)
     expect(inputOf(p.versionId)).toMatchObject({
-      title: 'Removed preprint',
-      status: { type: 'removed', description: 'A legal takedown' },
+      title: 'Withdrawn preprint',
+      status: { type: 'withdrawn', description: 'A legal takedown' },
     })
     expect(inputOf(p.versionId)).not.toHaveProperty('abstract')
+    expect(inputOf(p.versionId)).not.toHaveProperty('contributors')
   })
 
   it('a purge clears the copy of the first deposit and the error text', async () => {
@@ -1262,9 +1236,31 @@ describe('removed preprints', () => {
     expect(kept().mint_request).toContain('Title s1')
     expect(kept().error).toContain('Title s1')
 
-    await removePreprint(env(), p.preprintId, 'A legal takedown', 'u-ada')
+    await withdrawRemoving(p.preprintId, 'A legal takedown')
     await purgeRemoved(env(), { id: p.preprintId })
     expect(kept()).toEqual({ mint_request: null, error: null, error_code: 'invalid_input' })
+  })
+
+  it('a restore sends the records again without the withdrawn status', async () => {
+    const p = await accept('s1')
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    await withdrawRemoving(p.preprintId, 'Withdrawn in error')
+    sqlite
+      .prepare(
+        `INSERT INTO events (id, entity_type, entity_id, kind, from_state, to_state)
+         VALUES ('ev-w', 'preprint', ?, 'withdrawn', 'published', 'withdrawn')`,
+      )
+      .run(p.preprintId)
+    await syncDois(deps)
+    await applyDeposit(deps, settle(p.versionId, 'registered'))
+    expect(inputOf(p.versionId).status).toMatchObject({ type: 'withdrawn' })
+
+    expect(await restorePreprint(db, p.preprintId)).toBe(true)
+    expect(await syncVersions()).toEqual({ [p.versionId]: 'sent' })
+    expect(inputOf(p.versionId).title).toBe('Title s1')
+    expect(inputOf(p.versionId)).not.toHaveProperty('status')
+    expect(inputOf(p.versionId).contributors).toHaveLength(2)
   })
 })
 
