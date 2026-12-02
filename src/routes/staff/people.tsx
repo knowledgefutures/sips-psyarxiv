@@ -248,6 +248,20 @@ function RowStatus({
   )
 }
 
+/**
+ * Everyone with an account here: whoever has signed in to PsyArXiv with a KF account, plus anyone
+ * an admin added who hasn't signed in yet.
+ */
+function peopleCount(total: number, signedIn: number, filtered: boolean): string {
+  const n = (x: number) => x.toLocaleString('en')
+  const people = (x: number) => `${n(x)} ${x === 1 ? 'person' : 'people'}`
+  const head = `${people(total)} ${filtered ? 'matching' : 'with accounts'}`
+  const waiting = total - signedIn
+  return waiting > 0
+    ? `${head}: ${n(signedIn)} signed in to PsyArXiv, ${n(waiting)} added and not yet signed in.`
+    : `${head}, all signed in to PsyArXiv.`
+}
+
 export default function People() {
   const qc = useQueryClient()
   const { data: ctx } = useAppContext()
@@ -257,7 +271,7 @@ export default function People() {
     enabled: !!ctx?.capabilities.isAdmin,
     queryKey: ['admin-users', q, role],
     queryFn: () =>
-      apiGet<{ total: number; users: User[] }>(
+      apiGet<{ total: number; signedIn: number; users: User[] }>(
         `/api/admin/users?q=${encodeURIComponent(q)}&role=${role}`,
       ),
   })
@@ -365,7 +379,18 @@ export default function People() {
   }
 
   return (
-    <AdminFrame title="People">
+    <AdminFrame
+      title="People"
+      actions={
+        <a
+          className="btn btn-secondary btn-sm"
+          href={`/api/admin/users.csv?q=${encodeURIComponent(q)}&role=${role}`}
+          download
+        >
+          Download CSV
+        </a>
+      }
+    >
       {params.get('name') ? (
         <Notice tone="info" className="mb-3">
           Adding <strong>{params.get('name')}</strong> from the OSF moderator roster. OSF does not
@@ -470,6 +495,11 @@ export default function People() {
         </Field>
       </FilterBar>
 
+      {data ? (
+        <p className="text-muted mb-2 text-sm tabular-nums" aria-live="polite">
+          {peopleCount(data.total, data.signedIn, !!(q || role))}
+        </p>
+      ) : null}
       {isLoading ? (
         <Loading label="Loading people" rows={4} />
       ) : error ? (
@@ -595,10 +625,10 @@ export default function People() {
           </tbody>
         </Table>
       )}
-      {data ? (
+      {data && data.total > data.users.length ? (
         <p className="text-muted mt-3 text-sm tabular-nums">
-          {data.total.toLocaleString('en')} {data.total === 1 ? 'person' : 'people'}
-          {data.total > data.users.length ? `, first ${data.users.length} shown` : ''}
+          First {data.users.length.toLocaleString('en')} shown; the CSV has all{' '}
+          {data.total.toLocaleString('en')}.
         </p>
       ) : null}
     </AdminFrame>

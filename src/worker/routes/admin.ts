@@ -28,6 +28,7 @@ import {
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
+import { listPeople, peopleCsv } from '../people'
 import { files } from '../storage'
 import { startViewAs } from '../view-as'
 
@@ -237,44 +238,35 @@ export const adminRoutes = new Hono<AppEnv>()
   // --- People ----------------------------------------------------------------
 
   .get('/users', async (c) => {
-    const q = c.req.query('q')?.trim()
-    const role = c.req.query('role')
-    const where: string[] = []
-    const binds: unknown[] = []
-    if (q) {
-      where.push('(u.email LIKE ? OR u.name LIKE ?)')
-      binds.push(`%${q}%`, `%${q}%`)
-    }
-    if (role === 'beta') where.push('u.beta_tester = 1')
-    else if (role && schema.ROLES.includes(role as schema.Role)) {
-      where.push('u.role = ?')
-      binds.push(role)
-    }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
-    const total = await c.env.DB.prepare(`SELECT count(*) AS n FROM users u ${whereSql}`)
-      .bind(...binds)
-      .first<{ n: number }>()
-    const { results } = await c.env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.role, u.status, u.orcid, u.languages,
-         u.last_seen_at AS lastSeenAt, u.created_at AS createdAt, u.beta_tester AS betaTester,
-         (SELECT count(*) FROM submissions s WHERE s.submitter_id = u.id AND s.state != 'draft') AS submissions,
-         (SELECT count(*) FROM events e WHERE e.actor_id = u.id
-            AND e.kind IN ('accept','request_revisions','reject','decline')) AS decisions
-       FROM users u ${whereSql}
-       ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, u.name
-       LIMIT 500`,
+    const { total, signedIn, rows } = await listPeople(
+      c.env.DB,
+      { q: c.req.query('q'), role: c.req.query('role') },
+      500,
     )
-      .bind(...binds)
-      .all<Record<string, unknown>>()
     return c.json({
-      total: total?.n ?? results.length,
-      users: results.map((u) => ({
+      total,
+      signedIn,
+      users: rows.map((u) => ({
         ...u,
-        languages: JSON.parse((u['languages'] as string) ?? '[]'),
-        betaTester: !!u['betaTester'],
+        languages: JSON.parse(u.languages ?? '[]'),
+        betaTester: !!u.betaTester,
         // Added by an admin and not yet signed in: the id is ours, not KF's.
-        invited: !u['lastSeenAt'],
+        invited: !u.lastSeenAt,
       })),
+    })
+  })
+
+  /** The same list as a CSV, every matching row (M2: mailing from their own tools). */
+  .get('/users.csv', async (c) => {
+    const { rows } = await listPeople(
+      c.env.DB,
+      { q: c.req.query('q'), role: c.req.query('role') },
+      100_000,
+    )
+    return c.body(peopleCsv(rows), 200, {
+      'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="psyarxiv-people-${now().slice(0, 10)}.csv"`,
+      'cache-control': 'no-store',
     })
   })
 
