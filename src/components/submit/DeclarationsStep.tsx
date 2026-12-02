@@ -4,7 +4,7 @@
  * never remembered: they are asked again on every submit and resubmit, and the Worker checks
  * them against the current wording (submissions/declarations.ts).
  */
-import { CheckCircle2 } from 'lucide-react'
+import { Check, CheckCircle2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -120,23 +120,30 @@ export function DeclarationsStep({
                     <span className="text-muted mr-1 tabular-nums">{i + 1}.</span>
                     {text}
                   </legend>
-                  <div className="clear-both flex gap-4 pt-3">
+                  {/* Native radios, hidden, under buttons drawn by their labels: arrow keys and
+                      screen readers work as for any radio group. */}
+                  <div className="border-line clear-both mt-3 inline-flex overflow-hidden rounded-[var(--radius-button)] border">
                     {(
                       [
-                        [true, 'Yes'],
-                        [false, 'No'],
+                        [true, 'Yes', Check, 'has-checked:bg-emerald-700 has-checked:text-white'],
+                        [false, 'No', X, 'has-checked:bg-accent-600 has-checked:text-white'],
                       ] as const
-                    ).map(([v, label]) => (
+                    ).map(([v, label, Icon, on]) => (
                       <label
                         key={label}
-                        className="text-ink inline-flex items-center gap-2 text-sm font-medium"
+                        className={`text-ink-soft hover:bg-brand-50 hover:text-ink has-focus-visible:ring-brand-600 not-first:border-line relative inline-flex min-w-24 cursor-pointer items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium transition select-none not-first:border-l has-focus-visible:z-10 has-focus-visible:ring-2 has-focus-visible:ring-inset ${on}`}
                       >
                         <input
                           type="radio"
+                          className="sr-only"
                           name={name}
                           id={`${name}-${label.toLowerCase()}`}
                           checked={a === v}
                           onChange={() => setAnswers(answers.map((x, j) => (j === i ? v : x)))}
+                        />
+                        <Icon
+                          className={`h-4 w-4 ${a === v ? '' : 'opacity-40'}`}
+                          aria-hidden="true"
                         />
                         {label}
                       </label>
