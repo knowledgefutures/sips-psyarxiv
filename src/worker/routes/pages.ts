@@ -209,10 +209,11 @@ export const pages = new Hono<AppEnv>()
     return to.includes('#') ? c.redirect(to, 301) : redirect(c, to, 301)
   })
 
-  // OSF's front page and search for PsyArXiv, which psyarxiv.com used to forward to.
+  // OSF's front page, search and submit form for PsyArXiv, which psyarxiv.com used to forward to.
   .get('/preprints/psyarxiv', (c) => redirect(c, '/', 301))
   .get('/preprints/psyarxiv/', (c) => redirect(c, '/', 301))
   .get('/preprints/psyarxiv/discover', (c) => redirect(c, '/search', 301))
+  .get('/preprints/psyarxiv/submit', (c) => redirect(c, '/submit', 301))
   .get('/discover', (c) => redirect(c, '/search', 301))
 
   // OSF's addresses for a preprint, kept working: `/preprints/psyarxiv/<id>[_v<n>][/…]`.

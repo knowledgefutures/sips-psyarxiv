@@ -76,12 +76,13 @@ describe('preprint redirects', () => {
     expect(getPreprint).not.toHaveBeenCalled()
   })
 
-  it("sends OSF's front page and search for PsyArXiv to ours", async () => {
+  it("sends OSF's front page, search and submit form for PsyArXiv to ours", async () => {
     for (const [from, to] of [
       ['/preprints/psyarxiv', '/'],
       ['/preprints/psyarxiv/', '/'],
       ['/preprints/psyarxiv/discover?q=memory', '/search?q=memory'],
       ['/discover?q=memory', '/search?q=memory'],
+      ['/preprints/psyarxiv/submit', '/submit'],
     ]) {
       const res = await get(from!)
       expect(res.status).toBe(301)
