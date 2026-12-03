@@ -78,7 +78,13 @@ import {
   withdrawPreprint as withdrawInDb,
   type RemovalReason,
 } from '../moderation/withdrawal'
-import { authorAddresses, notifyAuthors, notifyOne, notifyPreprintAuthors } from '../notify'
+import {
+  decisionAddresses,
+  notifyAddresses,
+  notifyAuthors,
+  notifyOne,
+  notifyPreprintAuthors,
+} from '../notify'
 import { appealFor, copyForResubmission } from '../submissions/appeal'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -364,7 +370,7 @@ async function decide(
     sendDoisSoon(c.env, c.executionCtx, published.preprintId)
   }
   await bumpTemplate(c, templateId)
-  await notifyAuthors(d, c.env, id, {
+  await notifyAddresses(d, c.env, id, await decisionAddresses(c.env.DB, id), {
     subject: DECISION_SUBJECT[action]!(sub.title),
     body: message,
     link: published ? `/preprint/${published.preprintId}` : `/my/${id}`,
@@ -389,8 +395,8 @@ async function appellant(
 }
 
 /**
- * An answer to an appeal: to every author of the submission, and to whoever asked (for one from
- * OSF's history, whose authors may have no address here), each once.
+ * An answer to an appeal: to the submitter and the corresponding author, and to whoever asked
+ * (for one from OSF's history, whose authors may have no address here), each once.
  */
 async function tellAppellant(
   c: AppContext,
@@ -398,7 +404,7 @@ async function tellAppellant(
   n: { subject: string; body: string; link: string; templateName: string },
 ): Promise<number> {
   const d = db(c)
-  const to = new Set(await authorAddresses(d, sub.id))
+  const to = new Set(await decisionAddresses(c.env.DB, sub.id))
   const asker = await appellant(c, sub.id)
   if (asker) to.add(asker.email.toLowerCase())
   for (const addr of to) await notifyOne(d, c.env, addr, n, { type: 'submission', id: sub.id })
@@ -859,7 +865,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     })
     let notified = 0
     if (body.message) {
-      notified = await notifyAuthors(d, c.env, id, {
+      notified = await tellAppellant(c, sub, {
         subject: `Reopened after your appeal: ${sub.title}`,
         body: body.message,
         link: `/my/${id}`,

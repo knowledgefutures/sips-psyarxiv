@@ -27,6 +27,8 @@ export interface EmailMessage {
   templateName?: string
   entityType?: string
   entityId?: string
+  /** Record the message with this reason and send nothing. */
+  hold?: string
 }
 
 export interface SendResult {
@@ -109,9 +111,11 @@ export function isUndeliverable(address: string): boolean {
 
 export async function sendEmail(d: Db, env: WorkerEnv, msg: EmailMessage): Promise<SendResult> {
   const from = env.EMAIL_FROM || 'PsyArXiv <noreply@notify.psyarxiv.org>'
-  const result = isUndeliverable(msg.to)
-    ? ({ status: 'skipped', error: 'Reserved domain: recorded, not sent' } satisfies SendResult)
-    : await emailTransport(env, msg.templateName).send(msg, from, env.EMAIL_REPLY_TO || undefined)
+  const result = msg.hold
+    ? ({ status: 'skipped', error: msg.hold } satisfies SendResult)
+    : isUndeliverable(msg.to)
+      ? ({ status: 'skipped', error: 'Reserved domain: recorded, not sent' } satisfies SendResult)
+      : await emailTransport(env, msg.templateName).send(msg, from, env.EMAIL_REPLY_TO || undefined)
 
   await recordEmail(d, from, msg, result)
   return result

@@ -176,8 +176,9 @@ export function BulkDecision({ rows, submitterName }: { rows: QueueRow[]; submit
               onChange={(e) => setMessage(e.target.value)}
             />
             <p className="hint">
-              Sent to all authors of each submission. <code>{'{{title}}'}</code> and{' '}
-              <code>{'{{authorName}}'}</code> are filled in for each one.
+              Sent to the submitter and the corresponding author of each submission.{' '}
+              <code>{'{{title}}'}</code> and <code>{'{{authorName}}'}</code> are filled in for each
+              one.
             </p>
           </div>
           <div>

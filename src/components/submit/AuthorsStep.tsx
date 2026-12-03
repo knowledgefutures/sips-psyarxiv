@@ -421,11 +421,12 @@ export function AuthorsStep({
   return (
     <div>
       <StepIntro title="Authors">
-        List all authors in the same order as on the manuscript, each with an email address. Every
-        author is notified of the submission and of each decision on it. Email addresses are never
-        shown publicly. The corresponding author is the first author unless you choose another.
-        ORCID iDs are not typed in: co-authors add theirs by signing in to PsyArXiv with the email
-        listed here and connecting ORCID to their account.
+        List all authors in the same order as on the manuscript, each with an email address. Each
+        author gets one email when first listed on the preprint; decisions go to the submitter and
+        the corresponding author. Email addresses are never shown publicly. The corresponding author
+        is the first author unless you choose another. ORCID iDs are not typed in: co-authors add
+        theirs by signing in to PsyArXiv with the email listed here and connecting ORCID to their
+        account.
       </StepIntro>
 
       {sub.missing.some((m) => m.key === 'orcid') ? (

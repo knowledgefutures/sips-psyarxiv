@@ -184,7 +184,7 @@ export function DecisionPanel({
               onChange={(e) => setDraft({ ...draft, message: e.target.value })}
             />
             <p className="hint">
-              Sent to all authors with an email address and kept on the record.
+              Sent to the submitter and the corresponding author, and kept on the record.
               {draft.notes && draft.message.includes(draft.notes)
                 ? ' Includes the notes of the checks marked as a problem.'
                 : ''}

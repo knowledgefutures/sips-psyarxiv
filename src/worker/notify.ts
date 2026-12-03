@@ -1,6 +1,9 @@
 /**
- * Notifications to every author of a submission — not just the submitter, which is
- * what OSF does today. One message per address, each logged in `email_log`.
+ * Notifications about submissions. One message per address, each logged in `email_log`.
+ *
+ * Who hears what (Travis, 2026-12-03): every author once, on the first submit that lists them
+ * (`receiptAddresses`); decisions and appeal answers to the submitter and the corresponding
+ * author (`decisionAddresses`); withdrawals to every author (`notifyPreprintAuthors`).
  *
  * The moderator's message (a canned one, possibly edited) is the body; this adds the link to
  * the relevant page below it, and any `note` the site adds whatever the message (the DOI line on
@@ -9,6 +12,7 @@
 import { eq } from 'drizzle-orm'
 
 import * as schema from '~/db/schema'
+import { correspondingIndex } from '~/shared/submission'
 
 import type { Db } from './db'
 import { escapeHtml, sendEmail } from './email'
@@ -74,6 +78,137 @@ export async function notifyAuthors(
       templateName: n.templateName,
       entityType: 'submission',
       entityId: submissionId,
+    })
+  }
+  return to.length
+}
+
+/**
+ * The submitter's account address and the corresponding author's (the one marked, else the
+ * first), each once. Decisions and appeal answers go to these.
+ */
+export async function decisionAddresses(db: D1Database, submissionId: string): Promise<string[]> {
+  const out = new Set<string>()
+  const submitter = await db
+    .prepare(
+      `SELECT u.email FROM submissions s JOIN users u ON u.id = s.submitter_id WHERE s.id = ?`,
+    )
+    .bind(submissionId)
+    .first<{ email: string }>()
+  if (submitter?.email) out.add(submitter.email.trim().toLowerCase())
+  const { results: authors } = await db
+    .prepare(
+      `SELECT coalesce(nullif(trim(sa.email), ''), u.email) AS email, sa.corresponding
+       FROM submission_authors sa LEFT JOIN users u ON u.id = sa.user_id
+       WHERE sa.submission_id = ? ORDER BY sa.position`,
+    )
+    .bind(submissionId)
+    .all<{ email: string | null; corresponding: number }>()
+  const corresponding =
+    authors[correspondingIndex(authors.map((a) => ({ corresponding: !!a.corresponding })))]
+  if (corresponding?.email) out.add(corresponding.email.trim().toLowerCase())
+  return [...out]
+}
+
+/** The most co-authors one submit mails; the rest are logged as held. */
+export const MAX_COAUTHOR_RECEIPTS = 50
+
+/**
+ * Submissions whose mail counts as already telling someone about this one: those it was copied
+ * from (Submit again, a granted appeal; `created` events), and every submission of the same
+ * preprint.
+ */
+const FAMILY = `
+  WITH RECURSIVE lineage(id) AS (
+    SELECT ?1
+    UNION
+    SELECT coalesce(json_extract(e.data, '$.from'), json_extract(e.data, '$.appealOf'))
+    FROM events e JOIN lineage l ON e.entity_id = l.id
+    WHERE e.entity_type = 'submission' AND e.kind = 'created'
+      AND coalesce(json_extract(e.data, '$.from'), json_extract(e.data, '$.appealOf')) IS NOT NULL
+  ),
+  family(id) AS (
+    SELECT id FROM lineage
+    UNION
+    SELECT s.id FROM submissions s JOIN submissions me ON me.preprint_id = s.preprint_id
+    WHERE me.id = ?1
+  )`
+
+/**
+ * Who gets the receipt for a submit or resubmit by `actorEmail`. The submitter and whoever
+ * submitted always. On a submit, also each co-author not yet told: no mail sent to them about
+ * this submission or its family (FAMILY), and, on a new version, not already an author of the
+ * preprint (its people, by catalog person), so a version reaches only the authors added since.
+ * A resubmit after revisions reaches no co-author. At most MAX_COAUTHOR_RECEIPTS co-authors;
+ * the rest come back as `held`.
+ */
+export async function receiptAddresses(
+  db: D1Database,
+  submissionId: string,
+  action: 'submit' | 'resubmit',
+  actorEmail: string,
+): Promise<{ to: string[]; held: string[] }> {
+  const to = new Set<string>([actorEmail.trim().toLowerCase()])
+  const submitter = await db
+    .prepare(
+      `SELECT u.email FROM submissions s JOIN users u ON u.id = s.submitter_id WHERE s.id = ?`,
+    )
+    .bind(submissionId)
+    .first<{ email: string }>()
+  if (submitter?.email) to.add(submitter.email.trim().toLowerCase())
+  if (action === 'resubmit') return { to: [...to], held: [] }
+
+  const { results } = await db
+    .prepare(
+      `${FAMILY},
+      told(addr) AS (
+        SELECT lower(trim(to_address)) FROM email_log
+        WHERE status = 'sent' AND entity_type = 'submission' AND entity_id IN (SELECT id FROM family)
+      ),
+      on_record(person_id) AS (
+        SELECT pa.person_id FROM preprint_authors pa
+        JOIN submissions me ON me.preprint_id = pa.preprint_id WHERE me.id = ?1
+        UNION
+        SELECT va.person_id FROM version_authors va
+        JOIN preprint_versions pv ON pv.id = va.version_id
+        JOIN submissions me ON me.preprint_id = pv.preprint_id WHERE me.id = ?1
+      )
+      SELECT lower(trim(sa.email)) AS email FROM submission_authors sa
+      WHERE sa.submission_id = ?1 AND trim(coalesce(sa.email, '')) <> ''
+        AND lower(trim(sa.email)) NOT IN (SELECT addr FROM told)
+        AND (sa.person_id IS NULL OR sa.person_id NOT IN (SELECT person_id FROM on_record))
+      ORDER BY sa.position`,
+    )
+    .bind(submissionId)
+    .all<{ email: string }>()
+  const coauthors = [...new Set(results.map((r) => r.email))].filter((a) => !to.has(a))
+  for (const a of coauthors.slice(0, MAX_COAUTHOR_RECEIPTS)) to.add(a)
+  return { to: [...to], held: coauthors.slice(MAX_COAUTHOR_RECEIPTS) }
+}
+
+/** `n` to each of `to`, about a submission. `held` addresses are logged, not sent. */
+export async function notifyAddresses(
+  d: Db,
+  env: WorkerEnv,
+  submissionId: string,
+  to: string[],
+  n: Notice,
+  held: string[] = [],
+): Promise<number> {
+  const html = render(env, n)
+  const base = {
+    subject: n.subject,
+    html,
+    templateName: n.templateName,
+    entityType: 'submission',
+    entityId: submissionId,
+  }
+  for (const addr of to) await sendEmail(d, env, { ...base, to: addr })
+  for (const addr of held) {
+    await sendEmail(d, env, {
+      ...base,
+      to: addr,
+      hold: `Over ${MAX_COAUTHOR_RECEIPTS} co-authors: recorded, not sent`,
     })
   }
   return to.length

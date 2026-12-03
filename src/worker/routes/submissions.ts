@@ -41,7 +41,7 @@ import { logEvent } from '../events'
 import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
-import { notifyAuthors, notifyPreprintAuthors, systemNotice } from '../notify'
+import { notifyAddresses, notifyPreprintAuthors, receiptAddresses, systemNotice } from '../notify'
 import {
   COAUTHOR_SUBMISSIONS,
   MANAGES,
@@ -362,20 +362,23 @@ async function transition(
         : isVersion
           ? 'sys-version-received'
           : 'sys-submission-received'
-    await notifyAuthors(
+    const { to: recipients, held } = await receiptAddresses(c.env.DB, row.id, action, user.email)
+    await notifyAddresses(
       d,
       c.env,
       row.id,
+      recipients,
       await systemNotice(
         d,
         id,
         vars,
         {
           subject: `${action === 'resubmit' ? 'Resubmitted' : 'Received'}: ${title}`,
-          body: `${user.name} ${action === 'resubmit' ? 'resubmitted' : 'submitted'} "${title}"${isVersion ? ` as version ${patch.version}` : ''} to PsyArXiv, listing you as an author. A volunteer moderator will review it, usually within 24 to 72 hours. You will be notified of the decision by email.`,
+          body: `${user.name} ${action === 'resubmit' ? 'resubmitted' : 'submitted'} "${title}"${isVersion ? ` as version ${patch.version}` : ''} to PsyArXiv, listing you as an author. A volunteer moderator will review it, usually within 24 to 72 hours. The decision will be emailed to the submitter and the corresponding author.`,
         },
         `/my/${row.id}`,
       ),
+      held,
     )
   }
   return respond(c, d, row.id)
