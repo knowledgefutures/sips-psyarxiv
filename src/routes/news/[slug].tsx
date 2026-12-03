@@ -8,7 +8,8 @@ import { Link, useParams } from 'react-router'
 
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
-import { newsHtml, useNewsPost } from '~/lib/news'
+import { useNewsPost } from '~/lib/news'
+import { newsHtml } from '~/lib/news-html'
 import { newsDate, readingMinutes, type NewsNeighbor } from '~/shared/news'
 
 function Adjacent({ post, dir }: { post: NewsNeighbor | null; dir: 'newer' | 'older' }) {

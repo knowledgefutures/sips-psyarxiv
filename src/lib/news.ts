@@ -1,7 +1,8 @@
-/** News posts for the public pages: the list, one post, and a post's Markdown as safe HTML. */
+/**
+ * News posts for the public pages: the list and one post. A post's Markdown becomes HTML in
+ * news-html.ts, apart, so the home page (which lists posts) doesn't load marked and DOMPurify.
+ */
 import { useQuery } from '@tanstack/react-query'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
 
 import type { NewsNeighbor, NewsPost, NewsSummary } from '~/shared/news'
 
@@ -33,8 +34,4 @@ export function useNewsPost(slug: string) {
     },
     staleTime: 5 * 60_000,
   })
-}
-
-export function newsHtml(markdown: string): string {
-  return DOMPurify.sanitize(marked.parse(markdown, { async: false, gfm: true }))
 }

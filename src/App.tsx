@@ -10,6 +10,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, type ComponentType } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 
+import { PageErrorBoundary } from '~/components/PageErrorBoundary'
 import { Loading } from '~/components/ui'
 import { SiteLayout } from '~/layouts/SiteLayout'
 import { useAppContext } from '~/lib/context'
@@ -153,22 +154,25 @@ function PageFallback() {
 export default function App() {
   usePrefetchAreas()
   useGauge()
+  const { pathname } = useLocation()
   return (
     <SiteLayout>
-      <Suspense fallback={<PageFallback />}>
-        <ScrollToTop />
-        <Routes>
-          {routes.map((r) => {
-            const Page = pages[r.filePath]
-            return Page ? <Route key={r.path} path={r.path} element={<Page />} /> : null
-          })}
-          <Route path="/moderation/*" element={<OldStaffPath />} />
-          <Route path="/admin/*" element={<OldStaffPath />} />
-          <Route path="/beta/updates" element={<Navigate replace to="/feedback/updates" />} />
-          <Route path="/blog/*" element={<OldBlogPath />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Suspense>
+      <PageErrorBoundary key={pathname}>
+        <Suspense fallback={<PageFallback />}>
+          <ScrollToTop />
+          <Routes>
+            {routes.map((r) => {
+              const Page = pages[r.filePath]
+              return Page ? <Route key={r.path} path={r.path} element={<Page />} /> : null
+            })}
+            <Route path="/moderation/*" element={<OldStaffPath />} />
+            <Route path="/admin/*" element={<OldStaffPath />} />
+            <Route path="/beta/updates" element={<Navigate replace to="/feedback/updates" />} />
+            <Route path="/blog/*" element={<OldBlogPath />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </PageErrorBoundary>
     </SiteLayout>
   )
 }

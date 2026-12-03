@@ -4,15 +4,23 @@
  * sidebar (StaffShell), so the site never feels like two products.
  */
 import { LogIn, Menu, X } from 'lucide-react'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 
-import { FeedbackButton } from '~/components/FeedbackButton'
-import { FeedbackLocator } from '~/components/FeedbackLocator'
 import { Logo } from '~/components/Logo'
-import { StaffShell } from '~/components/staff/StaffShell'
 import { UserMenu } from '~/components/UserMenu'
 import { loginUrl, useAppContext } from '~/lib/context'
+
+// Readers never see these, so they load only for the people who do.
+const FeedbackButton = lazy(() =>
+  import('~/components/FeedbackButton').then((m) => ({ default: m.FeedbackButton })),
+)
+const FeedbackLocator = lazy(() =>
+  import('~/components/FeedbackLocator').then((m) => ({ default: m.FeedbackLocator })),
+)
+const StaffShell = lazy(() =>
+  import('~/components/staff/StaffShell').then((m) => ({ default: m.StaffShell })),
+)
 
 /**
  * The header's links. Submit is not among them: it is the button beside them. Search is only this link, with no box in the header: the search page has the
@@ -92,8 +100,9 @@ function MainNav({
 export function SiteLayout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const { data: ctx } = useAppContext()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const isStaff = !!ctx?.capabilities.isModerator
+  const locating = /[?&]px-(feedback|note)=/.test(search)
   const inStaff = pathname === '/staff' || pathname.startsWith('/staff/')
   // In the staff area the header spans the window, over the sidebar; elsewhere it keeps to the
   // site's content width.
@@ -196,10 +205,18 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         </div>
       )}
       <main id="main" className={inStaff ? 'flex flex-1 flex-col' : 'flex-1'}>
-        {inStaff ? <StaffShell>{children}</StaffShell> : children}
+        {inStaff ? (
+          <Suspense fallback={null}>
+            <StaffShell>{children}</StaffShell>
+          </Suspense>
+        ) : (
+          children
+        )}
       </main>
-      <FeedbackButton />
-      <FeedbackLocator />
+      <Suspense fallback={null}>
+        {ctx?.capabilities.canFeedback ? <FeedbackButton /> : null}
+        {locating ? <FeedbackLocator /> : null}
+      </Suspense>
 
       <footer className="site-footer border-line bg-surface border-t">
         <div className="page text-muted py-10 text-sm">

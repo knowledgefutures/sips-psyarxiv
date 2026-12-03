@@ -18,7 +18,12 @@ function useHome() {
   const recent = useSearch(HOME_RECENT_QUERY)
   const { data: stats } = useStats()
   const news = useNewsList()
-  return { recent: recent.data?.results ?? null, stats, news: news.data ?? null }
+  return {
+    recent: recent.data?.results ?? null,
+    recentError: recent.isError,
+    stats,
+    news: news.data ?? null,
+  }
 }
 
 function useSearchSubmit() {
@@ -85,7 +90,7 @@ function NewsTeaser({ post }: { post: NewsSummary }) {
 }
 
 function ClassicHome() {
-  const { recent, stats, news } = useHome()
+  const { recent, recentError, stats, news } = useHome()
   return (
     <>
       <section className="bg-brand-900 relative overflow-hidden text-white">
@@ -128,6 +133,10 @@ function ClassicHome() {
             <div className="card px-5 py-5">
               {recent ? (
                 recent.map((p) => <PreprintCard key={p.id} p={p} showSnippet={false} />)
+              ) : recentError ? (
+                <p className="text-ink-soft text-sm">
+                  Recent preprints could not be loaded. Reload the page to try again.
+                </p>
               ) : (
                 <PreprintListSkeleton rows={4} />
               )}
@@ -143,7 +152,6 @@ function ClassicHome() {
           <section>
             <SectionTitle
               title="News and updates"
-              subtitle="From the PsyArXiv team"
               action={<MoreLink to="/news">All posts</MoreLink>}
             />
             <div className="grid gap-5 md:grid-cols-3">
