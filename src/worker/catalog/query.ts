@@ -49,6 +49,11 @@ export class QuerySyntaxError extends Error {}
 export const MAX_QUERY_LENGTH = 500
 export const MAX_QUERY_TERMS = 32
 export const MIN_PREFIX_LENGTH = 3
+/**
+ * Truncated terms in one search. Each reads every word in the index that starts with it, so a
+ * query made of them costs many times a plain one, and each variation is a new cache entry.
+ */
+export const MAX_PREFIX_TERMS = 8
 
 /**
  * The form a query is run and cached in: whitespace collapsed, lowercase. Nothing in the syntax
@@ -169,6 +174,11 @@ export function toFts(input: string): string | null {
   const terms = tokens.filter((t) => t.t === 'term')
   if (terms.length > MAX_QUERY_TERMS) {
     throw new QuerySyntaxError(`A search can have at most ${MAX_QUERY_TERMS} terms`)
+  }
+  if (terms.filter((t) => t.prefix).length > MAX_PREFIX_TERMS) {
+    throw new QuerySyntaxError(
+      `A search can have at most ${MAX_PREFIX_TERMS} truncated terms (those ending in *)`,
+    )
   }
   for (const t of terms) {
     // The prefix applies to the last word of a phrase: "working mem"*.

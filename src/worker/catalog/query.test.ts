@@ -18,6 +18,12 @@ describe('limits', () => {
     )
     expect(toFts(Array.from({ length: 32 }, (_, i) => `w${i}`).join(' '))).toBeTruthy()
   })
+
+  it('caps the truncated terms, which each cost as much as a common word', () => {
+    const truncated = (n: number) => Array.from({ length: n }, (_, i) => `word${i}*`).join(' OR ')
+    expect(() => toFts(truncated(9))).toThrow('at most 8 truncated terms')
+    expect(toFts(`${truncated(8)} plain`)).toBeTruthy()
+  })
 })
 
 describe('normalizeQuery', () => {

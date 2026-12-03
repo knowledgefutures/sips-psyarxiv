@@ -192,8 +192,9 @@ export const pages = new Hono<AppEnv>()
       `/api/v1/preprints/${encodeURIComponent(id)}`,
     )
     if (status === 404) return shellOnly(c, 404)
-    // A failure: the app retries and shows its error page.
-    if (!rec) return shellOnly(c)
+    // A failure: the app retries and shows its error page. 503, so a crawler comes back later
+    // rather than indexing a page with no title, citation tags or canonical link.
+    if (!rec) return shellOnly(c, 503)
     return redirect(c, preprintPath(rec.id, rec.version), 302)
   })
 
@@ -218,10 +219,12 @@ export const pages = new Hono<AppEnv>()
         preload: [],
         status: 404,
       })
+    // A failure, as above: the app retries, a crawler is told to come back.
     if (!rec)
       return render(shell, {
         base: c.env.APP_URL,
         preload: [],
+        status: 503,
       })
     const v = rec.versions.find((x) => x.version === n)
     // No such version: the app's "version not found", with the record so it can link the latest.

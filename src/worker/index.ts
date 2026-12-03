@@ -82,7 +82,7 @@ const pageHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
 export function staticCacheControl(path: string, status: number): string | undefined {
   if (status !== 200) return undefined
   if (path.startsWith('/assets/')) return 'public, max-age=31536000, immutable'
-  if (path.startsWith('/brand/') || path.startsWith('/images/')) return 'public, max-age=604800'
+  if (/^\/(brand|images|cc)\//.test(path)) return 'public, max-age=604800'
   return undefined
 }
 

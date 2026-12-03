@@ -265,7 +265,9 @@ export const v1 = new Hono<AppEnv>()
   )
 
   // One version's record: its own authors, license, statements and DOI. Exports cite it.
-  .get('/preprints/:id/versions/:n', (c) =>
+  // `:n` as a version is written, `2` or `v2`: `02`, `2.0` and `0x2` would each be the same
+  // record under another cache entry.
+  .get('/preprints/:id/versions/:n{[vV]?[1-9][0-9]{0,3}}', (c) =>
     edgeCached(
       c,
       POLICIES.record,

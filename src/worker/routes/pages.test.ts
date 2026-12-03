@@ -125,11 +125,14 @@ describe('not found', () => {
     expect((await get('/preprint/7hcjw/v1')).status).toBe(200)
   })
 
-  it('is not a 404 when the catalog fails', async () => {
+  it('serves the app with a 503 when the catalog fails: not a 404, and not a page to index', async () => {
     getPreprint.mockRejectedValue(new Error('D1 is down'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect((await get('/preprint/7hcjw')).status).toBe(200)
-    expect((await get('/preprint/7hcjw/v1')).status).toBe(200)
+    for (const path of ['/preprint/7hcjw', '/preprint/7hcjw/v1']) {
+      const res = await get(path)
+      expect(res.status).toBe(503)
+      expect(await res.text()).toContain('<body>')
+    }
   })
 })
 
