@@ -105,14 +105,11 @@ function ClassicHome() {
         <div className="page relative py-8 sm:py-14">
           <div className="max-w-3xl">
             <h1 className="text-4xl leading-[1.1] text-white sm:text-5xl">
-              Psychology research,
-              <br />
-              openly shared.
+              A free, moderated preprint service for psychology.
             </h1>
-            <p className="text-brand-100 mt-4 max-w-2xl text-lg">
-              PsyArXiv is a free preprint service for psychology, operated by the Society for the
-              Improvement of Psychological Science. All submissions are reviewed by a volunteer
-              moderator before they are posted.
+            <p className="text-brand-100 mt-4 max-w-2xl text-lg text-pretty">
+              PsyArXiv is operated by the Society for the Improvement of Psychological Science. All
+              submissions are reviewed by a volunteer moderator before they are posted.
             </p>
             <SearchForm
               id="home-q"

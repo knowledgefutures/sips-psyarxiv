@@ -117,6 +117,7 @@
     font-weight: var(--heading-weight);
     letter-spacing: var(--heading-tracking);
     line-height: 1.2;
+    text-wrap: balance;
   }
   /* Keep iOS from zooming form fields. */
   input,
