@@ -24,6 +24,14 @@
  *   files         each version's primary file and its revision history (one call each; long).
  *   metrics       view and download totals per version, as a dated snapshot (one call each; long).
  *
+ * A delta (`OSF_SINCE=2026-10-17`, a date or time): `preprints` lists only versions created or
+ * changed since then (OSF's `date_modified`, which a decision moves too), `actions` only actions
+ * since then, `version_actions` runs for every version listed (the global list omits most), and
+ * `withdrawal_actions` only for requests created or changed since then (the request list itself
+ * is short and has no filter for that, so it is fetched whole). Use a new `OSF_OUT`: pages
+ * already on disk are skipped, and an old folder's pages hold the old states.
+ * `tools/osf/delta.mjs` builds insert-only rows from it.
+ *
  * Output: `$OSF_OUT` (default `~/psyarxiv-osf`), outside the repo — a few hundred MB that changes
  * constantly while running. One gzipped JSON:API page per file, untouched; the importer reads
  * them. `scrape.log` records every request.
@@ -48,6 +56,8 @@ const PROVIDER = 'psyarxiv'
 const OUT = resolve(
   (process.env.OSF_OUT ?? join(homedir(), 'psyarxiv-osf')).replace(/^~/, homedir()),
 )
+const SINCE = process.env.OSF_SINCE ?? null
+if (SINCE && Number.isNaN(Date.parse(SINCE))) throw new Error(`OSF_SINCE is not a date: ${SINCE}`)
 const CONCURRENCY = Number(process.env.OSF_CONCURRENCY ?? 3)
 const UA =
   'psyarxiv-migration/1 (Knowledge Futures; +https://github.com/knowledgefutures/sips-psyarxiv)'
@@ -202,7 +212,8 @@ const PHASES = {
   async preprints() {
     await pagedList(
       'preprints',
-      `/providers/preprints/${PROVIDER}/preprints/?sort=date_created&embed=contributors`,
+      `/providers/preprints/${PROVIDER}/preprints/?sort=date_created&embed=contributors` +
+        (SINCE ? `&filter[date_modified][gte]=${SINCE}` : ''),
     )
   },
 
@@ -236,17 +247,24 @@ const PHASES = {
   },
 
   async actions() {
-    await pagedList('actions', '/actions/reviews/?sort=date_created')
+    await pagedList(
+      'actions',
+      '/actions/reviews/?sort=date_created' + (SINCE ? `&filter[date_created][gte]=${SINCE}` : ''),
+    )
   },
 
   /**
    * Review actions per version, for versions the global list above has nothing for. That list
    * silently omits about two thirds of versions (44,206 on 2026-10-19), while each preprint's own
-   * review_actions returns them. Newest versions first, so recent years land early.
+   * review_actions returns them. Newest versions first, so recent years land early. A delta
+   * (`OSF_SINCE`) fetches every listed version's: a version the global list has some actions for
+   * may still be missing others.
    */
   async version_actions() {
     const covered = new Set()
-    for (const f of readdirSync(join(OUT, 'actions')).filter((f) => f.endsWith('.json.gz'))) {
+    const actionPages =
+      SINCE || !existsSync(join(OUT, 'actions')) ? [] : readdirSync(join(OUT, 'actions'))
+    for (const f of actionPages.filter((f) => f.endsWith('.json.gz'))) {
       for (const a of readPage(`actions/${f}`).data) {
         const t = a.relationships?.target?.data?.id
         if (t) covered.add(t)
@@ -338,7 +356,14 @@ const PHASES = {
   async withdrawal_actions() {
     const ids = []
     for (const f of readdirSync(join(OUT, 'withdrawals')).filter((f) => f.endsWith('.json.gz'))) {
-      for (const r of readPage(`withdrawals/${f}`).data) ids.push(r.id)
+      for (const r of readPage(`withdrawals/${f}`).data) {
+        const a = r.attributes
+        const changed = [a.created, a.modified, a.date_last_transitioned]
+          .filter(Boolean)
+          .sort()
+          .at(-1)
+        if (!SINCE || (changed && Date.parse(changed + 'Z') >= Date.parse(SINCE))) ids.push(r.id)
+      }
     }
     const todo = [...new Set(ids)].filter(
       (id) => !existsSync(join(OUT, `withdrawal_actions/${id}.json.gz`)),
@@ -480,7 +505,9 @@ const PHASES = {
 
 const wanted = process.argv.slice(2)
 const order = wanted.length ? wanted : Object.keys(PHASES)
-log(`scrape start → ${OUT} (phases: ${order.join(', ')}; concurrency ${CONCURRENCY})`)
+log(
+  `scrape start → ${OUT} (phases: ${order.join(', ')}; concurrency ${CONCURRENCY}${SINCE ? `; since ${SINCE}` : ''})`,
+)
 for (const name of order) {
   if (!PHASES[name])
     throw new Error(`unknown phase ${name}; one of ${Object.keys(PHASES).join(', ')}`)
