@@ -36,4 +36,35 @@ describe('purging a removed preprint', () => {
     const left = (await store.list({ prefix: 'og/' })).objects.map((o) => o.key)
     expect(left).toEqual([imageKey('keep2', 'abc')])
   })
+
+  it('deletes the bulk file of its year, and the record of its manuscript', async () => {
+    const { d1, sqlite } = createTestD1()
+    sqlite.exec(`
+      INSERT INTO preprints (id, seq, title, state, current_version, source, removed_at, removal_category, first_posted_at)
+        VALUES ('gone1', 1, 'A title to take down', 'withdrawn', 1, 'native', '2026-11-01 00:00:00', 'legal', '2024-03-05 00:00:00');
+      INSERT INTO preprint_versions (id, preprint_id, version, title, state, file_hash)
+        VALUES ('gone1_v1', 'gone1', 1, 'A title to take down', 'withdrawn', 'aaa');
+      INSERT INTO files (hash, size, mime_type) VALUES ('aaa', 3, 'application/pdf'), ('bbb', 3, 'application/pdf');
+    `)
+    const store = memoryStorage()
+    setStorageForTests(store)
+    for (const key of [
+      'files/aaa',
+      'files/bbb',
+      'dumps/psyarxiv-2024.jsonl.gz',
+      'dumps/psyarxiv-2025.jsonl.gz',
+    ])
+      await store.put(key, 'x', { contentType: 'application/octet-stream' })
+
+    await purgeRemoved({ DB: d1 } as unknown as WorkerEnv, { id: 'gone1' })
+
+    // The 2024 file held its title, abstract and authors, for anyone to download.
+    const dumps = (await store.list({ prefix: 'dumps/' })).objects.map((o) => o.key)
+    expect(dumps).toEqual(['dumps/psyarxiv-2025.jsonl.gz'])
+    expect((await store.list({ prefix: 'files/' })).objects.map((o) => o.key)).toEqual([
+      'files/bbb',
+    ])
+    // With the row gone, the same bytes uploaded again are stored again (`putFile`).
+    expect(sqlite.prepare('SELECT hash FROM files').all()).toEqual([{ hash: 'bbb' }])
+  })
 })

@@ -8,6 +8,7 @@ import {
   mergeMetrics,
   PER_SOURCE_CAP,
   rollUpUsage,
+  sourceAddress,
   splitOsfVersionId,
   underWriteLimit,
   usageStats,
@@ -72,6 +73,14 @@ describe('visitorId', () => {
     expect(await visitorId('s', '2026-11-11', '1.2.3.4', 'ua')).toBe(a)
     expect(await visitorId('s', '2026-11-12', '1.2.3.4', 'ua')).not.toBe(a)
     expect(a).not.toContain('1.2.3.4')
+  })
+
+  it('counts an IPv6 /64, which one customer holds whole, as one address', async () => {
+    expect(sourceAddress('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2')
+    expect(sourceAddress('1.2.3.4')).toBe('1.2.3.4')
+    const a = await visitorId('s', '2026-11-11', '2001:db8:1:2::1', '')
+    expect(await visitorId('s', '2026-11-11', '2001:db8:1:2:ffff::9', '')).toBe(a)
+    expect(await visitorId('s', '2026-11-11', '2001:db8:1:3::1', '')).not.toBe(a)
   })
 })
 

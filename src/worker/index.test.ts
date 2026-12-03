@@ -2,7 +2,7 @@ import { signWebhook } from '@knowledgefutures/sdk/doily/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestD1 } from '../test/d1-sqlite'
-import worker from './index'
+import worker, { bodyLimitFor } from './index'
 
 const env = {} as Env
 const call = (path: string, init?: RequestInit, e: Env = env) =>
@@ -167,5 +167,28 @@ describe('static files and SPA pages', () => {
     expect((await post('null')).status).toBe(403)
     expect((await post('https://next.psyarxiv.org')).status).not.toBe(403)
     expect((await post()).status).not.toBe(403)
+  })
+})
+
+describe('request body caps', () => {
+  it('gives a manuscript upload room and everything else a megabyte', () => {
+    expect(bodyLimitFor('/api/submissions/abc/file')).toBe(51 * 1024 * 1024)
+    expect(bodyLimitFor('/api/admin/news/images')).toBe(11 * 1024 * 1024)
+    expect(bodyLimitFor('/api/me/feedback')).toBe(6 * 1024 * 1024)
+    expect(bodyLimitFor('/api/usage')).toBe(1024 * 1024)
+    expect(bodyLimitFor('/api/submissions/abc/files')).toBe(1024 * 1024)
+  })
+
+  it('refuses a larger body by its declared length, before reading it', async () => {
+    const res = await call(
+      '/api/usage',
+      {
+        method: 'POST',
+        headers: { 'Content-Length': String(5 * 1024 * 1024), Origin: 'https://next.psyarxiv.org' },
+        body: 'x',
+      },
+      { APP_URL: 'https://next.psyarxiv.org' } as unknown as Env,
+    )
+    expect(res.status).toBe(413)
   })
 })

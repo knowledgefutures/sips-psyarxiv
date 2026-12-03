@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { cacheKey, edgeCached, resetCatalogStamp } from './cache'
+import { cacheKey, catalogPathsFor, edgeCached, resetCatalogStamp } from './cache'
 import type { AppEnv } from './env'
 
 /** An in-memory stand-in for the Workers Cache API. */
@@ -252,5 +252,27 @@ describe('edgeCached until the catalog changes', () => {
     await again.settle()
     vi.advanceTimersByTime(120_000)
     expect((await edgeCached(broken.c, list, compute)).headers.get('X-Cache')).toBe('STALE')
+  })
+})
+
+describe('catalogPathsFor', () => {
+  it('names a record and each version as cached per export format, and the lists', () => {
+    const paths = catalogPathsFor('abc23', 2)
+    for (const path of [
+      '/api/v1/preprints/abc23',
+      '/api/v1/preprints/abc23?format=ris',
+      '/api/v1/preprints/abc23?format=bibtex',
+      '/api/v1/preprints/abc23/versions',
+      '/api/v1/preprints/abc23/versions/2',
+      '/api/v1/preprints/abc23/versions/2?format=csv',
+      '/api/v1/preprints',
+      '/api/v1/stats',
+    ]) {
+      expect(paths).toContain(path)
+    }
+    // Each is the key a request for it is stored under.
+    expect(
+      cacheKey(env, 'https://next.psyarxiv.org/api/v1/preprints/abc23?format=ris', ['format']).url,
+    ).toBe(cacheKey(env, new URL('/api/v1/preprints/abc23?format=ris', env.APP_URL)).url)
   })
 })
