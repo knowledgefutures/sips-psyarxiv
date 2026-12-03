@@ -60,7 +60,9 @@
 
     // OIDC against KF's console (client `sips_psyarxiv`).
     "OIDC_ISSUER_URL": "https://auth.knowledgefutures.org",
-    "OIDC_ACCOUNT_URL": "https://console.knowledgefutures.org/account",
+    // A KF account's own page, on KF Auth (name, email and its verification, linked logins).
+    // Not the console: that is for KF staff, and shows everyone else "The console is for KF staff".
+    "OIDC_ACCOUNT_URL": "https://auth.knowledgefutures.org/profile",
     "OIDC_CLIENT_ID": "sips_psyarxiv",
     "DEV_LOGIN": "0",
 
