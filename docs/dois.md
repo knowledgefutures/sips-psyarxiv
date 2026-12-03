@@ -51,6 +51,16 @@ reason, no authors, abstract, license or journal article, and a DOI it never reg
 nothing. An admin can restore a withdrawal made here until it is purged: the records go again
 without the status. All of it goes through the sweep, so a Doily outage only delays it.
 
+**OSF DOIs never registered.** An imported version shows the DOI OSF gave it, and nothing above
+sends it again. Some never reached Crossref: 151 found in the audit of 2026-11-19, and every
+version OSF accepted after COS lost the `10.31234` prefix on 2026-12-02. Admins find them under
+Staff → DOIs, "OSF DOIs never registered" (`src/worker/dois/osf-unregistered.ts`): OSF versions
+posted since a date, or pasted DOIs, checked with doi.org; "Queue" adds a DOI row for each one
+doi.org does not know, and the sweep deposits it under the same name. Only a published OSF version
+whose DOI is exactly `<DOI_PREFIX>/osf.io/<id>_v<n>`, with a record of its own and no DOI row, is
+taken, so this does nothing on a copy under another prefix. In live mode Doily refuses a name
+Crossref has, so one registered in between is refused, not overwritten.
+
 **What the DOI looks like** (`src/worker/dois/scheme.ts`): PsyArXiv names every DOI, and Doily
 only checks it is free. The base is `<prefix>/<id>` for a preprint begun here and
 `<prefix>/osf.io/<id>` (OSF's plain DOI) for one from OSF; each version is `<base>_v<n>`
