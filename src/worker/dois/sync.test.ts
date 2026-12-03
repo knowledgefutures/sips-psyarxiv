@@ -100,6 +100,20 @@ const syncVersions = async (o: { preprintId?: string } = {}) =>
 const versionDeposits = () => [...doily.deposits.values()].filter((d) => /_v\d+$/.test(d.doi))
 const versionCalls = () => doily.createCalls.filter((k) => !k.startsWith('base:'))
 
+/** Every deposit Doily holds for the preprint registered, and what that sends again sent. */
+async function registerAll(preprintId: string) {
+  for (let i = 0; i < 4; i++) {
+    const rows = sqlite
+      .prepare(
+        "SELECT version_id FROM version_dois WHERE preprint_id = ? AND deposit_status = 'queued'",
+      )
+      .all(preprintId) as { version_id: string }[]
+    if (!rows.length) return
+    for (const r of rows) await applyDeposit(deps, settle(r.version_id, 'registered'))
+    await syncDois(deps, { preprintId })
+  }
+}
+
 beforeEach(() => {
   ;({ d1: db, sqlite } = createTestD1())
   sqlite
@@ -155,7 +169,8 @@ describe('outcomes', () => {
     const queued = structuredClone(doily.deposits.get(doiRow(p.versionId).deposit_id!)!)
     const done = settle(p.versionId, 'registered')
 
-    expect(await applyDeposit(deps, done)).toEqual({ changed: true, resend: null })
+    // The base went without it: it goes again naming it.
+    expect(await applyDeposit(deps, done)).toEqual({ changed: true, resend: p.preprintId })
     expect(publicDoi(p.versionId)).toBe(done.doi)
     expect(doiRow(p.versionId)).toMatchObject({ status: 'registered', mode: 'live' })
     expect(published).toEqual([p.preprintId])
@@ -302,13 +317,17 @@ describe('asking Doily when no webhook comes', () => {
 })
 
 describe('modes', () => {
-  it('in test mode, a new version names the earlier test DOIs, registered or on their way', async () => {
+  it('in test mode, a new version names the earlier test DOIs once they register', async () => {
     const v1 = await accept('s1')
     await syncDois(deps)
     const doi1 = doiRow(v1.versionId).doi!
     const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
     await syncDois(deps)
-    expect(doily.inputs.get(doiRow(v2.versionId).deposit_id!)!.relations).toEqual([
+    const input = () => doily.inputs.get(doiRow(v2.versionId).deposit_id!)!
+    // Still on their way: Crossref would refuse a relation to them.
+    expect(input().relations ?? []).toEqual([])
+    await registerAll(v1.preprintId)
+    expect(input().relations).toEqual([
       {
         relationshipType: 'isVersionOf',
         identifierType: 'doi',
@@ -498,7 +517,7 @@ describe('versions and updates', () => {
     doily.o.mode = 'live'
     const v1 = await accept('s1')
     await syncDois(deps)
-    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    await registerAll(v1.preprintId)
     const doi1 = doiRow(v1.versionId).doi!
 
     const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
@@ -515,12 +534,13 @@ describe('versions and updates', () => {
 
     // The authors add the journal article: both versions, and the base, owe an update.
     sqlite.prepare("UPDATE preprints SET publication_doi = '10.1037/abc0000123'").run()
+    const updates = events('doi_update_sent').length
     expect(await markDoisStale(db, v1.preprintId)).toBe(3)
     expect(await syncVersions()).toEqual({ [v1.versionId]: 'sent', [v2.versionId]: 'waiting' })
     // v1 was registered and stays so while its update is with Crossref.
     expect(doiRow(v1.versionId)).toMatchObject({ status: 'registered', stale: 0 })
     expect(publicDoi(v1.versionId)).toBe(doi1)
-    expect(events('doi_update_sent')).toHaveLength(1)
+    expect(events('doi_update_sent')).toHaveLength(updates + 1)
 
     // v2 was queued at Doily; once it settles, the change goes.
     const r = await applyDeposit(deps, settle(v2.versionId, 'registered'))
@@ -556,6 +576,7 @@ describe('versions and updates', () => {
     doily.failNext = new DoilyError('invalid_input', 'abstract: too long', 422)
     await syncDois(deps)
     expect(doiRow(v1.versionId).status).toBe('failed')
+    await applyDeposit(deps, settle(base(v1.preprintId), 'registered'))
     const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
     await syncDois(deps)
     const dep2 = doiRow(v2.versionId).deposit_id!
@@ -582,18 +603,6 @@ describe('versions and updates', () => {
         identifier: doiRow(v1.versionId).doi,
       },
     ])
-  })
-
-  it('a later version that already names the DOI is left alone', async () => {
-    const v1 = await accept('s1')
-    await syncDois(deps)
-    const v2 = await accept('s2', { preprintId: v1.preprintId, version: 2 })
-    await syncDois(deps)
-    expect(await applyDeposit(deps, settle(v1.versionId, 'registered'))).toEqual({
-      changed: true,
-      resend: null,
-    })
-    expect(doiRow(v2.versionId).stale).toBe(0)
   })
 
   it('an update Doily refuses is listed, stays public, and goes again on "Send again"', async () => {
@@ -696,20 +705,6 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
     identifier,
   })
 
-  /** Every deposit Doily holds for the preprint registered, and what that sends again sent. */
-  async function registerAll(preprintId: string) {
-    for (let i = 0; i < 4; i++) {
-      const rows = sqlite
-        .prepare(
-          "SELECT version_id FROM version_dois WHERE preprint_id = ? AND deposit_status = 'queued'",
-        )
-        .all(preprintId) as { version_id: string }[]
-      if (!rows.length) return
-      for (const r of rows) await applyDeposit(deps, settle(r.version_id, 'registered'))
-      await syncDois(deps, { preprintId })
-    }
-  }
-
   it('a new preprint: <prefix>/<id> and <base>_v1, deposited together at accept', async () => {
     const v1 = await accept('s1')
     const id = v1.preprintId
@@ -729,18 +724,42 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
       itemNumber: id,
     })
     expect(b).not.toHaveProperty('version')
-    expect(b.relations).toEqual([hasVersion(`10.31234/${id}_v1`)])
+    // Neither names the other while both are on their way.
+    expect(b.relations ?? []).toEqual([])
+    expect(inputOf(v1.versionId).relations ?? []).toEqual([])
     expect(inputOf(v1.versionId).url).toBe(`https://next.psyarxiv.org/preprint/${id}/v1`)
     expect(events('doi_requested')).toHaveLength(2)
 
-    // v1 went before the base was minted: once the base registers, v1 goes again naming it.
+    // Once both register, each goes again naming the other.
     await applyDeposit(deps, settle(v1.versionId, 'registered'))
     expect(await applyDeposit(deps, settle(base(id), 'registered'))).toEqual({
       changed: true,
       resend: id,
     })
-    expect(await syncDois(deps, { preprintId: id })).toEqual({ [v1.versionId]: 'sent' })
+    expect(await syncDois(deps, { preprintId: id })).toEqual({
+      [v1.versionId]: 'sent',
+      [base(id)]: 'sent',
+    })
     expect(inputOf(v1.versionId).relations).toEqual([versionOf(`10.31234/${id}`)])
+    expect(inputOf(base(id)).relations).toEqual([hasVersion(`10.31234/${id}_v1`)])
+  })
+
+  it('the base waits for a version to register before naming it', async () => {
+    const v1 = await accept('s1')
+    const id = v1.preprintId
+    await syncDois(deps)
+    expect(inputOf(base(id)).relations ?? []).toEqual([])
+
+    // Crossref takes the base without v1; v1 goes again once it registers, and so does the base.
+    await applyDeposit(deps, settle(base(id), 'registered'))
+    expect(doiRow(base(id)).stale).toBe(0)
+    await applyDeposit(deps, settle(v1.versionId, 'registered'))
+    expect(doiRow(base(id)).stale).toBe(1)
+    expect(await syncDois(deps, { preprintId: id })).toEqual({
+      [v1.versionId]: 'sent',
+      [base(id)]: 'sent',
+    })
+    expect(inputOf(base(id)).relations).toEqual([hasVersion(`10.31234/${id}_v1`)])
   })
 
   it('a new version names the base and the one before; the base goes again with it as latest', async () => {
@@ -758,11 +777,13 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
       versionOf(`10.31234/${id}_v1`),
     ])
     expect(inputOf(base(id))).toMatchObject({ title: 'Title s2' })
+    // v2 is added once it registers.
+    expect(inputOf(base(id)).relations).toEqual([hasVersion(`10.31234/${id}_v1`)])
+    await registerAll(id)
     expect(inputOf(base(id)).relations).toEqual([
       hasVersion(`10.31234/${id}_v1`),
       hasVersion(`10.31234/${id}_v2`),
     ])
-    await registerAll(id)
 
     // v3 names v2, not v1.
     const v3 = await accept('s3', { preprintId: id, version: 3 })
@@ -840,6 +861,22 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
     ])
   })
 
+  it('a version that already names the DOI is left alone when it registers', async () => {
+    doily.o.mode = 'live'
+    osfPreprint()
+    sqlite.exec(`DELETE FROM preprint_versions WHERE id = 'osf-2';
+      UPDATE preprints SET current_version = 1 WHERE id = 'abcde'`)
+    const v2 = await accept('s2', { preprintId: 'abcde', version: 2 })
+    await syncDois(deps)
+    // v2 names v1's plain DOI, which the base takes.
+    expect(inputOf(v2.versionId).relations).toEqual([versionOf('10.31234/osf.io/abcde')])
+    expect(await applyDeposit(deps, settle('base:abcde', 'registered'))).toEqual({
+      changed: true,
+      resend: null,
+    })
+    expect(doiRow(v2.versionId).stale).toBe(0)
+  })
+
   it('once the import gives v1 a record of its own, v1 gets _v1 from it', async () => {
     doily.o.mode = 'live'
     osfPreprint()
@@ -868,14 +905,16 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
       postedDate: '2024-05-01',
       contributors: [{ kind: 'person', givenName: 'Grace', familyName: 'Hopper', role: 'author' }],
     })
+    // The new _v1 and v3 are named once they register.
+    expect(inputOf('base:abcde').relations).toEqual([hasVersion('10.31234/osf.io/abcde_v2')])
+    // Until it registers, v1's page keeps the plain DOI; then its own.
+    expect(publicDoi('osf-1')).toBe('10.31234/osf.io/abcde')
+    await registerAll('abcde')
     expect(inputOf('base:abcde').relations).toEqual([
       hasVersion('10.31234/osf.io/abcde_v1'),
       hasVersion('10.31234/osf.io/abcde_v2'),
       hasVersion('10.31234/osf.io/abcde_v3'),
     ])
-    // Until it registers, v1's page keeps the plain DOI; then its own.
-    expect(publicDoi('osf-1')).toBe('10.31234/osf.io/abcde')
-    await registerAll('abcde')
     expect(publicDoi('osf-1')).toBe('10.31234/osf.io/abcde_v1')
     expect(inputOf('osf-1').relations).toEqual([versionOf('10.31234/osf.io/abcde')])
     expect(published).toContain('abcde')
@@ -901,6 +940,7 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
       { version_id: v3.versionId, version: 3, kind: 'version' },
     ])
     await syncDois(deps)
+    await registerAll('abcde')
     expect(inputOf('base:abcde').relations).toEqual([
       hasVersion('10.31234/osf.io/abcde_v1'),
       hasVersion('10.31234/osf.io/abcde_v2'),

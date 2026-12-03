@@ -422,9 +422,10 @@ describe('submissionRecord', () => {
 describe('an OSF preprint read from the catalog', () => {
   /**
    * Posted on OSF before versions had DOIs of their own (its plain DOI was v1's), then v2 there,
-   * and v3 accepted here. The base row and v1's new `_v1` are minted in test mode.
+   * and v3 accepted here. The base row and v1's new `_v1` are minted in test mode, and
+   * registered unless `status` says otherwise.
    */
-  const setup = () => {
+  const setup = (status = 'registered') => {
     const { d1, sqlite } = createTestD1()
     sqlite.exec(`
       INSERT INTO licenses (id, name, url) VALUES ('cc0', 'CC0', 'https://creativecommons.org/publicdomain/zero/1.0/');
@@ -440,8 +441,8 @@ describe('an OSF preprint read from the catalog', () => {
                ('osf-2', 'abcde', 2, 'From OSF, v2', 'Second.', '10.31234/osf.io/abcde_v2', '2025-03-01 10:00:00', 'abcde_v2'),
                ('v-3', 'abcde', 3, 'From OSF, v3', 'Third.', NULL, '2026-11-25 10:00:00', NULL);
       INSERT INTO version_dois (version_id, preprint_id, version, kind, doi, mode, status)
-        VALUES ('base:abcde', 'abcde', 0, 'base', '10.31234/osf.io/abcde', 'test', 'pending'),
-               ('osf-1', 'abcde', 1, 'version', '10.31234/osf.io/abcde_v1', 'test', 'pending'),
+        VALUES ('base:abcde', 'abcde', 0, 'base', '10.31234/osf.io/abcde', 'test', '${status}'),
+               ('osf-1', 'abcde', 1, 'version', '10.31234/osf.io/abcde_v1', 'test', '${status}'),
                ('v-3', 'abcde', 3, 'version', NULL, NULL, 'pending');
     `)
     return d1
@@ -521,6 +522,11 @@ describe('an OSF preprint read from the catalog', () => {
       baseDoi: '10.31234/osf.io/abcde',
       previousDoi: '10.31234/osf.io/abcde_v1',
     })
+    // While they are on their way, neither is named.
+    expect(await loadVersionRecord(setup('pending'), 'osf-2', 'test')).toMatchObject({
+      baseDoi: null,
+      previousDoi: null,
+    })
     // In live mode the test DOIs are not real ones to name: until a live base takes it, the
     // plain DOI is still v1's.
     expect(await loadVersionRecord(setup(), 'osf-2', 'live')).toMatchObject({
@@ -529,7 +535,7 @@ describe('an OSF preprint read from the catalog', () => {
     })
   })
 
-  it('the base carries the latest version and lists every version minted so far', async () => {
+  it('the base carries the latest version and lists every version registered so far', async () => {
     const r = await loadBaseRecord(setup(), 'abcde', 'test')
     const input = depositInput(r!, 'https://x.org')
     expect(input).toMatchObject({
@@ -538,7 +544,7 @@ describe('an OSF preprint read from the catalog', () => {
       itemNumber: 'abcde',
     })
     expect(input).not.toHaveProperty('version')
-    // v3 is not minted yet; it is added once it registers (sync.ts).
+    // v3 is not registered yet; it is added once it is (sync.ts).
     expect(input.relations).toEqual([
       {
         relationshipType: 'hasVersion',
