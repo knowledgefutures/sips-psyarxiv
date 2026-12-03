@@ -1,26 +1,15 @@
 /**
- * A reading page with its sections listed beside or above the text: Policies and About. As a
- * sidebar, the list starts level with the text, stays in view as the reader scrolls, and marks
- * the section they are in; on narrow screens every placement puts it above the text. The FAQ,
+ * A reading page with its sections listed in a sidebar to the right of the text: Policies and
+ * About. The list starts level with the text, stays in view as the reader scrolls, and marks the
+ * section they are in; on narrow screens it sits above the text. The FAQ,
  * whose headings are long questions, keeps its own contents at the top (LegalPage).
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
 
 export interface DocSection {
   id: string
   text: string
 }
-
-/**
- * Where the list sits, while Travis compares them (2026-12-02): `?toc=` on the page picks one.
- * `right`: a sidebar to the right, the text where other reading pages put it. `float`: a box at
- * the top right that the opening text wraps around, not sticky. `left`: a sidebar to the left.
- * `top`: a box above the text, as on the FAQ. Keep one and drop the rest.
- */
-export type TocPlacement = 'right' | 'float' | 'left' | 'top'
-const PLACEMENTS: TocPlacement[] = ['right', 'float', 'left', 'top']
-const DEFAULT_PLACEMENT: TocPlacement = 'right'
 
 export function DocLayout({
   header,
@@ -32,9 +21,6 @@ export function DocLayout({
   children: ReactNode
 }) {
   const active = useActiveSection(sections)
-  const [params] = useSearchParams()
-  const asked = params.get('toc') as TocPlacement | null
-  const placement = asked && PLACEMENTS.includes(asked) ? asked : DEFAULT_PLACEMENT
   const body = <div className="[&_.prose-body>:first-child]:mt-0">{children}</div>
   if (!sections.length) {
     return (
@@ -46,59 +32,27 @@ export function DocLayout({
       </div>
     )
   }
-
-  if (placement === 'float' || placement === 'top') {
-    const box = (
-      <nav
-        aria-labelledby="on-this-page-h"
-        className={`card mb-6 p-4 ${placement === 'float' ? 'sm:float-right sm:ml-8 sm:w-64' : ''}`}
-      >
-        <TocList sections={sections} active={undefined} />
-      </nav>
-    )
-    return (
-      <div className="page py-8 sm:py-10">
-        <div className="max-w-3xl">
-          {header}
-          {box}
-          {body}
-        </div>
-      </div>
-    )
-  }
-
-  // A sidebar: the text keeps the reading width, the list sits beside it from the first line of
-  // the text and stays in view.
-  const right = placement === 'right'
+  // The text keeps the reading width and position of other pages; the list sits to its right
+  // from the first line of the text, and stays in view (Travis chose it, 2026-12-02).
   return (
     <div className="page py-8 sm:py-10">
-      <div
-        className={`lg:grid lg:grid-rows-[auto_1fr] lg:gap-x-12 ${
-          right ? 'lg:grid-cols-[minmax(0,48rem)_14rem]' : 'lg:grid-cols-[14rem_minmax(0,48rem)]'
-        }`}
-      >
-        <div className={`lg:row-start-1 ${right ? 'lg:col-start-1' : 'lg:col-start-2'}`}>
-          {header}
-        </div>
+      <div className="lg:grid lg:grid-cols-[minmax(0,48rem)_14rem] lg:grid-rows-[auto_1fr] lg:gap-x-12">
+        <div className="lg:col-start-1 lg:row-start-1">{header}</div>
         <nav
           aria-labelledby="on-this-page-h"
-          className={`border-line mb-8 border-b pb-6 lg:row-start-2 lg:mb-0 lg:border-b-0 lg:pb-0 ${
-            right ? 'lg:col-start-2' : 'lg:col-start-1'
-          }`}
+          className="border-line mb-8 border-b pb-6 lg:col-start-2 lg:row-start-2 lg:mb-0 lg:border-b-0 lg:pb-0"
         >
           <div className="lg:sticky lg:top-[calc(6rem_+_var(--banner-h,0px))]">
             <TocList sections={sections} active={active} />
           </div>
         </nav>
-        <div className={`lg:row-start-2 ${right ? 'lg:col-start-1' : 'lg:col-start-2'}`}>
-          {body}
-        </div>
+        <div className="lg:col-start-1 lg:row-start-2">{body}</div>
       </div>
     </div>
   )
 }
 
-/** The heading and the links; `active` marks the section in view, for a sidebar that stays put. */
+/** The heading and the links; `active` marks the section in view. */
 function TocList({ sections, active }: { sections: DocSection[]; active: string | undefined }) {
   return (
     <>
