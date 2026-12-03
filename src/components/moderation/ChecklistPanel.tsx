@@ -32,7 +32,7 @@ export function ChecklistPanel({
   return (
     <Panel
       id="check-h"
-      title="Checks"
+      title="Metadata checks"
       action={
         <button
           type="button"
