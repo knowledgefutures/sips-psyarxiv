@@ -61,6 +61,9 @@ const pageHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (html) for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v)
   else res.headers.set('X-Content-Type-Options', 'nosniff')
   if (cache) res.headers.set('Cache-Control', cache)
+  // Hono's setter copies the old response's headers onto the new one, which would put the
+  // static files' own Cache-Control back: clear it first.
+  c.res = undefined
   c.res = res
 }
 

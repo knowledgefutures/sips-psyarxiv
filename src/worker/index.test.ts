@@ -107,14 +107,20 @@ describe('files from another origin', () => {
 })
 
 describe('static files and SPA pages', () => {
+  // What static assets answer with on their own.
+  const REVALIDATE = 'public, max-age=0, must-revalidate'
   const assets = {
     fetch: async (req: Request) => {
       const path = new URL(req.url).pathname
       if (path.startsWith('/assets/')) {
-        return new Response('x', { headers: { 'Content-Type': 'text/javascript' } })
+        return new Response('x', {
+          headers: { 'Content-Type': 'text/javascript', 'Cache-Control': REVALIDATE },
+        })
       }
       if (path.startsWith('/brand/')) {
-        return new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })
+        return new Response('<svg/>', {
+          headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': REVALIDATE },
+        })
       }
       return new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } })
     },
