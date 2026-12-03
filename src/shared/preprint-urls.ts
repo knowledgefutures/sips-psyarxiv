@@ -48,10 +48,19 @@ export function parseVersionSegment(
 }
 
 /**
+ * The site's own five-character names at the root, which an OSF guid could otherwise be read
+ * as: pages, old addresses the app redirects, and asset folders. preprint-urls.test.ts fails
+ * when the app gains one that is not here.
+ */
+export const ROOT_NAMES = new Set(['about', 'admin', 'brand', 'login', 'staff', 'stats', 'terms'])
+
+/**
  * A bare OSF guid or guid with version at the site root (`/7hcjw`, `/7hcjw_v1`), the short links
- * psyarxiv.org used to forward to OSF. Five characters of OSF's guid alphabet.
+ * psyarxiv.org used to forward to OSF, and where osf.io now forwards its preprint links. Five
+ * characters of OSF's guid alphabet, not one of the site's own names.
  */
 export function legacyRootId(pathname: string): string | null {
-  const m = /^\/([a-z0-9]{5}(?:_v\d+)?)\/?$/i.exec(pathname)
-  return m ? m[1]!.toLowerCase() : null
+  const m = /^\/([a-z0-9]{5})(_v\d+)?\/?$/i.exec(pathname)
+  if (!m || ROOT_NAMES.has(m[1]!.toLowerCase())) return null
+  return (m[1]! + (m[2] ?? '')).toLowerCase()
 }

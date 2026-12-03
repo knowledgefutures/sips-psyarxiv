@@ -1,33 +1,38 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
-import { legacyRootId, parseVersionSegment, preprintPath, splitVersionedId } from './preprint-urls'
+import { legacyRootId, ROOT_NAMES } from './preprint-urls'
 
-describe('preprint URLs', () => {
-  it('builds the work and version paths', () => {
-    expect(preprintPath('7hcjw')).toBe('/preprint/7hcjw')
-    expect(preprintPath('7hcjw', 2)).toBe('/preprint/7hcjw/v2')
-    expect(preprintPath('7hcjw', 2, 1)).toBe('/preprint/7hcjw/v2.1')
-  })
+const root = join(__dirname, '..', '..')
 
-  it("splits OSF's <id>_v<n>", () => {
-    expect(splitVersionedId('7hcjw_v2')).toEqual({ id: '7hcjw', version: 2 })
-    expect(splitVersionedId('7hcjw')).toBeNull()
-    expect(splitVersionedId('7hcjw_v0')).toBeNull()
-  })
+/** Every first path segment the site answers on its own: pages, the app's redirects, assets. */
+function rootNames(): string[] {
+  const pages = readdirSync(join(root, 'src/routes'))
+    .filter((f) => !f.startsWith('_') && f !== 'index.tsx')
+    .map((f) => f.replace(/\.tsx$/, ''))
+  const app = [
+    ...readFileSync(join(root, 'src/App.tsx'), 'utf8').matchAll(/path="\/([^"/*]+)/g),
+  ].map((m) => m[1]!)
+  const assets = readdirSync(join(root, 'public'))
+  return [...pages, ...app, ...assets]
+}
 
-  it('reads a version segment', () => {
-    expect(parseVersionSegment('v3')).toEqual({ version: 3, sub: null })
-    expect(parseVersionSegment('3')).toEqual({ version: 3, sub: null })
-    expect(parseVersionSegment('v2.1')).toEqual({ version: 2, sub: 1 })
-    expect(parseVersionSegment('v0')).toBeNull()
-    expect(parseVersionSegment('v2.0')).toBeNull()
-    expect(parseVersionSegment('latest')).toBeNull()
-  })
-
-  it('recognizes short links at the root', () => {
+describe('legacyRootId', () => {
+  it('reads an OSF guid, with or without its version, at the root', () => {
     expect(legacyRootId('/7hcjw')).toBe('7hcjw')
-    expect(legacyRootId('/7HCJW_v1/')).toBe('7hcjw_v1')
+    expect(legacyRootId('/7HCJW/')).toBe('7hcjw')
+    expect(legacyRootId('/7hcjw_v2')).toBe('7hcjw_v2')
+    expect(legacyRootId('/7hcjw/download')).toBeNull()
     expect(legacyRootId('/search')).toBeNull()
-    expect(legacyRootId('/preprint/7hcjw')).toBeNull()
+  })
+
+  it("never takes one of the site's own names for a guid", () => {
+    for (const name of rootNames()) {
+      expect(legacyRootId(`/${name}`), `/${name}: add it to ROOT_NAMES`).toBeNull()
+      expect(legacyRootId(`/${name}_v1`), `/${name}_v1`).toBeNull()
+    }
+    expect(ROOT_NAMES.has('about')).toBe(true)
   })
 })

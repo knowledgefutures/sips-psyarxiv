@@ -8,12 +8,13 @@
  *  - Preprint pages also carry citation metadata (Google Scholar reads the server's HTML, not
  *    the SPA's), for the version shown: each version is its own page.
  *  - `/preprint/:id` redirects to the latest version; OSF's address forms (`<id>_v<n>`,
- *    `/preprints/psyarxiv/<id>`) redirect permanently. See src/shared/preprint-urls.ts.
+ *    `/preprints/psyarxiv/<id>`) redirect permanently. OSF's short links at the root (`/<id>`,
+ *    `/<id>_v<n>`) and its download links redirect temporarily. See src/shared/preprint-urls.ts.
  *  - `/policies`, `/faq`, and `/faqs` redirect to their pages under `/about`.
  *
  * Everything else falls through to the static files and the SPA shell (index.ts `notFound`).
  */
-import { Hono, type Context } from 'hono'
+import { Hono, type Context, type Next } from 'hono'
 
 import { pageTitle } from '~/shared/page-title'
 import {
@@ -24,6 +25,7 @@ import {
   type PreloadEntry,
 } from '~/shared/preload'
 import {
+  legacyRootId,
   parseVersionSegment,
   preprintPath,
   splitVersionedId,
@@ -156,6 +158,14 @@ function legacyRedirect(c: Context<AppEnv>, raw: string): Response {
   return redirect(c, split ? preprintPath(split.id, split.version) : preprintPath(raw), 301)
 }
 
+/** `/<id>` or `/<id>_v<n>` to the work or the version; anything else on to the next route. */
+function legacyRoot(c: Context<AppEnv>, next: Next): Response | Promise<void> {
+  const legacy = legacyRootId(c.req.path)
+  if (!legacy) return next()
+  const split = splitVersionedId(legacy)
+  return redirect(c, preprintPath(split?.id ?? legacy, split?.version), 302)
+}
+
 /** An OSF guid, alone or with its version (`7hcjw`, `7hcjw_v2`). */
 const OSF_ID = /^[a-z0-9]{5}(?:_v\d+)?$/i
 
@@ -242,6 +252,13 @@ export const pages = new Hono<AppEnv>()
   .get('/preprints/psyarxiv/discover', (c) => redirect(c, '/search', 301))
   .get('/preprints/psyarxiv/submit', (c) => redirect(c, '/submit', 301))
   .get('/discover', (c) => redirect(c, '/search', 301))
+
+  // OSF's short links at the root (`/<id>`, `/<id>_v<n>`), where osf.io now forwards its preprint
+  // links: on to the work or the version without a database read. 302, so a page the site adds
+  // later at such a name is never stuck behind a cached redirect; the version pages carry the
+  // canonical address. Any other single segment falls through to the app.
+  .get('/:id', legacyRoot)
+  .get('/:id/', legacyRoot)
 
   // OSF's download links, at the root (where osf.io now forwards them) and on OSF's own path.
   .get('/:id/download', (c) => legacyDownload(c, c.req.param('id')))

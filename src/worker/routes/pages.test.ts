@@ -73,6 +73,28 @@ describe('preprint redirects', () => {
     expect(getPreprint).not.toHaveBeenCalled()
   })
 
+  it("sends OSF's short links at the root to the work or the version, temporarily", async () => {
+    for (const [from, to] of [
+      ['/7hcjw', '/preprint/7hcjw'],
+      ['/7hcjw/', '/preprint/7hcjw'],
+      ['/7HCJW', '/preprint/7hcjw'],
+      ['/7hcjw_v2', '/preprint/7hcjw/v2'],
+      ['/7hcjw_v2/?utm_source=x', '/preprint/7hcjw/v2?utm_source=x'],
+    ]) {
+      const res = await get(from!)
+      expect(res.status, from).toBe(302)
+      expect(res.headers.get('Location'), from).toBe(to)
+    }
+    expect(getPreprint).not.toHaveBeenCalled()
+  })
+
+  it("leaves the site's own names at the root to the app", async () => {
+    for (const path of ['/about', '/stats', '/terms', '/staff', '/login', '/search', '/abcdef']) {
+      const res = await get(path)
+      expect(res.headers.get('Location'), path).toBeNull()
+    }
+  })
+
   describe("OSF's download links", () => {
     const rec = (over: Partial<PreprintRecord> = {}) =>
       ({
