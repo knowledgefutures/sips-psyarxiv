@@ -9,7 +9,10 @@ import { Page, PageHeader } from '~/components/ui'
 const SYNTAX: [string, string][] = [
   ['working memory', 'Both words, anywhere in the record. AND is implied between terms.'],
   ['"working memory"', 'The exact phrase.'],
-  ['memor*', 'Truncation: memory, memories, memorize, memorial… There is no automatic stemming.'],
+  [
+    'memor*',
+    'Truncation: memory, memories, memorize, memorial… At least three letters before the *. There is no automatic stemming.',
+  ],
   ['anxiety OR worry', 'Either term.'],
   ['anxiety NOT depression', 'The first without the second. "anxiety -depression" means the same.'],
   ['(anxiety OR worry) AND sleep', 'Group with parentheses.'],

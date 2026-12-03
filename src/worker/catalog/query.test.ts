@@ -1,6 +1,39 @@
 import { describe, expect, it } from 'vitest'
 
-import { QuerySyntaxError, toFts } from './query'
+import { normalizeQuery, QuerySyntaxError, toFts } from './query'
+
+describe('limits', () => {
+  it('needs three letters before a truncation, in a word or at the end of a phrase', () => {
+    expect(() => toFts('s*')).toThrow('at least 3 letters')
+    expect(() => toFts('co*')).toThrow(QuerySyntaxError)
+    expect(() => toFts('"working me"*')).toThrow(QuerySyntaxError)
+    expect(toFts('con*')).toBe('"con"*')
+    expect(toFts('"working mem"*')).toBe('"working mem"*')
+  })
+
+  it('caps the length and the number of terms', () => {
+    expect(() => toFts('a'.repeat(501))).toThrow('at most 500 characters')
+    expect(() => toFts(Array.from({ length: 33 }, (_, i) => `w${i}`).join(' '))).toThrow(
+      'at most 32 terms',
+    )
+    expect(toFts(Array.from({ length: 32 }, (_, i) => `w${i}`).join(' '))).toBeTruthy()
+  })
+})
+
+describe('normalizeQuery', () => {
+  it('lowercases and collapses whitespace, and drops an empty query', () => {
+    expect(normalizeQuery('  Working   Memory ')).toBe('working memory')
+    expect(normalizeQuery('TI:Priming OR Anxiety')).toBe('ti:priming or anxiety')
+    expect(normalizeQuery('   ')).toBeUndefined()
+    expect(normalizeQuery(undefined)).toBeUndefined()
+  })
+
+  it('does not change what a query means', () => {
+    for (const q of ['TI:(Anxiety OR Worry) -Sleep', '"Working Memory" Memor*', 'AU:"Smith J"']) {
+      expect(toFts(normalizeQuery(q)!)!.toLowerCase()).toBe(toFts(q)!.toLowerCase())
+    }
+  })
+})
 
 describe('toFts', () => {
   it('ANDs bare words and quotes them', () => {

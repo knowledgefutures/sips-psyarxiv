@@ -41,6 +41,25 @@ const FIELD_ALIASES: Record<string, Field> = {
 
 export class QuerySyntaxError extends Error {}
 
+/**
+ * Limits on what one search may ask. A search costs about as much as it matches, so a short
+ * truncation (`s*`, five times `social`) is the most expensive thing anyone can type; three
+ * letters (`con*`) cost about one common word.
+ */
+export const MAX_QUERY_LENGTH = 500
+export const MAX_QUERY_TERMS = 32
+export const MIN_PREFIX_LENGTH = 3
+
+/**
+ * The form a query is run and cached in: whitespace collapsed, lowercase. Nothing in the syntax
+ * depends on case (the index folds it; operators and fields are read in any case), so
+ * `Memory` and `memory` share one cached answer.
+ */
+export function normalizeQuery(q: string | undefined): string | undefined {
+  const v = q?.replace(/\s+/g, ' ').trim().toLowerCase()
+  return v || undefined
+}
+
 type Token =
   | { t: 'lparen'; field: Field | null }
   | { t: 'rparen' }
@@ -143,7 +162,27 @@ function termExpr(tok: Extract<Token, { t: 'term' }>): string {
  * readable message rather than an FTS5 one.
  */
 export function toFts(input: string): string | null {
+  if (input.length > MAX_QUERY_LENGTH) {
+    throw new QuerySyntaxError(`A search can be at most ${MAX_QUERY_LENGTH} characters long`)
+  }
   const tokens = tokenize(input)
+  const terms = tokens.filter((t) => t.t === 'term')
+  if (terms.length > MAX_QUERY_TERMS) {
+    throw new QuerySyntaxError(`A search can have at most ${MAX_QUERY_TERMS} terms`)
+  }
+  for (const t of terms) {
+    // The prefix applies to the last word of a phrase: "working mem"*.
+    const last =
+      t.v
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean)
+        .pop() ?? ''
+    if (t.prefix && [...last].length < MIN_PREFIX_LENGTH) {
+      throw new QuerySyntaxError(
+        `Truncation needs at least ${MIN_PREFIX_LENGTH} letters before the *, e.g. "mem*"`,
+      )
+    }
+  }
   if (!tokens.some((t) => t.t === 'term')) {
     // A lone operator reads as nothing typed yet; an opened group is a query left unfinished.
     const open = tokens.find((t) => t.t === 'lparen')
