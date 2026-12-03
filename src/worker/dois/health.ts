@@ -21,6 +21,9 @@ export const REFUSED = new Set([
   'doi_taken',
   'doi_exists_elsewhere',
   'idempotency_key_reused',
+  // A DOI imported into Doily whose Crossref record holds what Doily does not carry (an author's
+  // suffix, say): sending ours would drop it, so it waits for KF staff to force it.
+  'lossy_import',
 ])
 
 /** Doily or the registrar did not answer, or could not this time: try again. */
