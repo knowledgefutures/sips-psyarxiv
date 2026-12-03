@@ -75,7 +75,7 @@ export function DeclarationsStep({
       <StepIntro title="Declarations">
         Confirm each statement for this submission. See also the{' '}
         <Link to="/terms" className="link">
-          terms of use
+          terms of service
         </Link>{' '}
         and the{' '}
         <Link to="/privacy" className="link">

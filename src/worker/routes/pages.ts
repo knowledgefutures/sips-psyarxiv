@@ -9,6 +9,7 @@
  *    the SPA's), for the version shown: each version is its own page.
  *  - `/preprint/:id` redirects to the latest version; OSF's address forms (`<id>_v<n>`,
  *    `/preprints/psyarxiv/<id>`) redirect permanently. See src/shared/preprint-urls.ts.
+ *  - `/policies` and `/faqs`, the addresses the terms and privacy policy use, redirect.
  *  - robots.txt.
  *
  * Everything else falls through to the static files and the SPA shell (index.ts `notFound`).
@@ -165,6 +166,10 @@ export const pages = new Hono<AppEnv>()
     if (recent) preload.push({ key: preloadKey.search(HOME_RECENT_QUERY), data: recent })
     return render(shell, { preload })
   })
+
+  // Short addresses the terms and privacy policy link to.
+  .get('/policies', (c) => redirect(c, '/about/policies', 301))
+  .get('/faqs', (c) => redirect(c, '/faq', 301))
 
   // OSF's addresses for a preprint, kept working: `/preprints/psyarxiv/<id>[_v<n>][/…]`.
   .get('/preprints/psyarxiv/:id/*', (c) => legacyRedirect(c, c.req.param('id')))

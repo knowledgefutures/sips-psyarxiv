@@ -69,7 +69,7 @@ const FOOTER: { title: string; links: [string, string][] }[] = [
       ['/about/policies', 'Policies'],
       ['/faq', 'FAQ'],
       ['/about/accessibility', 'Accessibility'],
-      ['/terms', 'Terms of use'],
+      ['/terms', 'Terms of service'],
       ['/privacy', 'Privacy policy'],
     ],
   },

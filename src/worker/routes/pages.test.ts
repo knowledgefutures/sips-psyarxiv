@@ -83,6 +83,19 @@ describe('preprint redirects', () => {
   })
 })
 
+describe('short addresses', () => {
+  it('sends /policies and /faqs to their pages, permanently', async () => {
+    for (const [from, to] of [
+      ['/policies', '/about/policies'],
+      ['/faqs', '/faq'],
+    ] as const) {
+      const res = await get(from)
+      expect(res.status).toBe(301)
+      expect(res.headers.get('Location')).toBe(to)
+    }
+  })
+})
+
 describe('not found', () => {
   const rec = {
     id: '7hcjw',

@@ -1,5 +1,5 @@
 /**
- * Pages kept as Markdown in src/content: the terms of use, the privacy policy, the FAQ, and the
+ * Pages kept as Markdown in src/content: the terms of service, the privacy policy, the FAQ, and the
  * policies. New text goes in by replacing the file (and its `updated` date) and deploying.
  *
  * Headings get ids so a section can be linked: the slug of their text, or an id written at the

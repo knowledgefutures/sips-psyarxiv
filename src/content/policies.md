@@ -49,7 +49,7 @@ Contributions not meeting these requirements will be rejected, and violations of
 ## Best practices {#best-practices}
 
 - Do not submit content that violates this policy; the content will be rejected. Repeated violations may result in a permanent ban from contributing to PsyArXiv.
-- Preprints on PsyArXiv must comply with PsyArXiv's [terms of use](/terms).
+- Preprints on PsyArXiv must comply with PsyArXiv's [terms of service](/terms).
 - Contributors are strongly encouraged to submit to PsyArXiv only if their work falls within the discipline of psychology, broadly construed. If your contribution falls outside the scope of PsyArXiv, it will be rejected.
 - Do not submit multiple contributions that cover identical or highly related topics. To change a posted preprint, whether its manuscript or its details, use Update preprint under [My preprints](/my): the change becomes a new version, which is moderated. Keywords and the journal article DOI can be changed there without a new version.
 - When submitting a new version of a rejected contribution, make sure to properly address the moderator's comments. Repeated resubmissions of previously rejected content without addressing the cause of rejection is a violation of these policies.
@@ -76,13 +76,13 @@ If you have questions about how to address the issues raised by the moderator, o
 
 Submissions that are still awaiting moderation have not been posted and have no DOI, so authors may cancel them at any time for any reason. Canceling is not withdrawing: nothing was posted.
 
-Withdrawal is for posted work that should no longer be relied on, such as a paper with a serious error. Authors request a withdrawal under [My preprints](/my) or from the preprint's page, and an admin reviews the request. PsyArXiv may also withdraw a preprint itself, for example for a violation of these policies or the [terms of use](/terms).
+Withdrawal is for posted work that should no longer be relied on, such as a paper with a serious error. Authors request a withdrawal under [My preprints](/my) or from the preprint's page, and an admin reviews the request. PsyArXiv may also withdraw a preprint itself, for example for a violation of these policies or the [terms of service](/terms).
 
 Being published in a journal, or needing a correction, is not a reason to withdraw: post a new version instead. Earlier versions stay available under the list of versions.
 
 A withdrawn preprint keeps its page, with a banner saying it was withdrawn and why, and the original metadata (authors, title, abstract, DOI). Its title reads "Withdrawn: ..." in its metadata and DOI record, so citation tools and indexes show that it was withdrawn. The manuscript and earlier versions usually stay available, and the DOI keeps resolving to the page. After withdrawal, the preprint cannot be changed.
 
-When the files themselves pose a risk to a person or to the public, or raise a copyright or legal problem, an admin can also remove them. The preprint is withdrawn in the same way, and its page says the files are no longer available. Papers that infringe copyright are removed in accordance with the Digital Millennium Copyright Act, under PsyArXiv's [terms of use](/terms).
+When the files themselves pose a risk to a person or to the public, or raise a copyright or legal problem, an admin can also remove them. The preprint is withdrawn in the same way, and its page says the files are no longer available. Papers that infringe copyright are removed in accordance with the Digital Millennium Copyright Act, under PsyArXiv's [terms of service](/terms).
 
 ## Author guidelines {#guidelines}
 
