@@ -392,9 +392,11 @@ interface RelatedRow {
 }
 
 /**
- * Each version's DOI and the base's, as a record may name them: a real one, or one deposited in
- * `mode` and not refused. A version with a row here takes the row's DOI, so an old OSF version
- * whose plain DOI has become the base names its new `_v<n>` once created, not the plain one.
+ * Each version's DOI and the base's, as a record may name them: a real one, or one registered in
+ * `mode`. One still pending is left out, since Crossref refuses a relation to a DOI it does not
+ * have yet; `linkRelated` sends the record again once it registers. A version with a row here
+ * takes the row's DOI, so an old OSF version whose plain DOI has become the base names its new
+ * `_v<n>` once registered, not the plain one.
  */
 function relatedDoisQuery(db: D1Database, preprintId: string, mode: DoiMode | null) {
   return db
@@ -402,19 +404,20 @@ function relatedDoisQuery(db: D1Database, preprintId: string, mode: DoiMode | nu
       `SELECT pv.version, 'version' AS kind,
          CASE WHEN d.version_id IS NULL THEN pv.doi
               WHEN d.doi IS NULL THEN NULL
-              WHEN d.mode = ? AND d.status != 'failed' THEN d.doi
+              WHEN d.mode = ? AND d.status = 'registered' THEN d.doi
+              WHEN d.mode = ? AND d.status = 'pending' THEN NULL
               ELSE pv.doi END AS doi
        FROM preprint_versions pv LEFT JOIN version_dois d ON d.version_id = pv.id
        WHERE pv.preprint_id = ?
        UNION ALL
        SELECT 0, 'base', coalesce(
            (SELECT d.doi FROM version_dois d
-            WHERE d.preprint_id = p.id AND d.kind = 'base' AND d.mode = ? AND d.status != 'failed'),
+            WHERE d.preprint_id = p.id AND d.kind = 'base' AND d.mode = ? AND d.status = 'registered'),
            p.base_doi)
        FROM preprints p WHERE p.id = ?
        ORDER BY 1`,
     )
-    .bind(mode, preprintId, mode, preprintId)
+    .bind(mode, mode, preprintId, mode, preprintId)
 }
 
 /** The base, the version before `version`, and every version's own DOI, oldest first. */
