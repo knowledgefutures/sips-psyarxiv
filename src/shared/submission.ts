@@ -325,6 +325,8 @@ export interface MyPreprintRow {
   id: string
   title: string
   state: 'published' | 'withdrawn'
+  /** `osf`: posted on OSF and copied here, labeled From OSF. */
+  source: 'native' | 'osf'
   currentVersion: number
   firstPostedAt: string | null
   versionPostedAt: string | null

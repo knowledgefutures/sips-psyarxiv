@@ -447,7 +447,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     }
 
     const { results } = await c.env.DB.prepare(
-      `SELECT p.id, p.title, p.state, p.current_version AS currentVersion,
+      `SELECT p.id, p.title, p.state, p.source, p.current_version AS currentVersion,
          p.publication_doi AS publicationDoi, p.tags, p.first_posted_at AS firstPostedAt, p.version_posted_at AS versionPostedAt,
          (SELECT v.doi FROM preprint_versions v WHERE v.preprint_id = p.id AND v.version = p.current_version) AS doi,
          (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
