@@ -138,21 +138,42 @@ function computeOnce(
   compute: () => Promise<Response>,
 ): Promise<Computed> {
   const running = computing.get(key.url)
-  if (running) return running
-  const p = (async () => {
-    const startedAt = Date.now()
-    const res = await compute()
-    const x: Computed = {
-      status: res.status,
-      headers: [...res.headers],
-      body: await res.arrayBuffer(),
-      startedAt,
-    }
-    if (x.status === 200) c.executionCtx.waitUntil(store(key, x, policy))
-    return x
-  })().finally(() => computing.delete(key.url))
+  // Another request's computation, which this one may not be allowed to see the end of: if the
+  // request that started it has ended, the runtime fails every other request waiting on it
+  // ("created by a request that has since ended"). Then compute here, unshared. Any other failure
+  // stands for every waiter, so a struggling database isn't asked once per waiting request.
+  if (running) {
+    return running.catch((err: unknown) => {
+      if (!endedRequest(err)) throw err
+      return computeHere(c, key, policy, compute)
+    })
+  }
+  const p = computeHere(c, key, policy, compute).finally(() => computing.delete(key.url))
   computing.set(key.url, p)
   return p
+}
+
+/** The runtime's refusal to settle a promise for a request other than the one that made it. */
+export function endedRequest(err: unknown): boolean {
+  return err instanceof Error && /request that has since ended|can never settle/i.test(err.message)
+}
+
+async function computeHere(
+  c: Context<AppEnv>,
+  key: Request,
+  policy: CachePolicy,
+  compute: () => Promise<Response>,
+): Promise<Computed> {
+  const startedAt = Date.now()
+  const res = await compute()
+  const x: Computed = {
+    status: res.status,
+    headers: [...res.headers],
+    body: await res.arrayBuffer(),
+    startedAt,
+  }
+  if (x.status === 200) c.executionCtx.waitUntil(store(key, x, policy))
+  return x
 }
 
 async function store(key: Request, x: Computed, policy: CachePolicy): Promise<void> {

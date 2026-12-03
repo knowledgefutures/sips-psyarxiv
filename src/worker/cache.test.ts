@@ -149,6 +149,29 @@ describe('edgeCached', () => {
     await edgeCached(ctx(url).c, policy, async () => Response.json({ n: 2 }))
     expect(compute).toHaveBeenCalledTimes(1)
   })
+
+  it('computes its own answer when the request that started the shared one has ended', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    // What the runtime gives a request awaiting a promise made by one that has ended.
+    const ended = new Error(
+      'This promise was created by a request that has since ended, so it can never settle.',
+    )
+    const first = vi.fn(async () => {
+      await gate
+      throw ended
+    })
+    const own = vi.fn(async () => Response.json({ n: 2 }))
+    const pa = edgeCached(ctx(url).c, policy, first)
+    const pb = edgeCached(ctx(url).c, policy, own)
+    release()
+    const [ra, rb] = await Promise.allSettled([pa, pb])
+    expect(ra.status).toBe('rejected')
+    expect(rb.status).toBe('fulfilled')
+    expect(await (rb as PromiseFulfilledResult<Response>).value.json()).toEqual({ n: 2 })
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(own).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('edgeCached while the database fails', () => {
