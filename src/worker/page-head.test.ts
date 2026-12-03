@@ -69,7 +69,7 @@ describe('versionHead', () => {
   it("points link previews at the version's own share image, large", () => {
     const tags = versionHead(page())
     const [image] = meta(tags, 'og:image')
-    expect(image).toMatch(/^https:\/\/www\.psyarxiv\.org\/og\/abcde\/v2\.png\?h=[0-9a-z]+$/)
+    expect(image).toMatch(/^https:\/\/www\.psyarxiv\.org\/og\/abcde\/[0-9a-z]+\.png$/)
     expect(meta(tags, 'og:image:width')).toEqual(['1200'])
     expect(meta(tags, 'og:image:height')).toEqual(['630'])
     expect(meta(tags, 'twitter:card')).toEqual(['summary_large_image'])

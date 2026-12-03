@@ -136,7 +136,7 @@ export function versionHead(page: VersionPage): string[] {
     ['twitter:card', 'summary_large_image'],
   ]
   // The share image (routes/og.ts): this version's own card, or the site's.
-  const image = `${base}${imagePath(rec.id, n, preprintCard(rec, shown, version))}`
+  const image = `${base}${imagePath(rec.id, preprintCard(rec, shown, version))}`
   const social: [string, string | null | undefined][] = [
     ['og:title', title],
     ['og:type', 'article'],

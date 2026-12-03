@@ -15,7 +15,7 @@ import type { PreprintRecord, PreprintVersion } from '../catalog/search'
 export const OG_WIDTH = 1200
 export const OG_HEIGHT = 630
 /** Bump when the design changes: it is part of every card's address, so caches let go. */
-export const OG_DESIGN = 2
+export const OG_DESIGN = 3
 
 const NAVY = '#0e152d'
 const INK = '#ffffff'
@@ -153,7 +153,10 @@ export interface PreprintCard {
   kind: 'preprint'
   title: string
   byline: string
-  /** "Posted April 2025", or "Version 3, April 2026". */
+  /**
+   * "Posted April 2025": when the preprint was first posted, on every version's card, so versions
+   * that keep their title and authors share one image (`cardHash`).
+   */
   dated: string
   withdrawn: boolean
 }
@@ -187,19 +190,17 @@ export function preprintCard(
       shown.authors.map((a) => a.name),
       shown.authorCount,
     ),
-    dated:
-      version.version > 1
-        ? `Version ${version.version}, ${monthYear(version.postedAt)}`
-        : `Posted ${monthYear(rec.firstPostedAt ?? version.postedAt)}`,
+    dated: `Posted ${monthYear(rec.firstPostedAt ?? version.postedAt)}`,
     withdrawn: rec.state === 'withdrawn' || version.state === 'withdrawn',
   }
   return card.title && drawable(card) ? card : null
 }
 
 /**
- * A short hash of what a card shows and the design: it goes in the image's address, so a changed
- * title or byline, or a new design, is a new address that link previews fetch afresh (FNV-1a,
- * 64 bits; not a security measure).
+ * A short hash of what a card shows and the design, which is the image's address: the same card
+ * (another version with the same title and authors) is the same image, and a changed title or
+ * byline, or a new design, is a new address that link previews fetch afresh (FNV-1a, 64 bits; not
+ * a security measure).
  */
 export function cardHash(card: Card): string {
   const s = JSON.stringify([OG_DESIGN, card])
@@ -214,9 +215,9 @@ export function cardHash(card: Card): string {
 /** The site card's address: the same for every page that isn't a preprint. */
 export const SITE_IMAGE_PATH = `/og/site.png?d=${OG_DESIGN}`
 
-/** A version's card address, or the site card's when it can't have its own. */
-export function imagePath(id: string, n: number, card: PreprintCard | null): string {
-  return card ? `/og/${id}/v${n}.png?h=${cardHash(card)}` : SITE_IMAGE_PATH
+/** A card's address, or the site card's when a version can't have its own. */
+export function imagePath(id: string, card: PreprintCard | null): string {
+  return card ? `/og/${id}/${cardHash(card)}.png` : SITE_IMAGE_PATH
 }
 
 /** A year of the catalog, for the squares. */

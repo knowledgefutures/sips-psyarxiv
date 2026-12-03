@@ -57,28 +57,27 @@ describe('text', () => {
 })
 
 describe('preprintCard', () => {
-  it('describes a version: its title, byline and date', () => {
+  it('describes a version: its title, byline, and when the preprint was first posted', () => {
     expect(card()).toEqual({
       kind: 'preprint',
       title: 'Sleep Links Gist Abstraction to Veridical Memory',
       byline: 'Juliane Nagel, Samuel Sander, Susanne Diekelmann, and Gordon Feld',
-      dated: 'Version 3, April 2026',
+      dated: 'Posted April 2025',
       withdrawn: false,
     })
-    expect(card({}, v1)?.dated).toBe('Posted April 2025')
     expect(card({ state: 'withdrawn' })?.withdrawn).toBe(true)
   })
 
   it('leaves purged preprints and text the fonts lack to the site image', () => {
     expect(card({ purgedAt: '2026-01-01 00:00:00' })).toBeNull()
     expect(card({ title: '青年“佛系”行为形成的社会原因' })).toBeNull()
-    expect(imagePath('bupz6', 3, null)).toBe(SITE_IMAGE_PATH)
+    expect(imagePath('bupz6', null)).toBe(SITE_IMAGE_PATH)
   })
 
-  it('addresses each card by what it shows', () => {
+  it('addresses each card by what it shows, so alike versions share one', () => {
     const a = card()!
-    expect(imagePath('bupz6', 3, a)).toBe(`/og/bupz6/v3.png?h=${cardHash(a)}`)
-    expect(cardHash(a)).toBe(cardHash(card()!))
+    expect(imagePath('bupz6', a)).toBe(`/og/bupz6/${cardHash(a)}.png`)
+    expect(cardHash(card({}, v1)!)).toBe(cardHash(a))
     expect(cardHash({ ...a, title: 'Another title' })).not.toBe(cardHash(a))
   })
 })

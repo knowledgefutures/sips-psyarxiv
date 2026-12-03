@@ -1,19 +1,30 @@
 /**
- * Share images (`og:image`): `/og/<id>/v<n>.png` for a version of a preprint, `/og/site.png` for
- * every other page (og/card.ts says what they show).
+ * Share images (`og:image`): `/og/<id>/<hash>.png` for a preprint's card, `/og/site.png` for every
+ * other page (og/card.ts says what they show).
  *
- * Nothing is made ahead of time. A version's image is drawn the first time a link preview asks for
- * it (tens of milliseconds), kept in storage under `og/` and in the edge cache, and served from
- * there after. Its address carries a hash of what it shows (`?h=`), set by the page's meta tags,
- * so a new title or byline is a new address and the old copy is simply never asked for again;
- * with the hash matching, the image is cached for a year. The site image changes with the
- * catalog's counts, so it is drawn at most once a day per data center and not stored.
+ * The address is the card's own: `<hash>` is a hash of what the card shows (`cardHash`), so the
+ * versions of a preprint that keep its title and authors share one image, and a new title or
+ * byline is a new address that link previews fetch afresh. An image never changes at its
+ * address, so it is cached for a year. A hash none of the preprint's versions has any more (a
+ * preview cached before the title changed) is sent to the latest version's image.
+ *
+ * Nothing is made ahead of time. A card is drawn the first time a link preview asks for it (tens
+ * of milliseconds), kept in storage under `og/` and in the edge cache, and served from there
+ * after. The site image changes with the catalog's counts, so it is drawn at most once a day per
+ * data center and not stored.
  */
 import { Hono, type Context } from 'hono'
 
 import { recordAtVersion, type PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
-import { cardHash, preprintCard, type Card, type YearCount } from '../og/card'
+import {
+  cardHash,
+  imagePath,
+  preprintCard,
+  type Card,
+  type PreprintCard,
+  type YearCount,
+} from '../og/card'
 import { files } from '../storage'
 import { apiFetch, apiJson } from './pages'
 
@@ -54,7 +65,7 @@ const edge = (): Cache | null =>
 
 /**
  * One image: the edge cache, then storage (when `stored`), then drawn and kept in both. `name`
- * identifies what is drawn, hash included.
+ * identifies what is drawn.
  */
 async function serve(
   c: Context<AppEnv>,
@@ -64,8 +75,7 @@ async function serve(
   const cacheKey = new Request(`${c.env.APP_URL}/og-cache/${name}`)
   const cache = edge()
   const hit = await cache?.match(cacheKey)
-  // The browser lifetime is this request's (it depends on the hash asked for), not the copy's.
-  if (hit) return png(await hit.arrayBuffer(), o.maxAge)
+  if (hit) return hit
 
   const keep = (res: Response) => {
     if (cache) c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()))
@@ -105,30 +115,42 @@ function site(c: Context<AppEnv>): Promise<Response> {
   })
 }
 
+/** Each version's card, by hash: the versions that look alike share one. */
+function cardsOf(rec: PreprintRecord): Map<string, PreprintCard> {
+  const out = new Map<string, PreprintCard>()
+  for (const v of rec.versions) {
+    const card = preprintCard(rec, recordAtVersion(rec, v.version) ?? rec, v)
+    if (card) out.set(cardHash(card), card)
+  }
+  return out
+}
+
 export const og = new Hono<AppEnv>()
   .get('/og/site.png', (c) => site(c))
   .get('/og/:id/:file', async (c) => {
     const id = c.req.param('id')
-    const m = /^v(\d{1,4})\.png$/.exec(c.req.param('file'))
+    const m = /^([0-9a-z]{1,16})\.png$/.exec(c.req.param('file'))
     if (!m) return c.text('Not found', 404)
-    const n = Number(m[1])
+    const hash = m[1]!
     const { status, data: rec } = await apiFetch<PreprintRecord>(
       c,
       `/api/v1/preprints/${encodeURIComponent(id)}`,
     )
     if (status === 404) return c.text('Not found', 404)
     if (!rec) return c.text('Could not load the preprint', 503)
-    // An address under another id form (a version id, a moved preprint) goes to the record's own.
-    if (rec.id !== id) return c.redirect(`/og/${rec.id}/v${n}.png`, 301)
-    const v = rec.versions.find((x) => x.version === n)
-    if (!v) return c.text('Not found', 404)
-    const card = preprintCard(rec, recordAtVersion(rec, n) ?? rec, v)
-    // Text the fonts can't draw, or nothing left to show: the site image stands in.
-    if (!card) return site(c)
-    const h = cardHash(card)
-    return serve(c, `${rec.id}_v${n}-${h}.png`, {
-      // An old or missing hash still gets the current image, but not for long.
-      maxAge: c.req.query('h') === h ? YEAR : 3600,
+    const card = rec.id === id ? cardsOf(rec).get(hash) : undefined
+    if (!card) {
+      // An old address, or the preprint under another id: its latest version's image, which
+      // may be the site's.
+      const v = rec.versions.find((x) => x.version === rec.version)
+      const latest = v ? preprintCard(rec, rec, v) : null
+      return new Response(null, {
+        status: 302,
+        headers: { Location: imagePath(rec.id, latest), 'Cache-Control': 'public, max-age=3600' },
+      })
+    }
+    return serve(c, `${rec.id}-${hash}.png`, {
+      maxAge: YEAR,
       stored: true,
       make: () => draw(card, catalogYears(c)),
     })
