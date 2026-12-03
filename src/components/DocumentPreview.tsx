@@ -35,17 +35,16 @@ function frameDoc(body: string): string {
 async function convert(url: string, kind: 'docx' | 'markdown') {
   const res = await fetch(url, { credentials: 'same-origin' })
   if (!res.ok) throw new Error(`The file could not be loaded (HTTP ${res.status}).`)
-  const { default: DOMPurify } = await import('dompurify')
+  const { markdownHtml, sanitize } = await import('~/lib/markdown')
   if (kind === 'docx') {
     const mammoth = await import('mammoth/mammoth.browser')
     const out = await mammoth.convertToHtml({ arrayBuffer: await res.arrayBuffer() })
     return {
-      html: DOMPurify.sanitize(out.value),
+      html: sanitize(out.value),
       warnings: out.messages.filter((m) => m.type === 'warning').length,
     }
   }
-  const { marked } = await import('marked')
-  return { html: DOMPurify.sanitize(await marked.parse(await res.text())), warnings: 0 }
+  return { html: markdownHtml(await res.text()), warnings: 0 }
 }
 
 export function DocumentPreview({

@@ -1,15 +1,12 @@
 /**
  * Pages kept as Markdown in src/content: the terms of service, the privacy policy, the FAQ, and the
- * policies. New text goes in by replacing the file (and its `updated` date) and deploying.
- *
- * Headings get ids so a section can be linked: the slug of their text, or an id written at the
- * end of the heading (`## Decision appeals {#appeals}`), which stays put when the wording changes.
+ * policies. New text goes in by replacing the file (and its `updated` date) and deploying. Every
+ * heading can be linked (`renderMarkdown`, src/lib/markdown.ts).
  */
-import DOMPurify from 'dompurify'
-import { Marked, type Tokens } from 'marked'
 import { useEffect, useMemo } from 'react'
 
 import { Page, PageHeader } from '~/components/ui'
+import { renderMarkdown, sanitize, type Heading } from '~/lib/markdown'
 import { parseFrontMatter } from '~/shared/front-matter'
 
 import { DocLayout } from './DocLayout'
@@ -20,65 +17,14 @@ function longDate(iso: string): string {
   return d.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-const EXPLICIT_ID = /\s*\{#([a-z0-9-]+)\}\s*$/
-
-export function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/<[^>]+>/g, '')
-    .replace(/&[a-z]+;|&#\d+;/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
-
-interface Heading {
-  depth: number
-  id: string
-  text: string
-}
-
-/** Markdown to HTML with ids on headings, and the headings for a list of contents. */
-export function renderMarkdown(body: string): { html: string; headings: Heading[] } {
-  const md = new Marked()
-  const tokens = md.lexer(body)
-  const headings: Heading[] = []
-  const ids = new Map<Tokens.Heading, string>()
-  const used = new Set<string>()
-  md.walkTokens(tokens, (t) => {
-    if (t.type !== 'heading') return
-    const h = t as Tokens.Heading
-    const explicit = EXPLICIT_ID.exec(h.text)
-    const text = h.text.replace(EXPLICIT_ID, '')
-    let id = explicit?.[1] ?? slugify(text)
-    for (let n = 2; used.has(id); n++) id = `${explicit?.[1] ?? slugify(text)}-${n}`
-    used.add(id)
-    if (explicit) {
-      // Drop the {#id} from what is shown.
-      h.text = text
-      const last = h.tokens.at(-1)
-      if (last && 'text' in last) last.text = last.text.replace(EXPLICIT_ID, '')
-      if (last && 'raw' in last) last.raw = last.raw.replace(EXPLICIT_ID, '')
-    }
-    ids.set(h, id)
-    headings.push({ depth: h.depth, id, text })
-  })
-  md.use({
-    renderer: {
-      heading(this: { parser: { parseInline: (t: Tokens.Heading['tokens']) => string } }, h) {
-        const id = ids.get(h as Tokens.Heading) ?? slugify(h.text)
-        return `<h${h.depth} id="${id}">${this.parser.parseInline(h.tokens)}</h${h.depth}>\n`
-      },
-    },
-  })
-  // Not yet sanitized: the page does that, where there is a DOM.
-  return { html: md.parser(tokens), headings }
-}
-
-export function LegalPage({
+export function MarkdownPage({
   source,
   contents,
+  eyebrow,
 }: {
   source: string
+  /** A word above the title naming the section the page is in ("About"). */
+  eyebrow?: string
   /**
    * List the page's sections: its h2s in a left sidebar (`sections`), or its h2s with the h3s
    * under them at the top (`questions`, for headings too long for a sidebar).
@@ -88,7 +34,7 @@ export function LegalPage({
   const { meta, html, headings } = useMemo(() => {
     const { meta, body } = parseFrontMatter(source)
     const { html, headings } = renderMarkdown(body)
-    return { meta, html: DOMPurify.sanitize(html), headings }
+    return { meta, html: sanitize(html), headings }
   }, [source])
   // The page renders after the route loads, so the browser's own jump to #section misses it.
   useEffect(() => {
@@ -100,7 +46,7 @@ export function LegalPage({
   )
   const header = (
     <PageHeader
-      eyebrow="About"
+      eyebrow={eyebrow}
       title={meta.title ?? ''}
       subtitle={meta.updated ? `Last updated ${longDate(meta.updated)}` : undefined}
     />

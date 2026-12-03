@@ -1,6 +1,6 @@
-import { LegalPage } from '~/components/public/LegalPage'
+import { MarkdownPage } from '~/components/public/MarkdownPage'
 import source from '~/content/terms.md?raw'
 
 export default function Terms() {
-  return <LegalPage source={source} />
+  return <MarkdownPage source={source} />
 }

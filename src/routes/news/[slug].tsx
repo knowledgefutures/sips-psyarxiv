@@ -8,8 +8,8 @@ import { Link, useParams } from 'react-router'
 
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
+import { markdownHtml } from '~/lib/markdown'
 import { useNewsPost } from '~/lib/news'
-import { newsHtml } from '~/lib/news-html'
 import { useDocumentTitle } from '~/lib/title'
 import { newsDate, readingMinutes, type NewsNeighbor } from '~/shared/news'
 
@@ -39,7 +39,7 @@ export default function NewsPostPage() {
   const { slug = '' } = useParams()
   const { data, error, isLoading } = useNewsPost(slug)
   const post = data?.post
-  const html = useMemo(() => (post ? newsHtml(post.body) : ''), [post])
+  const html = useMemo(() => (post ? markdownHtml(post.body) : ''), [post])
 
   useDocumentTitle(post?.title)
 

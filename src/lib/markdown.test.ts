@@ -4,7 +4,7 @@ import faq from '~/content/faq.md?raw'
 import policies from '~/content/policies.md?raw'
 import { parseFrontMatter } from '~/shared/front-matter'
 
-import { renderMarkdown } from './LegalPage'
+import { renderMarkdown } from './markdown'
 
 describe('renderMarkdown', () => {
   it('gives headings ids from their text, or the id written after them', () => {

@@ -1,6 +1,6 @@
 /**
  * News posts for the public pages: the list and one post. A post's Markdown becomes HTML in
- * news-html.ts, apart, so the home page (which lists posts) doesn't load marked and DOMPurify.
+ * lib/markdown.ts, apart, so the home page (which lists posts) doesn't load marked and DOMPurify.
  */
 import { useQuery } from '@tanstack/react-query'
 

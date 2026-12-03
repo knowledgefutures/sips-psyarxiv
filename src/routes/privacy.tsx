@@ -1,6 +1,6 @@
-import { LegalPage } from '~/components/public/LegalPage'
+import { MarkdownPage } from '~/components/public/MarkdownPage'
 import source from '~/content/privacy.md?raw'
 
 export default function Privacy() {
-  return <LegalPage source={source} />
+  return <MarkdownPage source={source} />
 }

@@ -2,7 +2,7 @@
  * A reading page with its sections listed in a sidebar to the right of the text: Policies and
  * About. The list starts level with the text, stays in view as the reader scrolls, and marks the
  * section they are in; on narrow screens it sits above the text. The FAQ,
- * whose headings are long questions, keeps its own contents at the top (LegalPage).
+ * whose headings are long questions, keeps its own contents at the top (MarkdownPage).
  */
 import { useEffect, useState, type ReactNode } from 'react'
 
