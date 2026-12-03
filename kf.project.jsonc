@@ -87,8 +87,10 @@
             "APP_URL": "https://www.psyarxiv.org",
             "INDEXING": "on",
             "OIDC_CLIENT_ID": "sips_psyarxiv",
-            "EMAIL_TRANSPORT": "log",
+            // Real mail since 2026-12-03. Who gets what: src/worker/notify.ts.
+            "EMAIL_TRANSPORT": "cloudflare",
             "EMAIL_SEND_TEMPLATES": "",
+            "EMAIL_REPLY_TO": "psyarxiv@improvingpsych.org",
             "BOOTSTRAP_ADMIN_EMAILS": "",
             "BOOTSTRAP_ADMIN_ACCOUNTS": "",
             // PsyArXiv's own prefix, never KF's 10.21428 (docs/dois.md).
