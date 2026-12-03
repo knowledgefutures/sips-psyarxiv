@@ -13,14 +13,16 @@ import {
   OG_WIDTH,
   preprintTree,
   TITLE_SIZES,
+  type Catalog,
   type PreprintCard,
 } from './card'
 import { cardSvg, renderCard, titleLines, titleSize } from './render'
 
-const years = [188, 983, 2324, 3410, 5873, 6397, 6093, 6547, 6299, 7646, 8707].map((count, i) => ({
-  year: 2016 + i,
-  count,
-}))
+const catalog: Catalog = {
+  windows: [188, 983, 2324, 3410, 5873, 6397, 6093, 6547, 6299, 7646, 8707],
+  since: 2016,
+  total: 54467,
+}
 const card = (title: string, over: Partial<PreprintCard> = {}): PreprintCard => ({
   kind: 'preprint',
   title,
@@ -41,7 +43,7 @@ function size(png: Uint8Array): [number, number] {
 
 describe('share image rendering', () => {
   it('draws a 1200×630 PNG', async () => {
-    const png = await renderCard(card(SHORT), fonts, years)
+    const png = await renderCard(card(SHORT), fonts, catalog)
     expect([...png.slice(1, 4)].map((c) => String.fromCharCode(c)).join('')).toBe('PNG')
     expect(size(png)).toEqual([OG_WIDTH, OG_HEIGHT])
   })
@@ -59,7 +61,7 @@ describe('share image rendering', () => {
     const evil =
       '</text><text y="5000">x</text><script>alert(1)</script><image href="https://evil.example/x"/>'
     const svg = await cardSvg(
-      preprintTree(card(evil, { byline: byline([evil]) }), TITLE_SIZES.at(-1)!, years),
+      preprintTree(card(evil, { byline: byline([evil]) }), TITLE_SIZES.at(-1)!, catalog),
       fonts,
     )
     expect(svg).not.toMatch(/<text|<script|evil\.example/)
@@ -69,7 +71,7 @@ describe('share image rendering', () => {
   })
 
   it('draws the site card', async () => {
-    expect(size(await renderCard({ kind: 'site' }, fonts, years))).toEqual([OG_WIDTH, OG_HEIGHT])
+    expect(size(await renderCard({ kind: 'site' }, fonts, catalog))).toEqual([OG_WIDTH, OG_HEIGHT])
   })
 
   // OG_PREVIEW_DIR=/tmp/og pnpm vitest run src/worker/og/render.test.ts writes samples to look at.
@@ -85,7 +87,7 @@ describe('share image rendering', () => {
       ],
     ]
     for (const [name, c] of samples)
-      writeFileSync(join(dir, `${name}.png`), await renderCard(c, fonts, years))
-    writeFileSync(join(dir, 'site.png'), await renderCard({ kind: 'site' }, fonts, years))
+      writeFileSync(join(dir, `${name}.png`), await renderCard(c, fonts, catalog))
+    writeFileSync(join(dir, 'site.png'), await renderCard({ kind: 'site' }, fonts, catalog))
   })
 })

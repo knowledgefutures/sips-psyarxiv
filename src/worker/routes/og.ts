@@ -22,10 +22,12 @@ import {
   cardHash,
   imagePath,
   preprintCard,
+  rollingWindows,
   SITE_IMAGE_PATH,
   type Card,
   type PreprintCard,
-  type YearCount,
+  type Catalog,
+  type MonthCount,
 } from '../og/card'
 import { files } from '../storage'
 import { apiFetch, apiJson } from './pages'
@@ -36,19 +38,29 @@ const OG_PREFIX = 'og/'
 const YEAR = 365 * 86_400
 
 /** The renderer and its fonts, loaded on first use: no other request pays for the WebAssembly. */
-async function draw(card: Card, years: () => Promise<YearCount[]>): Promise<Uint8Array> {
-  const [{ renderCard }, { OG_FONTS }, y] = await Promise.all([
+async function draw(card: Card, catalog: () => Promise<Catalog>): Promise<Uint8Array> {
+  const [{ renderCard }, { OG_FONTS }, cat] = await Promise.all([
     import('../og/render'),
     import('../og/fonts'),
-    years(),
+    catalog(),
   ])
-  return renderCard(card, OG_FONTS, y)
+  return renderCard(card, OG_FONTS, cat)
 }
 
-function catalogYears(c: Context<AppEnv>): () => Promise<YearCount[]> {
+/** The catalog's counts, from the public stats (edge-cached): rolling years, the total. */
+function catalogOf(c: Context<AppEnv>): () => Promise<Catalog> {
   return async () => {
-    const stats = await apiJson<{ byYear?: YearCount[] }>(c, '/api/v1/stats')
-    return (stats?.byYear ?? []).map((y) => ({ year: y.year, count: y.count }))
+    const stats = await apiJson<{ monthly?: MonthCount[]; totals?: { published?: number } }>(
+      c,
+      '/api/v1/stats',
+    )
+    const monthly = stats?.monthly ?? []
+    const first = monthly[0]?.month
+    return {
+      windows: rollingWindows(monthly, new Date()),
+      since: first ? Number(first.slice(0, 4)) : null,
+      total: stats?.totals?.published ?? 0,
+    }
   }
 }
 
@@ -120,7 +132,7 @@ function site(c: Context<AppEnv>): Promise<Response> {
   return serve(c, `site-${cardHash({ kind: 'site' })}-${day}.png`, {
     maxAge: 86_400,
     stored: false,
-    make: () => draw({ kind: 'site' }, catalogYears(c)),
+    make: () => draw({ kind: 'site' }, catalogOf(c)),
   })
 }
 
@@ -161,6 +173,6 @@ export const og = new Hono<AppEnv>()
     return serve(c, `${rec.id}-${hash}.png`, {
       maxAge: YEAR,
       stored: true,
-      make: () => draw(card, catalogYears(c)),
+      make: () => draw(card, catalogOf(c)),
     })
   })

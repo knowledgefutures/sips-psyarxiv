@@ -10,6 +10,7 @@ import {
   monthYear,
   plain,
   preprintCard,
+  rollingWindows,
   SITE_IMAGE_PATH,
 } from './card'
 
@@ -85,5 +86,29 @@ describe('preprintCard', () => {
     expect(imagePath('bupz6', a)).toBe(`/og/bupz6/${cardHash(a)}.png`)
     expect(cardHash(card({}, v1)!)).toBe(cardHash(a))
     expect(cardHash({ ...a, title: 'Another title' })).not.toBe(cardHash(a))
+  })
+})
+
+describe('rollingWindows', () => {
+  // Two and a half years of months, 100 a month, then a quiet start to the new year.
+  const monthly = [
+    ...Array.from({ length: 30 }, (_, i) => ({
+      month: `${2024 + Math.floor((i + 6) / 12)}-${String(((i + 6) % 12) + 1).padStart(2, '0')}`,
+      count: 100,
+    })),
+    { month: '2027-01', count: 40 },
+  ]
+
+  it('ends with the last full month, so the newest column is a whole year in January', () => {
+    // 2024-07 to 2026-12, then 2027-01 so far: the windows end with December 2026.
+    expect(rollingWindows(monthly, new Date(Date.UTC(2027, 0, 10)))).toEqual([600, 1200, 1200])
+  })
+
+  it('moves a month at a time', () => {
+    expect(rollingWindows(monthly, new Date(Date.UTC(2027, 1, 3)))).toEqual([700, 1200, 1140])
+  })
+
+  it('has nothing to draw without months', () => {
+    expect(rollingWindows([], new Date())).toEqual([])
   })
 })
