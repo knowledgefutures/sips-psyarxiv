@@ -262,6 +262,17 @@ export const preprints = sqliteTable(
     index('preprints_state_posted_idx').on(t.state, t.versionPostedAt, t.seq),
     // Staff → Preprints: every state, newest version first (migration 0027).
     index('preprints_posted_idx').on(t.versionPostedAt, t.seq),
+    // What a search reads past the full-text match, without the large rows (migration 0052).
+    index('preprints_search_cover_idx').on(
+      t.seq,
+      t.state,
+      t.versionPostedAt,
+      t.firstPostedAt,
+      t.licenseId,
+      t.dataStatus,
+      t.preregStatus,
+      t.id,
+    ),
   ],
 )
 
