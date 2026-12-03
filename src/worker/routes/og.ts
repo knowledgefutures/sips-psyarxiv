@@ -20,6 +20,7 @@ import { recordAtVersion, type PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
 import {
   cardHash,
+  imageKey,
   imagePath,
   OG_DESIGN,
   preprintCard,
@@ -29,9 +30,6 @@ import {
 } from '../og/card'
 import { files } from '../storage'
 import { apiFetch, apiJson } from './pages'
-
-/** Storage keys of drawn images. */
-const OG_PREFIX = 'og/'
 
 const YEAR = 365 * 86_400
 
@@ -54,13 +52,13 @@ function png(body: Uint8Array | ArrayBuffer, maxAge: number): Response {
 }
 
 /**
- * One image: the edge cache, then storage (when `stored`), then drawn and kept in both. `name`
- * identifies what is drawn.
+ * One image: the edge cache, then storage (under `key`, when there is one), then drawn and kept in
+ * both. `name` identifies what is drawn.
  */
 async function serve(
   c: Context<AppEnv>,
   name: string,
-  o: { maxAge: number; stored: boolean; make: () => Promise<Uint8Array> },
+  o: { maxAge: number; key: string | null; make: () => Promise<Uint8Array> },
 ): Promise<Response> {
   const cacheKey = new Request(`${c.env.APP_URL}/og-cache/${name}`)
   const cache = edgeCache()
@@ -72,9 +70,9 @@ async function serve(
     return res
   }
   // Storage is a convenience here: without it (or when it fails) the image is simply drawn.
-  const store = o.stored ? storeOrNull(c) : null
-  if (store) {
-    const obj = await store.get(OG_PREFIX + name).catch(() => null)
+  const store = o.key ? storeOrNull(c) : null
+  if (store && o.key) {
+    const obj = await store.get(o.key).catch(() => null)
     if (obj) return keep(png(await obj.arrayBuffer(), o.maxAge))
   }
   let bytes: Uint8Array
@@ -89,10 +87,10 @@ async function serve(
       headers: { Location: SITE_IMAGE_PATH, 'Cache-Control': 'no-store' },
     })
   }
-  if (store) {
+  if (store && o.key) {
     c.executionCtx.waitUntil(
       store
-        .put(OG_PREFIX + name, bytes, { contentType: 'image/png' })
+        .put(o.key, bytes, { contentType: 'image/png' })
         .catch((err: unknown) => console.error('[og] could not store', name, err)),
     )
   }
@@ -111,7 +109,7 @@ function site(c: Context<AppEnv>): Promise<Response> {
   const day = new Date().toISOString().slice(0, 10)
   return serve(c, `site-${OG_DESIGN}-${day}.png`, {
     maxAge: 86_400,
-    stored: false,
+    key: null,
     make: async () => {
       const stats = await apiJson<{ totals?: { published?: number } }>(c, '/api/v1/stats')
       return draw({ kind: 'site', total: stats?.totals?.published ?? 0 })
@@ -155,7 +153,7 @@ export const og = new Hono<AppEnv>()
     }
     return serve(c, `${rec.id}-${hash}.png`, {
       maxAge: YEAR,
-      stored: true,
+      key: imageKey(rec.id, hash),
       make: () => draw(card),
     })
   })

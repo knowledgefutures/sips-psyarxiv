@@ -7,6 +7,7 @@
 import type { WorkerEnv } from '../env'
 import { FILE_PREFIX } from '../files'
 import { now } from '../http'
+import { imageKeyPrefix } from '../og/card'
 import { files } from '../storage'
 
 /** The title a purged preprint is left with; it reads as withdrawn without a prefix. */
@@ -71,6 +72,10 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
     ...(native!.results as { hash: string }[]).map((r) => `${FILE_PREFIX}${r.hash}`),
     ...(copies!.results as { key: string }[]).map((r) => r.key),
   ]
+  // Its share images (routes/og.ts) show the title: they go too. The route stops serving them as
+  // soon as the record is purged; this removes the stored copies.
+  const drawn = await files(env).list({ prefix: imageKeyPrefix(p.id) })
+  keys.push(...drawn.objects.map((o) => o.key))
   if (keys.length) await files(env).delete(keys)
   const stamp = now()
   await env.DB.batch([

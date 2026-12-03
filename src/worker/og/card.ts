@@ -227,6 +227,13 @@ export function cardHash(card: Card): string {
   return h.toString(36)
 }
 
+/**
+ * Where a drawn card is kept in storage (routes/og.ts), and the prefix of all of one preprint's,
+ * which a purge deletes (moderation/removal.ts).
+ */
+export const imageKeyPrefix = (id: string) => `og/${id}-`
+export const imageKey = (id: string, hash: string) => `${imageKeyPrefix(id)}${hash}.png`
+
 /** The site card's address: the same for every page that isn't a preprint. */
 export const SITE_IMAGE_PATH = `/og/site.png?d=${OG_DESIGN}`
 
