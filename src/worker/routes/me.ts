@@ -90,7 +90,12 @@ export const meRoutes = new Hono<AppEnv>()
     const body = await readBody(c, FeedbackBody)
     // view-as already refuses writes; the relay files under the account's email, so say it twice.
     if (c.get('viewer')) throw new HttpError(409, 'Stop viewing as someone else first.')
-    if (c.env.FEEDBACK_RELAY_URL) return c.json(await relayFeedback(c.env, user, body), 201)
+    if (c.env.FEEDBACK_RELAY_URL) {
+      if (!c.get('session')?.emailVerified) {
+        throw new HttpError(403, 'Verify your email address on your KF account to send feedback.')
+      }
+      return c.json(await relayFeedback(c.env, user, body), 201)
+    }
     if (!canFileFeedback(user)) {
       throw new HttpError(403, 'Only people who can submit feedback can send it.')
     }

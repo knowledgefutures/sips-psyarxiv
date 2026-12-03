@@ -30,12 +30,21 @@ describe('canonical host', () => {
     expect(res.headers.get('location')).toBe('https://next.psyarxiv.org/preprint/abcde?x=1')
   })
 
-  it('leaves APP_URL, localhost, the API and other paths alone', async () => {
+  it('moves every page and the start of sign-in, so a session begins on APP_URL', async () => {
+    const fetch = app(PROD)
+    const search = await fetch('https://sips-psyarxiv.kfutures.org/search?q=x')
+    expect(search.headers.get('location')).toBe('https://next.psyarxiv.org/search?q=x')
+    const login = await fetch('https://sips-psyarxiv.kfutures.org/auth/login?return_to=/my')
+    expect(login.status).toBe(301)
+  })
+
+  it('leaves APP_URL, localhost, the API, files, sign-in callbacks and robots alone', async () => {
     const fetch = app(PROD)
     expect((await fetch('https://next.psyarxiv.org/preprint/abcde')).status).toBe(200)
     expect((await fetch('http://localhost:4770/preprint/abcde')).status).toBe(200)
     expect((await fetch('https://sips-psyarxiv.kfutures.org/api/v1/preprints')).status).toBe(200)
-    expect((await fetch('https://sips-psyarxiv.kfutures.org/search')).status).toBe(200)
+    expect((await fetch('https://sips-psyarxiv.kfutures.org/auth/callback')).status).toBe(404)
+    expect((await fetch('https://sips-psyarxiv.kfutures.org/robots.txt')).status).toBe(404)
   })
 
   it('knows its host', () => {

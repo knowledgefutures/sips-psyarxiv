@@ -27,9 +27,10 @@ Cloudflare Worker, deployed by the KF Console (`kf.project.jsonc`: staging on `m
 
 ## Rules this codebase depends on
 
-**No SSR.** Static SPA with `not_found_handling: single-page-application`. Only paths in
-`wrangler.jsonc` `run_worker_first` reach the Worker. `/preprint/*` is among them so
-`routes/pages.ts` can inject citation meta for Google Scholar.
+**No SSR.** Static SPA with `not_found_handling: single-page-application`. Every request runs
+the Worker first (`run_worker_first: true`): it sets the security and cache headers (the console
+ignores `_headers`), and `routes/pages.ts` injects citation meta for Google Scholar into preprint
+pages. What no route handles goes to the static files, and from there to the SPA shell.
 
 **Roles come from the `users` row, never from the OIDC token.** Ladder: author < moderator <
 admin. Always `atLeast(role, 'moderator')` / `isModerator()`, never `===`. An admin adds people

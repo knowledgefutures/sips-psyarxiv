@@ -80,7 +80,11 @@ import { matchRor, ROR_ID, searchRor } from '../submissions/ror'
 
 const assertion = z.enum(schema.ASSERTION_STATES).nullable()
 const links = z
-  .array(z.url('Each link must be a full URL, starting with https://').max(500))
+  .array(
+    z
+      .url({ protocol: /^https?$/, error: 'Each link must be a full URL, starting with https://' })
+      .max(500),
+  )
   .max(20)
 
 const PatchBody = z.object({
@@ -99,7 +103,12 @@ const PatchBody = z.object({
     .array(
       z.object({
         label: z.enum(SUPPLEMENT_LABELS),
-        url: z.url('Each link must be a full URL, starting with https://').max(500),
+        url: z
+          .url({
+            protocol: /^https?$/,
+            error: 'Each link must be a full URL, starting with https://',
+          })
+          .max(500),
       }),
     )
     .max(MAX_SUPPLEMENTS)

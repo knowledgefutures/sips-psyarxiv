@@ -11,7 +11,7 @@
  *    `/preprints/psyarxiv/<id>`) redirect permanently. See src/shared/preprint-urls.ts.
  *  - robots.txt.
  *
- * Everything else is the static SPA; only paths in wrangler.jsonc `run_worker_first` get here.
+ * Everything else falls through to the static files and the SPA shell (index.ts `notFound`).
  */
 import { Hono, type Context } from 'hono'
 
@@ -221,10 +221,12 @@ export const pages = new Hono<AppEnv>()
     const file = sub ?? v
     // The latest version cites the base once it is real; an older one its own DOI.
     const doi = citationDoi(n === rec.version, rec.baseDoi, v.doi)
-    // Scholar's full-text link: this file, when it is a PDF (withdrawn files stay readable; the
-    // public record has no links to removed ones).
+    // Scholar's full-text link: our copy of this file, when it is a PDF (withdrawn files stay
+    // readable; the public record has no links to removed ones). Scholar wants the PDF on the
+    // page's own host, so a version still read from OSF (not copied yet) gets none.
     const pdf =
-      file.fileUrl && documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
+      file.fileUrl?.startsWith('/') &&
+      documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
         ? file.fileUrl
         : null
     const meta: [string, string][] = [
@@ -245,9 +247,7 @@ export const pages = new Hono<AppEnv>()
       ['citation_technical_report_institution', 'PsyArXiv'],
       ['citation_abstract_html_url', url],
       ...(doi ? [['citation_doi', doi] as [string, string]] : []),
-      ...(pdf
-        ? [['citation_pdf_url', pdf.startsWith('/') ? base + pdf : pdf] as [string, string]]
-        : []),
+      ...(pdf ? [['citation_pdf_url', base + pdf] as [string, string]] : []),
       ['dc.title', title],
       ['dc.type', 'Preprint'],
       ['og:title', title],

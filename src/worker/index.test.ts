@@ -105,3 +105,43 @@ describe('files from another origin', () => {
     expect(res.headers.get('Access-Control-Expose-Headers')).toContain('Content-Range')
   })
 })
+
+describe('static files and SPA pages', () => {
+  const assets = {
+    fetch: async (req: Request) => {
+      const path = new URL(req.url).pathname
+      if (path.startsWith('/assets/')) {
+        return new Response('x', { headers: { 'Content-Type': 'text/javascript' } })
+      }
+      if (path.startsWith('/brand/')) {
+        return new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })
+      }
+      return new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } })
+    },
+  }
+  const e = { ASSETS: assets, APP_URL: 'https://next.psyarxiv.org' } as unknown as Env
+
+  it('gives SPA pages the security headers', async () => {
+    const res = await call('/submit', undefined, e)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    expect(res.headers.get('strict-transport-security')).toMatch(/max-age/)
+  })
+
+  it('caches hashed assets for good and brand files for a week', async () => {
+    const js = await call('/assets/index-abc.js', undefined, e)
+    expect(js.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(js.headers.get('x-content-type-options')).toBe('nosniff')
+    const svg = await call('/brand/favicon.svg', undefined, e)
+    expect(svg.headers.get('cache-control')).toBe('public, max-age=604800')
+  })
+
+  it('refuses API writes from another origin, and allows its own and server calls', async () => {
+    const post = (origin?: string) =>
+      call('/api/nothing-here', { method: 'POST', headers: origin ? { Origin: origin } : {} }, e)
+    expect((await post('https://staging.psyarxiv.org')).status).toBe(403)
+    expect((await post('null')).status).toBe(403)
+    expect((await post('https://next.psyarxiv.org')).status).not.toBe(403)
+    expect((await post()).status).not.toBe(403)
+  })
+})

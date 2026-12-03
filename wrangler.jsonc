@@ -6,26 +6,16 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
 
-  // The React SPA. Static files come from assets; the paths below reach the Worker first.
-  // The home page and preprint pages are listed so the Worker can inline their data (and, for
-  // preprints, citation metadata) into the shell before the SPA starts (Google Scholar reads
-  // the server's HTML). `/preprints/*` is OSF's address form, redirected to ours. See
-  // src/worker/routes/pages.ts.
+  // The React SPA. Every request reaches the Worker first: it inlines the home page's and
+  // preprint pages' data (and citation metadata) into the shell before the SPA starts (Google
+  // Scholar reads the server's HTML), and sets the security and cache headers (the console
+  // doesn't apply a `_headers` file). Anything it doesn't handle goes to the static files,
+  // and from there to the SPA shell. See
+  // src/worker/routes/pages.ts and `pageHeaders` in src/worker/index.ts.
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "single-page-application",
-    "run_worker_first": [
-      "/",
-      "/assets/*",
-      "/api/*",
-      "/auth/*",
-      "/files/*",
-      "/preprint/*",
-      "/preprints/*",
-      "/robots.txt",
-      "/sitemap.xml",
-      "/sitemaps/*",
-    ],
+    "run_worker_first": true,
     "binding": "ASSETS",
   },
 

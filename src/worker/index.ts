@@ -19,7 +19,7 @@ import { readReplica } from './db'
 import { doiStatus } from './dois/status'
 import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
 import { receiveDoiEvent } from './dois/webhook'
-import type { AppEnv } from './env'
+import type { AppEnv, WorkerEnv } from './env'
 import { handOverFeedback, RELAY_PATH, receiveRelayedFeedback } from './feedback'
 import { serveFile, serveOsfCopy } from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
@@ -52,12 +52,45 @@ export const PAGE_HEADERS: Record<string, string> = {
 
 const pageHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next()
-  if (!(c.res.headers.get('content-type') ?? '').startsWith('text/html')) return
-  if (c.res.headers.has('Content-Security-Policy')) return
+  const html = (c.res.headers.get('content-type') ?? '').startsWith('text/html')
+  const cache = html ? undefined : staticCacheControl(c.req.path, c.res.status)
+  if (!html && !cache) return
+  if (html && c.res.headers.has('Content-Security-Policy')) return
   // A response passed through from fetch has immutable headers: copy it first.
   const res = new Response(c.res.body, c.res)
-  for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v)
+  if (html) for (const [k, v] of Object.entries(PAGE_HEADERS)) res.headers.set(k, v)
+  else res.headers.set('X-Content-Type-Options', 'nosniff')
+  if (cache) res.headers.set('Cache-Control', cache)
   c.res = res
+}
+
+/**
+ * Cache lifetimes for static files. The console uploads `dist/client` without reading a
+ * `_headers` file, so every request runs the Worker (`run_worker_first: true`) and the Worker
+ * sets them. Vite fingerprints /assets, so those never change; index.html keeps the default
+ * (revalidate every time), so a deploy reaches readers at once.
+ */
+export function staticCacheControl(path: string, status: number): string | undefined {
+  if (status !== 200) return undefined
+  if (path.startsWith('/assets/')) return 'public, max-age=31536000, immutable'
+  if (path.startsWith('/brand/') || path.startsWith('/images/')) return 'public, max-age=604800'
+  return undefined
+}
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/**
+ * The session cookie is SameSite=Lax, which still lets a page on another psyarxiv.org
+ * subdomain write with it. A browser names the page's origin on every write; one that isn't
+ * this site's is refused. Server-to-server calls (Doily's webhook, the feedback relay) send
+ * no Origin and are checked by their own secrets.
+ */
+export const sameOriginWrites: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const origin = c.req.header('Origin')
+  if (WRITE_METHODS.has(c.req.method) && origin && origin !== new URL(c.req.url).origin) {
+    throw new HttpError(403, 'Requests from other sites are not accepted.')
+  }
+  return next()
 }
 
 /** Where Doily posts deposit events: `webhook` under kf/doily@1 in kf.project.jsonc. */
@@ -65,7 +98,7 @@ const DOI_EVENTS = '/api/doi-events'
 
 // Denied requests and admin writes to Whistle (kf/whistle@1); errors reach it from the tail.
 app.use('*', whistle())
-// Pages the Worker serves get the headers public/_headers gives the static ones.
+// Security headers on every page, cache lifetimes on static files.
 app.use('*', pageHeaders)
 // The console also serves production at its own hostname: pages there move to APP_URL's.
 app.use('*', canonicalRedirect)
@@ -73,6 +106,7 @@ app.use('*', canonicalRedirect)
 app.use('*', d1Session)
 // During a move between databases, nothing is written (READ_ONLY=1).
 app.use('/api/*', readOnlyGuard)
+app.use('/api/*', sameOriginWrites)
 
 // --- Auth ---
 
@@ -210,7 +244,7 @@ app.post('/api/usage', async (c) => {
 
 /**
  * Hashed assets. Static assets answer a missing path with the SPA shell (200, text/html) —
- * and `_headers` marks everything under /assets immutable — so a page from before a deploy
+ * and everything under /assets is marked immutable (`staticCacheControl`) — so a page from before a deploy
  * asking for a chunk that no longer exists would cache HTML as JavaScript for a year and
  * break until the reader cleared their cache. Missing assets get a real, uncached 404.
  */
@@ -257,8 +291,8 @@ app.notFound(async (c) => {
       404,
     )
   }
-  // A run_worker_first path nothing handled: hand it to the SPA, which renders its own 404.
-  return c.env.ASSETS.fetch(new URL('/index.html', c.req.url))
+  // Static files, and the SPA shell for any other path (the SPA renders its own 404).
+  return c.env.ASSETS.fetch(c.req.raw)
 })
 
 /** One place the error shape is decided. `HttpError` is deliberate; anything else is a bug. */
@@ -307,4 +341,4 @@ export default {
     ctx.waitUntil(refreshUsage(env, new Date(event.scheduledTime)))
     ctx.waitUntil(sweepDois(env, new Date(event.scheduledTime)))
   },
-} satisfies ExportedHandler<Env>
+} satisfies ExportedHandler<WorkerEnv>

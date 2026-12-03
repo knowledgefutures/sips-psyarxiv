@@ -41,11 +41,19 @@ export function onCanonicalHost(env: Pick<WorkerEnv, 'APP_URL'>, url: string): b
   }
 }
 
-/** The pages the Worker renders: everything else is the API, files, sign-in or assets. */
-const PAGE = /^\/($|preprint\/|preprints\/)/
+/**
+ * Not pages: the API, files, assets, robots and sitemaps answer at any host, and sign-in
+ * finishes where it started. Signing in starts at APP_URL's host, though: the callback goes
+ * there, and the cookie that checks it must be on the same host.
+ */
+const NOT_PAGE = /^\/(api|files|assets|auth|sitemaps)\/|^\/(robots\.txt|sitemap\.xml)$/
+
+function isPage(path: string): boolean {
+  return path === '/auth/login' || !NOT_PAGE.test(path)
+}
 
 export const canonicalRedirect: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.req.method !== 'GET' || !PAGE.test(c.req.path) || onCanonicalHost(c.env, c.req.url)) {
+  if (c.req.method !== 'GET' || !isPage(c.req.path) || onCanonicalHost(c.env, c.req.url)) {
     return next()
   }
   const from = new URL(c.req.url)
