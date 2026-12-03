@@ -77,7 +77,7 @@ function Diagram() {
         </div>
       </div>
       <p className="text-muted mt-4 text-xs" aria-hidden="true">
-        From Draft, Awaiting moderation or Revisions requested, the author may cancel:{' '}
+        From Draft, Awaiting moderation, or Revisions requested, the author may cancel:{' '}
         <StateBadge state="canceled" />
       </p>
     </figure>
@@ -99,11 +99,7 @@ export default function Workflow() {
   return (
     <Page>
       <div className="max-w-4xl">
-        <PageHeader
-          eyebrow="About"
-          title="How moderation works"
-          subtitle="What happens to a submission, from draft to decision, and what can happen after it is posted."
-        />
+        <PageHeader eyebrow="About" title="How moderation works" />
 
         <Diagram />
 
@@ -254,7 +250,7 @@ export default function Workflow() {
             The rules moderators apply are set out in the <Link to="/about/policies">policies</Link>
             . Questions about this workflow may be sent to{' '}
             <a href="mailto:psyarxiv@improvingpsych.org">psyarxiv@improvingpsych.org</a>. Authors
-            can start at <Link to="/submit">Publish a preprint</Link>.
+            can start at <Link to="/submit">Submit a preprint</Link>.
           </p>
         </section>
       </div>

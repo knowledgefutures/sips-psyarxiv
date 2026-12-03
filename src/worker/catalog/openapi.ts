@@ -212,7 +212,7 @@ export function openApiSpec(baseUrl: string) {
                           filesAvailable: {
                             ...bool,
                             description:
-                              "False when the preprint was withdrawn with its files removed: the record keeps its metadata, and fileUrl, viewUrl and each version's file links are null.",
+                              "False when the preprint was withdrawn with its files removed: the record keeps its metadata, and fileUrl, viewUrl, and each version's file links are null.",
                           },
                           fileUrl: strN,
                           versions: { type: 'array', items: { type: 'object' } },
@@ -234,7 +234,7 @@ export function openApiSpec(baseUrl: string) {
           responses: {
             200: {
               description:
-                "Versions, newest first. `metadata` is the version's own authors, license, subjects, keywords, language and statements; null for a version imported from OSF without a record of its own.",
+                "Versions, newest first. `metadata` is the version's own authors, license, subjects, keywords, language, and statements; null for a version imported from OSF without a record of its own.",
             },
           },
         },

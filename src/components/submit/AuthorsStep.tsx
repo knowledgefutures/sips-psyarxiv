@@ -443,7 +443,7 @@ export function AuthorsStep({
           }
         >
           To submit, sign in to ORCID once to connect your iD to your account. A typed iD isn't
-          enough: signing in shows it is yours. You come back here afterwards.
+          enough: signing in shows it is yours. You come back here afterward.
         </Notice>
       ) : null}
 

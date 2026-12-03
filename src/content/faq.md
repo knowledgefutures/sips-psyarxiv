@@ -17,7 +17,7 @@ Making one's work available as a preprint has several advantages. First, it rapi
 
 ### Why upload to this particular archive? {#why-psyarxiv}
 
-PsyArXiv is the premier preprint archive for the psychological sciences, and it is run by a community organization, the [Society for the Improvement of Psychological Science](https://improvingpsych.org/). The platform is built and hosted by [Knowledge Futures](https://www.knowledgefutures.org), a nonprofit that builds open infrastructure for research communities.
+PsyArXiv is the preprint server for the psychological sciences, and it is run by a community organization, the [Society for the Improvement of Psychological Science](https://improvingpsych.org/). The platform is built and hosted by [Knowledge Futures](https://www.knowledgefutures.org), a nonprofit that builds open infrastructure for research communities.
 
 ### How do I submit a manuscript to PsyArXiv? {#how-to-submit}
 
@@ -65,7 +65,7 @@ Please refer to [PsyArXiv's policies](/about/policies) for further information.
 
 PsyArXiv operates a pre-moderation system (see [How moderation works](/about/workflow)), which means that your preprint stays private until it has been moderated. PsyArXiv expects to moderate all newly submitted preprints within 24 to 72 hours.
 
-### Can I export the results of a search, for example for a grey literature search? {#export}
+### Can I export the results of a search, for example for a gray literature search? {#export}
 
 Yes. On the [search page](/search), export the results as RIS, BibTeX, or CSV (CSV opens in Excel and other spreadsheet programs). An export holds up to the first 1,000 results of a search. For larger result sets, use the [API](/api) or the [bulk files](/api#bulk), which hold the whole catalog.
 

@@ -344,7 +344,6 @@ export default function MyPreprints() {
     <Page>
       <PageHeader
         title="My preprints"
-        subtitle="Your submissions and their status, and the preprints you have posted."
         actions={
           <Link to="/submit/new" className="btn btn-accent">
             <FilePlus2 className="h-4 w-4" aria-hidden="true" /> New submission

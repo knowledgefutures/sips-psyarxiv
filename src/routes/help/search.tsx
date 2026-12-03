@@ -48,7 +48,7 @@ export default function SearchHelp() {
       <PageHeader
         eyebrow="Help"
         title="Search syntax"
-        subtitle="The search box and the API's q parameter use the same syntax, which supports precise and reproducible searches."
+        subtitle="The search box and the API's q parameter use the same syntax."
       />
 
       <div className="card overflow-x-auto">

@@ -245,11 +245,7 @@ function SystemEmails({
             )}
           </li>
         ))}
-        {!list.length ? (
-          <li className="text-muted text-sm">
-            None yet. Apply the latest database migration to add them.
-          </li>
-        ) : null}
+        {!list.length ? <li className="text-muted text-sm">None yet.</li> : null}
       </ul>
     </section>
   )

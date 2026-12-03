@@ -111,7 +111,7 @@ export default function About() {
         <p>
           PsyArXiv was hosted on the Open Science Framework from 2016 to 2026. It now runs on a
           platform built and hosted by{' '}
-          <a href="https://www.knowledgefutures.org">Knowledge Futures</a>, a non-profit that builds
+          <a href="https://www.knowledgefutures.org">Knowledge Futures</a>, a nonprofit that builds
           open infrastructure for research communities. The code is{' '}
           <a href="https://github.com/knowledgefutures/sips-psyarxiv">open source</a>. SIPS retains
           authority over policy, moderation, and the data, and PsyArXiv will register its own DOIs

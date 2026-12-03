@@ -177,7 +177,7 @@ export function DetailsStep({
         onSave={(v) => save({ publicationDoi: v || null })}
         disabled={!editable}
         placeholder="10.1037/abc0000123"
-        hint="If this preprint has since been published in a journal, the journal article DOI links readers to the journal article version of this preprint. You can add it later with a new version."
+        hint="If this preprint has since been published in a journal, the journal article DOI links readers to the journal article version of this preprint. You can also add it later under My preprints, without a new version."
       />
     </div>
   )

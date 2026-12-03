@@ -106,7 +106,7 @@ export function searchParams(c: Context<AppEnv>): SearchParams {
   }
   const state = qs('state')
   if (state && !['published', 'withdrawn', 'all'].includes(state)) {
-    throw new HttpError(400, 'state must be published, withdrawn or all')
+    throw new HttpError(400, 'state must be published, withdrawn, or all')
   }
   return {
     q: qs('q'),

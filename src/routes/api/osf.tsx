@@ -280,16 +280,12 @@ while url:
           <h2>Not yet available</h2>
           <ul>
             <li>
-              Download and view counts. They are awaiting an export from the Center for Open
-              Science.
-            </li>
-            <li>
               File revision counts for some versions (<code>fileRevisions: null</code>). The file
               history is still being imported from OSF.
             </li>
             <li>
-              The files themselves. Imported preprints link to their files on OSF until the files
-              are copied over.
+              Copies of a few files OSF would not release. Those versions have only{' '}
+              <code>osfFileUrl</code>, the link to the file on OSF.
             </li>
             <li>
               Write access. Submissions are made through the site; an authoring API may be added if

@@ -123,7 +123,7 @@ export function BulkDecision({ rows, submitterName }: { rows: QueueRow[]; submit
     >
       <p className="text-ink-soft mb-3 text-sm">
         Each submission listed below gets this decision and its own email.
-        {rows.length > MAX ? ` The first ${MAX} are included; decide the rest afterwards.` : ''}
+        {rows.length > MAX ? ` The first ${MAX} are included; decide the rest afterward.` : ''}
       </p>
       <fieldset>
         <legend className="sr-only">Choose an outcome</legend>

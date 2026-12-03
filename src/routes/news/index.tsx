@@ -18,10 +18,7 @@ export default function NewsIndex() {
   }
   return (
     <Page width="reading">
-      <PageHeader
-        title="News and updates"
-        subtitle="Announcements and policy from the PsyArXiv team."
-      />
+      <PageHeader title="News and updates" />
       {isLoading ? <Loading label="Loading posts" rows={4} /> : null}
       {error ? <ErrorNote error={error} /> : null}
       <div className="mt-8 space-y-10">

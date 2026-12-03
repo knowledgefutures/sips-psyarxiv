@@ -339,11 +339,6 @@ export function Supplements({ p }: { p: PreprintRecord }) {
           </a>
         </p>
       )}
-      {s ? (
-        <p className="text-muted mt-1 text-xs">
-          Supplements linked from OSF will move to PsyArXiv during the migration.
-        </p>
-      ) : null}
     </div>
   )
 }
@@ -393,7 +388,7 @@ export function UsageCounts({ p }: { p: PreprintRecord }) {
   const note = m.osf
     ? `All versions. Includes ${m.osf.views.toLocaleString('en-US')} views and ${m.osf.downloads.toLocaleString('en-US')} downloads on OSF, counted to ${formatDate(m.osf.capturedAt)}.`
     : p.source === 'osf'
-      ? 'All versions, on this site. The counts from OSF for this preprint are still being collected.'
+      ? 'All versions, on this site. Counts from OSF are not included.'
       : 'All versions.'
   return (
     <div className="border-line border-t py-2.5">

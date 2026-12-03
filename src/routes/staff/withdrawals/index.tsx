@@ -117,7 +117,7 @@ function List() {
                   id="wq"
                   type="search"
                   className="input"
-                  placeholder="Titles, requesters and reasons"
+                  placeholder="Titles, requesters, and reasons"
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                 />
