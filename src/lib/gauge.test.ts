@@ -16,7 +16,7 @@ describe('countedPath', () => {
     '/about/accessibility',
     '/about/workflow',
     '/about/policies',
-    '/faq',
+    '/about/faq',
     '/api',
     '/api/osf',
     '/help/search',

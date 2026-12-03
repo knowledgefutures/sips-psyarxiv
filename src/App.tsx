@@ -168,6 +168,10 @@ export default function App() {
             <Route path="/moderation/*" element={<OldStaffPath />} />
             <Route path="/admin/*" element={<OldStaffPath />} />
             <Route path="/beta/updates" element={<Navigate replace to="/feedback/updates" />} />
+            {/* The server redirects these too; these catch links followed inside the app. */}
+            <Route path="/faq" element={<Navigate replace to="/about/faq" />} />
+            <Route path="/faqs" element={<Navigate replace to="/about/faq" />} />
+            <Route path="/policies" element={<Navigate replace to="/about/policies" />} />
             <Route path="/blog/*" element={<OldBlogPath />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

@@ -23,7 +23,7 @@ const PAGES = [
   '/about/workflow',
   '/about/policies',
   '/about/accessibility',
-  '/faq',
+  '/about/faq',
   '/api',
   '/news',
   '/stats',

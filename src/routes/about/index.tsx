@@ -89,7 +89,7 @@ export default function About() {
           or similar work, they check the authors' publication history to make sure it is grounded
           in scientific expertise in psychology.{' '}
           <Link to="/about/workflow">How moderation works</Link> lists the states a submission can
-          be in and who may change them, and the <Link to="/faq">FAQ</Link> answers common
+          be in and who may change them, and the <Link to="/about/faq">FAQ</Link> answers common
           questions.
         </p>
 

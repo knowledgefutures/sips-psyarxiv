@@ -84,10 +84,11 @@ describe('preprint redirects', () => {
 })
 
 describe('short addresses', () => {
-  it('sends /policies and /faqs to their pages, permanently', async () => {
+  it('sends /policies, /faq, and /faqs to their pages, permanently', async () => {
     for (const [from, to] of [
       ['/policies', '/about/policies'],
-      ['/faqs', '/faq'],
+      ['/faq', '/about/faq'],
+      ['/faqs', '/about/faq'],
     ] as const) {
       const res = await get(from)
       expect(res.status).toBe(301)

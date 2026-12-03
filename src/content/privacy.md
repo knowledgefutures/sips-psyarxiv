@@ -49,7 +49,7 @@ PsyArXiv uses collected personal data for the following purposes:
 
   - The account email used to upload a submission is used for account administration, moderation, and communications; it is not automatically public unless also intentionally included in published content or public metadata.
 
-  - For more information, see our PsyArXiv submission guidelines and associated FAQs. See [psyarxiv.org/about](/about); [psyarxiv.org/about/policies](/about/policies); [psyarxiv.org/faq](/faq).
+  - For more information, see our PsyArXiv submission guidelines and associated FAQs. See [psyarxiv.org/about](/about); [psyarxiv.org/about/policies](/about/policies); [psyarxiv.org/about/faq](/about/faq).
 
 - Improving user experience – When you select certain preferences, we may store information to remember your choices while using the site (see "Collection of Cookies and Use of Other Technologies” below).
 

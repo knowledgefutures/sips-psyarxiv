@@ -3,7 +3,7 @@ title: Policies
 updated: 2026-12-02
 ---
 
-These are the policies PsyArXiv's moderators apply. [How moderation works](/about/workflow) describes the process a submission goes through, and the [FAQ](/faq) answers common questions.
+These are the policies PsyArXiv's moderators apply. [How moderation works](/about/workflow) describes the process a submission goes through, and the [FAQ](/about/faq) answers common questions.
 
 ## Scope {#scope}
 
