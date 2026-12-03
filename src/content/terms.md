@@ -13,7 +13,7 @@ BY CREATING AN ACCOUNT, OR BY ACCESSING OR USING THE SERVICES, YOU ACCEPT THESE 
 
 ## Which terms apply
 
-The PsyArXiv moderation and submission policies at [psyarxiv.org/policies](/policies) apply to your submissions alongside these Terms.
+The PsyArXiv moderation and submission policies at [psyarxiv.org/about/policies](/about/policies) apply to your submissions alongside these Terms.
 
 Knowledge Futures, Inc. (“Knowledge Futures”) provides technical hosting and account infrastructure. Its [Terms of Service](https://www.knowledgefutures.org/terms/) and [Privacy Policy](https://www.knowledgefutures.org/privacy/) separately govern your use of that infrastructure and your Knowledge Futures account. SIPS does not amend those documents or speak for Knowledge Futures.
 
@@ -65,7 +65,7 @@ The Services let you and others submit, post, and publish content, such as text,
 
 ## Preserving the scholarly record
 
-Accepted manuscripts assigned a DOI are intended to remain part of the permanent scholarly record. Authors cannot delete them merely by deleting an account or changing their minds. Coauthors with write access can edit the manuscript in ways that may or may not trigger additional moderation screening. Authors who no longer endorse a work should follow the withdrawal policy at [psyarxiv.org/policies](/policies), including submitting a withdrawal-notice version where appropriate. Coauthors with write access can request withdrawal of a published manuscript; withdrawal requests are moderated and may or may not be approved. Withdrawal and removal of the underlying manuscript are distinct. Where access is removed, a persistent record with the DOI, basic metadata, and an explanation will ordinarily remain, except where law or safety requires otherwise.
+Accepted manuscripts assigned a DOI are intended to remain part of the permanent scholarly record. Authors cannot delete them merely by deleting an account or changing their minds. Coauthors with write access can edit the manuscript in ways that may or may not trigger additional moderation screening. Authors who no longer endorse a work should follow the withdrawal policy at [psyarxiv.org/about/policies#withdrawal](/about/policies#withdrawal), including submitting a withdrawal-notice version where appropriate. Coauthors with write access can request withdrawal of a published manuscript; withdrawal requests are moderated and may or may not be approved. Withdrawal and removal of the underlying manuscript are distinct. Where access is removed, a persistent record with the DOI, basic metadata, and an explanation will ordinarily remain, except where law or safety requires otherwise.
 
 We may remove, redact, or restrict access to accepted content in exceptional cases, including legal requirements, copyright or privacy violations, or danger to an individual or the public, consistent with applicable law and the withdrawal policy. Any user can suggest removal of a manuscript by contacting psyarxiv@improvingpsych.org with the preprint and details of the specific concern; in these instances, users raising the concern will be asked to identify themselves to PsyArXiv moderation leadership. A DOI is a persistent identifier, not a guarantee of storage or availability. We cannot recall third-party copies or revoke rights already granted under an applicable license or dedication.
 
