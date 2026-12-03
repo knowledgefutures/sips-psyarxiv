@@ -81,6 +81,14 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
         {s.submittedAt ? `Submitted ${formatDate(s.submittedAt)}` : ''}
         {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
       </div>
+      {/* The moderator's message, which OSF showed the author too (PsyArXiv's comments were
+          not private there, and anonymous: so no name, as for decisions made here). Whole: these
+          rows have no History page to read the rest on. */}
+      {s.lastMessage?.message ? (
+        <p className="text-ink-soft mt-2 max-w-3xl text-sm whitespace-pre-line">
+          “{s.lastMessage.message}”
+        </p>
+      ) : null}
       {s.state === 'rejected' ? (
         <>
           <div className="mt-2 flex flex-wrap gap-2">
