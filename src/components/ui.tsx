@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { useInStaffArea } from '~/components/staff/context'
 import { ApiError } from '~/lib/api-client'
+import { useDocumentTitle } from '~/lib/title'
 import { STATES, type SubmissionState } from '~/shared/workflow'
 
 export function PageHeader({
@@ -13,13 +14,17 @@ export function PageHeader({
   subtitle,
   actions,
   eyebrow,
+  documentTitle,
 }: {
   title: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
   eyebrow?: ReactNode
+  /** The tab's title, when `title` isn't plain text or isn't what the tab should say. */
+  documentTitle?: string
 }) {
   const inStaff = useInStaffArea()
+  useDocumentTitle(documentTitle ?? (typeof title === 'string' ? title : null))
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>

@@ -16,7 +16,7 @@ export function PreprintCard({
   headingLevel?: 'h2' | 'h3'
 }) {
   const H = headingLevel
-  const prefetch = usePrefetchPreprint()
+  const prefetch = usePrefetchPreprint(p.id)
   return (
     <article className="pc border-line border-b py-5 first:pt-0 last:border-0">
       <div className="text-muted mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -38,12 +38,7 @@ export function PreprintCard({
         ) : null}
       </div>
       <H className="font-serif text-lg leading-snug">
-        <Link
-          to={`/preprint/${p.id}`}
-          onMouseEnter={() => prefetch(p.id)}
-          onFocus={() => prefetch(p.id)}
-          className="text-ink hover:text-brand-700"
-        >
+        <Link to={`/preprint/${p.id}`} {...prefetch} className="text-ink hover:text-brand-700">
           {p.title}
         </Link>
       </H>

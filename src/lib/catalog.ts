@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 
 import { ApiError, apiGet } from '~/lib/api-client'
 import { nameParts } from '~/shared/names'
@@ -358,7 +359,6 @@ export function useSearch(query: string) {
     queryKey: ['search', query],
     queryFn: () => apiGet<SearchResult>(`/api/v1/preprints?${query}`),
     placeholderData: keepPreviousData,
-    retry: (n, err) => err.statusCode !== 400 && n < 1,
   })
 }
 
@@ -370,7 +370,6 @@ export function useFacets(query: string) {
       return r.facets!
     },
     placeholderData: keepPreviousData,
-    retry: (n, err) => err.statusCode !== 400 && n < 1,
     staleTime: 5 * 60_000,
   })
 }
@@ -385,24 +384,40 @@ const preprintQuery = (id: string) => ({
 export function usePreprint(id: string) {
   return useQuery<PreprintRecord, ApiError>({
     ...preprintQuery(id),
-    retry: (n, err) => err.statusCode !== 404 && n < 1,
   })
 }
 
+/** How long the pointer rests on a link before its preprint is fetched. */
+const PREFETCH_REST_MS = 120
+
 /**
  * Start fetching a preprint when the pointer rests on (or focus reaches) a link to it, so the
- * page is usually ready by the time the click lands.
+ * page is usually ready by the time the click lands. Sweeping the pointer down a list fetches
+ * nothing: each fetch counts against the API's per-reader rate limit.
  */
-export function usePrefetchPreprint() {
+export function usePrefetchPreprint(id: string) {
   const qc = useQueryClient()
-  return (id: string) => void qc.prefetchQuery(preprintQuery(id))
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+  }
+  useEffect(() => cancel, [])
+  const now = () => void qc.prefetchQuery(preprintQuery(id))
+  return {
+    onMouseEnter: () => {
+      cancel()
+      timer.current = setTimeout(now, PREFETCH_REST_MS)
+    },
+    onMouseLeave: cancel,
+    onFocus: now,
+  }
 }
 
 export function useAuthor(id: string) {
   return useQuery<AuthorRecord, ApiError>({
     queryKey: ['author', id],
     queryFn: () => apiGet<AuthorRecord>(`/api/v1/authors/${encodeURIComponent(id)}`),
-    retry: (n, err) => err.statusCode !== 404 && n < 1,
   })
 }
 

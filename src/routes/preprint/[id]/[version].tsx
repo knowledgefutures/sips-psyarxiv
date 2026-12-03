@@ -59,7 +59,7 @@ import {
 } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { byVersion, useDoiStatus } from '~/lib/dois'
-import { languageDisplay } from '~/lib/record-display'
+import { useDocumentTitle } from '~/lib/title'
 import { documentKind } from '~/shared/documents'
 import { shownDoi, sideBoxDoi } from '~/shared/dois'
 import {
@@ -68,6 +68,7 @@ import {
   splitVersionedId,
   versionSegment,
 } from '~/shared/preprint-urls'
+import { languageDisplay } from '~/shared/record-display'
 
 import { PreprintNotFound, VersionNotFound } from '../_states'
 
@@ -484,13 +485,7 @@ function VersionPage({
     }
   }, [id, segment, shownVersion])
 
-  const title = p?.title
-  useEffect(() => {
-    if (title) document.title = `${title} | PsyArXiv`
-    return () => {
-      document.title = 'PsyArXiv'
-    }
-  }, [title])
+  useDocumentTitle(p?.title)
 
   if (isLoading) return <PageLoading label="Loading preprint" variant="block" />
   if (error?.statusCode === 404) return <PreprintNotFound id={id} />

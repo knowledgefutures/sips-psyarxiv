@@ -3,13 +3,14 @@
  * newer and older posts. The body is Markdown, rendered here and sanitized.
  */
 import { ArrowLeft, ArrowRight } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page } from '~/components/ui'
 import { useNewsPost } from '~/lib/news'
 import { newsHtml } from '~/lib/news-html'
+import { useDocumentTitle } from '~/lib/title'
 import { newsDate, readingMinutes, type NewsNeighbor } from '~/shared/news'
 
 function Adjacent({ post, dir }: { post: NewsNeighbor | null; dir: 'newer' | 'older' }) {
@@ -40,12 +41,7 @@ export default function NewsPostPage() {
   const post = data?.post
   const html = useMemo(() => (post ? newsHtml(post.body) : ''), [post])
 
-  useEffect(() => {
-    if (post) document.title = `${post.title} | PsyArXiv`
-    return () => {
-      document.title = 'PsyArXiv'
-    }
-  }, [post])
+  useDocumentTitle(post?.title)
 
   if (isLoading) return <PageLoading label="Loading post" variant="block" />
   if (error) return <StatusPage title="This post could not be loaded" error={error} />

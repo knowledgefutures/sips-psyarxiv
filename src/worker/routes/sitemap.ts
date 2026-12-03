@@ -1,8 +1,7 @@
 /**
- * Sitemaps for search engines, served only while `INDEXING` is on,
- * like robots.txt. `/sitemap.xml` is an index: the site's own pages, then every posted and
- * withdrawn preprint's latest version in files of at most 40,000 URLs (the protocol allows
- * 50,000). Purged preprints are left out. Each file is edge-cached like other reference data,
+ * Sitemaps for search engines, served only where the site is indexed (robots.ts).
+ * `/sitemap.xml` is an index: the site's own pages, then every posted and withdrawn
+ * preprint's latest version in files of at most 40,000 URLs (the protocol allows 50,000). Purged preprints are left out. Each file is edge-cached like other reference data,
  * so a crawl costs one D1 read per file every quarter hour at most.
  */
 import { Hono, type Context } from 'hono'
@@ -11,6 +10,7 @@ import { edgeCached, POLICIES } from '../cache'
 import { readReplica } from '../db'
 import type { AppEnv } from '../env'
 import { HttpError } from '../http'
+import { isIndexable } from '../robots'
 
 export const SITEMAP_CHUNK = 40_000
 
@@ -42,7 +42,7 @@ function xml(body: string): Response {
 }
 
 function requireIndexing(c: Context<AppEnv>): void {
-  if (c.env.INDEXING !== 'on') throw new HttpError(404, 'Not found')
+  if (!isIndexable(c.env, c.req.url)) throw new HttpError(404, 'Not found')
 }
 
 export function urlset(urls: { loc: string; lastmod?: string | null }[]): string {

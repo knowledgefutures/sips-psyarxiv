@@ -1,8 +1,6 @@
 /**
- * Client-side API helper.
- *
- * All dashboard actions go through this — no form submissions
- * that reload the page. Handles JSON request/response + errors.
+ * Every request the SPA makes to the Worker's JSON API, and the error it throws: an `ApiError`
+ * with the status and a sentence fit to show the reader.
  */
 
 export class ApiError extends Error {
@@ -12,6 +10,8 @@ export class ApiError extends Error {
     /** For an unexpected server error: a reference in the Worker's log and a short cause. */
     public ref?: string,
     public detail?: string,
+    /** Seconds the server asked us to wait (`Retry-After`), on a 429 or 503. */
+    public retryAfter?: number,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -24,53 +24,85 @@ interface RequestOptions {
   headers?: Record<string, string>
 }
 
+/**
+ * The body as JSON, or undefined when it isn't JSON. Not every answer comes from the Worker: the
+ * edge's rate limit (429) and its error pages are plain text or HTML, and `response.json()` would
+ * show the reader a parser's message.
+ */
+async function readJson(response: Response): Promise<unknown> {
+  const text = await response.text().catch(() => '')
+  if (!text) return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function retryAfterSeconds(response: Response): number | undefined {
+  const n = Number(response.headers.get('Retry-After'))
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+function failureMessage(status: number): string {
+  if (status === 429) return 'PsyArXiv is busy right now. Please wait a few seconds and try again.'
+  if (status >= 500) return 'Something went wrong on our side. Please try again.'
+  return `The request failed (${status}).`
+}
+
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {} } = options
-
-  const fetchOptions: RequestInit = {
-    method,
-    credentials: 'include',
-    headers: {
-      ...headers,
-    },
+  const init: RequestInit = { method, credentials: 'include', headers: { ...headers } }
+  if (body instanceof FormData) {
+    // No Content-Type: the browser sets the multipart boundary.
+    init.body = body
+  } else if (body !== undefined && body !== null) {
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' }
+    init.body = JSON.stringify(body)
   }
 
-  if (body !== undefined && body !== null) {
-    if (body instanceof FormData) {
-      fetchOptions.body = body
-      // Don't set Content-Type — browser will set multipart boundary
-    } else {
-      fetchOptions.headers = {
-        ...fetchOptions.headers,
-        'Content-Type': 'application/json',
-      } as Record<string, string>
-      fetchOptions.body = JSON.stringify(body)
-    }
-  }
-
-  const response = await fetch(path, fetchOptions).catch(() => {
+  const response = await fetch(path, init).catch(() => {
     throw new ApiError(0, 'Could not reach PsyArXiv. Check your connection and try again.')
   })
+  if (response.status === 204) return undefined as T
 
+  const data = await readJson(response)
   if (!response.ok) {
-    const errorBody = (await response.json().catch(() => ({}))) as Record<string, string>
+    const err = (data ?? {}) as Record<string, string | undefined>
     throw new ApiError(
       response.status,
-      errorBody.error ??
-        (response.status >= 500
-          ? 'Something went wrong on our side. Please try again.'
-          : `The request failed (${response.status}).`),
-      errorBody.ref,
-      errorBody.detail ?? (errorBody.error ? undefined : `HTTP ${response.status}`),
+      err.error ?? failureMessage(response.status),
+      err.ref,
+      err.detail ?? (err.error ? undefined : `HTTP ${response.status}`),
+      retryAfterSeconds(response),
     )
   }
-
-  // Handle 204 No Content
-  if (response.status === 204) {
-    return undefined as T
+  if (data === undefined) {
+    throw new ApiError(
+      response.status,
+      'Something went wrong loading this page. Please try again.',
+      undefined,
+      `HTTP ${response.status}, not JSON (${response.headers.get('Content-Type') ?? 'no type'})`,
+    )
   }
+  return data as T
+}
 
-  return response.json() as Promise<T>
+/**
+ * React Query's retry rule for every query: a rate-limited request (429) waits as long as the
+ * server asks and tries again, up to three times, so a reader who clicks quickly sees a short
+ * wait rather than an error; a failure on our side or of the network is tried once more; any
+ * other 4xx is final.
+ */
+export function shouldRetry(failures: number, error: unknown): boolean {
+  if (!(error instanceof ApiError)) return failures < 1
+  if (error.statusCode === 429) return failures < 3
+  return (error.statusCode === 0 || error.statusCode >= 500) && failures < 1
+}
+
+export function retryDelay(failures: number, error: unknown): number {
+  if (error instanceof ApiError && error.retryAfter) return Math.min(error.retryAfter, 10) * 1000
+  return Math.min(1000 * 2 ** failures, 10_000)
 }
 
 /** Convenience wrappers */

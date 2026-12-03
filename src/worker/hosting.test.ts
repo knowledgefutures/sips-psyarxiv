@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppEnv } from './env'
 import { canonicalRedirect, isStaging, onCanonicalHost, readOnlyGuard } from './hosting'
 import { inBootstrapAccounts } from './middleware'
-import { pages } from './routes/pages'
+import { robots } from './robots'
 
 function app(env: Record<string, string>) {
   const a = new Hono<AppEnv>()
@@ -54,9 +54,9 @@ describe('canonical host', () => {
 
   it('shuts search engines out of every other host, even with indexing on', async () => {
     const env = { ...PROD, INDEXING: 'on' }
-    const other = await pages.request('https://sips-psyarxiv.kfutures.org/robots.txt', {}, env)
+    const other = await robots.request('https://sips-psyarxiv.kfutures.org/robots.txt', {}, env)
     expect(await other.text()).toBe('User-agent: *\nDisallow: /\n')
-    const own = await pages.request('https://next.psyarxiv.org/robots.txt', {}, env)
+    const own = await robots.request('https://next.psyarxiv.org/robots.txt', {}, env)
     expect(await own.text()).toMatch(/^User-agent: \*\nAllow: \//)
   })
 })

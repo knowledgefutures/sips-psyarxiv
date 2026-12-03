@@ -20,6 +20,7 @@ import { SubjectsStep } from '~/components/submit/SubjectsStep'
 import { ErrorNote, formatDate, Notice, Page, StateBadge } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { useAppContext } from '~/lib/context'
+import { useDocumentTitle } from '~/lib/title'
 import { EDITOR_STEPS, type EditorStep } from '~/shared/submission'
 import { canTake, STATES } from '~/shared/workflow'
 
@@ -51,6 +52,7 @@ export default function SubmissionEditor() {
     setParams({ step: s }, { replace: false })
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
+  useDocumentTitle(q.data ? q.data.title || 'Untitled submission' : null)
 
   if (ctx && !ctx.user) {
     return <SignInRequired title="Sign in to continue" returnTo={`/submit/${id}`} />

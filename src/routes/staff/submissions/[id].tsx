@@ -50,6 +50,7 @@ import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } fro
 import { apiGet, apiPost } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
+import { useDocumentTitle } from '~/lib/title'
 import { checkNotes, type ChecklistValue } from '~/shared/checks'
 import type { DeclarationRecord } from '~/shared/declarations'
 import { ACTIONS, MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
@@ -455,6 +456,7 @@ function ReviewScreen() {
     queryKey: ['review', id],
     queryFn: () => apiGet<Review>(`/api/moderation/submissions/${id}`),
   })
+  useDocumentTitle(r ? r.submission.title || 'Untitled submission' : null)
 
   const [draft, setDraft] = useState<DecisionDraft>(() => startDraft(null))
   const isAdmin = !!useAppContext().data?.capabilities.isAdmin

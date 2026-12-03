@@ -21,7 +21,6 @@ export function useSubmission(id: string) {
   return useQuery<SubmissionDetail>({
     queryKey: submissionKey(id),
     queryFn: () => apiGet<SubmissionDetail>(`/api/submissions/${id}`),
-    retry: (n, err) => !(err instanceof ApiError && err.statusCode === 404) && n < 1,
   })
 }
 

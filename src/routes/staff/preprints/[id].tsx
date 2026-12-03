@@ -27,6 +27,7 @@ import {
 import { apiGet } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
+import { useDocumentTitle } from '~/lib/title'
 import type { SubmissionState } from '~/shared/workflow'
 
 interface Detail {
@@ -86,6 +87,7 @@ function PreprintModeration() {
     queryKey: ['mod-preprint', id],
     queryFn: () => apiGet<Detail>(`/api/moderation/preprints/${id}`),
   })
+  useDocumentTitle(data?.preprint.title)
   const { data: ctx } = useAppContext()
   const [done, setDone] = useState<string | null>(null)
 

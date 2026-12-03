@@ -11,6 +11,7 @@ import { PreprintList } from '~/components/public/PreprintList'
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { Page } from '~/components/ui'
 import { formatNumber, useAuthor, type ProfileEntry } from '~/lib/catalog'
+import { useDocumentTitle } from '~/lib/title'
 
 function years(e: ProfileEntry): string {
   const start = e.startYear ? String(e.startYear) : ''
@@ -61,6 +62,7 @@ function History({
 export default function AuthorPage() {
   const { id = '' } = useParams()
   const { data: a, error, isLoading } = useAuthor(id)
+  useDocumentTitle(a?.name)
 
   if (isLoading) return <PageLoading label="Loading author" />
   if (error?.statusCode === 404)

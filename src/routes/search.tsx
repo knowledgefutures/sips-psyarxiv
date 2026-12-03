@@ -24,6 +24,7 @@ import { PreprintCard, PreprintListSkeleton } from '~/components/public/Preprint
 import { SEARCH_IN, scopeQuery, type SearchIn } from '~/components/public/searchQuery'
 import { Notice, Page } from '~/components/ui'
 import { apiQuery, formatNumber, useFacets, useSearch, useSubjects } from '~/lib/catalog'
+import { useDocumentTitle } from '~/lib/title'
 
 const SORT_LABELS: Record<string, string> = {
   relevance: 'Relevance',
@@ -117,6 +118,8 @@ export default function SearchPage() {
   const [draft, setDraft] = useState(params.get('q') ?? '')
   const [field, setField] = useState<SearchIn>((params.get('in') as SearchIn) ?? 'all')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const q = params.get('q')?.trim()
+  useDocumentTitle(q ? `Search: ${q}` : 'Search')
 
   // Back/forward or a link changes the URL: the box follows it (React's "adjust state when a
   // prop changes" pattern, during render rather than in an effect).

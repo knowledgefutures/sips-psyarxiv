@@ -14,6 +14,7 @@ import { AppealBox, SubmitAgain } from '~/components/submit/Appeal'
 import { Timeline } from '~/components/submit/Timeline'
 import { formatDate, Loading, Notice, Page, StateBadge } from '~/components/ui'
 import { useDoiStatus } from '~/lib/dois'
+import { useDocumentTitle } from '~/lib/title'
 import { shownDoi } from '~/shared/dois'
 import { authorActions, STATES } from '~/shared/workflow'
 
@@ -42,6 +43,7 @@ export default function MySubmission() {
   const write = useSubmissionWrite(id)
   const navigate = useNavigate()
   const [confirmCancel, setConfirmCancel] = useState(false)
+  useDocumentTitle(q.data ? q.data.title || 'Untitled submission' : null)
 
   if (q.isLoading) return <PageLoading label="Loading submission" />
   if (q.error || !q.data) {

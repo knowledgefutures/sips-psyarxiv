@@ -63,6 +63,7 @@ export default function About() {
       header={
         <PageHeader
           title="PsyArXiv"
+          documentTitle="About"
           subtitle="A free, moderated preprint service for psychology."
         />
       }

@@ -10,14 +10,12 @@
  *  - `/preprint/:id` redirects to the latest version; OSF's address forms (`<id>_v<n>`,
  *    `/preprints/psyarxiv/<id>`) redirect permanently. See src/shared/preprint-urls.ts.
  *  - `/policies`, `/faq`, and `/faqs` redirect to their pages under `/about`.
- *  - robots.txt.
  *
  * Everything else falls through to the static files and the SPA shell (index.ts `notFound`).
  */
 import { Hono, type Context } from 'hono'
 
-import { documentKind } from '~/shared/documents'
-import { citationDoi } from '~/shared/dois'
+import { pageTitle } from '~/shared/page-title'
 import {
   HOME_RECENT_QUERY,
   PRELOAD_ELEMENT_ID,
@@ -34,8 +32,8 @@ import {
 
 import { recordAtVersion, type PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
-import { onCanonicalHost } from '../hosting'
 import { HttpError } from '../http'
+import { attr, versionHead, versionTitle } from '../page-head'
 import { v1 } from './v1'
 
 /**
@@ -70,10 +68,6 @@ async function apiJson<T>(c: Context<AppEnv>, path: string): Promise<T | null> {
   return (await apiFetch<T>(c, path)).data
 }
 
-function attr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-}
-
 /**
  * The shell with extra head content and inline data. The HTML is never cached by browsers or
  * the edge (it must not outlive the deploy whose assets it names); the data inside it is
@@ -82,9 +76,21 @@ function attr(s: string): string {
  */
 function render(
   shell: Response,
-  opts: { title?: string; head?: string; preload: PreloadEntry[]; status?: number },
+  opts: {
+    title?: string
+    head?: string
+    preload: PreloadEntry[]
+    status?: number
+    /** Drop the shell's site-wide description and preview tags: `head` has the page's own. */
+    replaceDescription?: boolean
+  },
 ): Response {
   const rewritten = new HTMLRewriter()
+    .on('meta[name="description"], meta[property^="og:"], meta[name^="twitter:"]', {
+      element(el) {
+        if (opts.replaceDescription) el.remove()
+      },
+    })
     .on('title', {
       element(el) {
         if (opts.title) el.setInnerContent(opts.title)
@@ -145,16 +151,6 @@ function legacyRedirect(c: Context<AppEnv>, raw: string): Response {
 }
 
 export const pages = new Hono<AppEnv>()
-  .get('/robots.txt', (c) =>
-    c.text(
-      // Only APP_URL's host is for search engines; the console's own hostname for it is not.
-      c.env.INDEXING === 'on' && onCanonicalHost(c.env, c.req.url)
-        ? `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /staff\nDisallow: /moderation\nDisallow: /admin\n\nSitemap: ${c.env.APP_URL}/sitemap.xml\n`
-        : // Staging, and production until indexing is turned on, stay out of search engines.
-          'User-agent: *\nDisallow: /\n',
-    ),
-  )
-
   .get('/', async (c) => {
     const [shell, stats, recent] = await Promise.all([
       c.env.ASSETS.fetch(new URL('/index.html', c.req.url)),
@@ -164,7 +160,10 @@ export const pages = new Hono<AppEnv>()
     const preload: PreloadEntry[] = []
     if (stats) preload.push({ key: preloadKey.stats(), data: stats })
     if (recent) preload.push({ key: preloadKey.search(HOME_RECENT_QUERY), data: recent })
-    return render(shell, { preload })
+    return render(shell, {
+      head: `<link rel="canonical" href="${attr(`${c.env.APP_URL}/`)}">\n`,
+      preload,
+    })
   })
 
   // Short and old addresses of the About pages.
@@ -219,70 +218,19 @@ export const pages = new Hono<AppEnv>()
     // A version's last file is the version itself.
     if (sub && sub === subs.at(-1)) return redirect(c, preprintPath(id, n), 301)
 
-    const base = c.env.APP_URL
-    const url = `${base}${preprintPath(rec.id, n, r)}`
-    // The version's own authors and affiliations, as given for it.
-    const shown = recordAtVersion(rec, n) ?? rec
-    const title = v.title || rec.title
-    const file = sub ?? v
-    // The latest version cites the base once it is real; an older one its own DOI.
-    const doi = citationDoi(n === rec.version, rec.baseDoi, v.doi)
-    // Scholar's full-text link: our copy of this file, when it is a PDF (withdrawn files stay
-    // readable; the public record has no links to removed ones). Scholar wants the PDF on the
-    // page's own host, so a version still read from OSF (not copied yet) gets none.
-    const pdf =
-      file.fileUrl?.startsWith('/') &&
-      documentKind(file.contentType ?? null, file.fileName ?? null) === 'pdf'
-        ? file.fileUrl
-        : null
-    const meta: [string, string][] = [
-      ['citation_title', title],
-      // Scholar reads an author's ORCID and institution from the tags right after their name.
-      ...shown.authors.flatMap((a): [string, string][] => [
-        ['citation_author', a.name],
-        ...(a.orcid
-          ? [['citation_author_orcid', `https://orcid.org/${a.orcid}`] as [string, string]]
-          : []),
-        ...(a.affiliation
-          ? [['citation_author_institution', a.affiliation] as [string, string]]
-          : []),
-      ]),
-      ['citation_publication_date', (rec.firstPostedAt ?? '').slice(0, 10).replace(/-/g, '/')],
-      ['citation_online_date', (file.postedAt ?? '').slice(0, 10).replace(/-/g, '/')],
-      ['citation_publisher', 'PsyArXiv'],
-      ['citation_technical_report_institution', 'PsyArXiv'],
-      ['citation_abstract_html_url', url],
-      ...(doi ? [['citation_doi', doi] as [string, string]] : []),
-      ...(pdf ? [['citation_pdf_url', base + pdf] as [string, string]] : []),
-      ['dc.title', title],
-      ['dc.type', 'Preprint'],
-      ['og:title', title],
-      ['og:type', 'article'],
-      ['og:url', url],
-      ['og:site_name', 'PsyArXiv'],
-      ['og:description', (shown.abstract ?? '').slice(0, 300)],
-      ['twitter:card', 'summary'],
-    ]
-    // A purged preprint has no metadata left: none to cite, and out of search engines.
-    const purged = !!rec.purgedAt
-    const tags = (purged ? [] : meta)
-      .filter(([, value]) => value)
-      .map(([k, value]) =>
-        k.startsWith('og:')
-          ? `<meta property="${k}" content="${attr(value)}">`
-          : `<meta name="${k}" content="${attr(value)}">`,
-      )
-    tags.push(`<link rel="canonical" href="${attr(url)}">`)
-    if (purged) tags.push('<meta name="robots" content="noindex">')
-    // RFC 5829 version links, so an older version or file points at the latest.
-    if (n !== rec.version || sub)
-      tags.push(
-        `<link rel="latest-version" href="${attr(`${base}${preprintPath(rec.id, rec.version)}`)}">`,
-      )
-
+    const page = {
+      rec,
+      // The version's own authors and affiliations, as given for it.
+      shown: recordAtVersion(rec, n) ?? rec,
+      version: v,
+      file: sub ?? v,
+      revision: r,
+      base: c.env.APP_URL,
+    }
     return render(shell, {
-      title: `${title} | PsyArXiv`,
-      head: `\n    ${tags.join('\n    ')}\n`,
+      title: pageTitle(versionTitle(page)),
+      head: `\n    ${versionHead(page).join('\n    ')}\n`,
+      replaceDescription: true,
       preload: [{ key: preloadKey.preprint(id), data: rec }],
     })
   })

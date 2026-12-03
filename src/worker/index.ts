@@ -27,6 +27,7 @@ import { HttpError } from './http'
 import { d1Session, loadUser } from './middleware'
 import { mirrorBatch } from './mirror'
 import { syncFromOsf } from './osf-sync'
+import { robots, robotsHeader } from './robots'
 import { adminRoutes } from './routes/admin'
 import { CONNECTABLE, type Connectable, connectLoginUrl, context } from './routes/context'
 import { meRoutes } from './routes/me'
@@ -103,6 +104,8 @@ const DOI_EVENTS = '/api/doi-events'
 app.use('*', whistle())
 // Security headers on every page, cache lifetimes on static files.
 app.use('*', pageHeaders)
+// Kept out of search engines everywhere but the indexed production host (robots.ts).
+app.use('*', robotsHeader)
 // The console also serves production at its own hostname: pages there move to APP_URL's.
 app.use('*', canonicalRedirect)
 // One D1 session per request, reads after the first from the nearest replica (middleware.ts).
@@ -277,8 +280,9 @@ app.route('/api/submissions', submissionRoutes)
 app.route('/api/moderation', moderationRoutes)
 app.route('/api/admin', adminRoutes)
 
-/** Citation metadata for preprint pages, robots.txt. Falls through to the SPA shell. */
+/** Citation metadata for preprint pages; robots.txt and sitemaps. Falls through to the SPA shell. */
 app.route('/', pages)
+app.route('/', robots)
 app.route('/', sitemap)
 
 app.notFound(async (c) => {

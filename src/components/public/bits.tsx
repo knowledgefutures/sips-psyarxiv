@@ -11,8 +11,8 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import type { AuthorRef } from '~/lib/catalog'
-import { ccLicense } from '~/lib/record-display'
 import { lastPage, MAX_PAGED_RESULTS } from '~/shared/paging'
+import { ccLicense } from '~/shared/record-display'
 
 export function SectionTitle({
   title,

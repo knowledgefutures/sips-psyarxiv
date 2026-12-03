@@ -7,10 +7,12 @@ import { PreprintList } from '~/components/public/PreprintList'
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { Page } from '~/components/ui'
 import { formatNumber, useSubjects } from '~/lib/catalog'
+import { useDocumentTitle } from '~/lib/title'
 
 export default function SubjectPage() {
   const { id = '' } = useParams()
   const { data, error, isLoading } = useSubjects()
+  useDocumentTitle(data?.find((s) => s.id === id)?.name)
   if (isLoading) return <PageLoading label="Loading subject" />
   if (error || !data) return <StatusPage title="Subjects could not be loaded" error={error} />
   const subject = data.find((s) => s.id === id)

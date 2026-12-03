@@ -104,6 +104,7 @@ describe('not found', () => {
     state: 'published',
     title: 'T',
     authors: [],
+    tags: [],
     versions: [
       { version: 2, title: 'T', state: 'published' },
       { version: 1, title: 'T', state: 'published' },
@@ -140,6 +141,7 @@ describe('sub-versions', () => {
     state: 'published',
     title: 'T',
     authors: [],
+    tags: [],
     versions: [
       { version: 2, title: 'T', state: 'published', subVersions: [] },
       { version: 1, title: 'T', state: 'published', subVersions: [sub(1), sub(2), sub(3)] },

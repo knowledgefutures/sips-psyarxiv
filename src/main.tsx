@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 
 import App from '~/App'
+import { retryDelay, shouldRetry } from '~/lib/api-client'
 import { PRELOAD_ELEMENT_ID, type PreloadEntry } from '~/shared/preload'
 
 // Source Sans 3, served from /assets with the build rather than from Google Fonts.
@@ -12,7 +13,9 @@ import '@fontsource-variable/source-sans-3/wght-italic.css'
 import '~/global.css'
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 60_000 } },
+  defaultOptions: {
+    queries: { retry: shouldRetry, retryDelay, refetchOnWindowFocus: false, staleTime: 60_000 },
+  },
 })
 
 /**
