@@ -23,6 +23,7 @@ import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
 import { EXPORT_FORMATS, EXPORT_TYPES, render, type ExportFormat } from '../catalog/export'
 import { suggestKeywords } from '../catalog/keywords'
 import { openApiSpec } from '../catalog/openapi'
+import { normalizeQuery } from '../catalog/query'
 import {
   getAuthor,
   getPreprint,
@@ -71,6 +72,18 @@ const RECORD_PARAMS = ['format'] as const
 const KEYWORD_PARAMS = ['q'] as const
 const NO_PARAMS = [] as const
 
+/**
+ * The search's URL with `q` in the form it runs in (`normalizeQuery`), so `Memory` and
+ * `memory ` share one cache entry and one set of page links.
+ */
+export function searchKeyUrl(url: string): string {
+  const u = new URL(url)
+  const q = normalizeQuery(u.searchParams.get('q') ?? undefined)
+  if (q) u.searchParams.set('q', q)
+  else u.searchParams.delete('q')
+  return u.toString()
+}
+
 /** Parse the shared search query string. Exported for the site's own routes. */
 export function searchParams(c: Context<AppEnv>): SearchParams {
   const qs = (k: string) => c.req.query(k)?.trim() || undefined
@@ -109,7 +122,7 @@ export function searchParams(c: Context<AppEnv>): SearchParams {
     throw new HttpError(400, 'state must be published, withdrawn, or all')
   }
   return {
-    q: qs('q'),
+    q: normalizeQuery(qs('q')),
     subject: list('subject'),
     license: list('license'),
     yearFrom: year('year_from'),
@@ -193,11 +206,16 @@ export const v1 = new Hono<AppEnv>()
           ...r,
           // From the key, not the request: the links are stored for every request sharing it.
           links: r.perPage
-            ? pageLinks(cacheKey(c.env, c.req.url, SEARCH_PARAMS).url, r.page, r.perPage, r.total)
+            ? pageLinks(
+                cacheKey(c.env, searchKeyUrl(c.req.url), SEARCH_PARAMS).url,
+                r.page,
+                r.perPage,
+                r.total,
+              )
             : null,
         })
       },
-      c.req.url,
+      searchKeyUrl(c.req.url),
       SEARCH_PARAMS,
     ),
   )

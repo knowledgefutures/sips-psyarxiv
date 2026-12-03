@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { describe, expect, it } from 'vitest'
 
 import type { AppEnv } from '../env'
-import { SEARCH_PARAMS, searchParams } from './v1'
+import { SEARCH_PARAMS, searchKeyUrl, searchParams } from './v1'
 
 describe('per_page', () => {
   const parse = (perPage: string | undefined) =>
@@ -41,5 +41,16 @@ describe('SEARCH_PARAMS', () => {
     searchParams(c)
     expect(read.size).toBeGreaterThan(10)
     for (const k of read) expect(SEARCH_PARAMS).toContain(k)
+  })
+})
+
+describe('searchKeyUrl', () => {
+  it('keys a search by its normalized query, so case and spacing share one entry', () => {
+    const a = searchKeyUrl('https://x.org/api/v1/preprints?q=Working%20%20Memory&page=2')
+    const b = searchKeyUrl('https://x.org/api/v1/preprints?q=working+memory&page=2')
+    expect(a).toBe(b)
+    expect(searchKeyUrl('https://x.org/api/v1/preprints?q=%20%20&page=2')).toBe(
+      'https://x.org/api/v1/preprints?page=2',
+    )
   })
 })
