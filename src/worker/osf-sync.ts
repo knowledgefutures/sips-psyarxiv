@@ -32,6 +32,7 @@ import {
   type OsfWork,
 } from '../../tools/osf/model.mjs'
 import { markCatalogChanged } from './catalog/aggregates'
+import { indexPreprint } from './catalog/fts'
 import type { WorkerEnv } from './env'
 import { seedCopiesOf } from './mirror'
 
@@ -502,22 +503,7 @@ export async function syncWork(
           )
           .bind(guid, s),
       ),
-      db
-        .prepare('DELETE FROM preprints_fts WHERE rowid = (SELECT seq FROM preprints WHERE id = ?)')
-        .bind(guid),
-      db
-        .prepare(
-          `INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject)
-           VALUES ((SELECT seq FROM preprints WHERE id = ?), ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          guid,
-          a['title'] ?? null,
-          a['description'] ?? null,
-          authors.map((x) => x.name).join('; '),
-          ((a['tags'] ?? []) as string[]).join('; '),
-          subjects.map((s) => known.subjects.get(s)).join('; '),
-        ),
+      ...indexPreprint(db, guid),
     )
   }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import type { WorkerEnv } from '../env'
-import { FTS_CHUNK, rebuildSearchIndex } from './fts'
+import { FTS_CHUNK, indexPreprint, rebuildSearchIndex } from './fts'
 
 function catalog() {
   const { d1, sqlite } = createTestD1()
@@ -53,5 +53,24 @@ describe('rebuildSearchIndex', () => {
     await rebuildSearchIndex(env, 0)
     await rebuildSearchIndex(env, 0)
     expect(sqlite.prepare('SELECT count(*) AS n FROM preprints_fts').get()).toEqual({ n: 2 })
+  })
+})
+
+describe('indexPreprint', () => {
+  it('writes one preprint the way the rebuild does, reading the batch before it', async () => {
+    const { env, sqlite } = catalog()
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE preprints SET tags = '["recall"]' WHERE id = 'aaaaa'`),
+      ...indexPreprint(env.DB, 'aaaaa'),
+    ])
+    expect(
+      sqlite.prepare('SELECT title, author, tag FROM preprints_fts WHERE rowid = 1').all(),
+    ).toEqual([{ title: 'Working memory', author: 'Anna van der Berg; Ben Okafor', tag: 'recall' }])
+  })
+
+  it('leaves a purged preprint out', async () => {
+    const { env, sqlite } = catalog()
+    await env.DB.batch(indexPreprint(env.DB, 'ccccc'))
+    expect(sqlite.prepare('SELECT rowid FROM preprints_fts WHERE rowid = 3').get()).toBeUndefined()
   })
 })

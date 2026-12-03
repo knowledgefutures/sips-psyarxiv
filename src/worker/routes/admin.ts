@@ -17,6 +17,7 @@ import { markCatalogChanged } from '../catalog/aggregates'
 import { buildDump, dumpYears, listDumps } from '../catalog/dumps'
 import { rebuildSearchIndex } from '../catalog/fts'
 import { listChecks } from '../checks'
+import { jsonList } from '../d1'
 import { db } from '../db'
 import type { AppContext, AppEnv } from '../env'
 import { HttpError, intParam, now, readBody } from '../http'
@@ -256,7 +257,7 @@ export const adminRoutes = new Hono<AppEnv>()
       signedIn,
       users: rows.map((u) => ({
         ...u,
-        languages: JSON.parse(u.languages ?? '[]'),
+        languages: jsonList(u.languages),
         betaTester: !!u.betaTester,
         // Added by an admin and not yet signed in: the id is ours, not KF's.
         invited: !u.lastSeenAt,

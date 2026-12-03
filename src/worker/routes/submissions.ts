@@ -31,6 +31,8 @@ import { canTake, type SubmissionAction } from '~/shared/workflow'
 
 import { catalogPathsFor, edgeCachedJson, POLICIES, purge } from '../cache'
 import { markCatalogChanged } from '../catalog/aggregates'
+import { indexPreprint } from '../catalog/fts'
+import { jsonList } from '../d1'
 import { db, type Db } from '../db'
 import { markDoisStale, requestBaseDoi, sendDoisSoon } from '../dois/sync'
 import type { AppEnv, UserRow } from '../env'
@@ -458,7 +460,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       return {
         ...r,
         managesAccess,
-        tags: parseTags(r.tags),
+        tags: jsonList(r.tags),
         openSubmissionMine: !!r.openSubmissionMine,
         withdrawal: w ? { ...w, mine: !!w.mine } : null,
       }
@@ -567,7 +569,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (!mayEdit) throw new HttpError(404, 'No such preprint of yours')
     if (p.state !== 'published') throw new HttpError(409, 'A withdrawn preprint cannot be changed.')
     const next = cleanKeywords(keywords)
-    const before = parseTags(p.tags)
+    const before = jsonList(p.tags)
     if (JSON.stringify(next) === JSON.stringify(before)) return c.json({ keywords: next })
     const json = JSON.stringify(next)
     const stamp = now()
@@ -582,10 +584,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         `UPDATE submissions SET tags = ?, updated_at = ? WHERE preprint_id = ?
            AND state IN ('draft', 'pending', 'revisions_requested')`,
       ).bind(json, stamp, id),
-      c.env.DB.prepare('UPDATE preprints_fts SET tag = ? WHERE rowid = ?').bind(
-        next.join('; '),
-        p.seq,
-      ),
+      ...indexPreprint(c.env.DB, id),
     ])
     await logEvent(db(c), {
       entityType: 'preprint',
@@ -1143,15 +1142,6 @@ export const submissionRoutes = new Hono<AppEnv>()
   .post('/:id/resubmit', (c) => transition(c, 'resubmit', 'resubmitted'))
   .post('/:id/cancel', (c) => transition(c, 'cancel', 'canceled'))
   .post('/:id/retract', (c) => transition(c, 'retract', 'retracted'))
-
-function parseTags(s: string | null): string[] {
-  try {
-    const v = JSON.parse(s ?? '[]')
-    return Array.isArray(v) ? v.map(String) : []
-  } catch {
-    return []
-  }
-}
 
 /** Trimmed, without empty entries or repeats (ignoring case), in the order given. */
 function cleanKeywords(list: string[]): string[] {

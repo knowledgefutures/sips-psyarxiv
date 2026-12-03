@@ -13,6 +13,7 @@ import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
 import { readSupplements, type SupplementLink } from '~/shared/supplements'
 import { displayTitle } from '~/shared/withdrawal'
 
+import { jsonList } from '../d1'
 import type { WorkerEnv } from '../env'
 import { fileUrl as ownFileUrl, osfCopyUrl } from '../files'
 import { HttpError } from '../http'
@@ -455,20 +456,11 @@ function toSummary(
     authors,
     authorCount: r.author_count,
     subjects,
-    tags: safeJson(r.tags),
+    tags: jsonList(r.tags),
     hasData: r.data_status === 'available',
     hasPrereg: r.prereg_status === 'available',
     language: r.language,
     url: `/preprint/${r.id}`,
-  }
-}
-
-function safeJson(s: string | null): string[] {
-  try {
-    const v = JSON.parse(s ?? '[]')
-    return Array.isArray(v) ? v : []
-  } catch {
-    return []
   }
 }
 
@@ -890,18 +882,18 @@ export async function loadVersionMetadata(
       authorCount: list.length,
       license: v.license_id ? { id: v.license_id, name: v.license_name ?? v.license_id } : null,
       subjects: subjectsOf.get(v.id) ?? [],
-      tags: safeJson(v.tags),
+      tags: jsonList(v.tags),
       language: v.language,
       hasData: v.data_status === 'available',
       hasPrereg: v.prereg_status === 'available',
       hasCoi: v.has_coi == null ? null : !!v.has_coi,
       coiStatement: v.coi_statement,
       dataStatus: v.data_status,
-      dataLinks: safeJson(v.data_links),
+      dataLinks: jsonList(v.data_links),
       preregStatus: v.prereg_status,
-      preregLinks: safeJson(v.prereg_links),
+      preregLinks: jsonList(v.prereg_links),
       materialsStatus: v.materials_status,
-      materialsLinks: safeJson(v.materials_links),
+      materialsLinks: jsonList(v.materials_links),
       supplementLinks: readSupplements(v.supplement_links),
     })
   }
@@ -1117,11 +1109,11 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
     hasCoi: row.has_coi == null ? null : !!row.has_coi,
     coiStatement: row.coi_statement,
     dataStatus: row.data_status,
-    dataLinks: safeJson(row.data_links),
+    dataLinks: jsonList(row.data_links),
     preregStatus: row.prereg_status,
-    preregLinks: safeJson(row.prereg_links),
+    preregLinks: jsonList(row.prereg_links),
     materialsStatus: row.materials_status,
-    materialsLinks: safeJson(row.materials_links),
+    materialsLinks: jsonList(row.materials_links),
     source: row.source,
     osfUrl: row.osf_url,
     fileUrl: current?.fileUrl ?? null,

@@ -45,3 +45,17 @@ export function rowChunks<T>(rows: readonly T[], columnsPerRow: number): T[][] {
   const perChunk = Math.max(1, Math.floor(D1_MAX_BOUND_PARAMS / Math.max(1, columnsPerRow)))
   return chunk(rows, perChunk)
 }
+
+/**
+ * A JSON array of strings stored in a TEXT column (tags, links, languages), read defensively:
+ * an empty, malformed or non-array value is an empty list, and anything but a string is left out.
+ */
+export function jsonList(s: string | null | undefined): string[] {
+  if (!s) return []
+  try {
+    const v: unknown = JSON.parse(s)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}

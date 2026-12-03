@@ -29,6 +29,7 @@ import {
 } from '~/shared/news'
 
 import { edgeCached, POLICIES, purge } from '../cache'
+import { jsonList } from '../d1'
 import { db, readReplica } from '../db'
 import type { AppEnv } from '../env'
 import { logEvent } from '../events'
@@ -58,20 +59,11 @@ interface Row {
 const COLUMNS = `p.id, p.slug, p.title, p.body, p.author_name AS authorName, p.tags,
   p.published_at AS publishedAt, p.revision, p.updated_at AS updatedAt`
 
-const tagsOf = (raw: string): string[] => {
-  try {
-    const v: unknown = JSON.parse(raw)
-    return Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : []
-  } catch {
-    return []
-  }
-}
-
 const summary = (r: Row): NewsSummary => ({
   slug: r.slug,
   title: r.title,
   authorName: r.authorName,
-  tags: tagsOf(r.tags),
+  tags: jsonList(r.tags),
   publishedAt: r.publishedAt!,
   excerpt: newsExcerpt(r.body),
 })
@@ -82,7 +74,7 @@ const draft = (r: Row): NewsDraft => ({
   title: r.title,
   body: r.body,
   authorName: r.authorName,
-  tags: tagsOf(r.tags),
+  tags: jsonList(r.tags),
   publishedAt: r.publishedAt,
   revision: r.revision,
   updatedAt: r.updatedAt,

@@ -12,6 +12,7 @@
  * version's DOI and the preprint's base DOI, which Doily deposits and Crossref registers after
  * (src/worker/dois/): until then the version has none.
  */
+import { indexPreprint } from '../catalog/fts'
 import { requestBaseDoi, requestDoi } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
@@ -450,17 +451,6 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
         'INSERT OR IGNORE INTO preprint_subjects (preprint_id, subject_id) VALUES (?, ?)',
       ).bind(preprintId, s.id),
     ),
-    env.DB.prepare('DELETE FROM preprints_fts WHERE rowid = ?').bind(seq),
-    env.DB.prepare(
-      'INSERT INTO preprints_fts (rowid, title, abstract, author, tag, subject) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(
-      seq,
-      sub.title,
-      sub.abstract,
-      authors.map((a) => a.name).join('; '),
-      safeList(sub.tags).join('; '),
-      subjects.map((s) => s.name).join('; '),
-    ),
     env.DB.prepare('UPDATE submissions SET preprint_id = ?, version = ? WHERE id = ?').bind(
       preprintId,
       version,
@@ -468,15 +458,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     ),
   )
 
+  stmts.push(...indexPreprint(env.DB, preprintId))
   await env.DB.batch(stmts)
   return { preprintId, version, versionId, isNew, journalDoiChanged, newPeople, before }
-}
-
-function safeList(s: string | null): string[] {
-  try {
-    const v = JSON.parse(s ?? '[]')
-    return Array.isArray(v) ? v.map(String) : []
-  } catch {
-    return []
-  }
 }
