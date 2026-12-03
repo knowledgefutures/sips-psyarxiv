@@ -7,16 +7,15 @@ import { useMemo, type ReactElement, type ReactNode } from 'react'
 import {
   Bar,
   BarChart,
-  CartesianGrid,
   ComposedChart,
   Line,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
-  type TooltipContentProps,
 } from 'recharts'
 
+import { AXIS_TICK, ChartLegend, ChartTooltip, GRID } from '~/components/charts'
 import { PageLoading, StatusPage } from '~/components/public/states'
 import { formatDate, Page, PageHeader } from '~/components/ui'
 import {
@@ -28,13 +27,15 @@ import {
   type YearDetail,
 } from '~/lib/catalog'
 
-const AXIS_TICK = { fontSize: 12, fill: 'var(--muted)' }
-const GRID = <CartesianGrid stroke="var(--line)" vertical={false} />
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0)
 const formatPct = (v: number) => (v > 0 && v < 1 ? '<1%' : `${Math.round(v)}%`)
-const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
+/** `2026-12` → "Dec 2026". */
+const monthLabel = (m: string) =>
+  new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 
 /** This UTC year and month, which are still under way. */
 const thisMonth = () => new Date().toISOString().slice(0, 7)
@@ -42,58 +43,6 @@ const thisYear = () => new Date().getUTCFullYear()
 const yearLabel = (y: number) => (y === thisYear() ? `${y} (to date)` : String(y))
 
 // --- Pieces -------------------------------------------------------------------------------
-
-function Legend({ items }: { items: { label: string; color: string; line?: boolean }[] }) {
-  return (
-    <ul className="text-ink-soft flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {items.map((i) => (
-        <li key={i.label} className="flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className={
-              i.line ? 'inline-block h-0.5 w-3.5 rounded' : 'inline-block h-2.5 w-2.5 rounded-sm'
-            }
-            style={{ background: i.color }}
-          />
-          {i.label}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function ChartTooltip({
-  active,
-  payload,
-  label,
-  title,
-  format = (v) => formatNumber(v),
-}: Partial<TooltipContentProps<number, string>> & {
-  title: (label: string) => string
-  format?: (v: number) => string
-}) {
-  if (!active || !payload?.length || label == null) return null
-  return (
-    <div className="border-line bg-surface rounded-md border px-3 py-2 text-xs shadow-md">
-      <div className="text-ink mb-1 font-semibold">{title(String(label))}</div>
-      <ul className="space-y-0.5">
-        {[...payload].reverse().map((p) => (
-          <li key={String(p.dataKey)} className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-block h-2 w-2 rounded-full"
-              style={{ background: p.color }}
-            />
-            <span className="text-ink-soft">{p.name}</span>
-            <span className="text-ink ml-auto pl-4 font-medium tabular-nums">
-              {p.value == null ? '–' : format(Number(p.value))}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
 
 function Figure({
   id,
@@ -219,7 +168,9 @@ function Monthly({ s }: { s: Stats }) {
       month: m.month,
       count: m.count,
       average:
-        i >= 11 ? Math.round(done.slice(i - 11, i + 1).reduce((a, b) => a + b.count, 0) / 12) : null,
+        i >= 11
+          ? Math.round(done.slice(i - 11, i + 1).reduce((a, b) => a + b.count, 0) / 12)
+          : null,
     }))
   }, [s.monthly, now])
   return (
@@ -230,7 +181,7 @@ function Monthly({ s }: { s: Stats }) {
       height="h-72"
       note={`By the month each preprint was first posted, through ${rows.length ? monthLabel(rows[rows.length - 1]!.month) : '–'}. The average is over the twelve months to each month.`}
       legend={
-        <Legend
+        <ChartLegend
           items={[
             { label: 'Per month', color: 'var(--color-brand-300)' },
             { label: '12-month average', color: 'var(--color-brand-700)', line: true },
@@ -257,7 +208,7 @@ function Monthly({ s }: { s: Stats }) {
           />
           <Tooltip
             cursor={{ fill: 'var(--color-brand-50)' }}
-            content={<ChartTooltip title={monthLabel} />}
+            content={<ChartTooltip reverse title={monthLabel} />}
           />
           <Bar
             dataKey="count"
@@ -340,7 +291,7 @@ function StatementChart({
             {percentAxis}
             <Tooltip
               cursor={{ fill: 'var(--color-brand-50)' }}
-              content={<ChartTooltip title={(y) => `${title}, ${y}`} format={formatPct} />}
+              content={<ChartTooltip reverse title={(y) => `${title}, ${y}`} format={formatPct} />}
             />
             {STATEMENT.map((k, i) => (
               <Bar
@@ -377,7 +328,7 @@ function OpenScience({ s }: { s: Stats }) {
       title="Open data and preregistration"
       className="lg:col-span-2"
       note={`How each year's preprints answered the submission statements "Is the data available?" and "Was the research preregistered?", among those that answered. Most preprints posted before ${from} have no answer, so earlier years are left out.`}
-      legend={<Legend items={STATEMENT.map((k) => ({ label: k.label, color: k.color }))} />}
+      legend={<ChartLegend items={STATEMENT.map((k) => ({ label: k.label, color: k.color }))} />}
       table={
         <DataTable
           caption="Open data and preregistration statements by year"
@@ -445,7 +396,9 @@ function Journal({ s }: { s: Stats }) {
           />
           <Tooltip
             cursor={{ fill: 'var(--color-brand-50)' }}
-            content={<ChartTooltip title={(l) => yearLabel(Number(l))} format={formatPct} />}
+            content={
+              <ChartTooltip reverse title={(l) => yearLabel(Number(l))} format={formatPct} />
+            }
           />
           <Bar
             dataKey="journal"
@@ -511,7 +464,7 @@ function Licenses({ s }: { s: Stats }) {
       id="licenses"
       title="Licenses"
       note={`Share of each year's preprints under each license.${rest.length > 1 ? ` Other is ${rest.map((l) => l.name).join(', ')}.` : ''}`}
-      legend={<Legend items={series.map((x) => ({ label: x.label, color: x.color }))} />}
+      legend={<ChartLegend items={series.map((x) => ({ label: x.label, color: x.color }))} />}
       chart={
         <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           {GRID}
@@ -519,7 +472,9 @@ function Licenses({ s }: { s: Stats }) {
           {percentAxis}
           <Tooltip
             cursor={{ fill: 'var(--color-brand-50)' }}
-            content={<ChartTooltip title={(l) => yearLabel(Number(l))} format={formatPct} />}
+            content={
+              <ChartTooltip reverse title={(l) => yearLabel(Number(l))} format={formatPct} />
+            }
           />
           {series.map((x, i) => (
             <Bar
@@ -590,7 +545,10 @@ function Subjects({ s }: { s: Stats }) {
             </caption>
             <thead>
               <tr className="text-muted">
-                <th scope="col" className="bg-surface sticky left-0 py-1 pr-3 text-left font-normal">
+                <th
+                  scope="col"
+                  className="bg-surface sticky left-0 py-1 pr-3 text-left font-normal"
+                >
                   Subject
                 </th>
                 {sby.years.map((y) => (
@@ -609,7 +567,9 @@ function Subjects({ s }: { s: Stats }) {
                   <th
                     scope="row"
                     className={`bg-surface sticky left-0 max-w-[16rem] py-1 pr-3 text-left ${
-                      x.depth === 0 ? 'text-ink pt-3 font-semibold' : 'text-ink-soft pl-3 font-normal'
+                      x.depth === 0
+                        ? 'text-ink pt-3 font-semibold'
+                        : 'text-ink-soft pl-3 font-normal'
                     }`}
                   >
                     {x.name}
@@ -702,8 +662,8 @@ export default function StatsPage() {
       />
       <p className="text-ink-soft -mt-2 max-w-3xl text-sm">
         {formatNumber(t.published)} preprints by {formatNumber(t.authors)} authors.{' '}
-        {formatNumber(t.withdrawn)} withdrawn preprints are not counted here; their records stay
-        on the site.
+        {formatNumber(t.withdrawn)} withdrawn preprints are not counted here; their records stay on
+        the site.
       </p>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">

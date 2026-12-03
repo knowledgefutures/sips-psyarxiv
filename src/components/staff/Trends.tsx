@@ -13,7 +13,6 @@ import { useMemo, useState, type ReactNode } from 'react'
 import {
   Bar,
   BarChart,
-  CartesianGrid,
   ComposedChart,
   Line,
   LineChart,
@@ -21,20 +20,20 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-  type TooltipContentProps,
 } from 'recharts'
 
+import { AXIS_TICK, ChartLegend, ChartTooltip, GRID } from '~/components/charts'
 import { CustomRange, formatRange, type DateRange } from '~/components/staff/CustomRange'
 import { ErrorNote, Loading } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { weightedMedian, type TrendRow, type TrendUnit } from '~/shared/overview'
 
 const COLOR = {
-  accepted: '#3b5998',
-  revisions: '#d68a1e',
-  rejected: '#c1272d',
-  declined: '#8e44ad',
-  submitted: '#384156',
+  accepted: 'var(--decision-accepted)',
+  revisions: 'var(--decision-revisions)',
+  rejected: 'var(--decision-rejected)',
+  declined: 'var(--decision-declined)',
+  submitted: 'var(--decision-submitted)',
 } as const
 
 const RANGES = [
@@ -45,8 +44,6 @@ const RANGES = [
   { key: 'all', label: 'Since 2018', unit: 'month' },
 ] as const
 type RangeKey = (typeof RANGES)[number]['key']
-
-const AXIS_TICK = { fontSize: 12, fill: 'var(--muted)' }
 
 /**
  * The first week and month a range may be compared with. OSF kept few decisions from before
@@ -320,65 +317,14 @@ function Figure({ label, value, delta }: { label: string; value: string; delta?:
   )
 }
 
-function ChartTooltip({
-  active,
-  payload,
-  label,
-  unit,
-  current,
-  format,
-}: Partial<TooltipContentProps<number, string>> & {
-  unit: TrendUnit
-  current: string
-  format?: (v: number) => string
-}) {
-  if (!active || !payload?.length || typeof label !== 'string') return null
-  return (
-    <div className="border-line bg-surface rounded-md border px-3 py-2 text-xs shadow-md">
-      <div className="text-ink mb-1 font-semibold">
-        {unit === 'week' ? 'Week of ' : ''}
-        {periodLabel(label, unit, true)}
-        {label === current ? <span className="text-muted font-normal"> (so far)</span> : null}
-      </div>
-      <ul className="space-y-0.5">
-        {payload.map((p) => (
-          <li key={String(p.dataKey)} className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-block h-2 w-2 rounded-full"
-              style={{ background: p.color }}
-            />
-            <span className="text-ink-soft">{p.name}</span>
-            <span className="text-ink ml-auto pl-4 font-medium tabular-nums">
-              {p.value == null
-                ? '–'
-                : format
-                  ? format(Number(p.value))
-                  : Number(p.value).toLocaleString('en')}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-function Legend({ items }: { items: { label: string; color: string; line?: boolean }[] }) {
-  return (
-    <ul className="text-ink-soft flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {items.map((i) => (
-        <li key={i.label} className="flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className={
-              i.line ? 'inline-block h-0.5 w-3.5 rounded' : 'inline-block h-2.5 w-2.5 rounded-sm'
-            }
-            style={{ background: i.color }}
-          />
-          {i.label}
-        </li>
-      ))}
-    </ul>
+/** The tooltip's heading: the period, and "(so far)" on the one still under way. */
+function periodTitle(unit: TrendUnit, current: string) {
+  return (label: string) => (
+    <>
+      {unit === 'week' ? 'Week of ' : ''}
+      {periodLabel(label, unit, true)}
+      {label === current ? <span className="text-muted font-normal"> (so far)</span> : null}
+    </>
   )
 }
 
@@ -592,7 +538,7 @@ export function Trends() {
           <ChartCard
             title="Submissions and decisions"
             legend={
-              <Legend
+              <ChartLegend
                 items={[
                   { label: 'Accepted', color: COLOR.accepted },
                   { label: 'Revisions requested', color: COLOR.revisions },
@@ -604,7 +550,7 @@ export function Trends() {
             }
           >
             <ComposedChart data={view.chart} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="var(--line)" vertical={false} />
+              {GRID}
               <XAxis
                 dataKey="period"
                 tickFormatter={tick}
@@ -625,7 +571,7 @@ export function Trends() {
               />
               <Tooltip
                 cursor={{ fill: 'var(--color-brand-50)' }}
-                content={<ChartTooltip unit={unit} current={view.current} />}
+                content={<ChartTooltip title={periodTitle(unit, view.current)} />}
               />
               <Bar
                 animationDuration={300}
@@ -683,7 +629,7 @@ export function Trends() {
           <div className="grid gap-4 lg:grid-cols-2">
             <ChartCard title="Median time to decision">
               <LineChart data={view.chart} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                <CartesianGrid stroke="var(--line)" vertical={false} />
+                {GRID}
                 <XAxis
                   dataKey="period"
                   tickFormatter={tick}
@@ -705,8 +651,7 @@ export function Trends() {
                   cursor={{ stroke: 'var(--line)' }}
                   content={
                     <ChartTooltip
-                      unit={unit}
-                      current={view.current}
+                      title={periodTitle(unit, view.current)}
                       format={(v) => formatDuration(v)}
                     />
                   }
@@ -727,7 +672,7 @@ export function Trends() {
 
             <ChartCard title="Moderators making decisions">
               <BarChart data={view.chart} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                <CartesianGrid stroke="var(--line)" vertical={false} />
+                {GRID}
                 <XAxis
                   dataKey="period"
                   tickFormatter={tick}
@@ -745,7 +690,7 @@ export function Trends() {
                 />
                 <Tooltip
                   cursor={{ fill: 'var(--color-brand-50)' }}
-                  content={<ChartTooltip unit={unit} current={view.current} />}
+                  content={<ChartTooltip title={periodTitle(unit, view.current)} />}
                 />
                 <Bar
                   animationDuration={300}

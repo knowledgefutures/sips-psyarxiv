@@ -10,7 +10,6 @@ import { Link } from 'react-router'
 import {
   Bar,
   BarChart,
-  CartesianGrid,
   Legend,
   Line,
   LineChart,
@@ -40,6 +39,7 @@ import {
   type OsfMonth,
 } from '~/components/admin/osf'
 import { OsfClaims } from '~/components/admin/OsfClaims'
+import { GRID } from '~/components/charts'
 import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiPost } from '~/lib/api-client'
@@ -570,7 +570,7 @@ function OsfBody({ data }: { data: OsfImport }) {
           ]}
         >
           <LineChart data={rows}>
-            <CartesianGrid stroke="var(--line)" vertical={false} />
+            {GRID}
             <XAxis dataKey="month" tick={{ fontSize: 11 }} minTickGap={24} />
             <YAxis tick={{ fontSize: 11 }} width={40} />
             <Tooltip />
@@ -611,7 +611,7 @@ function OsfBody({ data }: { data: OsfImport }) {
           columns={[{ label: 'Median', value: (m) => formatHours(m.medianHoursToDecision) }]}
         >
           <LineChart data={rows}>
-            <CartesianGrid stroke="var(--line)" vertical={false} />
+            {GRID}
             <XAxis dataKey="month" tick={{ fontSize: 11 }} minTickGap={24} />
             <YAxis tick={{ fontSize: 11 }} width={40} unit=" h" />
             <Tooltip formatter={(v) => formatHours(Number(v))} />
@@ -635,7 +635,7 @@ function OsfBody({ data }: { data: OsfImport }) {
           columns={[{ label: 'Moderators', value: (m) => m.activeModerators }]}
         >
           <BarChart data={rows}>
-            <CartesianGrid stroke="var(--line)" vertical={false} />
+            {GRID}
             <XAxis dataKey="month" tick={{ fontSize: 11 }} minTickGap={24} />
             <YAxis tick={{ fontSize: 11 }} width={32} allowDecimals={false} />
             <Tooltip />
@@ -665,7 +665,7 @@ function OsfBody({ data }: { data: OsfImport }) {
               declined: m.withdrawalRequests.declined,
             }))}
           >
-            <CartesianGrid stroke="var(--line)" vertical={false} />
+            {GRID}
             <XAxis dataKey="month" tick={{ fontSize: 11 }} minTickGap={24} />
             <YAxis tick={{ fontSize: 11 }} width={32} allowDecimals={false} />
             <Tooltip />
