@@ -6,6 +6,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
 
+  // The share images' fonts (src/worker/og/fonts.ts) are bundled as data. WebAssembly
+  // (`@cf-wasm/*`) is wrangler's default rule.
+  "rules": [{ "type": "Data", "globs": ["**/*.woff"], "fallthrough": true }],
+
   // The React SPA. Every request reaches the Worker first: it inlines the home page's and
   // preprint pages' data (and citation metadata) into the shell before the SPA starts (Google
   // Scholar reads the server's HTML), and sets the security and cache headers (the console

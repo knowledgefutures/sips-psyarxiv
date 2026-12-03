@@ -33,7 +33,7 @@ import {
 import { recordAtVersion, type PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
 import { HttpError } from '../http'
-import { attr, versionHead, versionTitle } from '../page-head'
+import { attr, siteImageTags, versionHead, versionTitle } from '../page-head'
 import { v1 } from './v1'
 
 /**
@@ -51,7 +51,7 @@ api.onError((err, c) => {
  * An API response for inlining. `status` tells "there is no such record" (404) from a failure
  * (anything else, or 0 when the request threw), which must not be reported as not found.
  */
-async function apiFetch<T>(
+export async function apiFetch<T>(
   c: Context<AppEnv>,
   path: string,
 ): Promise<{ status: number; data: T | null }> {
@@ -64,7 +64,7 @@ async function apiFetch<T>(
   }
 }
 
-async function apiJson<T>(c: Context<AppEnv>, path: string): Promise<T | null> {
+export async function apiJson<T>(c: Context<AppEnv>, path: string): Promise<T | null> {
   return (await apiFetch<T>(c, path)).data
 }
 
@@ -77,6 +77,8 @@ async function apiJson<T>(c: Context<AppEnv>, path: string): Promise<T | null> {
 function render(
   shell: Response,
   opts: {
+    /** APP_URL, for the site image's address. */
+    base: string
     title?: string
     head?: string
     preload: PreloadEntry[]
@@ -98,7 +100,10 @@ function render(
     })
     .on('head', {
       element(el) {
-        if (opts.head) el.append(opts.head, { html: true })
+        // A page with its own preview tags (a preprint) has its own image; the rest share the site's.
+        const head =
+          (opts.replaceDescription ? '' : `\n    ${siteImageTags(opts.base)}\n`) + (opts.head ?? '')
+        if (head) el.append(head, { html: true })
       },
     })
     .on('body', {
@@ -124,6 +129,7 @@ function render(
 /** The shell alone: the SPA decides what to show (its own not-found page, say). */
 async function shellOnly(c: Context<AppEnv>, status?: number): Promise<Response> {
   return render(await c.env.ASSETS.fetch(new URL('/index.html', c.req.url)), {
+    base: c.env.APP_URL,
     preload: [],
     ...(status ? { status } : {}),
   })
@@ -161,6 +167,7 @@ export const pages = new Hono<AppEnv>()
     if (stats) preload.push({ key: preloadKey.stats(), data: stats })
     if (recent) preload.push({ key: preloadKey.search(HOME_RECENT_QUERY), data: recent })
     return render(shell, {
+      base: c.env.APP_URL,
       head: `<link rel="canonical" href="${attr(`${c.env.APP_URL}/`)}">\n`,
       preload,
     })
@@ -205,8 +212,17 @@ export const pages = new Hono<AppEnv>()
       c.env.ASSETS.fetch(new URL('/index.html', c.req.url)),
       apiFetch<PreprintRecord>(c, `/api/v1/preprints/${encodeURIComponent(id)}`),
     ])
-    if (status === 404) return render(shell, { preload: [], status: 404 })
-    if (!rec) return render(shell, { preload: [] })
+    if (status === 404)
+      return render(shell, {
+        base: c.env.APP_URL,
+        preload: [],
+        status: 404,
+      })
+    if (!rec)
+      return render(shell, {
+        base: c.env.APP_URL,
+        preload: [],
+      })
     const v = rec.versions.find((x) => x.version === n)
     // No such version: the app's "version not found", with the record so it can link the latest.
     const subs = v?.subVersions ?? []
@@ -214,7 +230,11 @@ export const pages = new Hono<AppEnv>()
     // No such version or sub-version: the app's "not found", with the record so it can link the
     // latest.
     if (!v || (r != null && !sub))
-      return render(shell, { preload: [{ key: preloadKey.preprint(id), data: rec }], status: 404 })
+      return render(shell, {
+        base: c.env.APP_URL,
+        preload: [{ key: preloadKey.preprint(id), data: rec }],
+        status: 404,
+      })
     // A version's last file is the version itself.
     if (sub && sub === subs.at(-1)) return redirect(c, preprintPath(id, n), 301)
 
@@ -228,6 +248,7 @@ export const pages = new Hono<AppEnv>()
       base: c.env.APP_URL,
     }
     return render(shell, {
+      base: c.env.APP_URL,
       title: pageTitle(versionTitle(page)),
       head: `\n    ${versionHead(page).join('\n    ')}\n`,
       replaceDescription: true,

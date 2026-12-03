@@ -27,12 +27,14 @@ import { HttpError } from './http'
 import { d1Session, loadUser } from './middleware'
 import { mirrorBatch } from './mirror'
 import { syncFromOsf } from './osf-sync'
+import { siteImageTags } from './page-head'
 import { robots, robotsHeader } from './robots'
 import { adminRoutes } from './routes/admin'
 import { CONNECTABLE, type Connectable, connectLoginUrl, context } from './routes/context'
 import { meRoutes } from './routes/me'
 import { moderationRoutes } from './routes/moderation'
 import { serveNewsImage } from './routes/news'
+import { og } from './routes/og'
 import { pages } from './routes/pages'
 import { sitemap } from './routes/sitemap'
 import { submissionRoutes } from './routes/submissions'
@@ -282,6 +284,7 @@ app.route('/api/admin', adminRoutes)
 
 /** Citation metadata for preprint pages; robots.txt and sitemaps. Falls through to the SPA shell. */
 app.route('/', pages)
+app.route('/', og)
 app.route('/', robots)
 app.route('/', sitemap)
 
@@ -298,8 +301,17 @@ app.notFound(async (c) => {
       404,
     )
   }
-  // Static files, and the SPA shell for any other path (the SPA renders its own 404).
-  return c.env.ASSETS.fetch(c.req.raw)
+  // Static files, and the SPA shell for any other path (the SPA renders its own 404). The shell
+  // gets the site's share image, whose address needs the host (page-head.ts).
+  const res = await c.env.ASSETS.fetch(c.req.raw)
+  if (!res.headers.get('Content-Type')?.startsWith('text/html')) return res
+  return new HTMLRewriter()
+    .on('head', {
+      element(el) {
+        el.append(`\n    ${siteImageTags(c.env.APP_URL)}\n`, { html: true })
+      },
+    })
+    .transform(res)
 })
 
 /** One place the error shape is decided. `HttpError` is deliberate; anything else is a bug. */

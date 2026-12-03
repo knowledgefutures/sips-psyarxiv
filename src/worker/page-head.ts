@@ -13,9 +13,34 @@ import { preprintPath } from '~/shared/preprint-urls'
 import { ccLicense } from '~/shared/record-display'
 
 import type { PreprintRecord, PreprintVersion } from './catalog/search'
+import { imagePath, OG_HEIGHT, OG_WIDTH, preprintCard, SITE_IMAGE_PATH } from './og/card'
 
 export function attr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+}
+
+/** The Open Graph image properties, for an image at the absolute `url`. */
+export function siteImageMeta(url: string, alt: string): [string, string][] {
+  return [
+    ['og:image', url],
+    ['og:image:type', 'image/png'],
+    ['og:image:width', String(OG_WIDTH)],
+    ['og:image:height', String(OG_HEIGHT)],
+    ['og:image:alt', alt],
+  ]
+}
+
+/**
+ * Every other page's share image: the site card, as tags for the shell's `<head>` (index.ts and
+ * routes/pages.ts add them; the shell can't, not knowing its host).
+ */
+export function siteImageTags(base: string): string {
+  return siteImageMeta(
+    `${base}${SITE_IMAGE_PATH}`,
+    'PsyArXiv: a free, moderated preprint service for psychology',
+  )
+    .map(([k, v]) => `<meta property="${k}" content="${attr(v)}">`)
+    .join('\n    ')
 }
 
 /** `2024-08-23 17:00:34` → `2024/08/23`, the form Scholar asks for; '' for none. */
@@ -108,14 +133,17 @@ export function versionHead(page: VersionPage): string[] {
     ['dc.identifier', doi ? `doi:${doi}` : url],
     ['dc.language', shown.language],
     ['dc.rights', license?.deed ?? shown.license?.name],
-    ['twitter:card', 'summary'],
+    ['twitter:card', 'summary_large_image'],
   ]
+  // The share image (routes/og.ts): this version's own card, or the site's.
+  const image = `${base}${imagePath(rec.id, n, preprintCard(rec, shown, version))}`
   const social: [string, string | null | undefined][] = [
     ['og:title', title],
     ['og:type', 'article'],
     ['og:url', url],
     ['og:site_name', SITE_NAME],
     ['og:description', description],
+    ...siteImageMeta(image, title),
   ]
   for (const [k, v] of named) if (v) tags.push(`<meta name="${k}" content="${attr(v)}">`)
   for (const [k, v] of social) if (v) tags.push(`<meta property="${k}" content="${attr(v)}">`)

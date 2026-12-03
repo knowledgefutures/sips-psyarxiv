@@ -1,5 +1,5 @@
 import { signWebhook } from '@knowledgefutures/sdk/doily/testing'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestD1 } from '../test/d1-sqlite'
 import worker from './index'
@@ -126,6 +126,22 @@ describe('static files and SPA pages', () => {
     },
   }
   const e = { ASSETS: assets, APP_URL: 'https://next.psyarxiv.org' } as unknown as Env
+
+  // Workers' HTMLRewriter (the shell gets the site's share image), as a pass-through.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'HTMLRewriter',
+      class {
+        on() {
+          return this
+        }
+        transform(res: Response) {
+          return res
+        }
+      },
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
 
   it('gives SPA pages the security headers', async () => {
     const res = await call('/submit', undefined, e)

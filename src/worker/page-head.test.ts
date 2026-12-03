@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PreprintRecord, PreprintVersion } from './catalog/search'
+import { SITE_IMAGE_PATH } from './og/card'
 import { describe as describeAbstract, versionHead, type VersionPage } from './page-head'
 
 const v1 = {
@@ -63,6 +64,21 @@ describe('versionHead', () => {
     expect(meta(tags, 'citation_pdf_url')).toEqual(['https://www.psyarxiv.org/files/aaa/paper.pdf'])
     expect(meta(tags, 'citation_keywords')).toEqual(['memory; attention'])
     expect(meta(tags, 'dc.rights')).toEqual(['https://creativecommons.org/licenses/by/4.0/'])
+  })
+
+  it("points link previews at the version's own share image, large", () => {
+    const tags = versionHead(page())
+    const [image] = meta(tags, 'og:image')
+    expect(image).toMatch(/^https:\/\/www\.psyarxiv\.org\/og\/abcde\/v2\.png\?h=[0-9a-z]+$/)
+    expect(meta(tags, 'og:image:width')).toEqual(['1200'])
+    expect(meta(tags, 'og:image:height')).toEqual(['630'])
+    expect(meta(tags, 'twitter:card')).toEqual(['summary_large_image'])
+    // A title the share image's fonts can't draw gets the site's image.
+    const cjk = { ...rec, title: '神経心理学誌' }
+    const own = versionHead(
+      page({ rec: cjk, shown: cjk, version: { ...v2, title: '神経心理学誌' } }),
+    )
+    expect(meta(own, 'og:image')).toEqual([`https://www.psyarxiv.org${SITE_IMAGE_PATH}`])
   })
 
   it('cites the base DOI on the latest version and its own DOI on an older one', () => {
