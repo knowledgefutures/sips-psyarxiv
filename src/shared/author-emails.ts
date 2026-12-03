@@ -26,7 +26,7 @@ export interface AuthorEmail {
 
 /**
  * Added to every acceptance. The email goes at Accept, before Crossref has registered the DOI, and
- * no second email follows when it does (Travis, 2026-12-02).
+ * no second email follows when it does.
  */
 export const ACCEPT_DOI_NOTE =
   "The DOI is registered with Crossref shortly after acceptance and may take a few hours to resolve. It appears on the preprint's page once registered."

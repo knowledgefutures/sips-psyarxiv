@@ -33,7 +33,7 @@ export function DocLayout({
     )
   }
   // The text keeps the reading width and position of other pages; the list sits to its right
-  // from the first line of the text, and stays in view (Travis chose it, 2026-12-02).
+  // from the first line of the text, and stays in view.
   return (
     <div className="page py-8 sm:py-10">
       <div className="lg:grid lg:grid-cols-[minmax(0,48rem)_14rem] lg:grid-rows-[auto_1fr] lg:gap-x-12">

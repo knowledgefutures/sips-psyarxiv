@@ -553,7 +553,7 @@ export const submissionRoutes = new Hono<AppEnv>()
 
   // --- Keywords of a posted preprint ----------------------------------------------
 
-  // Like the journal DOI, keywords sit around the paper rather than in it (#190): whoever may
+  // Like the journal DOI, keywords sit around the paper rather than in it: whoever may
   // update the preprint changes them without a new version. They go on the preprint, its current
   // version, any open new version, and the search index. Logged, so a change can be traced.
   .put('/preprints/:id/keywords', async (c) => {
@@ -778,7 +778,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       // A copy of the version before it, as submitted (submissions/new-version.ts).
       const { from } = await startNewVersion(c.env.DB, p.id, user, id)
       // Every update starts from the current manuscript; the author replaces it if the paper
-      // changed, or keeps it to change only the details (#190).
+      // changed, or keeps it to change only the details.
       const carried = await carryCurrentFile(c.env, p.id, id, user.id)
       await logEvent(d, {
         entityType: 'submission',

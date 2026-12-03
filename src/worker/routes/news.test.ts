@@ -168,7 +168,9 @@ describe('writing a post', () => {
     expect((await call('/api/v1/news/launch-day')).status).toBe(404)
 
     const kinds = sqlite
-      .prepare(`SELECT kind FROM events WHERE entity_type = 'news' AND entity_id = ? ORDER BY rowid`)
+      .prepare(
+        `SELECT kind FROM events WHERE entity_type = 'news' AND entity_id = ? ORDER BY rowid`,
+      )
       .all(post.id)
       .map((r) => (r as { kind: string }).kind)
     expect(kinds).toEqual(['news.created', 'news.published', 'news.unpublished'])

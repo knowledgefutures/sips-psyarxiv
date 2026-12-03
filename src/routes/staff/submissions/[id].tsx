@@ -134,7 +134,7 @@ function Changed({ on }: { on: boolean | undefined }) {
  * list stays short, and the checks below it stay put. The submitter's own
  * details are under About the submitter.
  */
-/** Where an author's name here differs from their account's (#26), for the moderator to judge. */
+/** Where an author's name here differs from their account's, for the moderator to judge. */
 function AccountName({ name }: { name: string | null }) {
   if (!name) return null
   return (

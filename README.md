@@ -54,7 +54,7 @@ pages, to get something into the catalog.
 
 ## Tests
 
-`pnpm test` runs the tests. `pnpm check` runs the type check, the linter, the tests, and a
+`pnpm test` runs the tests. `pnpm check` runs the type check, the format check, the linter, the tests, and a
 production build, and should pass before anything is merged.
 
 ## Deploying

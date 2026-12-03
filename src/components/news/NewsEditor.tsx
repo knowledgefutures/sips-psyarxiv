@@ -1,9 +1,9 @@
-import { Placeholder } from '@tiptap/extensions'
 /**
  * The news post editor: formatted text on screen, Markdown underneath. TipTap with the
  * extensions in shared/news-markdown.ts, so what an admin can make is exactly what the stored
  * Markdown can say. `onChange` gets the Markdown after every edit.
  */
+import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import {

@@ -232,7 +232,7 @@ function QueuePage() {
   // The last decision, when it emptied the queue (the review screen sends it here).
   const state = useLocation().state as DecisionResult | null
   const result = state?.notice ? state : null
-  // Moderators start with what nobody has flagged (#204); All is a tab like the others.
+  // Moderators start with what nobody has flagged; All is a tab like the others.
   const tabKey = params.get('tab') ?? 'unflagged'
   const tab = TABS.find((t) => t.key === tabKey) ?? TABS[0]!
   const [text, setText] = useState(params.get('q') ?? '')

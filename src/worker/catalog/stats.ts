@@ -61,10 +61,9 @@ const pick = (r: RawYear, p: string): StatementCounts => ({
 })
 
 export async function computeStats(db: D1Database) {
-  const [totals, byYear, monthly, subjects, subjectYears, licenses, licenseYears] =
-    await db.batch([
-      db.prepare(
-        `SELECT
+  const [totals, byYear, monthly, subjects, subjectYears, licenses, licenseYears] = await db.batch([
+    db.prepare(
+      `SELECT
            sum(state = 'published') AS published,
            sum(state = 'withdrawn') AS withdrawn,
            sum(data_status = 'available' AND state = 'published') AS withData,
@@ -74,29 +73,29 @@ export async function computeStats(db: D1Database) {
            (SELECT count(*) FROM people) AS authors,
            min(first_posted_at) AS firstPosted, max(version_posted_at) AS lastPosted
          FROM preprints`,
-      ),
-      db.prepare(
-        `SELECT CAST(substr(first_posted_at, 1, 4) AS INTEGER) AS year, count(*) AS count,
+    ),
+    db.prepare(
+      `SELECT CAST(substr(first_posted_at, 1, 4) AS INTEGER) AS year, count(*) AS count,
            sum(publication_doi IS NOT NULL) AS withPublicationDoi,
            sum(current_version > 1) AS revised,
            ${statement('data_status', 'data')},
            ${statement('prereg_status', 'prereg')}
          FROM preprints WHERE state = 'published' AND first_posted_at IS NOT NULL
          GROUP BY year ORDER BY year`,
-      ),
-      db.prepare(
-        `SELECT substr(first_posted_at, 1, 7) AS month, count(*) AS count
+    ),
+    db.prepare(
+      `SELECT substr(first_posted_at, 1, 7) AS month, count(*) AS count
          FROM preprints WHERE state = 'published' AND first_posted_at IS NOT NULL
          GROUP BY month ORDER BY month`,
-      ),
-      db.prepare(
-        `SELECT id, name, parent_id AS parentId, depth FROM subjects WHERE depth <= 1
+    ),
+    db.prepare(
+      `SELECT id, name, parent_id AS parentId, depth FROM subjects WHERE depth <= 1
          ORDER BY depth, name`,
-      ),
-      // Each tag stands for its subject and the ones above it, up to the second level; UNION
-      // counts a preprint once under a subject however many of its tags fall beneath it.
-      db.prepare(
-        `WITH tags AS (
+    ),
+    // Each tag stands for its subject and the ones above it, up to the second level; UNION
+    // counts a preprint once under a subject however many of its tags fall beneath it.
+    db.prepare(
+      `WITH tags AS (
            SELECT ps.preprint_id AS pid, CAST(substr(p.first_posted_at, 1, 4) AS INTEGER) AS year,
              CASE s.depth WHEN 0 THEN s.id WHEN 1 THEN s.parent_id ELSE up.parent_id END AS top,
              CASE s.depth WHEN 0 THEN NULL WHEN 1 THEN s.id ELSE s.parent_id END AS mid
@@ -110,20 +109,20 @@ export async function computeStats(db: D1Database) {
            UNION SELECT pid, year, mid FROM tags WHERE mid IS NOT NULL
          )
          SELECT subject AS id, year, count(*) AS count FROM anc GROUP BY subject, year`,
-      ),
-      db.prepare(
-        `SELECT l.id, l.short_name AS name, count(*) AS count FROM preprints p
+    ),
+    db.prepare(
+      `SELECT l.id, l.short_name AS name, count(*) AS count FROM preprints p
          JOIN licenses l ON l.id = p.license_id WHERE p.state = 'published'
          GROUP BY l.id ORDER BY count DESC`,
-      ),
-      db.prepare(
-        `SELECT l.id, coalesce(l.short_name, l.name) AS name,
+    ),
+    db.prepare(
+      `SELECT l.id, coalesce(l.short_name, l.name) AS name,
            CAST(substr(p.first_posted_at, 1, 4) AS INTEGER) AS year, count(*) AS count
          FROM preprints p LEFT JOIN licenses l ON l.id = p.license_id
          WHERE p.state = 'published' AND p.first_posted_at IS NOT NULL
          GROUP BY l.id, year`,
-      ),
-    ])
+    ),
+  ])
 
   const years = (byYear!.results as RawYear[]).map((r) => r['year']!)
   const yearIndex = new Map(years.map((y, i) => [y, i]))

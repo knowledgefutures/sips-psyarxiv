@@ -15,7 +15,7 @@ const DIRS = ['src/worker', 'tools']
 
 /**
  * Columns one writer may change in place, and why. Keywords sit around the paper rather than in
- * it, so they change on the current version without a new one (#190); they aren't in its DOI
+ * it, so they change on the current version without a new one; they aren't in its DOI
  * record.
  */
 const ALLOWED_COLUMNS: Record<string, Set<string>> = {

@@ -1,11 +1,5 @@
 {
-  "plugins": [
-    "typescript",
-    "react",
-    "import",
-    "oxc",
-    "jsx-a11y"
-  ],
+  "plugins": ["typescript", "react", "import", "oxc", "jsx-a11y"],
   "rules": {
     "no-unused-vars": "error",
     "no-console": "off",
@@ -19,10 +13,5 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/no-autofocus": "off"
   },
-  "ignorePatterns": [
-    "node_modules",
-    "dist",
-    ".wrangler",
-    "src/db/migrations"
-  ]
+  "ignorePatterns": ["node_modules", "dist", ".wrangler", "src/db/migrations"]
 }

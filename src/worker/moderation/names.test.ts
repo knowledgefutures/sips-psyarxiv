@@ -12,6 +12,6 @@ describe("an author's name against their account's", () => {
   })
   it('flags another family name or another person', () => {
     expect(namesDiffer('Jane Doe', 'Jane Smith')).toBe(true)
-    expect(namesDiffer('Something Else', 'Kailey Lawson')).toBe(true)
+    expect(namesDiffer('Something Else', 'Morgan Reyes')).toBe(true)
   })
 })

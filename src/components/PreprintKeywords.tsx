@@ -6,7 +6,7 @@ import { splitKeywords } from '~/shared/keywords'
 
 /**
  * A posted preprint's keywords. Like the journal article DOI they sit around the paper, not in
- * it, so whoever may update the preprint changes them here without a new version (#190).
+ * it, so whoever may update the preprint changes them here without a new version.
  */
 export function PreprintKeywords({
   preprintId,

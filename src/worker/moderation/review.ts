@@ -104,7 +104,7 @@ export interface AuthorOut {
   catalogPreprints: number
   /**
    * The name on the account that claimed this row, when it differs from the name typed here
-   * (#26): names stay editable, and moderators see the difference.
+   *: names stay editable, and moderators see the difference.
    */
   accountName: string | null
 }
