@@ -6,6 +6,8 @@ describe('errorKind', () => {
   it("sorts Doily's codes", () => {
     expect(errorKind('invalid_input')).toBe('refused')
     expect(errorKind('invalid_body')).toBe('refused')
+    // An imported DOI Doily would not overwrite: one record, not the setup, so no banner.
+    expect(errorKind('lossy_import')).toBe('refused')
     expect(errorKind('unavailable')).toBe('connection')
     expect(errorKind('mode_not_approved')).toBe('setup')
     expect(errorKind('daily_cap')).toBe('setup')

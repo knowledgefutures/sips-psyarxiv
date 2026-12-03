@@ -28,6 +28,13 @@ import { db } from '../db'
 import { doiHealth } from '../dois/health'
 import { depositInput, submissionRecord } from '../dois/input'
 import {
+  checkRegistrations,
+  osfDoiCandidates,
+  parseOsfDois,
+  queueOsfDois,
+} from '../dois/osf-unregistered'
+import { doiSettings } from '../dois/scheme'
+import {
   doiDeps,
   doiTrouble,
   markDoisStale,
@@ -465,6 +472,15 @@ async function purgePreprintPaths(c: AppContext, preprintId: string): Promise<vo
     .bind(preprintId)
     .first<{ n: number | null }>()
   await purge(c.env, catalogPathsFor(preprintId, row?.n ?? 0))
+}
+
+/** `DOI_PREFIX`, or a 409 saying what is wrong with it. */
+function doiPrefixOrThrow(env: AppContext['env']): string {
+  try {
+    return doiSettings(env).prefix
+  } catch (err) {
+    throw new HttpError(409, (err as Error).message)
+  }
 }
 
 /** The submission an accepted preprint came from, for telling all of its authors. */
@@ -1137,6 +1153,80 @@ export const moderationRoutes = new Hono<AppEnv>()
     await purgePreprintPaths(c, preprintId)
     sendDoisSoon(c.env, c.executionCtx, preprintId)
     return c.json({ ok: true })
+  })
+
+  /**
+   * Admins: OSF versions whose DOI doi.org does not know (OSF's deposit failed or never ran), by
+   * date posted or as pasted. Nothing changes; `queue` below does (dois/osf-unregistered.ts).
+   */
+  .post('/dois/osf-unregistered/check', requireRole('admin'), async (c) => {
+    const body = await readBody(
+      c,
+      z.object({
+        since: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .nullish(),
+        dois: z.string().max(100_000).nullish(),
+      }),
+    )
+    const prefix = doiPrefixOrThrow(c.env)
+    const pasted = parseOsfDois(body.dois ?? '', prefix)
+    const { candidates, more } = await osfDoiCandidates(c.env.DB, prefix, {
+      since: body.since ?? null,
+      dois: pasted.dois,
+    })
+    const checked = await checkRegistrations(candidates)
+    const found = new Set(candidates.map((x) => x.doi.toLowerCase()))
+    return c.json({
+      prefix,
+      more,
+      unregistered: checked.filter((x) => x.registration === 'unregistered'),
+      registered: checked.filter((x) => x.registration === 'registered').length,
+      unknown: checked.filter((x) => x.registration === 'unknown').map((x) => x.doi),
+      // Pasted but not a candidate: not an OSF version's own DOI here, already has a DOI row, not
+      // published, or no record of its own.
+      skipped: pasted.dois.filter((d) => !found.has(d)),
+      bad: pasted.bad,
+    })
+  })
+
+  /**
+   * Admins: queue these versions' DOIs, under OSF's own names, for the sweep (25 every ten
+   * minutes). Each is checked with doi.org again first, and against the rules at insert.
+   */
+  .post('/dois/osf-unregistered/queue', requireRole('admin'), async (c) => {
+    const body = await readBody(
+      c,
+      z.object({ versionIds: z.array(z.string().min(1).max(64)).min(1).max(300) }),
+    )
+    const prefix = doiPrefixOrThrow(c.env)
+    const { results } = await c.env.DB.prepare(
+      `SELECT id AS versionId, preprint_id AS preprintId, doi FROM preprint_versions
+       WHERE id IN (SELECT value FROM json_each(?)) AND doi IS NOT NULL`,
+    )
+      .bind(JSON.stringify(body.versionIds))
+      .all<{ versionId: string; preprintId: string; doi: string }>()
+    const checked = await checkRegistrations(results)
+    const queued = await queueOsfDois(
+      c.env.DB,
+      prefix,
+      checked.filter((x) => x.registration === 'unregistered').map((x) => x.versionId),
+    )
+    const byId = new Map(checked.map((x) => [x.versionId, x]))
+    for (const versionId of queued) {
+      const v = byId.get(versionId)!
+      await logEvent(db(c), {
+        entityType: 'preprint',
+        entityId: v.preprintId,
+        actorId: c.get('user').id,
+        kind: 'doi_osf_unregistered_queued',
+        data: { versionId, doi: v.doi },
+      })
+    }
+    // Pages keep showing OSF's DOI (`doiPending` is only for a version with none), which is the
+    // one deposited, so nothing to purge.
+    return c.json({ queued, notQueued: body.versionIds.length - queued.length })
   })
 
   /**

@@ -13,6 +13,7 @@ import { Empty, ErrorNote, Loading, Notice, timeAgo } from '~/components/ui'
 import type { DoiMode } from '~/db/schema'
 import { apiGet, apiPost } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
+import { useAppContext } from '~/lib/context'
 
 interface Row {
   preprintId: string
@@ -86,7 +87,174 @@ function ProblemBanner({ health }: { health: Health }) {
   )
 }
 
+interface OsfCheck {
+  prefix: string
+  more: boolean
+  unregistered: {
+    versionId: string
+    preprintId: string
+    version: number
+    doi: string
+    title: string | null
+    postedAt: string | null
+  }[]
+  registered: number
+  unknown: string[]
+  skipped: string[]
+  bad: string[]
+}
+
+/**
+ * Admins: OSF versions whose DOI was never registered (OSF's deposit failed, or came after COS
+ * lost the prefix), found by date posted or pasted, checked with doi.org, and queued to be
+ * deposited under OSF's own name.
+ */
+function OsfUnregistered() {
+  const qc = useQueryClient()
+  const [since, setSince] = useState('2026-12-02')
+  const [dois, setDois] = useState('')
+  const [check, setCheck] = useState<OsfCheck | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const run = async () => {
+    setBusy(true)
+    setErr(null)
+    setDone(null)
+    try {
+      setCheck(
+        await apiPost<OsfCheck>('/api/moderation/dois/osf-unregistered/check', {
+          since: since || null,
+          dois: dois || null,
+        }),
+      )
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const queue = async () => {
+    if (!check?.unregistered.length) return
+    setBusy(true)
+    setErr(null)
+    try {
+      const r = await apiPost<{ queued: string[]; notQueued: number }>(
+        '/api/moderation/dois/osf-unregistered/queue',
+        { versionIds: check.unregistered.map((x) => x.versionId) },
+      )
+      setDone(
+        `${plural(r.queued.length, 'DOI', 'DOIs')} queued` +
+          (r.notQueued ? `; ${r.notQueued} not (registered meanwhile, or changed).` : '.'),
+      )
+      setCheck(null)
+      void qc.invalidateQueries({ queryKey: ['mod-dois'] })
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card mt-8 px-4 py-4" aria-labelledby="osf-unreg">
+      <h2 id="osf-unreg" className="text-ink text-lg font-semibold">
+        OSF DOIs never registered
+      </h2>
+      <p className="text-ink-soft mt-1 text-sm">
+        OSF versions whose DOI doi.org does not know. Queued ones are deposited under the same DOI,
+        25 every ten minutes, once Doily is set up. Their pages keep showing the DOI, which resolves
+        once it is registered.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-4">
+        <div>
+          <label htmlFor="osf-since" className="label">
+            Posted on or after
+          </label>
+          <input
+            id="osf-since"
+            type="date"
+            className="input"
+            value={since}
+            onChange={(e) => setSince(e.target.value)}
+          />
+        </div>
+        <div className="min-w-64 flex-1">
+          <label htmlFor="osf-dois" className="label">
+            And these DOIs or version ids
+          </label>
+          <textarea
+            id="osf-dois"
+            className="input min-h-16 font-mono text-sm"
+            value={dois}
+            onChange={(e) => setDois(e.target.value)}
+            placeholder="10.31234/osf.io/pu3f8_v1"
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || (!since && !dois.trim())}
+          onClick={() => void run()}
+        >
+          Check with doi.org
+        </button>
+      </div>
+      {err ? <ErrorNote error={err} /> : null}
+      {done ? <p className="text-ink mt-3 text-sm">{done}</p> : null}
+      {check ? (
+        <div className="mt-4 text-sm">
+          <p className="text-ink">
+            {plural(check.unregistered.length, 'DOI is', 'DOIs are')} not registered;{' '}
+            {check.registered} registered
+            {check.unknown.length ? `; doi.org did not answer for ${check.unknown.length}` : ''}.
+            {check.more ? ' More versions match: queue these, then check again.' : ''}
+          </p>
+          {check.skipped.length ? (
+            <p className="text-muted mt-1">
+              Not OSF versions with that DOI here, already queued or sent, or not published:{' '}
+              <span className="font-mono break-all">{check.skipped.join(', ')}</span>
+            </p>
+          ) : null}
+          {check.bad.length ? (
+            <p className="text-accent-700 mt-1">
+              Not understood: <span className="font-mono break-all">{check.bad.join(', ')}</span>
+            </p>
+          ) : null}
+          {check.unregistered.length ? (
+            <>
+              <ul className="mt-3 max-h-80 overflow-y-auto">
+                {check.unregistered.map((x) => (
+                  <li key={x.versionId} className="border-line border-b py-1.5">
+                    <span className="font-mono break-all">{x.doi}</span>
+                    <span className="text-muted">
+                      {' · '}
+                      {x.title ?? x.preprintId}
+                      {x.postedAt ? ` · posted ${x.postedAt.slice(0, 10)}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="btn btn-primary mt-3"
+                disabled={busy}
+                onClick={() => void queue()}
+              >
+                Queue {plural(check.unregistered.length, 'DOI', 'DOIs')} for deposit
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 export default function DoiProblems() {
+  const { data: ctx } = useAppContext()
   const qc = useQueryClient()
   const { data, error, isLoading } = useQuery({
     queryKey: ['mod-dois'],
@@ -200,6 +368,7 @@ export default function DoiProblems() {
           })}
         </RowList>
       )}
+      {ctx?.capabilities.isAdmin ? <OsfUnregistered /> : null}
     </ModFrame>
   )
 }
