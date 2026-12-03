@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { apiGet } from '~/lib/api-client'
+import { useDebounced } from '~/lib/debounce'
 import { splitFullName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import type { AuthorSuggestion, OrcidPerson } from '~/shared/submission'
@@ -62,15 +63,6 @@ export function mergeFound(catalog: FoundAuthor[], orcid: FoundAuthor[]): FoundA
 
 export const foundName = (f: FoundAuthor) =>
   [f.givenName, f.familyName].filter(Boolean).join(' ') || 'Name not public'
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 export function FindAuthor({
   id,

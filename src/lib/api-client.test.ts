@@ -47,8 +47,13 @@ describe('retries', () => {
   it('waits out a 429 up to three times, as long as the server asks', () => {
     expect(shouldRetry(2, err(429))).toBe(true)
     expect(shouldRetry(3, err(429))).toBe(false)
-    expect(retryDelay(0, err(429, 4))).toBe(4000)
-    expect(retryDelay(0, err(429, 60))).toBe(10_000)
+    // As long as the server asks (ten seconds at most), and up to half as long again.
+    const asked = retryDelay(0, err(429, 4))
+    expect(asked).toBeGreaterThanOrEqual(4000)
+    expect(asked).toBeLessThanOrEqual(6000)
+    const capped = retryDelay(0, err(429, 60))
+    expect(capped).toBeGreaterThanOrEqual(10_000)
+    expect(capped).toBeLessThanOrEqual(15_000)
   })
 
   it('tries a server or network failure once more, and a 4xx never', () => {

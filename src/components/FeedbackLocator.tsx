@@ -63,7 +63,9 @@ function locate(selector: string | null, text: string | null): Found {
 export function FeedbackLocator() {
   const { data: ctx } = useAppContext()
   const [params, setParams] = useSearchParams()
-  const id = params.get('px-feedback')
+  // A note's id only: it goes into an address this page fetches.
+  const asked = params.get('px-feedback')
+  const id = asked && /^[0-9a-f-]{36}$/i.test(asked) ? asked : null
   const [fetched, setFetched] = useState<Note | null>(null)
   const [found, setFound] = useState<Found | 'searching'>('searching')
   const [rect, setRect] = useState<DOMRect | null>(null)

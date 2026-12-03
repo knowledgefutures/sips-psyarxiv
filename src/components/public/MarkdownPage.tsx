@@ -38,7 +38,12 @@ export function MarkdownPage({
   }, [source])
   // The page renders after the route loads, so the browser's own jump to #section misses it.
   useEffect(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1))
+    let id = ''
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1))
+    } catch {
+      // A fragment that isn't valid percent-encoding names no section.
+    }
     if (id) document.getElementById(id)?.scrollIntoView()
   }, [html])
   const listed = headings.filter(

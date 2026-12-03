@@ -89,10 +89,13 @@ export default function EmailLog() {
                       {e.templateName ?? 'no template'}
                       {e.entityType ? ` · ${e.entityType} ${e.entityId}` : ''}
                     </p>
-                    {/* Our own rendered HTML (notify.ts escapes everything it inserts). */}
-                    <div
-                      className="prose-body text-sm"
-                      dangerouslySetInnerHTML={{ __html: e.body }}
+                    {/* Our own rendered HTML (notify.ts escapes everything it inserts), in a frame
+                        that can run nothing, so one unescaped template can't act as an admin. */}
+                    <iframe
+                      title={`Email: ${e.subject}`}
+                      sandbox=""
+                      srcDoc={e.body}
+                      className="border-line h-72 w-full rounded border bg-white"
                     />
                   </div>
                 ) : null}

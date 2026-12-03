@@ -74,9 +74,11 @@ describe('findOrCreateUser', () => {
         status: 403,
       })
     }
-    expect(sqlite.prepare("SELECT count(*) AS n FROM users WHERE id = 'kf-mallory'").get()).toEqual({
-      n: 0,
-    })
+    expect(sqlite.prepare("SELECT count(*) AS n FROM users WHERE id = 'kf-mallory'").get()).toEqual(
+      {
+        n: 0,
+      },
+    )
   })
 
   it('still finds the row of someone who has one, whatever the cookie says of the email', async () => {

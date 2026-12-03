@@ -101,8 +101,12 @@ export function shouldRetry(failures: number, error: unknown): boolean {
 }
 
 export function retryDelay(failures: number, error: unknown): number {
-  if (error instanceof ApiError && error.retryAfter) return Math.min(error.retryAfter, 10) * 1000
-  return Math.min(1000 * 2 ** failures, 10_000)
+  const wait =
+    error instanceof ApiError && error.retryAfter
+      ? Math.min(error.retryAfter, 10) * 1000
+      : Math.min(1000 * 2 ** failures, 10_000)
+  // Up to half as long again, so the tabs behind one address don't all come back at once.
+  return Math.round(wait * (1 + Math.random() * 0.5))
 }
 
 /** Convenience wrappers */

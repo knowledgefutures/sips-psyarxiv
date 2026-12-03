@@ -20,7 +20,8 @@ export function useDoiStatus(preprintId: string | null | undefined, enabled = tr
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: (query) => {
-      if (!pendingOf(query.state.data).size) return false
+      const data = query.state.data
+      if (!pendingOf(data).size || data?.canRegister === false) return false
       since.current ??= Date.now()
       return pollDelay(Date.now() - since.current)
     },

@@ -36,7 +36,9 @@ describe('DOI routes with a wrong DOI setting', () => {
     const { e } = setup()
     const res = await call('/api/dois/abc23', undefined, e)
     expect(res.status).toBe(200)
+    // No registrar with a wrong setting: the page is told not to wait for this DOI.
     expect(await res.json()).toEqual({
+      canRegister: false,
       versions: [{ version: 1, state: 'pending', doi: null, test: false }],
       base: null,
     })

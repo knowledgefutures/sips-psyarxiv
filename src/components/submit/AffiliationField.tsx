@@ -8,9 +8,10 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import { apiGet } from '~/lib/api-client'
+import { useDebounced } from '~/lib/debounce'
 
 export interface RorOrg {
   id: string
@@ -24,15 +25,6 @@ const NO_AFFILIATION =
 
 export function meansNoAffiliation(value: string): boolean {
   return NO_AFFILIATION.test(value.trim())
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
 }
 
 export function AffiliationField({

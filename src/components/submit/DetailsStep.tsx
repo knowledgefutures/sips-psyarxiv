@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { apiGet } from '~/lib/api-client'
+import { useDebounced } from '~/lib/debounce'
 import { splitKeywords } from '~/shared/keywords'
 import { LANGUAGES, MAX_ABSTRACT, MIN_ABSTRACT, type SubmissionDetail } from '~/shared/submission'
 
@@ -34,14 +35,17 @@ export function DetailsStep({
   }
   // Suggestions for the keyword being typed: the text after the last comma.
   const term = tags.split(/[,;]/).at(-1)?.trim() ?? ''
+  // Asked once typing pauses, not per letter: each request counts against the API's rate limit.
+  const asked = useDebounced(term.toLowerCase(), 300)
   const have = new Set(splitKeywords(tags).map((t) => t.toLowerCase()))
   const suggest = useQuery({
-    queryKey: ['keyword-suggestions', term.toLowerCase()],
+    queryKey: ['keyword-suggestions', asked],
     queryFn: () =>
       apiGet<{ keywords: { keyword: string; count: number }[] }>(
-        `/api/v1/keywords?q=${encodeURIComponent(term.toLowerCase())}`,
+        `/api/v1/keywords?q=${encodeURIComponent(asked)}`,
       ),
-    enabled: editable && typing && term.length >= 2,
+    enabled: editable && typing && asked.length >= 2,
+    retry: false,
     staleTime: 3_600_000,
     placeholderData: keepPreviousData,
   })

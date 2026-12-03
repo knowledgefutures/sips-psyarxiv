@@ -63,6 +63,7 @@ describe('doiStatus', () => {
     row(3, { doi: '10.21428/fail000003', status: 'failed', mode: 'test', error: 'secret reason' })
     row(4, { doi: '10.21428/pend000004', status: 'pending', mode: 'test' })
     expect(await status()).toEqual({
+      canRegister: true,
       versions: [
         { version: 1, state: 'registered', doi: '10.21428/live000001', test: false },
         { version: 2, state: 'registered', doi: '10.21428/test000002', test: true },
@@ -83,6 +84,7 @@ describe('doiStatus', () => {
       mode: 'live',
     })
     expect(await status()).toEqual({
+      canRegister: true,
       versions: [{ version: 1, state: 'registered', doi: '10.21428/abc23_v1', test: true }],
       base: { version: 0, state: 'registered', doi: '10.21428/abc23', test: false },
     })

@@ -17,6 +17,11 @@ export interface VersionDoiState {
 }
 
 export interface DoiStatusResponse {
+  /**
+   * False where this site has no registrar set up (production until PsyArXiv's prefix comes
+   * over): a pending DOI then stays pending, so pages don't poll for it.
+   */
+  canRegister?: boolean
   versions: VersionDoiState[]
   /** The preprint's base DOI (version 0), resolving to the latest version; null when it has none. */
   base: VersionDoiState | null
@@ -99,9 +104,14 @@ export function citationDoi(
   return (latest && baseDoi) || versionDoi
 }
 
-/** Poll every 3 s for two minutes, then every 10 s, then every 30 s after ten minutes. */
-export function pollDelay(elapsedMs: number): number {
+/**
+ * Poll every 3 s for two minutes, then every 10 s, then every 30 s after ten minutes, and stop
+ * after half an hour: a registration takes well under a minute, and every reader of the page
+ * polls, so a DOI that never comes must not be asked after for as long as tabs stay open.
+ */
+export function pollDelay(elapsedMs: number): number | false {
   if (elapsedMs < 2 * 60_000) return 3_000
   if (elapsedMs < 10 * 60_000) return 10_000
-  return 30_000
+  if (elapsedMs < 30 * 60_000) return 30_000
+  return false
 }

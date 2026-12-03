@@ -105,9 +105,10 @@ export function loginUrl(returnTo = window.location.pathname + window.location.s
  * could lead elsewhere (`//host`, `/\host`, a full URL).
  */
 export function safeReturnPath(value: string | null | undefined): string | null {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
-    return null
-  }
+  if (!value || !value.startsWith('/') || value.startsWith('//')) return null
+  // A browser drops tabs and newlines and reads a backslash as a slash: `/\t/host` is `//host`.
+  // oxlint-disable-next-line no-control-regex
+  if (/[\\\u0000-\u001f\u007f]/.test(value)) return null
   return value
 }
 

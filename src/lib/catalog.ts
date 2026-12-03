@@ -388,7 +388,7 @@ export function usePreprint(id: string) {
 }
 
 /** How long the pointer rests on a link before its preprint is fetched. */
-const PREFETCH_REST_MS = 120
+const PREFETCH_REST_MS = 250
 
 /**
  * Start fetching a preprint when the pointer rests on (or focus reaches) a link to it, so the
@@ -403,15 +403,14 @@ export function usePrefetchPreprint(id: string) {
     timer.current = null
   }
   useEffect(() => cancel, [])
-  const now = () => void qc.prefetchQuery(preprintQuery(id))
-  return {
-    onMouseEnter: () => {
-      cancel()
-      timer.current = setTimeout(now, PREFETCH_REST_MS)
-    },
-    onMouseLeave: cancel,
-    onFocus: now,
+  // Never retried: a prefetch the rate limit turned away is not worth three more requests.
+  const now = () => void qc.prefetchQuery({ ...preprintQuery(id), retry: false })
+  const soon = () => {
+    cancel()
+    timer.current = setTimeout(now, PREFETCH_REST_MS)
   }
+  // Focus waits too: tabbing down a list of results is the keyboard's sweep.
+  return { onMouseEnter: soon, onMouseLeave: cancel, onFocus: soon, onBlur: cancel }
 }
 
 export function useAuthor(id: string) {

@@ -103,6 +103,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation()
   const isStaff = !!ctx?.capabilities.isModerator
   const locating = /[?&]px-(feedback|note)=/.test(search)
+  // Sign-in sends an unverified address back here (`failLogin`, src/worker/auth.ts).
+  const unverified = new URLSearchParams(search).get('error') === 'email_unverified'
   const inStaff = pathname === '/staff' || pathname.startsWith('/staff/')
   // In the staff area the header spans the window, over the sidebar; elsewhere it keeps to the
   // site's content width.
@@ -196,6 +198,22 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       {ctx?.viewingAs && ctx.user ? (
         <ViewingAsBanner name={ctx.user.name} email={ctx.user.email} />
       ) : null}
+      {unverified && (
+        <div role="alert" className="border-line bg-surface border-b">
+          <p className={`${bar} py-2 text-sm`}>
+            You are not signed in, because the email address on your account has not been verified
+            yet.{' '}
+            {ctx?.accountUrl ? (
+              <a className="link" href={ctx.accountUrl}>
+                Verify it in your account settings
+              </a>
+            ) : (
+              'Verify it in your account settings'
+            )}
+            , then sign in again.
+          </p>
+        </div>
+      )}
       {ctx?.readOnly && (
         <div role="status" className="border-line bg-surface border-b">
           <p className={`${bar} py-2 text-sm`}>

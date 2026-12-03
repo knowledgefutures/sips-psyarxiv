@@ -10,12 +10,15 @@ import type { Facets as FacetData } from '~/lib/catalog'
 import { formatNumber, useSubjects } from '~/lib/catalog'
 
 type Setter = (key: string, values: string[] | string | null) => void
+/** Several parameters in one change to the address. */
+type ManySetter = (changes: Record<string, string[] | string | null>) => void
 
 interface Props {
   facets: FacetData | undefined
   loading: boolean
   params: URLSearchParams
   set: Setter
+  setMany: ManySetter
 }
 
 // The divider and spacing sit on a wrapper: a fieldset draws its legend on its own top edge,
@@ -82,7 +85,7 @@ function FacetSkeleton({ rows }: { rows: number }) {
   )
 }
 
-function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
+function SubjectFacet({ facets, params, set }: Omit<Props, 'loading' | 'setMany'>) {
   const selected = params.getAll('subject').flatMap((s) => s.split(','))
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [all, setAll] = useState(false)
@@ -169,7 +172,7 @@ function SubjectFacet({ facets, params, set }: Omit<Props, 'loading'>) {
   )
 }
 
-function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
+function YearFacet({ facets, params, set, setMany }: Omit<Props, 'loading'>) {
   const years = facets?.years ?? []
   if (!facets) return <FacetSkeleton rows={8} />
   const max = Math.max(1, ...years.map((y) => y.count))
@@ -186,13 +189,10 @@ function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
               type="button"
               aria-pressed={active(y.year)}
               onClick={() => {
-                if (active(y.year)) {
-                  set('year_from', null)
-                  set('year_to', null)
-                } else {
-                  set('year_from', String(y.year))
-                  set('year_to', String(y.year))
-                }
+                // Both bounds in one change: two changes in a row each start from the same
+                // address, so the second undid the first.
+                const year = active(y.year) ? null : String(y.year)
+                setMany({ year_from: year, year_to: year })
               }}
               className={`group hover:bg-brand-50 flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm ${active(y.year) ? 'text-brand-700 font-semibold' : 'text-ink'}`}
             >
@@ -242,7 +242,7 @@ function YearFacet({ facets, params, set }: Omit<Props, 'loading'>) {
   )
 }
 
-export function FacetSidebar({ facets, loading, params, set }: Props) {
+export function FacetSidebar({ facets, loading, params, set, setMany }: Props) {
   const licenses = params.getAll('license').flatMap((s) => s.split(','))
   return (
     <div aria-busy={loading}>
@@ -270,7 +270,7 @@ export function FacetSidebar({ facets, loading, params, set }: Props) {
         <SubjectFacet facets={facets} params={params} set={set} />
       </FacetGroup>
       <FacetGroup title="Year first posted">
-        <YearFacet facets={facets} params={params} set={set} />
+        <YearFacet facets={facets} params={params} set={set} setMany={setMany} />
       </FacetGroup>
       <FacetGroup title="License">
         {!facets ? <FacetSkeleton rows={3} /> : null}

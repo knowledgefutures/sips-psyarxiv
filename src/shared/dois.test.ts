@@ -104,5 +104,6 @@ describe('pollDelay', () => {
     expect(pollDelay(0)).toBe(3_000)
     expect(pollDelay(2 * 60_000)).toBe(10_000)
     expect(pollDelay(11 * 60_000)).toBe(30_000)
+    expect(pollDelay(31 * 60_000)).toBe(false)
   })
 })

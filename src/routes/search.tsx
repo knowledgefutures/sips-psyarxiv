@@ -139,14 +139,19 @@ export default function SearchPage() {
   const facets = useFacets(facetQuery)
   const subjects = useSubjects()
 
-  const set = (key: string, value: string[] | string | null) => {
+  // One change to the address for all of `changes`: two in a row would each start from the
+  // same address, and the second would undo the first.
+  const setMany = (changes: Record<string, string[] | string | null>) => {
     const next = new URLSearchParams(params)
-    next.delete(key)
-    if (Array.isArray(value)) value.forEach((v) => next.append(key, v))
-    else if (value) next.set(key, value)
-    if (key !== 'page') next.delete('page')
+    for (const [key, value] of Object.entries(changes)) {
+      next.delete(key)
+      if (Array.isArray(value)) value.forEach((v) => next.append(key, v))
+      else if (value) next.set(key, value)
+    }
+    if (!('page' in changes)) next.delete('page')
     setParams(next)
   }
+  const set = (key: string, value: string[] | string | null) => setMany({ [key]: value })
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -291,15 +296,22 @@ export default function SearchPage() {
       {err ? (
         <Notice
           tone="error"
-          title="This search could not be read."
+          // Only a refused query (400) is the reader's to fix; anything else is ours.
+          title={
+            err.statusCode === 400
+              ? 'This search could not be read.'
+              : 'Search is not answering right now.'
+          }
           className="mt-4"
           action={
-            <Link to="/help/search" className="btn btn-secondary btn-sm">
-              See the syntax
-            </Link>
+            err.statusCode === 400 ? (
+              <Link to="/help/search" className="btn btn-secondary btn-sm">
+                See the syntax
+              </Link>
+            ) : undefined
           }
         >
-          {err.message}
+          {err.statusCode === 400 ? err.message : 'Please try again in a moment.'}
         </Notice>
       ) : null}
 
@@ -321,6 +333,7 @@ export default function SearchPage() {
               loading={facets.isFetching}
               params={params}
               set={set}
+              setMany={setMany}
             />
           </div>
         </aside>

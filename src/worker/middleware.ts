@@ -247,9 +247,7 @@ export const d1Session: MiddlewareHandler<AppEnv> = async (c, next) => {
   // says nothing there: without this, a made-up one sent every such read to the primary.
   const signedIn = hasSessionCookie(c) && !c.req.path.startsWith('/api/dois/')
   const constraint: Constraint =
-    read && !signedIn && !c.req.path.startsWith('/auth/')
-      ? 'first-unconstrained'
-      : 'first-primary'
+    read && !signedIn && !c.req.path.startsWith('/auth/') ? 'first-unconstrained' : 'first-primary'
   c.env = { ...c.env, DB: d1SessionFor(c.env.DB, constraint) }
   return next()
 }

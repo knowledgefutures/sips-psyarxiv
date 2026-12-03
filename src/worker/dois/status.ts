@@ -55,6 +55,7 @@ export async function doiStatus(
   }
   const base = results.find((r) => r.kind === 'base')
   return {
+    canRegister: !!deps.registrar,
     versions: results.filter((r) => r.kind !== 'base').map(publicDoiState),
     base: base ? publicDoiState(base) : null,
   }

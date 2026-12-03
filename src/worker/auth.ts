@@ -395,12 +395,12 @@ export async function devLogin(c: AppContext): Promise<Response> {
     givenName: namePart(c.req.query('given')),
     familyName: namePart(c.req.query('family')),
   }
-  await setSignedCookie(
-    c,
-    SESSION_COOKIE,
-    sessionPayload(user),
-    sessionSecret(c),
-    { httpOnly: true, secure: false, sameSite: 'Lax', path: '/', maxAge: SESSION_TTL_SECONDS },
-  )
+  await setSignedCookie(c, SESSION_COOKIE, sessionPayload(user), sessionSecret(c), {
+    httpOnly: true,
+    secure: false,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: SESSION_TTL_SECONDS,
+  })
   return c.redirect(safeReturnTo(c.req.query('returnTo')), 302)
 }
