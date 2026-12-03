@@ -12,7 +12,9 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { AdminFrame } from '~/components/admin/AdminNav'
 import { NewsEditor } from '~/components/news/NewsEditor'
 import { ErrorNote, formatDate, Loading, Notice } from '~/components/ui'
-import { api, ApiError, apiGet } from '~/lib/api-client'
+import { api, apiGet } from '~/lib/api-client'
+import { createSaver, type SaveState } from '~/lib/autosave'
+import { splitKeywords } from '~/shared/keywords'
 import { newsStatus, slugify, type NewsDraft } from '~/shared/news'
 
 interface Changes {
@@ -22,89 +24,8 @@ interface Changes {
   /** Comma-separated, as typed. */
   tags?: string
   body?: string
+  /** `YYYY-MM-DD HH:MM:SS` UTC, `now` for the server's clock, or null for a draft. */
   publishedAt?: string | null
-}
-
-type SaveState = 'saved' | 'waiting' | 'saving' | 'failed' | 'conflict'
-
-const DELAY_MS = 800
-const RETRY_MS = 5000
-
-const parseTags = (s: string) =>
-  s
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean)
-
-/**
- * Saves changes a moment after the last one, one request at a time. Changes made while a save
- * is in flight wait for it and go in the next.
- */
-function createSaver(
-  id: string,
-  revision: number,
-  on: {
-    saved: (post: NewsDraft) => void
-    state: (s: SaveState) => void
-    error: (message: string | null) => void
-  },
-) {
-  let pending: Changes = {}
-  let inFlight: Promise<void> | null = null
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let stopped = false
-
-  async function save(changes: Changes) {
-    try {
-      const { tags, ...rest } = changes
-      const { post } = await api<{ post: NewsDraft }>(`/api/admin/news/${id}`, {
-        method: 'PATCH',
-        body: { ...rest, ...(tags !== undefined ? { tags: parseTags(tags) } : {}), revision },
-      })
-      revision = post.revision
-      on.error(null)
-      on.saved(post)
-      on.state(Object.keys(pending).length ? 'waiting' : 'saved')
-    } catch (err) {
-      // Put them back, under anything typed since.
-      pending = { ...changes, ...pending }
-      const status = err instanceof ApiError ? err.statusCode : 0
-      on.error(err instanceof Error ? err.message : 'The post could not be saved.')
-      if (status === 409) {
-        stopped = true
-        on.state('conflict')
-        return
-      }
-      on.state('failed')
-      // A refusal (a taken address, say) waits for the next edit; anything else retries.
-      if (status === 0 || status >= 500) timer = setTimeout(() => void flush(), RETRY_MS)
-    }
-  }
-
-  async function flush(): Promise<void> {
-    clearTimeout(timer)
-    while (inFlight) await inFlight
-    if (stopped) return
-    const changes = pending
-    if (!Object.keys(changes).length) return
-    pending = {}
-    on.state('saving')
-    inFlight = save(changes)
-    await inFlight
-    inFlight = null
-  }
-
-  function change(c: Changes, now = false) {
-    if (stopped) return
-    Object.assign(pending, c)
-    on.state('waiting')
-    clearTimeout(timer)
-    if (now) void flush()
-    else timer = setTimeout(() => void flush(), DELAY_MS)
-  }
-
-  const unsaved = () => !!inFlight || Object.keys(pending).length > 0
-  return { change, flush, unsaved }
 }
 
 /** The post as last saved, and the saver. */
@@ -113,16 +34,22 @@ function useAutosave(initial: NewsDraft) {
   const [saved, setSaved] = useState(initial)
   const [state, setState] = useState<SaveState>('saved')
   const [error, setError] = useState<string | null>(null)
-  const [saver] = useState(() =>
-    createSaver(initial.id, initial.revision, {
-      saved: (post) => {
+  const [saver] = useState(() => {
+    // Each save carries the revision it was made from (a 409 if someone saved since).
+    let revision = initial.revision
+    return createSaver<Changes>(
+      async ({ tags, ...rest }) => {
+        const { post } = await api<{ post: NewsDraft }>(`/api/admin/news/${initial.id}`, {
+          method: 'PATCH',
+          body: { ...rest, ...(tags !== undefined ? { tags: splitKeywords(tags) } : {}), revision },
+        })
+        revision = post.revision
         setSaved(post)
         void qc.invalidateQueries({ queryKey: ['admin-news'], exact: true })
       },
-      state: setState,
-      error: setError,
-    }),
-  )
+      { state: setState, error: setError },
+    )
+  })
 
   // Leaving the page saves what is left; closing the tab with something unsaved asks first.
   useEffect(() => {

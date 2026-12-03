@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { api } from '~/lib/api-client'
+import { splitKeywords } from '~/shared/keywords'
 
 /**
  * A posted preprint's keywords. Like the journal article DOI they sit around the paper, not in
@@ -62,12 +63,7 @@ export function PreprintKeywords({
       className="mt-2 flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate(
-          value
-            .split(',')
-            .map((k) => k.trim())
-            .filter(Boolean),
-        )
+        save.mutate(splitKeywords(value))
       }}
     >
       <div className="min-w-0 flex-1 basis-64">

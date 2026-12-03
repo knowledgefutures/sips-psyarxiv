@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { apiGet } from '~/lib/api-client'
+import { splitKeywords } from '~/shared/keywords'
 import { LANGUAGES, MAX_ABSTRACT, MIN_ABSTRACT, type SubmissionDetail } from '~/shared/submission'
 
 import { StepIntro, TextField } from './fields'
@@ -27,21 +28,13 @@ export function DetailsStep({
   }
   const [typing, setTyping] = useState(false)
 
-  const split = (s: string) => [
-    ...new Set(
-      s
-        .split(/[,;]/)
-        .map((t) => t.trim())
-        .filter(Boolean),
-    ),
-  ]
   const commit = (s: string) => {
-    const list = split(s)
+    const list = splitKeywords(s)
     if (list.join('|') !== sub.tags.join('|')) save({ tags: list })
   }
   // Suggestions for the keyword being typed: the text after the last comma.
   const term = tags.split(/[,;]/).at(-1)?.trim() ?? ''
-  const have = new Set(split(tags).map((t) => t.toLowerCase()))
+  const have = new Set(splitKeywords(tags).map((t) => t.toLowerCase()))
   const suggest = useQuery({
     queryKey: ['keyword-suggestions', term.toLowerCase()],
     queryFn: () =>

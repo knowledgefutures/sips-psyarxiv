@@ -12,6 +12,7 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { MAX_STATEMENTS } from '~/shared/declarations'
+import { cleanKeywords } from '~/shared/keywords'
 import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
 import { atLeast } from '~/shared/roles'
@@ -115,7 +116,7 @@ const PatchBody = z.object({
     )
     .max(MAX_SUPPLEMENTS)
     .optional(),
-  tags: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  tags: z.array(z.string().trim().min(1).max(80)).max(20).transform(cleanKeywords).optional(),
   language: z.string().optional(),
   publicationDoi: z.string().max(200).nullable().optional(),
   changeNote: z.string().max(5000).nullable().optional(),
@@ -1142,19 +1143,6 @@ export const submissionRoutes = new Hono<AppEnv>()
   .post('/:id/resubmit', (c) => transition(c, 'resubmit', 'resubmitted'))
   .post('/:id/cancel', (c) => transition(c, 'cancel', 'canceled'))
   .post('/:id/retract', (c) => transition(c, 'retract', 'retracted'))
-
-/** Trimmed, without empty entries or repeats (ignoring case), in the order given. */
-function cleanKeywords(list: string[]): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const k of list) {
-    const t = k.trim().replace(/\s+/g, ' ')
-    if (!t || seen.has(t.toLowerCase())) continue
-    seen.add(t.toLowerCase())
-    out.push(t)
-  }
-  return out
-}
 
 /** The people panel of a posted preprint for this user; 404 unless they may manage it. */
 async function peopleList(
