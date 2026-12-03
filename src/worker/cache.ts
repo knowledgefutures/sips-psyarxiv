@@ -193,15 +193,42 @@ async function catalogStamp(env: WorkerEnv): Promise<number | null> {
     const t = row?.at ? parseSqlTime(row.at).getTime() : NaN
     at = Number.isFinite(t) ? t : null
   } catch (err) {
+    // The last stamp read stands while D1 can't answer. Forgetting it made every list past
+    // `fresh` count as changed, so each was recomputed just when the database was struggling.
     console.error('[cache] catalog stamp failed', err)
+    at = stamp?.at ?? null
   }
   stamp = { at, readAt: Date.now() }
   return at
 }
 
-/** For tests: forget the stamp this isolate read. */
+/** For tests: forget the stamp this isolate read, and which refreshes failed. */
 export function resetCatalogStamp(): void {
   stamp = null
+  failedAt.clear()
+}
+
+/** How long a key whose background refresh failed is served stale before another is tried. */
+const REFRESH_BACKOFF_MS = 30_000
+
+/**
+ * When each key's background refresh last failed, in this isolate. Without the wait, every
+ * request for a stale key started another computation the moment the last one failed: the
+ * more D1 struggled, the more it was asked.
+ */
+const failedAt = new Map<string, number>()
+
+function refreshFailedLately(url: string): boolean {
+  const at = failedAt.get(url)
+  if (at == null) return false
+  if (Date.now() - at < REFRESH_BACKOFF_MS) return true
+  failedAt.delete(url)
+  return false
+}
+
+function noteRefreshFailed(url: string): void {
+  if (failedAt.size > 5_000) failedAt.clear()
+  failedAt.set(url, Date.now())
 }
 
 /** Whether a copy past `fresh` may be served as is, because nothing changed after it. */
@@ -234,9 +261,15 @@ export async function edgeCached(
       if (await unchangedSince(c, policy, hit, age)) {
         return withBrowserHeaders(hit, policy, 'HIT', age)
       }
-      if (!computing.has(key.url)) {
-        const p = computeOnce(c, key, policy, compute).catch((err) =>
-          console.error('[cache] background refresh failed', key.url, err),
+      if (!computing.has(key.url) && !refreshFailedLately(key.url)) {
+        const p = computeOnce(c, key, policy, compute).then(
+          (x) => {
+            if (x.status >= 500) noteRefreshFailed(key.url)
+          },
+          (err) => {
+            noteRefreshFailed(key.url)
+            console.error('[cache] background refresh failed', key.url, err)
+          },
         )
         c.executionCtx.waitUntil(p)
       }

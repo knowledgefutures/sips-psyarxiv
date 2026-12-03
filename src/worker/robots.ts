@@ -37,6 +37,9 @@ export function robotsTxt(env: Pick<WorkerEnv, 'APP_URL' | 'INDEXING'>, url: str
   return [
     'User-agent: *',
     'Allow: /',
+    // Search results: an endless set of addresses (each keyword on a preprint links to one),
+    // each costing two uncached reads to render. /search itself stays.
+    'Disallow: /search?',
     'Disallow: /api/',
     'Allow: /api/v1/',
     'Allow: /api/osf',

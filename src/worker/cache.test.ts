@@ -151,6 +151,45 @@ describe('edgeCached', () => {
   })
 })
 
+describe('edgeCached while the database fails', () => {
+  const url = 'https://next.psyarxiv.org/api/v1/preprints?q=down'
+
+  it('serves the stale copy and waits before trying the refresh again', async () => {
+    let fail = false
+    const compute = vi.fn(async () => {
+      if (fail) throw new Error('D1 DB is overloaded')
+      return Response.json({ ok: true })
+    })
+    const first = ctx(url)
+    await edgeCached(first.c, policy, compute)
+    await first.settle()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    fail = true
+    vi.advanceTimersByTime(120_000)
+    const second = ctx(url)
+    expect((await edgeCached(second.c, policy, compute)).headers.get('X-Cache')).toBe('STALE')
+    await second.settle()
+    expect(compute).toHaveBeenCalledTimes(2)
+
+    // The requests of the next half minute are answered stale without asking the database.
+    for (let i = 0; i < 5; i++) {
+      const again = ctx(url)
+      expect((await edgeCached(again.c, policy, compute)).headers.get('X-Cache')).toBe('STALE')
+      await again.settle()
+    }
+    expect(compute).toHaveBeenCalledTimes(2)
+
+    fail = false
+    vi.advanceTimersByTime(31_000)
+    const later = ctx(url)
+    await edgeCached(later.c, policy, compute)
+    await later.settle()
+    expect(compute).toHaveBeenCalledTimes(3)
+    vi.restoreAllMocks()
+  })
+})
+
 describe('edgeCached until the catalog changes', () => {
   const url = 'https://next.psyarxiv.org/api/v1/preprints?subject=x'
   const list = { fresh: 60, stale: 86_400, browser: 30, untilChanged: 900 }

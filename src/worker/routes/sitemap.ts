@@ -1,8 +1,14 @@
 /**
  * Sitemaps for search engines, served only where the site is indexed (robots.ts).
  * `/sitemap.xml` is an index: the site's own pages, then every posted and withdrawn
- * preprint's latest version in files of at most 40,000 URLs (the protocol allows 50,000). Purged preprints are left out. Each file is edge-cached like other reference data,
- * so a crawl costs one D1 read per file every quarter hour at most.
+ * preprint's latest version in files of at most 40,000 URLs (the protocol allows 50,000). Purged
+ * preprints are left out. Each file is edge-cached like other reference data, so a crawl costs
+ * one D1 read per file every quarter hour at most.
+ *
+ * A file holds a fixed range of `seq` (the catalog's running number), so a preprint keeps its
+ * file as the catalog grows, each file reads only its own rows by the index on `seq`, and a
+ * number past the catalog's end reads nothing. They were pages of the whole list before
+ * (`OFFSET`), and any number past the end read every preprint to answer 404, uncached.
  */
 import { Hono, type Context } from 'hono'
 
@@ -30,6 +36,16 @@ const PAGES = [
 ]
 
 const SHOWN = `state IN ('published', 'withdrawn') AND purged_at IS NULL`
+
+/** How many preprint files a catalog whose highest `seq` is `maxSeq` has. */
+export function sitemapFiles(maxSeq: number): number {
+  return Math.max(1, Math.ceil(maxSeq / SITEMAP_CHUNK))
+}
+
+/** The `seq` range of file `n` (from 1): above `after`, up to and including `upTo`. */
+export function sitemapRange(n: number): { after: number; upTo: number } {
+  return { after: (n - 1) * SITEMAP_CHUNK, upTo: n * SITEMAP_CHUNK }
+}
 
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -63,9 +79,9 @@ export const sitemap = new Hono<AppEnv>()
       POLICIES.reference,
       async () => {
         const row = await readReplica(c.env)
-          .DB.prepare(`SELECT count(*) AS n FROM preprints WHERE ${SHOWN}`)
-          .first<{ n: number }>()
-        const chunks = Math.max(1, Math.ceil((row?.n ?? 0) / SITEMAP_CHUNK))
+          .DB.prepare('SELECT max(seq) AS n FROM preprints')
+          .first<{ n: number | null }>()
+        const chunks = sitemapFiles(row?.n ?? 0)
         const base = c.env.APP_URL
         const maps = [
           `${base}/sitemaps/pages.xml`,
@@ -87,22 +103,22 @@ export const sitemap = new Hono<AppEnv>()
     return xml(urlset(PAGES.map((p) => ({ loc: `${c.env.APP_URL}${p === '/' ? '' : p}` }))))
   })
 
-  .get('/sitemaps/:file{preprints-[0-9]+\\.xml}', (c) => {
+  // No leading zeros: `preprints-01.xml` would be the same file under another cache key.
+  .get('/sitemaps/:file{preprints-[1-9][0-9]{0,3}\\.xml}', (c) => {
     requireIndexing(c)
     const n = Number(c.req.param('file').replace(/\D/g, ''))
-    if (!n) throw new HttpError(404, 'Not found')
+    const { after, upTo } = sitemapRange(n)
     return edgeCached(
       c,
       POLICIES.reference,
       async () => {
-        // In seq order, so a preprint keeps its file as the catalog grows. OFFSET reads the earlier
-        // rows too: at most the whole catalog (~67k), once per file per cache refresh.
+        // `+state`: by the index on `seq`, already in order, not the one on `state` and a sort.
         const { results } = await readReplica(c.env)
           .DB.prepare(
             `SELECT id, current_version AS v, substr(coalesce(modified_at, version_posted_at), 1, 10) AS lastmod
-           FROM preprints WHERE ${SHOWN} ORDER BY seq LIMIT ? OFFSET ?`,
+           FROM preprints WHERE seq > ? AND seq <= ? AND +${SHOWN} ORDER BY seq`,
           )
-          .bind(SITEMAP_CHUNK, (n - 1) * SITEMAP_CHUNK)
+          .bind(after, upTo)
           .all<{ id: string; v: number; lastmod: string | null }>()
         if (!results.length && n > 1) throw new HttpError(404, 'Not found')
         return xml(

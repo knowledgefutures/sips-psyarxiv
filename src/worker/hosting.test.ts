@@ -18,6 +18,7 @@ function app(env: Record<string, string>) {
   a.post('/api/admin/dumps/:year', (c) => c.json({ ok: true }))
   a.post('/api/admin/people', (c) => c.json({ ok: true }))
   a.get('/api/v1/preprints', (c) => c.json({ ok: true }))
+  a.get('/api/health', (c) => c.json({ ok: true }))
   return (url: string, init?: RequestInit) => a.request(url, init, env)
 }
 
@@ -38,11 +39,23 @@ describe('canonical host', () => {
     expect(login.status).toBe(301)
   })
 
-  it('leaves APP_URL, localhost, the API, files, sign-in callbacks and robots alone', async () => {
+  it('moves the public API, files and share images too, where the rate limits are', async () => {
+    const fetch = app(PROD)
+    const api = await fetch('https://sips-psyarxiv.kfutures.org/api/v1/preprints?q=x')
+    expect(api.status).toBe(308)
+    expect(api.headers.get('location')).toBe('https://next.psyarxiv.org/api/v1/preprints?q=x')
+    // A script on another site may follow it.
+    expect(api.headers.get('access-control-allow-origin')).toBe('*')
+    expect((await fetch('https://sips-psyarxiv.kfutures.org/files/abc/x.pdf')).status).toBe(308)
+    expect((await fetch('https://sips-psyarxiv.kfutures.org/og/abcde/x.png')).status).toBe(308)
+  })
+
+  it('leaves APP_URL, localhost, the rest of the API, sign-in callbacks and robots alone', async () => {
     const fetch = app(PROD)
     expect((await fetch('https://next.psyarxiv.org/preprint/abcde')).status).toBe(200)
     expect((await fetch('http://localhost:4770/preprint/abcde')).status).toBe(200)
-    expect((await fetch('https://sips-psyarxiv.kfutures.org/api/v1/preprints')).status).toBe(200)
+    expect((await fetch('https://next.psyarxiv.org/api/v1/preprints')).status).toBe(200)
+    expect((await fetch('https://sips-psyarxiv.kfutures.org/api/health')).status).toBe(200)
     expect((await fetch('https://sips-psyarxiv.kfutures.org/auth/callback')).status).toBe(404)
     expect((await fetch('https://sips-psyarxiv.kfutures.org/robots.txt')).status).toBe(404)
   })
