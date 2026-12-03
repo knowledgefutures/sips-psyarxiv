@@ -125,7 +125,7 @@ export function DecisionPanel({
       <fieldset disabled={!!disabled}>
         <legend className="sr-only">Choose an outcome</legend>
         <div className="grid grid-cols-2 gap-2">
-          {actions.map((a, i) => (
+          {actions.map((a) => (
             <ChoiceCard
               key={a}
               name={custom ? 'new-decision' : 'decision'}
@@ -133,7 +133,6 @@ export function DecisionPanel({
               onChange={() => setDraft(startDraft(a, draft.privateNote))}
               label={ACTIONS[a].label}
               hint={ACTIONS[a].hint}
-              {...(custom ? {} : { shortcut: String(i + 1) })}
               tone={TONE[a] ?? ''}
             />
           ))}
@@ -224,9 +223,7 @@ export function DecisionPanel({
           )}
         </div>
       ) : (
-        <p className="text-muted mt-3 text-xs">
-          No outcome is preselected.{custom ? '' : ' Keys 1–4 select an outcome.'}
-        </p>
+        <p className="text-muted mt-3 text-xs">No outcome is preselected.</p>
       )}
       {draft.action && extra ? <div className="mt-3">{extra}</div> : null}
 

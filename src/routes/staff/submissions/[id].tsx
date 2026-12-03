@@ -52,7 +52,7 @@ import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { checkNotes, type ChecklistValue } from '~/shared/checks'
 import type { DeclarationRecord } from '~/shared/declarations'
-import { MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
+import { ACTIONS, MODERATOR_DECISIONS, STATES, type SubmissionState } from '~/shared/workflow'
 
 const ASSERTION: Record<string, string> = {
   available: 'Available',
@@ -697,12 +697,12 @@ function ReviewScreen() {
                       <Kbd>k</Kbd>
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Choose an outcome</span>
-                    <span className="flex gap-1">
-                      <Kbd>1</Kbd>–<Kbd>4</Kbd>
-                    </span>
-                  </div>
+                  {MODERATOR_DECISIONS.map((a, i) => (
+                    <div key={a} className="flex items-center justify-between gap-3">
+                      <span>{ACTIONS[a].label}</span>
+                      <Kbd>{i + 1}</Kbd>
+                    </div>
+                  ))}
                   <div className="flex items-center justify-between gap-3">
                     <span>Show these keys</span>
                     <Kbd>?</Kbd>

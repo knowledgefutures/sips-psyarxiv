@@ -234,7 +234,6 @@ export function ChoiceCard({
   onChange,
   label,
   hint,
-  shortcut,
   tone = 'peer-checked:border-brand-600 peer-checked:bg-brand-50',
 }: {
   name: string
@@ -242,7 +241,6 @@ export function ChoiceCard({
   onChange: () => void
   label: ReactNode
   hint?: ReactNode
-  shortcut?: string
   /** `peer-checked:` classes for the selected state. */
   tone?: string
 }) {
@@ -258,10 +256,7 @@ export function ChoiceCard({
       <span
         className={`border-line bg-surface peer-focus-visible:ring-brand-300 hover:border-brand-300 block h-full rounded-md border px-3 py-2 transition peer-focus-visible:ring-2 ${tone}`}
       >
-        <span className="text-ink flex items-center justify-between gap-2 text-sm font-semibold">
-          {label}
-          {shortcut ? <Kbd>{shortcut}</Kbd> : null}
-        </span>
+        <span className="text-ink block text-sm font-semibold">{label}</span>
         {hint ? (
           <span className="text-ink-soft mt-0.5 block text-xs leading-snug">{hint}</span>
         ) : null}
