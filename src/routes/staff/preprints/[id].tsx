@@ -199,7 +199,7 @@ function PreprintModeration() {
                         {formatDate(s.submittedAt)}
                       </Link>
                       <span className="flex gap-1.5">
-                        {s.source === 'osf' ? <Badge tone="brand">On OSF</Badge> : null}
+                        {s.source === 'osf' ? <Badge tone="brand">From OSF</Badge> : null}
                         <StateBadge state={s.state as SubmissionState} />
                       </span>
                     </div>
@@ -223,7 +223,7 @@ function PreprintModeration() {
                     </Link>
                     {w.source === 'osf' ? (
                       <span className="ml-2">
-                        <Badge tone="brand">On OSF</Badge>
+                        <Badge tone="brand">From OSF</Badge>
                       </span>
                     ) : null}
                     <p className="text-ink-soft mt-0.5 line-clamp-2">

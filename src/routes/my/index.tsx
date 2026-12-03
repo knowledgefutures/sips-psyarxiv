@@ -74,7 +74,7 @@ function OsfSubmissionItem({ s }: { s: MySubmissionRow }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-ink font-serif text-lg">{s.title || 'Untitled submission'}</span>
         <StateBadge state={s.state} />
-        <span className="badge border-line text-muted">On OSF</span>
+        <span className="badge border-line text-muted">From OSF</span>
         <AccessBadge access="submitter" />
       </div>
       <div className="text-muted mt-1 text-xs">

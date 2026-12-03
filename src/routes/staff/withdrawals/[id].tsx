@@ -407,7 +407,7 @@ function WithdrawalScreen() {
                       ? 'Declined'
                       : 'Pending'}
                 </Badge>
-                {fromOsf ? <Badge tone="brand">On OSF</Badge> : null}
+                {fromOsf ? <Badge tone="brand">From OSF</Badge> : null}
               </div>
               {w.decidedAt ? (
                 <p className="text-ink-soft mt-2">

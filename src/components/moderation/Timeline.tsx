@@ -165,7 +165,7 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
           >
             <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
               {onOsf ? (
-                <span className="badge border-brand-200 bg-brand-50 text-brand-700">On OSF</span>
+                <span className="badge border-brand-200 bg-brand-50 text-brand-700">From OSF</span>
               ) : null}
               <span className={`text-ink font-medium ${e.supersededBy ? 'line-through' : ''}`}>
                 {label}
