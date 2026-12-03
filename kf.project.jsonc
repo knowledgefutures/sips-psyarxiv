@@ -54,7 +54,7 @@
             "OSF_SYNC": "1",
             // The Feedback button files notes in production's list (src/worker/feedback.ts), so
             // there is one list; production decides who may file.
-            "FEEDBACK_RELAY_URL": "https://next.psyarxiv.org",
+            "FEEDBACK_RELAY_URL": "https://www.psyarxiv.org",
           },
           "secrets": {
             "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
@@ -75,17 +75,17 @@
       },
     },
 
-    // A `v*` tag deploys production. next.psyarxiv.org until the OSF cutover, then
-    // www.psyarxiv.org (APP_URL, INDEXING and domains change together then). It also answers
-    // at sips-psyarxiv.kfutures.org, whose pages move to APP_URL (src/worker/hosting.ts).
+    // A `v*` tag deploys production, at www.psyarxiv.org since the OSF cutover of 2026-12-03.
+    // It also answers at next.psyarxiv.org, its address before, and at
+    // sips-psyarxiv.kfutures.org; pages on both move to APP_URL (src/worker/hosting.ts).
     "production": {
       "ref": "tags/v*",
       "secrets": [".env.production.enc"],
       "services": {
         "kf/workers@1": {
           "vars": {
-            "APP_URL": "https://next.psyarxiv.org",
-            "INDEXING": "off",
+            "APP_URL": "https://www.psyarxiv.org",
+            "INDEXING": "on",
             "OIDC_CLIENT_ID": "sips_psyarxiv",
             "EMAIL_TRANSPORT": "log",
             "EMAIL_SEND_TEMPLATES": "",
@@ -109,9 +109,9 @@
             "SESSION_SECRET": "secret://SESSION_SECRET",
             "TURNSTILE_SECRET_KEY": "secret://TURNSTILE_SECRET_KEY",
           },
-          // Attached once it is detached from the Worker deployed by hand (sips-psyarxiv);
-          // until then the console reports it as drift and skips it.
-          "domains": ["next.psyarxiv.org"],
+          // Both attached by hand in the Cloudflare dashboard (docs/deploying.md). Listed so
+          // the console keeps them: it detaches a custom domain this list doesn't name.
+          "domains": ["www.psyarxiv.org", "next.psyarxiv.org"],
         },
         // Real DOIs under 10.31234 with SIPS's Crossref login. Nothing is deposited until KF
         // approves live mode and the prefix on this project in Doily.

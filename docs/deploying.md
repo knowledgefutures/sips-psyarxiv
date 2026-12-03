@@ -7,7 +7,8 @@ builds and with which values. Nothing here runs `wrangler deploy`.
 - **Staging:** every push to `main`, at `staging.psyarxiv.org` and the console's
   `staging-sips-psyarxiv.kfutures.org` (whose pages move to `APP_URL`).
 - **Production:** a `v*` tag (`git tag v1.2.3 && git push origin v1.2.3`), at
-  `next.psyarxiv.org` and `sips-psyarxiv.kfutures.org` (whose pages move to `APP_URL`).
+  `www.psyarxiv.org`; also `next.psyarxiv.org` and `sips-psyarxiv.kfutures.org`, whose pages
+  move to `APP_URL`.
 - **Migrations:** the console applies pending ones from `src/db/migrations` before the new code
   goes up. No `d1 migrations apply --remote`.
 - **Rolling back:** `kf rollback -e production`, or the button in the deployment drawer.
@@ -32,7 +33,7 @@ Sign-in uses two OAuth clients in the KF Console, `sips_psyarxiv` for production
 lists `http://localhost:4770/auth/callback`).
 
 `psyarxiv.org` hostnames are attached to the Worker by hand, in the Cloudflare dashboard
-(Worker → Settings → Domains & Routes): `next.` to `kf-sips-psyarxiv`, `staging.` to
+(Worker → Settings → Domains & Routes): `www.` and `next.` to `kf-sips-psyarxiv`, `staging.` to
 `kf-sips-psyarxiv--staging`. The console's token has no rights on that zone. Keep each one in its
 environment's `domains` as well: the console detaches any custom domain its Worker has that
 `domains` doesn't list.
@@ -81,10 +82,10 @@ by a one-time token:
 
 Configuration, both in `kf.project.jsonc` vars (no secrets):
 
-| Environment | Var                   | Value                                       |
-| ----------- | --------------------- | ------------------------------------------- |
-| staging     | `FEEDBACK_RELAY_URL`  | `https://next.psyarxiv.org` (where to file) |
-| production  | `FEEDBACK_RELAY_FROM` | `https://staging.psyarxiv.org`              |
+| Environment | Var                   | Value                                      |
+| ----------- | --------------------- | ------------------------------------------ |
+| staging     | `FEEDBACK_RELAY_URL`  | `https://www.psyarxiv.org` (where to file) |
+| production  | `FEEDBACK_RELAY_FROM` | `https://staging.psyarxiv.org`             |
 
 Either unset turns that side off (its relay endpoint answers 404), and staging's button goes back
 to filing in staging's own list for its own testers. When production's address changes at
@@ -100,7 +101,7 @@ never `//host` or `/\host`). It trusts staging's server: whoever controls it cou
 a tester's name, and nothing more.
 
 When a note won't send, the message comes from the step that failed: "Feedback is filed on
-next.psyarxiv.org, where … isn't set up" (not a tester there), "No note is waiting on staging.psyarxiv.org…"
+www.psyarxiv.org, where … isn't set up" (not a tester there), "No note is waiting on staging.psyarxiv.org…"
 (production couldn't collect it: production's `FEEDBACK_RELAY_FROM`, or the two-minute window),
-"Couldn't reach next.psyarxiv.org" (staging's `FEEDBACK_RELAY_URL`, or production is down). The
+"Couldn't reach www.psyarxiv.org" (staging's `FEEDBACK_RELAY_URL`, or production is down). The
 tester's text stays in the form to send again. To try both sides locally, see `.dev.vars.example`.
