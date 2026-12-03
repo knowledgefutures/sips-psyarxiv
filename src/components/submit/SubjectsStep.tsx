@@ -124,8 +124,8 @@ export function SubjectsStep({
   return (
     <div>
       <StepIntro title="Subjects">
-        Choose at least one and up to {MAX_SUBJECTS}. Select the most specific terms that apply; the
-        preprint also appears under the broader subjects that contain them.
+        Choose at least one. Select the most specific terms that apply; the preprint also appears
+        under the broader subjects that contain them.
       </StepIntro>
 
       <div className="mb-3 flex min-h-8 flex-wrap gap-2" aria-live="polite">
@@ -148,10 +148,19 @@ export function SubjectsStep({
         ) : (
           <span className="text-muted text-sm">No subjects selected.</span>
         )}
-        <span className="text-muted ml-auto text-xs">
-          {chosen.size} / {MAX_SUBJECTS}
-        </span>
       </div>
+      {/* The limit is said only when it matters: at it, or over it (a new version of a preprint
+          from OSF, which listed every parent of the subjects chosen). */}
+      {chosen.size > MAX_SUBJECTS ? (
+        <p className="text-accent-700 mb-2 text-sm">
+          A preprint can have at most {MAX_SUBJECTS} subjects. Remove {chosen.size - MAX_SUBJECTS}{' '}
+          to submit.
+        </p>
+      ) : chosen.size === MAX_SUBJECTS ? (
+        <p className="text-muted mb-2 text-sm">
+          {MAX_SUBJECTS} subjects is the most a preprint can have. Remove one to choose another.
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-accent-700 mb-2 text-sm">
           {error}

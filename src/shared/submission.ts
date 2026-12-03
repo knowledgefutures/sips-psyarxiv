@@ -16,7 +16,7 @@ export const EDITOR_STEPS = [
 ] as const
 export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
 
-export const MAX_SUBJECTS = 5
+export const MAX_SUBJECTS = 15
 
 /**
  * Why a save of a submission's subjects is refused, or null. A new version of a preprint

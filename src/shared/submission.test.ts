@@ -5,6 +5,7 @@ import { authorProblems, moveItem, parseAuthorLines } from '~/components/submit/
 import {
   CC0_LICENSE_ID,
   correspondingIndex,
+  MAX_SUBJECTS,
   missingRequirements,
   subjectSaveProblem,
   type SubmissionDraft,
@@ -12,17 +13,19 @@ import {
 
 describe('subjectSaveProblem', () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`)
-  const offered = new Set(ids(10))
+  const offered = new Set(ids(MAX_SUBJECTS + 5))
+  const over = MAX_SUBJECTS + 3
 
   it('lets an imported list over the limit shrink one at a time', () => {
-    expect(subjectSaveProblem(ids(8), ids(7), offered)).toBeNull()
-    expect(subjectSaveProblem(ids(7), ids(6), offered)).toBeNull()
-    expect(subjectSaveProblem(ids(6), ids(5), offered)).toBeNull()
+    for (let n = over; n > MAX_SUBJECTS; n--) {
+      expect(subjectSaveProblem(ids(n), ids(n - 1), offered)).toBeNull()
+    }
   })
 
   it('never lets a list grow, or stay, past the limit', () => {
-    expect(subjectSaveProblem(ids(5), ids(6), offered)).toMatch(/at most 5/)
-    expect(subjectSaveProblem(ids(8), ids(8), offered)).toMatch(/at most 5/)
+    const atMost = new RegExp(`at most ${MAX_SUBJECTS}`)
+    expect(subjectSaveProblem(ids(MAX_SUBJECTS), ids(MAX_SUBJECTS + 1), offered)).toMatch(atMost)
+    expect(subjectSaveProblem(ids(over), ids(over), offered)).toMatch(atMost)
   })
 
   it('keeps a subject no longer offered until it is removed, but never adds one', () => {
@@ -112,7 +115,8 @@ describe('missingRequirements', () => {
 
   it('bounds subjects', () => {
     expect(keys({ subjectCount: 0 })).toEqual(['subjects'])
-    expect(keys({ subjectCount: 6 })).toEqual(['subjects_max'])
+    expect(keys({ subjectCount: MAX_SUBJECTS })).toEqual([])
+    expect(keys({ subjectCount: MAX_SUBJECTS + 1 })).toEqual(['subjects_max'])
   })
 })
 
