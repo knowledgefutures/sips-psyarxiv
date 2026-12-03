@@ -4,6 +4,7 @@
  * statement and the event history, so the DOI still resolves to the withdrawn page. A purge sends
  * nothing to Crossref itself; the records it leaves name no authors.
  */
+import { DUMP_PREFIX } from '../catalog/dumps'
 import type { WorkerEnv } from '../env'
 import { FILE_PREFIX } from '../files'
 import { now } from '../http'
@@ -16,6 +17,13 @@ export const PURGED_TITLE = 'Withdrawn preprint'
 /** Withdrawn with its files removed here, and not yet purged: what bulk purging takes. */
 export const PURGEABLE = `state = 'withdrawn' AND removed_at IS NOT NULL AND purged_at IS NULL
   AND removal_category != 'osf'`
+
+/** A preprint to purge: its search-index row, and the year whose bulk file holds its record. */
+interface Purgeable {
+  id: string
+  seq: number
+  year: string | null
+}
 
 export interface PurgeResult {
   preprints: string[]
@@ -35,18 +43,18 @@ export async function purgeRemoved(
   const { results } =
     'id' in which
       ? await env.DB.prepare(
-          `SELECT id, seq FROM preprints WHERE id = ? AND state = 'withdrawn'
-             AND removed_at IS NOT NULL AND purged_at IS NULL`,
+          `SELECT id, seq, substr(first_posted_at, 1, 4) AS year FROM preprints
+           WHERE id = ? AND state = 'withdrawn' AND removed_at IS NOT NULL AND purged_at IS NULL`,
         )
           .bind(which.id)
-          .all<{ id: string; seq: number }>()
+          .all<Purgeable>()
       : await env.DB.prepare(
-          `SELECT id, seq FROM preprints WHERE ${PURGEABLE}
+          `SELECT id, seq, substr(first_posted_at, 1, 4) AS year FROM preprints WHERE ${PURGEABLE}
              AND (? IS NULL OR removed_at <= datetime('now', '-' || ? || ' days'))
            ORDER BY removed_at LIMIT 200`,
         )
           .bind(which.olderThanDays, which.olderThanDays)
-          .all<{ id: string; seq: number }>()
+          .all<Purgeable>()
   let files = 0
   for (const p of results) files += await purgeOne(env, p)
   return { preprints: results.map((r) => r.id), files }
@@ -54,28 +62,37 @@ export async function purgeRemoved(
 
 /**
  * Delete one preprint's files and clear its content. A native file is deleted only when no
- * preprint whose files are kept uses the same bytes. Returns how many files were deleted.
+ * preprint whose files are kept, and no submission for another preprint, uses the same bytes.
+ * Returns how many files were deleted.
  */
-async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise<number> {
+async function purgeOne(env: WorkerEnv, p: Purgeable): Promise<number> {
   const [native, copies] = await env.DB.batch([
     env.DB.prepare(
       `SELECT DISTINCT v.file_hash AS hash FROM preprint_versions v
        WHERE v.preprint_id = ? AND v.file_hash IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM preprint_versions o JOIN preprints op ON op.id = o.preprint_id
-           WHERE o.file_hash = v.file_hash AND op.id != v.preprint_id AND op.removed_at IS NULL)`,
+           WHERE o.file_hash = v.file_hash AND op.id != v.preprint_id AND op.removed_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM submissions s
+           WHERE s.file_hash = v.file_hash AND s.preprint_id IS NOT v.preprint_id)`,
     ).bind(p.id),
     env.DB.prepare(
       `SELECT id, r2_key AS key FROM osf_files WHERE preprint_id = ? AND r2_key IS NOT NULL`,
     ).bind(p.id),
   ])
+  const hashes = (native!.results as { hash: string }[]).map((r) => r.hash)
   const keys = [
-    ...(native!.results as { hash: string }[]).map((r) => `${FILE_PREFIX}${r.hash}`),
+    ...hashes.map((hash) => `${FILE_PREFIX}${hash}`),
     ...(copies!.results as { key: string }[]).map((r) => r.key),
   ]
   // Its share images (routes/og.ts) show the title: they go too. The route stops serving them as
   // soon as the record is purged; this removes the stored copies.
   const drawn = await files(env).list({ prefix: imageKeyPrefix(p.id) })
   keys.push(...drawn.objects.map((o) => o.key))
+  const manuscripts = keys.length - drawn.objects.length
+  // Its year's bulk file (catalog/dumps.ts) holds the title, abstract and authors as they were
+  // when it was built, and anyone can download it: it goes too, and is absent from /api/v1/dumps
+  // until an admin rebuilds it (Staff → Bulk data).
+  if (p.year && /^\d{4}$/.test(p.year)) keys.push(`${DUMP_PREFIX}psyarxiv-${p.year}.jsonl.gz`)
   if (keys.length) await files(env).delete(keys)
   const stamp = now()
   await env.DB.batch([
@@ -112,6 +129,11 @@ async function purgeOne(env: WorkerEnv, p: { id: string; seq: number }): Promise
       `UPDATE osf_files SET status = 'gone', r2_key = NULL, error = 'purged',
          updated_at = datetime('now') WHERE preprint_id = ?`,
     ).bind(p.id),
+    // The record of the deleted bytes goes with them: `putFile` skips the store for a hash it
+    // has a row for, so the same file uploaded again would be recorded and never stored.
+    env.DB.prepare('DELETE FROM files WHERE hash IN (SELECT value FROM json_each(?))').bind(
+      JSON.stringify(hashes),
+    ),
   ])
-  return keys.length
+  return manuscripts + drawn.objects.length
 }

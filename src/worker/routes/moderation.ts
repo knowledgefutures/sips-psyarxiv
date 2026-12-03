@@ -311,7 +311,7 @@ async function decide(
           removedPreprint: unpublished.removedPreprint,
         },
       })
-      await purge(c.env, catalogPathsFor(unpublished.preprintId))
+      await purge(c.env, catalogPathsFor(unpublished.preprintId, unpublished.version))
       await markCatalogChanged(c.env.DB)
       if (!unpublished.removedPreprint) sendDoisSoon(c.env, c.executionCtx, unpublished.preprintId)
     }

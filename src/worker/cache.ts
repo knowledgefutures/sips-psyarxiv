@@ -30,6 +30,7 @@ import type { Context } from 'hono'
 
 import { parseSqlTime } from '~/shared/sql-time'
 
+import { EXPORT_FORMATS } from './catalog/export'
 import { readReplica } from './db'
 import type { AppEnv, WorkerEnv } from './env'
 
@@ -275,6 +276,29 @@ export async function purge(env: Pick<WorkerEnv, 'APP_URL'>, paths: string[]): P
   await Promise.all(paths.map((p) => cache().delete(cacheKey(env, new URL(p, env.APP_URL)))))
 }
 
+/** The `format` values a record is cached under, besides none (routes/v1.ts, `RECORD_PARAMS`). */
+const RECORD_FORMATS = ['json', ...EXPORT_FORMATS]
+
+/**
+ * One preprint's own records: the record, its version list and, with `versions`, each version's
+ * record, each also as it is cached per export format (a citation file carries the title,
+ * authors and abstract too, and would otherwise outlive a withdrawal or takedown).
+ */
+export function recordPathsFor(preprintId: string, versions = 0): string[] {
+  const records = [
+    `/api/v1/preprints/${preprintId}`,
+    ...Array.from(
+      { length: versions },
+      (_, i) => `/api/v1/preprints/${preprintId}/versions/${i + 1}`,
+    ),
+  ]
+  return [
+    ...records,
+    `/api/v1/preprints/${preprintId}/versions`,
+    ...records.flatMap((path) => RECORD_FORMATS.map((format) => `${path}?format=${format}`)),
+  ]
+}
+
 /**
  * What changes when a preprint is published, versioned or withdrawn. With `versions`, the number
  * of its latest version, each version's own record too (`/versions/<n>`), which a withdrawal,
@@ -282,12 +306,7 @@ export async function purge(env: Pick<WorkerEnv, 'APP_URL'>, paths: string[]): P
  */
 export function catalogPathsFor(preprintId: string, versions = 0): string[] {
   return [
-    `/api/v1/preprints/${preprintId}`,
-    `/api/v1/preprints/${preprintId}/versions`,
-    ...Array.from(
-      { length: versions },
-      (_, i) => `/api/v1/preprints/${preprintId}/versions/${i + 1}`,
-    ),
+    ...recordPathsFor(preprintId, versions),
     '/api/v1/preprints?per_page=6&sort=newest',
     '/api/v1/preprints?sort=newest',
     '/api/v1/preprints',

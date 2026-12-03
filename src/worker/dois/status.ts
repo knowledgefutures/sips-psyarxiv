@@ -9,7 +9,7 @@
  */
 import { publicDoiState, type DoiStatusResponse } from '~/shared/dois'
 
-import { catalogPathsFor, POLICIES, purge } from '../cache'
+import { POLICIES, purge, recordPathsFor } from '../cache'
 import type { WorkerEnv } from '../env'
 import { checkDeposit, CHECK_SECONDS, type DoiDeps, type Row } from './sync'
 
@@ -48,9 +48,10 @@ export async function doiStatus(
     if (row.due && deps.registrar) ctx.waitUntil(checkDeposit(deps, row).catch(logError))
   }
   // Registered elsewhere (the cron, a webhook) since this colo cached the record: the next load
-  // here reads it fresh.
+  // here reads it fresh. The record only: every reader of the page asks this, and dropping the
+  // lists and the stats each time would recount them for five minutes.
   if (results.some((r) => r.fresh)) {
-    ctx.waitUntil(purge(env, catalogPathsFor(preprintId)).catch(logError))
+    ctx.waitUntil(purge(env, recordPathsFor(preprintId)).catch(logError))
   }
   const base = results.find((r) => r.kind === 'base')
   return {

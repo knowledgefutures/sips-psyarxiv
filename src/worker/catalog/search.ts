@@ -1188,6 +1188,8 @@ export function withoutFiles(rec: PreprintRecord): PreprintRecord {
   return {
     ...rec,
     ...NO_FILE,
+    // Nor a link to the OSF page, where a file removed here may still be offered.
+    osfUrl: null,
     versions: rec.versions.map((v) => ({
       ...v,
       ...NO_FILE,
