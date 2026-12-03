@@ -40,6 +40,7 @@ import { languageName, LANGUAGES } from '~/components/moderation/languages'
 import type { Flag, QueueResponse, QueueRow } from '~/components/moderation/types'
 import { Empty, ErrorNote, Loading, Notice, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
+import { daysSince } from '~/shared/sql-time'
 
 const TABS: { key: string; label: string; params: Record<string, string> }[] = [
   { key: 'all', label: 'All', params: {} },
@@ -72,7 +73,7 @@ const whenFor = (r: QueueRow) =>
 
 function accountAge(since: string | null): { text: string; fresh: boolean } {
   if (!since) return { text: 'unknown', fresh: false }
-  const days = (Date.now() - new Date(since.replace(' ', 'T') + 'Z').getTime()) / 86_400_000
+  const days = daysSince(since)
   return { text: timeAgo(since).replace(' ago', ''), fresh: days < 14 }
 }
 

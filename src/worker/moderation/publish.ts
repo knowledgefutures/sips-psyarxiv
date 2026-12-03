@@ -15,7 +15,7 @@
 import { indexPreprint } from '../catalog/fts'
 import { requestBaseDoi, requestDoi } from '../dois/sync'
 import type { WorkerEnv } from '../env'
-import { HttpError } from '../http'
+import { HttpError, now } from '../http'
 
 /** OSF guids avoid easily confused characters; ours follow suit so ids look alike. */
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -252,7 +252,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     .bind(submissionId)
     .all<{ id: string; name: string }>()
 
-  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ')
+  const stamp = now()
   let preprintId: string
   let seq: number
   let version: number

@@ -1,3 +1,5 @@
+import { msSince } from '~/shared/sql-time'
+
 /**
  * Bot deterrents on submit. Sign-in and the ORCID
  * requirement already stand in the way; these add:
@@ -16,8 +18,7 @@ export const NEW_ACCOUNT_DAILY_SUBMISSIONS = 2
 const NEW_ACCOUNT_DAYS = 7
 
 export function dailyLimitFor(createdAt: string, at = Date.now()): number {
-  const created = new Date(createdAt.replace(' ', 'T') + 'Z').getTime()
-  return at - created < NEW_ACCOUNT_DAYS * 86_400_000
+  return msSince(createdAt, at) < NEW_ACCOUNT_DAYS * 86_400_000
     ? NEW_ACCOUNT_DAILY_SUBMISSIONS
     : DAILY_SUBMISSIONS
 }

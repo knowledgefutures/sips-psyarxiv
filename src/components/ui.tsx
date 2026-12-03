@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useInStaffArea } from '~/components/staff/context'
 import { ApiError } from '~/lib/api-client'
 import { useDocumentTitle } from '~/lib/title'
+import { parseSqlTime } from '~/shared/sql-time'
 import { STATES, type SubmissionState } from '~/shared/workflow'
 
 export function PageHeader({
@@ -138,7 +139,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 /** `2024-08-23 17:00:34` (UTC) → "Aug 23, 2024". */
 export function formatDate(d: string | null | undefined, withTime = false): string {
   if (!d) return '–'
-  const date = new Date(d.includes('T') ? d : d.replace(' ', 'T') + 'Z')
+  const date = parseSqlTime(d)
   if (Number.isNaN(date.getTime())) return d
   return date.toLocaleDateString('en-US', {
     day: 'numeric',
@@ -151,7 +152,7 @@ export function formatDate(d: string | null | undefined, withTime = false): stri
 /** "3 days ago", "2 years ago" — for account age and queue age. */
 export function timeAgo(d: string | null | undefined): string {
   if (!d) return '–'
-  const date = new Date(d.includes('T') ? d : d.replace(' ', 'T') + 'Z')
+  const date = parseSqlTime(d)
   const s = (Date.now() - date.getTime()) / 1000
   const units: [number, string][] = [
     [31536000, 'year'],

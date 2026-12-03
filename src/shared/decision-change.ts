@@ -16,6 +16,7 @@
 import type { Role, SubmissionState } from '~/db/schema'
 
 import { isAdmin } from './roles'
+import { parseSqlTime } from './sql-time'
 import { MODERATOR_DECISIONS, type SubmissionAction } from './workflow'
 
 /** The moderator decision that leads to each decided state. */
@@ -102,7 +103,7 @@ export function changeRule(f: ChangeFacts): ChangeRule {
 
 /** The first line of the message the authors get with a changed decision. */
 export function replacesLine(decidedAt: string | null): string {
-  const when = decidedAt ? new Date(decidedAt.replace(' ', 'T') + 'Z') : null
+  const when = decidedAt ? parseSqlTime(decidedAt) : null
   const date =
     when && !Number.isNaN(when.getTime())
       ? when.toLocaleDateString('en-US', {

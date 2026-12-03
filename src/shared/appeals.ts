@@ -12,6 +12,8 @@
  */
 import type { AppealState, SubmissionState } from '~/db/schema'
 
+import { parseSqlTime } from './sql-time'
+
 export const APPEAL_DAYS = 30
 
 export interface AppealFacts {
@@ -24,10 +26,6 @@ export interface AppealFacts {
 export type AppealRule =
   | { ok: true; until: string }
   | { ok: false; reason: string; status: AppealState | 'closed' | 'not_eligible' }
-
-function parse(at: string): Date {
-  return new Date(at.includes('T') ? at : at.replace(' ', 'T') + 'Z')
-}
 
 export function appealRule(f: AppealFacts): AppealRule {
   if (f.appealState === 'requested') {
@@ -45,7 +43,7 @@ export function appealRule(f: AppealFacts): AppealRule {
   if (f.state !== 'rejected' || !f.decidedAt) {
     return { ok: false, status: 'not_eligible', reason: 'Only a rejection can be appealed.' }
   }
-  const decided = parse(f.decidedAt)
+  const decided = parseSqlTime(f.decidedAt)
   const until = new Date(decided.getTime() + APPEAL_DAYS * 86_400_000)
   if ((f.now ?? new Date()) > until) {
     return {

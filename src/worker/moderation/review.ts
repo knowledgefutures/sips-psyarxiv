@@ -1,3 +1,4 @@
+import { msSince } from '~/shared/sql-time'
 /**
  * Everything the review screen needs about one submission, in one response: the metadata to
  * compare with the manuscript, the trust signals, the version diff, the record of what earlier
@@ -88,8 +89,7 @@ export async function loadSubmission(env: WorkerEnv, id: string): Promise<Submis
 
 export function claimIsLive(claimedAt: string | null): boolean {
   if (!claimedAt) return false
-  const t = new Date(claimedAt.replace(' ', 'T') + 'Z').getTime()
-  return Date.now() - t < CLAIM_MINUTES * 60 * 1000
+  return msSince(claimedAt) < CLAIM_MINUTES * 60 * 1000
 }
 
 export interface AuthorOut {

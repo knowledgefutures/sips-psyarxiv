@@ -187,10 +187,15 @@ const Changes = z.object({
   body: z.string().max(MAX_NEWS_BODY).optional(),
   authorName: z.string().trim().max(200).nullable().optional(),
   tags: Tags.optional(),
-  /** `YYYY-MM-DD HH:MM:SS` UTC; null makes it a draft again. */
+  /**
+   * `YYYY-MM-DD HH:MM:SS` UTC, or `now` for the server's clock (an editor's clock may run ahead,
+   * which would leave the post scheduled); null makes it a draft again.
+   */
   publishedAt: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'A date is YYYY-MM-DD HH:MM:SS.')
+    .union([
+      z.literal('now'),
+      z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, 'A date is YYYY-MM-DD HH:MM:SS.'),
+    ])
     .nullable()
     .optional(),
 })
@@ -270,7 +275,9 @@ export const newsAdmin = new Hono<AppEnv>()
     if (body.body !== undefined) set['body'] = body.body
     if (body.authorName !== undefined) set['author_name'] = body.authorName || null
     if (body.tags !== undefined) set['tags'] = JSON.stringify([...new Set(body.tags)])
-    if (body.publishedAt !== undefined) set['published_at'] = body.publishedAt
+    if (body.publishedAt !== undefined) {
+      set['published_at'] = body.publishedAt === 'now' ? now() : body.publishedAt
+    }
     const cols = Object.keys(set)
     if (!cols.length) return c.json({ post: before })
 

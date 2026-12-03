@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { formatDate, timeAgo } from '~/components/ui'
+import { daysSince } from '~/shared/sql-time'
 
 import { Panel } from './frame'
 import { OsfHistoryCard } from './OsfHistoryCard'
@@ -40,14 +41,11 @@ function Signal({
   )
 }
 
-function daysSince(d: string | null): number | null {
-  if (!d) return null
-  return (Date.now() - new Date(d.replace(' ', 'T') + 'Z').getTime()) / 86_400_000
-}
+const daysOld = (d: string | null): number | null => (d ? daysSince(d) : null)
 
 export function TrustPanel({ r }: { r: Review }) {
   const t = r.trust
-  const ageDays = daysSince(t.accountCreatedAt)
+  const ageDays = daysOld(t.accountCreatedAt)
   const history = Object.entries(t.history)
   const orcid = t.orcid
   const catalogHits = r.authors.filter((a) => a.catalogPreprints > 0)

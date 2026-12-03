@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm'
 
 import * as schema from '~/db/schema'
 import { isValidOrcid } from '~/shared/orcid'
+import { msSince } from '~/shared/sql-time'
 
 import type { Db } from '../db'
 import { now } from '../http'
@@ -103,7 +104,7 @@ export async function orcidRecord(
     .from(schema.orcidCache)
     .where(eq(schema.orcidCache.orcid, orcid))
   if (cached) {
-    const age = Date.now() - new Date(cached.fetchedAt.replace(' ', 'T') + 'Z').getTime()
+    const age = msSince(cached.fetchedAt)
     const fromCache: OrcidRecord = {
       orcid,
       name: cached.name,

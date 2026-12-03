@@ -30,7 +30,6 @@ type SaveState = 'saved' | 'waiting' | 'saving' | 'failed' | 'conflict'
 const DELAY_MS = 800
 const RETRY_MS = 5000
 
-const sqlNow = () => new Date().toISOString().slice(0, 19).replace('T', ' ')
 const parseTags = (s: string) =>
   s
     .split(',')
@@ -316,7 +315,7 @@ function PostEditor({ initial }: { initial: NewsDraft }) {
                 disabled={!title.trim() || state === 'conflict'}
                 onClick={() => {
                   setSlugFollows(false)
-                  change({ publishedAt: sqlNow() }, true)
+                  change({ publishedAt: 'now' }, true)
                 }}
               >
                 Publish

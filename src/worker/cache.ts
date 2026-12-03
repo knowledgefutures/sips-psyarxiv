@@ -28,6 +28,8 @@
  */
 import type { Context } from 'hono'
 
+import { parseSqlTime } from '~/shared/sql-time'
+
 import { readReplica } from './db'
 import type { AppEnv, WorkerEnv } from './env'
 
@@ -182,7 +184,7 @@ async function catalogStamp(env: WorkerEnv): Promise<number | null> {
     const row = await readReplica(env)
       .DB.prepare('SELECT max(computed_at) AS at FROM catalog_aggregates')
       .first<{ at: string | null }>()
-    const t = row?.at ? new Date(row.at.replace(' ', 'T') + 'Z').getTime() : NaN
+    const t = row?.at ? parseSqlTime(row.at).getTime() : NaN
     at = Number.isFinite(t) ? t : null
   } catch (err) {
     console.error('[cache] catalog stamp failed', err)

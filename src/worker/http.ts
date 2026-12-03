@@ -8,6 +8,8 @@ import type { Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { z } from 'zod'
 
+import { sqlNow } from '~/shared/sql-time'
+
 import type { AppEnv } from './env'
 
 /** Extra keys are merged into the body, for things like `hint` or `issues`. */
@@ -52,7 +54,5 @@ export function intParam(raw: string | undefined, fallback: number, max: number)
   return Math.min(Math.max(Math.trunc(n), 0), max)
 }
 
-/** SQLite stores our timestamps as `YYYY-MM-DD HH:MM:SS` in UTC. One writer for all of them. */
-export function now(): string {
-  return new Date().toISOString().slice(0, 19).replace('T', ' ')
-}
+/** Now as D1 stores timestamps (`YYYY-MM-DD HH:MM:SS`, UTC): the Worker's one writer of them. */
+export const now = (): string => sqlNow()

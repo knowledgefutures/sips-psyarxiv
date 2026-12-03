@@ -1,3 +1,5 @@
+import { parseSqlTime } from '~/shared/sql-time'
+
 /**
  * Counts over the whole catalog, computed once and stored in `catalog_aggregates`.
  *
@@ -85,7 +87,7 @@ export async function markCatalogChanged(db: D1Database): Promise<void> {
 }
 
 /** `YYYY-MM-DD HH:MM:SS` UTC to milliseconds. */
-const ms = (at: string) => new Date(at.replace(' ', 'T') + 'Z').getTime()
+const ms = (at: string) => parseSqlTime(at).getTime()
 
 /**
  * Whether a value computed `at` is due: never computed, computed before the last change (and at

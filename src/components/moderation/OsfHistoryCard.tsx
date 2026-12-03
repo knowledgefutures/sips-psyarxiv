@@ -7,6 +7,7 @@ import { AlertTriangle, BadgeCheck, ExternalLink } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { formatDate, timeAgo } from '~/components/ui'
+import { daysSince } from '~/shared/sql-time'
 
 import type { OsfHistory } from './types'
 
@@ -24,10 +25,7 @@ const KIND_TONE: Record<OsfHistory['recent'][number]['kind'], string> = {
   published: 'border-emerald-300 bg-emerald-50 text-emerald-900',
 }
 
-function ageDays(d: string | null): number | null {
-  if (!d) return null
-  return (Date.now() - new Date(d.replace(' ', 'T') + 'Z').getTime()) / 86_400_000
-}
+const ageDays = (d: string | null): number | null => (d ? daysSince(d) : null)
 
 export function OsfHistoryCard({
   h,

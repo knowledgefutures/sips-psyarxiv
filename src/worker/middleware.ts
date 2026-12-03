@@ -10,6 +10,7 @@ import type { MiddlewareHandler } from 'hono'
 
 import * as schema from '~/db/schema'
 import { atLeast, type Role } from '~/shared/roles'
+import { msSince } from '~/shared/sql-time'
 
 import { getSessionUser, hasSessionCookie } from './auth'
 import { type Constraint, db, session as d1SessionFor } from './db'
@@ -182,9 +183,7 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Write only when something changed or an hour has passed: this runs on every signed-in API
   // call, and a D1 write per page view is the most expensive thing a request can do.
   const promote = shouldBeAdmin && !atLeast(existing.role, 'admin')
-  const seenRecently =
-    existing.lastSeenAt != null &&
-    Date.now() - new Date(existing.lastSeenAt.replace(' ', 'T') + 'Z').getTime() < 3_600_000
+  const seenRecently = existing.lastSeenAt != null && msSince(existing.lastSeenAt) < 3_600_000
   // Name parts too, but only from a cookie that carries them: one from before they were
   // read has neither key and leaves the row's parts alone.
   const parts =
