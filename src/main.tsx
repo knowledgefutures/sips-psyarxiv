@@ -6,6 +6,9 @@ import { BrowserRouter } from 'react-router'
 import App from '~/App'
 import { PRELOAD_ELEMENT_ID, type PreloadEntry } from '~/shared/preload'
 
+// Source Sans 3, served from /assets with the build rather than from Google Fonts.
+import '@fontsource-variable/source-sans-3/wght.css'
+import '@fontsource-variable/source-sans-3/wght-italic.css'
 import '~/global.css'
 
 const queryClient = new QueryClient({

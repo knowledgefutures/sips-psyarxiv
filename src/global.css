@@ -39,8 +39,8 @@
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235d6474' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   /* Type */
-  --font-body: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Source Sans 3 Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Source Sans 3 Variable', ui-sans-serif, system-ui, sans-serif;
   --root-size: 16px;
   --leading-body: 1.55;
   --heading-weight: 600;
