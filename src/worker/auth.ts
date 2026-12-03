@@ -11,7 +11,7 @@
  * request in middleware; see the note in env.ts.
  */
 import type { MiddlewareHandler } from 'hono'
-import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
+import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie'
 
 import { base64Url, randomToken, sha256 } from './crypto'
 import type { AppContext, AppEnv, SessionUser } from './env'
@@ -188,11 +188,39 @@ export function namePart(value: unknown): string | null {
 }
 
 /**
- * Back to the home page with a reason, and the reason in the logs. The page explains
- * `email_unverified` (SiteLayout); the others are ours to read, not the reader's.
+ * Failures a fresh start fixes: the state cookie gone (it lasts ten minutes, and verifying an
+ * address on KF Auth can take longer) or replaced by a second sign-in, or the code already spent.
+ * KF Auth's pages can send the browser to the callback twice with one code; the first request is
+ * cut off, but its exchange can use the code up, and the second is refused. KF Auth is signed in
+ * by then, so starting again gets a fresh code without a screen.
  */
-function failLogin(c: AppContext, reason: string, detail?: string): Response {
-  console.error(`[auth] sign-in failed: ${reason}${detail ? ` — ${detail.slice(0, 300)}` : ''}`)
+const RETRYABLE = new Set(['oauth_state_missing', 'oauth_state_mismatch', 'oauth_token_exchange'])
+/** Counts automatic restarts, so a failure that keeps happening reaches the reader. */
+const RETRY_COOKIE = 'px_login_retry'
+const MAX_RETRIES = 2
+
+/**
+ * Start the sign-in again where that can help (above), at most twice in two minutes; otherwise
+ * back to the home page with a reason, and the reason in the logs. The page explains
+ * `email_unverified` (SiteLayout); the others are ours to read, not the reader's. Only a
+ * failure that reaches the reader is logged as an error.
+ */
+function failLogin(c: AppContext, reason: string, detail?: string, returnTo?: string): Response {
+  const why = `${reason}${detail ? ` — ${detail.slice(0, 300)}` : ''}`
+  const tries = Number(getCookie(c, RETRY_COOKIE)) || 0
+  if (RETRYABLE.has(reason) && tries < MAX_RETRIES) {
+    console.warn(`[auth] sign-in retried (${tries + 1} of ${MAX_RETRIES}): ${why}`)
+    setCookie(c, RETRY_COOKIE, String(tries + 1), {
+      httpOnly: true,
+      secure: isSecure(c),
+      sameSite: 'Lax',
+      path: '/auth',
+      maxAge: 120,
+    })
+    return c.redirect(`/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`, 302)
+  }
+  console.error(`[auth] sign-in failed: ${why}`)
+  deleteCookie(c, RETRY_COOKIE, { path: '/auth', secure: isSecure(c) })
   return c.redirect(`/?error=${reason}`, 302)
 }
 
@@ -209,8 +237,12 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   }
   // One use, within ten minutes: a saved copy of this cookie can't be played back at KF Auth.
   deleteCookie(c, OAUTH_COOKIE, { path: '/', secure: isSecure(c) })
-  if (typeof exp === 'number' && exp < Date.now()) return failLogin(c, 'oauth_state_missing')
-  if (c.req.query('state') !== state) return failLogin(c, 'oauth_state_mismatch')
+  if (typeof exp === 'number' && exp < Date.now()) {
+    return failLogin(c, 'oauth_state_missing', 'expired', returnTo)
+  }
+  if (c.req.query('state') !== state) {
+    return failLogin(c, 'oauth_state_mismatch', undefined, returnTo)
+  }
 
   const code = c.req.query('code')
   // A silent sign-in KF couldn't complete (signed out there): ask with a screen instead.
@@ -237,7 +269,8 @@ export async function completeLogin(c: AppContext): Promise<Response> {
     }),
   })
   if (!tokenRes.ok) {
-    return failLogin(c, 'oauth_token_exchange', `${tokenRes.status} ${await tokenRes.text()}`)
+    const detail = `${tokenRes.status} ${await tokenRes.text()}`
+    return failLogin(c, 'oauth_token_exchange', detail, returnTo)
   }
 
   const { access_token } = (await tokenRes.json()) as { access_token: string }
@@ -290,6 +323,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
 
   // Access token is used once for userinfo, then discarded — never stored.
   await setSession(c, payload)
+  deleteCookie(c, RETRY_COOKIE, { path: '/auth', secure: isSecure(c) })
 
   return c.redirect(safeReturnTo(returnTo), 302)
 }

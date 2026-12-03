@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { setSignedCookie } from 'hono/cookie'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  completeLogin,
   keepSession,
   namePart,
   readSessionPayload,
@@ -149,5 +150,80 @@ describe('keepSession', () => {
     expect(await renewal({ status: 'blocked' }, '/api/me', twoDaysOld())).toBeNull()
     expect(await renewal(active, '/api/missing', twoDaysOld())).toBeNull()
     expect(await renewal(null, '/api/me', twoDaysOld())).toBeNull()
+  })
+})
+
+describe('a sign-in that fails on the way back', () => {
+  const SECRET = 'test-secret'
+  const env = {
+    SESSION_SECRET: SECRET,
+    APP_URL: 'https://psyarxiv.example',
+    OIDC_ISSUER_URL: 'https://auth.example',
+    OIDC_CLIENT_ID: 'psyarxiv',
+    OIDC_CLIENT_SECRET: 'shh',
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  const app = () => {
+    const a = new Hono<AppEnv>()
+    a.get('/sign', async (c) => {
+      await setSignedCookie(c, 'px_oauth', c.req.query('payload')!, SECRET)
+      return c.body(null, 204)
+    })
+    a.get('/auth/callback', completeLogin)
+    return a
+  }
+
+  /** The state cookie startLogin would have set, as a Cookie header value. */
+  async function stateCookie(returnTo = '/submit/abc'): Promise<string> {
+    const payload = JSON.stringify({
+      verifier: 'v',
+      state: 's1',
+      returnTo,
+      exp: Date.now() + 60_000,
+    })
+    const res = await app().request(`/sign?payload=${encodeURIComponent(payload)}`, {}, env)
+    return res.headers.get('set-cookie')!.split(';')[0]!
+  }
+
+  const callback = (query: string, cookie = '') =>
+    app().request(`/auth/callback?${query}`, { headers: cookie ? { Cookie: cookie } : {} }, env)
+
+  it('starts again when the state cookie is gone, and counts the try', async () => {
+    const res = await callback('code=c&state=s1')
+    expect(res.status).toBe(302)
+    expect(res.headers.get('Location')).toBe('/auth/login?returnTo=%2F')
+    expect(res.headers.get('set-cookie')).toMatch(/px_login_retry=1;.*Path=\/auth/)
+  })
+
+  it('tells the reader once it has started again twice', async () => {
+    const res = await callback('code=c&state=s1', 'px_login_retry=2')
+    expect(res.headers.get('Location')).toBe('/?error=oauth_state_missing')
+    expect(res.headers.get('set-cookie')).toMatch(/px_login_retry=;.*Max-Age=0/)
+  })
+
+  it('keeps where the reader was going when a second sign-in replaced the state', async () => {
+    const res = await callback('code=c&state=other', await stateCookie())
+    expect(res.headers.get('Location')).toBe('/auth/login?returnTo=%2Fsubmit%2Fabc')
+  })
+
+  it('starts again when the code was already spent', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      String(url).endsWith('/.well-known/openid-configuration')
+        ? Response.json({
+            authorization_endpoint: 'https://auth.example/authorize',
+            token_endpoint: 'https://auth.example/token',
+            userinfo_endpoint: 'https://auth.example/userinfo',
+          })
+        : new Response('{"error":"invalid_grant"}', { status: 400 }),
+    )
+    const res = await callback('code=c&state=s1', `${await stateCookie()}; px_login_retry=1`)
+    expect(res.headers.get('Location')).toBe('/auth/login?returnTo=%2Fsubmit%2Fabc')
+    expect(res.headers.get('set-cookie')).toMatch(/px_login_retry=2/)
+  })
+
+  it('does not start again for what a new start cannot fix', async () => {
+    const res = await callback('error=access_denied&state=s1', await stateCookie())
+    expect(res.headers.get('Location')).toBe('/?error=oauth_no_code')
   })
 })
