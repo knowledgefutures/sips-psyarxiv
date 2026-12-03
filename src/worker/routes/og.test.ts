@@ -145,7 +145,7 @@ describe('share images', () => {
   it('draws the site image', async () => {
     const res = await get('/og/site.png')
     expect(res.status).toBe(200)
-    expect(renderCard.mock.calls[0]?.[0]).toEqual({ kind: 'site' })
+    expect(renderCard.mock.calls[0]?.[0]).toMatchObject({ kind: 'site' })
     expect(await store.list({ prefix: 'og/' })).toMatchObject({ objects: [] })
   })
 })

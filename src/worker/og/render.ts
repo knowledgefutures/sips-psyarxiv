@@ -21,7 +21,6 @@ import {
   TITLE_SIZES,
   type Card,
   type El,
-  type Catalog,
 } from './card'
 
 /** How many lines `title` takes at `size`: satori's text, unembedded, is one `<text>` per run. */
@@ -45,9 +44,9 @@ export async function titleSize(title: string, fonts: Font[]): Promise<number> {
   return TITLE_SIZES.at(-1)!
 }
 
-export async function treeFor(card: Card, fonts: Font[], catalog: Catalog): Promise<El> {
-  if (card.kind === 'site') return siteTree(catalog)
-  return preprintTree(card, await titleSize(card.title, fonts), catalog)
+export async function treeFor(card: Card, fonts: Font[]): Promise<El> {
+  if (card.kind === 'site') return siteTree(card)
+  return preprintTree(card, await titleSize(card.title, fonts))
 }
 
 /**
@@ -63,6 +62,6 @@ export async function renderPng(tree: El, fonts: Font[]): Promise<Uint8Array> {
   return resvg.render().asPng()
 }
 
-export async function renderCard(card: Card, fonts: Font[], catalog: Catalog): Promise<Uint8Array> {
-  return renderPng(await treeFor(card, fonts, catalog), fonts)
+export async function renderCard(card: Card, fonts: Font[]): Promise<Uint8Array> {
+  return renderPng(await treeFor(card, fonts), fonts)
 }

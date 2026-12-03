@@ -10,8 +10,8 @@
  *
  * Nothing is made ahead of time. A card is drawn the first time a link preview asks for it (tens
  * of milliseconds), kept in storage under `og/` and in the edge cache, and served from there
- * after. The site image changes with the catalog's counts, so it is drawn at most once a day per
- * data center and not stored.
+ * after. The site image shows the catalog's count, so it is drawn at most once a day per data
+ * center and not stored.
  */
 import { Hono, type Context } from 'hono'
 
@@ -21,13 +21,11 @@ import type { AppEnv } from '../env'
 import {
   cardHash,
   imagePath,
+  OG_DESIGN,
   preprintCard,
-  rollingWindows,
   SITE_IMAGE_PATH,
   type Card,
   type PreprintCard,
-  type Catalog,
-  type MonthCount,
 } from '../og/card'
 import { files } from '../storage'
 import { apiFetch, apiJson } from './pages'
@@ -38,30 +36,12 @@ const OG_PREFIX = 'og/'
 const YEAR = 365 * 86_400
 
 /** The renderer and its fonts, loaded on first use: no other request pays for the WebAssembly. */
-async function draw(card: Card, catalog: () => Promise<Catalog>): Promise<Uint8Array> {
-  const [{ renderCard }, { OG_FONTS }, cat] = await Promise.all([
+async function draw(card: Card): Promise<Uint8Array> {
+  const [{ renderCard }, { OG_FONTS }] = await Promise.all([
     import('../og/render'),
     import('../og/fonts'),
-    catalog(),
   ])
-  return renderCard(card, OG_FONTS, cat)
-}
-
-/** The catalog's counts, from the public stats (edge-cached): rolling years, the total. */
-function catalogOf(c: Context<AppEnv>): () => Promise<Catalog> {
-  return async () => {
-    const stats = await apiJson<{ monthly?: MonthCount[]; totals?: { published?: number } }>(
-      c,
-      '/api/v1/stats',
-    )
-    const monthly = stats?.monthly ?? []
-    const first = monthly[0]?.month
-    return {
-      windows: rollingWindows(monthly, new Date()),
-      since: first ? Number(first.slice(0, 4)) : null,
-      total: stats?.totals?.published ?? 0,
-    }
-  }
+  return renderCard(card, OG_FONTS)
 }
 
 function png(body: Uint8Array | ArrayBuffer, maxAge: number): Response {
@@ -129,10 +109,13 @@ function storeOrNull(c: Context<AppEnv>): ReturnType<typeof files> | null {
 
 function site(c: Context<AppEnv>): Promise<Response> {
   const day = new Date().toISOString().slice(0, 10)
-  return serve(c, `site-${cardHash({ kind: 'site' })}-${day}.png`, {
+  return serve(c, `site-${OG_DESIGN}-${day}.png`, {
     maxAge: 86_400,
     stored: false,
-    make: () => draw({ kind: 'site' }, catalogOf(c)),
+    make: async () => {
+      const stats = await apiJson<{ totals?: { published?: number } }>(c, '/api/v1/stats')
+      return draw({ kind: 'site', total: stats?.totals?.published ?? 0 })
+    },
   })
 }
 
@@ -173,6 +156,6 @@ export const og = new Hono<AppEnv>()
     return serve(c, `${rec.id}-${hash}.png`, {
       maxAge: YEAR,
       stored: true,
-      make: () => draw(card, catalogOf(c)),
+      make: () => draw(card),
     })
   })

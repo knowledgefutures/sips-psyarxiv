@@ -1,8 +1,8 @@
 /**
  * Share images (Open Graph `og:image`): what one says and how it is laid out. A preprint's card is
- * its title in Source Serif, its authors and date in Source Sans, the logo, and the catalog drawn
- * as the logo's squares, a column per 12 months, the past 12 in the logo's red, on the site's
- * navy. Other pages share one site card. Rendering is render.ts; serving and caching
+ * its title in Source Serif, its authors and date in Source Sans, the logo, and a column of the
+ * logo's squares for each year of the catalog (frozen: `SHAPE`), the last in the logo's red, on
+ * the site's navy. Other pages share one site card. Rendering is render.ts; serving and caching
  * routes/og.ts.
  *
  * Everything here is plain data (satori's element objects), so the layout is tested without the
@@ -176,6 +176,8 @@ export interface PreprintCard {
 
 export interface SiteCard {
   kind: 'site'
+  /** Preprints posted: it only grows, so the site card shows it live. 0 leaves it out. */
+  total: number
 }
 
 export type Card = PreprintCard | SiteCard
@@ -234,45 +236,11 @@ export function imagePath(id: string, card: PreprintCard | null): string {
 }
 
 /**
- * The catalog, for the squares and the site card: `windows` holds the preprints posted in each
- * run of 12 months, oldest first, the last ending with the last full month (`rollingWindows`);
- * `since` is the year of the first; `total` all posted preprints.
+ * The squares' shape: preprints posted each year, 2016 to 2026, as of 2026-12-03, and frozen
+ * there. The picture is part of the mark, not a live chart: drawn from live counts it would show
+ * any slow month on every card it drew, and keep it there.
  */
-export interface Catalog {
-  windows: number[]
-  since: number | null
-  total: number
-}
-
-/** A month's count, as `/api/v1/stats` gives them (`monthly`): `{ month: '2026-11', count }`. */
-export interface MonthCount {
-  month: string
-  count: number
-}
-
-/**
- * Preprints posted in each 12 months, oldest first, back to the first month there is; the last
- * window ends with the month before `now`'s. Rolling windows rather than calendar years, so the
- * newest column is always a full year: in January a calendar year's would be a stub beside the
- * last, read as a collapse, and kept in every image drawn then.
- */
-export function rollingWindows(monthly: MonthCount[], now: Date): number[] {
-  const index = (ym: string) => {
-    const [y, m] = ym.split('-').map(Number)
-    return y! * 12 + (m! - 1)
-  }
-  const counts = new Map(monthly.map((m) => [index(m.month), m.count]))
-  if (!counts.size) return []
-  const first = Math.min(...counts.keys())
-  const last = now.getUTCFullYear() * 12 + now.getUTCMonth() - 1
-  const out: number[] = []
-  for (let end = last; end >= first; end -= 12) {
-    let n = 0
-    for (let i = end - 11; i <= end; i++) n += counts.get(i) ?? 0
-    out.unshift(n)
-  }
-  return out
-}
+export const SHAPE = [188, 983, 2324, 3410, 5873, 6397, 6093, 6547, 6299, 7646, 8707] as const
 
 // --- Layout -----------------------------------------------------------------------------
 
@@ -296,11 +264,10 @@ export const linesAt = (size: number) =>
   Math.floor(TITLE_BOX.height / Math.ceil(size * TITLE_LEADING))
 
 /**
- * The squares: a column per 12 months (`Catalog.windows`), `wide` to a row, each square the same
- * share of the catalog, sized so the busiest column is `rows` tall (on production about 400
- * preprints a square). Scaling to the catalog keeps the picture the same on staging's sample.
+ * The squares (`SHAPE`): a column a year, `wide` to a row, sized so the tallest is `rows` tall.
  */
-function squares(windows: number[], o: { rows: number; wide: number; cell: number }): El {
+function squares(o: { rows: number; wide: number; cell: number }): El {
+  const windows: readonly number[] = SHAPE
   const gap = Math.round(o.cell * 0.3)
   const pitch = o.cell + gap
   const colGap = Math.round(o.cell * 0.9)
@@ -379,10 +346,8 @@ export function titleEl(title: string, size: number, clamp?: number): El {
   )
 }
 
-export function preprintTree(card: PreprintCard, titleSize: number, catalog: Catalog): El {
-  const art = catalog.windows.length
-    ? squares(catalog.windows, { rows: 11, wide: 2, cell: 10 })
-    : null
+export function preprintTree(card: PreprintCard, titleSize: number): El {
+  const art = squares({ rows: 11, wide: 2, cell: 10 })
   return frame([
     logo(),
     el('div', { display: 'flex', marginTop: 40, height: TITLE_BOX.height }, [
@@ -405,14 +370,14 @@ export function preprintTree(card: PreprintCard, titleSize: number, catalog: Cat
             el('div', { display: 'flex' }, card.dated),
           ]),
         ]),
-        ...(art ? [art] : []),
+        art,
       ],
     ),
   ])
 }
 
-export function siteTree(catalog: Catalog): El {
-  const { total, since } = catalog
+export function siteTree(card: SiteCard): El {
+  const { total } = card
   return frame([
     logo(),
     el(
@@ -439,19 +404,17 @@ export function siteTree(catalog: Catalog): El {
             { display: 'block', fontSize: 26, lineHeight: 1.35, color: SOFT },
             'Operated by the Society for the Improvement of Psychological Science.',
           ),
-          ...(total && since
+          ...(total
             ? [
                 el(
                   'div',
                   { display: 'flex', fontSize: 22, color: MUTED, marginTop: 10 },
-                  `${total.toLocaleString('en-US')} preprints since ${since}`,
+                  `${total.toLocaleString('en-US')} preprints since 2016`,
                 ),
               ]
             : []),
         ]),
-        ...(catalog.windows.length
-          ? [squares(catalog.windows, { rows: 15, wide: 3, cell: 8 })]
-          : []),
+        squares({ rows: 15, wide: 3, cell: 8 }),
       ],
     ),
   ])
