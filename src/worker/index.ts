@@ -81,10 +81,10 @@ const pageHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
 }
 
 /**
- * Cache lifetimes for static files. The console uploads `dist/client` without reading a
- * `_headers` file, so every request runs the Worker (`run_worker_first: true`) and the Worker
- * sets them. Vite fingerprints /assets, so those never change; index.html keeps the default
- * (revalidate every time), so a deploy reaches readers at once.
+ * Cache lifetimes for static files. `run_worker_first` now keeps these paths from the Worker and
+ * public/_headers sets the same lifetimes; this stays in step with it. Vite fingerprints
+ * /assets, so those never change; index.html keeps the default (revalidate every time), so a
+ * deploy reaches readers at once.
  */
 export function staticCacheControl(path: string, status: number): string | undefined {
   if (status !== 200) return undefined
@@ -303,6 +303,7 @@ app.post('/api/usage', async (c) => {
  * and everything under /assets is marked immutable (`staticCacheControl`) — so a page from before a deploy
  * asking for a chunk that no longer exists would cache HTML as JavaScript for a year and
  * break until the reader cleared their cache. Missing assets get a real, uncached 404.
+ * Not reached while `run_worker_first` skips /assets (wrangler.jsonc).
  */
 app.get('/assets/*', async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw)
