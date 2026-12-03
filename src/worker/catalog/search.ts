@@ -251,19 +251,96 @@ export function build(p: SearchParams): Built {
 
 const whereSql = (w: string[]) => (w.length ? `WHERE ${w.join(' AND ')}` : '')
 
-function orderBy(sort: Sort, hasMatch: boolean): string {
+/**
+ * A sort as its keys, each an expression and a direction. The seq comes last in every one, so
+ * equal keys (178 pairs of equal titles in 2026-11; 875 groups of equal scores for `memory`)
+ * keep one order and pages don't depend on the plan.
+ */
+function orderKeys(sort: Sort, hasMatch: boolean): [string, 'ASC' | 'DESC'][] {
   switch (sort) {
     case 'relevance':
       return hasMatch
-        ? `bm25(preprints_fts, ${BM25_WEIGHTS.join(', ')})`
-        : 'p.first_posted_at DESC, p.seq DESC'
+        ? [
+            [`bm25(preprints_fts, ${BM25_WEIGHTS.join(', ')})`, 'ASC'],
+            ['p.seq', 'ASC'],
+          ]
+        : [
+            ['p.first_posted_at', 'DESC'],
+            ['p.seq', 'DESC'],
+          ]
     case 'oldest':
-      return 'p.first_posted_at ASC, p.seq ASC'
+      return [
+        ['p.first_posted_at', 'ASC'],
+        ['p.seq', 'ASC'],
+      ]
     case 'title':
-      // The seq settles equal titles (178 pairs in 2026-11), so pages don't depend on the plan.
-      return 'p.title COLLATE NOCASE ASC, p.seq ASC'
+      return [
+        ['p.title COLLATE NOCASE', 'ASC'],
+        ['p.seq', 'ASC'],
+      ]
     default:
-      return 'p.version_posted_at DESC, p.seq DESC'
+      return [
+        ['p.version_posted_at', 'DESC'],
+        ['p.seq', 'DESC'],
+      ]
+  }
+}
+
+function orderBy(sort: Sort, hasMatch: boolean): string {
+  return orderKeys(sort, hasMatch)
+    .map(([expr, dir]) => `${expr} ${dir}`)
+    .join(', ')
+}
+
+/**
+ * Past this offset a search's list is found in two steps (`listQuery`). The first page of a
+ * relevance sort stays one: SQLite already builds full rows only for the rows that can make it.
+ */
+const TWO_STEP_OFFSET = 100
+
+/**
+ * The SQL for one page of results. With a full-text match, a sort by anything but relevance, or a
+ * deep page, puts every match's full row (abstract and snippet included) through the sort or the
+ * offset: `social` sorted by newest read 14k pages, at offset 9,980 59k. So it goes in two
+ * steps, in one statement: the page's seqs and sort keys from the narrow index first, then the
+ * full rows and snippets for those alone (1.8k and 2.1k pages; local copy, 2026-12-02). The
+ * second step walks the match once and keeps the page's rows (`+f.rowid` stops SQLite from
+ * looking each one up in the index instead, which re-expands a truncation like `con*` per row).
+ * Relevance's first pages stay one step: SQLite already builds full rows only for the rows that
+ * can make them.
+ */
+function listQuery(
+  b: Built,
+  sort: Sort,
+  limit: number,
+  offset: number,
+  snippet: string,
+): { sql: string; binds: unknown[] } {
+  const where = whereSql(b.where)
+  if (!b.match || (sort === 'relevance' && offset <= TWO_STEP_OFFSET)) {
+    return {
+      sql: `SELECT ${SUMMARY_COLUMNS}${snippet}
+        FROM ${b.from} LEFT JOIN licenses l ON l.id = p.license_id
+        ${where} ORDER BY ${orderBy(sort, !!b.match)} LIMIT ? OFFSET ?`,
+      binds: [...b.binds, limit, offset],
+    }
+  }
+  const keys = orderKeys(sort, true)
+  // A title sort's key is the title itself, off the narrow index; the others are on it.
+  const picked = keys.map(([expr], i) => `${expr} AS k${i}`).join(', ')
+  const outerOrder = keys.map(([, dir], i) => `page.k${i} ${dir}`).join(', ')
+  return {
+    sql: `WITH page AS (
+        SELECT p.seq AS seq, ${picked} FROM ${b.from} ${where}
+        ORDER BY ${orderBy(sort, true)} LIMIT ? OFFSET ?
+      )
+      SELECT ${SUMMARY_COLUMNS}${snippet}
+      FROM preprints_fts f CROSS JOIN page ON page.seq = +f.rowid
+        CROSS JOIN preprints p ON p.seq = page.seq
+        LEFT JOIN licenses l ON l.id = p.license_id
+      WHERE preprints_fts MATCH ?
+      ORDER BY ${outerOrder}`,
+    binds: [...b.binds, limit, offset, b.match],
   }
 }
 
@@ -409,9 +486,7 @@ export async function search(
     ? `, snippet(preprints_fts, 1, '${MARK_OPEN}', '${MARK_CLOSE}', '…', 40) AS snippet`
     : ''
 
-  const listSql = `SELECT ${SUMMARY_COLUMNS}${snippet}
-    FROM ${b.from} LEFT JOIN licenses l ON l.id = p.license_id
-    ${whereSql(b.where)} ORDER BY ${orderBy(sort, !!b.match)} LIMIT ? OFFSET ?`
+  const list = listQuery(b, sort, perPage, (page - 1) * perPage, snippet)
   const countSql = `SELECT count(*) AS n FROM ${b.from} ${whereSql(b.where)}`
 
   // The whole published catalog is every page's starting point: its facets are stored.
@@ -428,20 +503,20 @@ export async function search(
   const counted = (!!p.facets && !whole) || !!storedSubject
 
   const statements = [
-    ...(perPage ? [env.DB.prepare(listSql).bind(...b.binds, perPage, (page - 1) * perPage)] : []),
+    ...(perPage ? [env.DB.prepare(list.sql).bind(...list.binds)] : []),
     ...(counted ? [] : [env.DB.prepare(countSql).bind(...b.binds)]),
   ]
   const out = statements.length
     ? ((await ftsErrors(() => env.DB.batch(statements))) as D1Result<unknown>[])
     : []
-  const list = perPage ? (out[0] as D1Result<PreprintRow>) : null
+  const rows = perPage ? (out[0] as D1Result<PreprintRow>) : null
   const count = counted ? undefined : (out[perPage ? 1 : 0] as D1Result<{ n: number }>)
 
   const result: SearchResult = {
     total: count?.results[0]?.n ?? 0,
     page,
     perPage,
-    results: list ? await hydrate(env, list.results) : [],
+    results: rows ? await hydrate(env, rows.results) : [],
     interpreted: b.match,
   }
   if (storedSubject) {
