@@ -17,6 +17,7 @@ import {
   DECISION_EVENT_KINDS,
   replacesLine,
 } from '~/shared/decision-change'
+import { splitVersionedId } from '~/shared/preprint-urls'
 import { isAdmin } from '~/shared/roles'
 import { ACTIONS, canTake, type SubmissionAction } from '~/shared/workflow'
 
@@ -24,7 +25,7 @@ import { catalogPathsFor, edgeCachedJson, purge, type CachePolicy } from '../cac
 import { markCatalogChanged } from '../catalog/aggregates'
 import { getPreprint } from '../catalog/search'
 import { listChecks, unknownCheckKeys } from '../checks'
-import { db } from '../db'
+import { db, readReplica } from '../db'
 import { doiHealth } from '../dois/health'
 import { depositInput, submissionRecord } from '../dois/input'
 import {
@@ -1401,15 +1402,24 @@ export const moderationRoutes = new Hono<AppEnv>()
       LEFT JOIN submissions s ON e.entity_type = 'submission' AND s.id = e.entity_id
       LEFT JOIN people sp ON sp.id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id)
       LEFT JOIN users su ON su.id = coalesce(s.submitter_id, p.submitter_id)`
-    if (text) {
-      // A title or a name, or an id: the preprint's or submission's own, or OSF's version id
-      // (`nbdwj_v1`) for a submission imported from OSF.
-      const id = text.toLowerCase()
-      where.push(
-        `(coalesce(s.title, p.title) LIKE ? OR coalesce(su.name, sp.name) LIKE ?
-          OR e.entity_id = ? OR s.osf_id = ? OR s.osf_id LIKE ?)`,
-      )
-      binds.push(`%${text}%`, `%${text}%`, id, id, `${id}_v%`)
+    // An id (a preprint's, OSF's version id `nbdwj_v1`, or a submission's) is looked up by the
+    // events' entity index: the events of that preprint, and of the submissions it names. Any
+    // other text is a title or a name, which needs every decision joined to match on.
+    const idTerm = text && /^[a-z0-9][a-z0-9_-]{3,40}$/i.test(text) ? text.toLowerCase() : null
+    const idSplit = idTerm ? splitVersionedId(idTerm) : null
+    const idEvents = idTerm
+      ? `(SELECT * FROM events WHERE entity_type = 'preprint' AND entity_id = ?
+          UNION ALL
+          SELECT * FROM events WHERE entity_type = 'submission' AND entity_id IN (
+            SELECT id FROM submissions WHERE id = ? OR osf_id = ? OR osf_id LIKE ?))`
+      : ''
+    const idBinds = idTerm
+      ? [idSplit?.id ?? idTerm, idTerm, idTerm, `${idSplit?.id ?? idTerm}_v%`]
+      : []
+    const byText = !!text && !idTerm
+    if (byText) {
+      where.push('(coalesce(s.title, p.title) LIKE ? OR coalesce(su.name, sp.name) LIKE ?)')
+      binds.push(`%${text}%`, `%${text}%`)
     }
     const whereSql = where.join(' AND ')
     // A moderator's decisions are a few thousand at most: read them by actor (~40 ms for 10,000),
@@ -1420,13 +1430,18 @@ export const moderationRoutes = new Hono<AppEnv>()
     // 188,000 rows for the first page. A text filter needs the joins to match on.
     // With a text filter the WHERE, order and page go on the outer query, after its own joins: put
     // here, LIMIT came before the outer LEFT JOINs, a syntax error for every search.
-    const source_ = text
-      ? `${fromEvents} ${joins}`
-      : `(SELECT * FROM ${moderator ? fromEvents : `events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}`}
+    const source_ = idTerm
+      ? `${idEvents} e ${joins}`
+      : byText
+        ? `${fromEvents} ${joins}`
+        : `(SELECT * FROM ${moderator ? fromEvents : `events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}`}
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
     const outerTail = text
       ? `WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
       : 'ORDER BY e.created_at DESC'
+    // A title or name search reads every decision: on a replica, so it can't use up the primary's
+    // share (four in ten seconds overloaded it on 2026-12-03), and counted only to 1,000.
+    const searchDb = byText ? readReplica(c.env).DB : db
     // Without a text filter, the total is one of the outcome counts already in hand (they follow
     // the year and source).
     // The counts take only standing decisions; the list shows the replaced ones too (struck
@@ -1449,8 +1464,8 @@ export const moderationRoutes = new Hono<AppEnv>()
           replaced,
         )
       : null
-    const [rows, counted] = await db.batch([
-      db
+    const [rows, counted] = await searchDb.batch([
+      searchDb
         .prepare(
           `SELECT e.id, e.entity_type AS entityType, e.entity_id AS entityId, e.to_state AS toState,
              e.kind, e.created_at AS at, e.public_message AS message,
@@ -1466,15 +1481,18 @@ export const moderationRoutes = new Hono<AppEnv>()
            LEFT JOIN events ch ON ch.id = e.superseded_by LEFT JOIN users chu ON chu.id = ch.actor_id
            ${outerTail}`,
         )
-        .bind(...binds, perPage, (page - 1) * perPage),
+        .bind(...idBinds, ...binds, perPage, (page - 1) * perPage),
       // Without a text filter the count needs no joins.
       ...(knownTotal == null
         ? [
-            db
+            searchDb
               .prepare(
-                `SELECT count(*) AS n FROM ${fromEvents} ${text ? joins : ''} WHERE ${whereSql}`,
+                idTerm
+                  ? `SELECT count(*) AS n FROM ${idEvents} e ${joins} WHERE ${whereSql}`
+                  : `SELECT count(*) AS n FROM (SELECT 1 FROM ${fromEvents} ${joins}
+                       WHERE ${whereSql} LIMIT 1000)`,
               )
-              .bind(...binds),
+              .bind(...idBinds, ...binds),
           ]
         : []),
     ])
