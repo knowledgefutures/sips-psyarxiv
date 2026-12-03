@@ -6,7 +6,7 @@
  * `events` row. What the author sees of that log is `timeline()`: their own actions and the
  * moderators' public messages, never private notes or who the moderator was.
  */
-import { and, desc, eq, inArray, like, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 
@@ -65,7 +65,7 @@ import {
   setPreprintAccess,
 } from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
-import { checkDailyLimit, verifyTurnstile } from '../submissions/limits'
+import { checkDailyLimit, checkDraftLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
   lastDecision,
@@ -241,9 +241,18 @@ async function visible(c: Context<AppEnv>, d: Db, id: string) {
     return await loadVisible(d, id, user.id)
   } catch (e) {
     if (!(e instanceof HttpError) || e.status !== 404) throw e
-    if (!(await claimAuthorRows(c.env.DB, user, c.get('session')?.emailVerified))) throw e
+    if (!(await claimAuthorRows(c.env.DB, user, ownEmailVerified(c)))) throw e
     return loadVisible(d, id, user.id)
   }
+}
+
+/**
+ * Whether the address on `user` is one KF Auth verified for the person making this request. Not
+ * so while an admin views as someone else: the session is the admin's, and viewing changes
+ * nothing, so it must not claim co-author rows for the person viewed.
+ */
+function ownEmailVerified(c: Context<AppEnv>): boolean {
+  return !c.get('viewer') && !!c.get('session')?.emailVerified
 }
 
 /** Move a submission along the state machine, or say why not. */
@@ -316,7 +325,17 @@ async function transition(
   const to = action === 'cancel' ? 'canceled' : action === 'retract' ? 'draft' : 'pending'
   patch.state = to
 
-  await d.update(schema.submissions).set(patch).where(eq(schema.submissions.id, row.id))
+  // Only from the state it was read in, as moderators' decisions are: a retract or cancel that
+  // read `pending` a moment before an accept would otherwise undo the accept, and a second
+  // click on Submit would submit, and notify, twice.
+  const moved = await d
+    .update(schema.submissions)
+    .set(patch)
+    .where(and(eq(schema.submissions.id, row.id), eq(schema.submissions.state, row.state)))
+    .returning({ id: schema.submissions.id })
+  if (!moved.length) {
+    throw new HttpError(409, 'This submission has changed since the page loaded. Reload to see it.')
+  }
   await logEvent(d, {
     entityType: 'submission',
     entityId: row.id,
@@ -371,7 +390,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     const d = db(c)
     const user = c.get('user')
     // Rows other submitters listed this person on, by their verified email (coauthors.ts).
-    await claimAuthorRows(c.env.DB, user, c.get('session')?.emailVerified)
+    await claimAuthorRows(c.env.DB, user, ownEmailVerified(c))
     const { results: coauthored } = await c.env.DB.prepare(COAUTHOR_SUBMISSIONS)
       .bind(user.id)
       .all<{ id: string; role: 'edit' | 'view' }>()
@@ -384,7 +403,9 @@ export const submissionRoutes = new Hono<AppEnv>()
       .where(
         or(
           eq(schema.submissions.submitterId, user.id),
-          inArray(schema.submissions.id, [...coauthorRole.keys()]),
+          // One JSON parameter, not one per id: D1 binds at most 100 a statement, and past that
+          // this list answered 500 for good.
+          sql`${schema.submissions.id} IN (SELECT value FROM json_each(${JSON.stringify([...coauthorRole.keys()])}))`,
           inArray(
             schema.submissions.submitterId,
             d
@@ -794,6 +815,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         },
       })
     } else {
+      await checkDraftLimit(c.env, user)
       await d.insert(schema.submissions).values({ id, submitterId: user.id })
       // The submitter's names: the parts KF Auth stored for the account, else their ORCID
       // record's when ORCID answers in time, else the one name with no parts.

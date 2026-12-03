@@ -41,6 +41,28 @@ export async function checkDailyLimit(env: WorkerEnv, user: UserRow): Promise<vo
   }
 }
 
+export const OPEN_DRAFTS = 50
+
+/**
+ * Refuse a new draft past `OPEN_DRAFTS` unfinished ones. Starting a draft needs only a
+ * sign-in, and each can list other people as co-authors, whose My preprints then shows it.
+ * Moderators and admins are exempt.
+ */
+export async function checkDraftLimit(env: WorkerEnv, user: UserRow): Promise<void> {
+  if (user.role !== 'author') return
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM submissions WHERE submitter_id = ? AND state = 'draft'`,
+  )
+    .bind(user.id)
+    .first<{ n: number }>()
+  if ((row?.n ?? 0) >= OPEN_DRAFTS) {
+    throw new HttpError(
+      429,
+      `You have ${OPEN_DRAFTS} unfinished drafts, the most one account can keep. Submit or cancel one under My preprints to start another.`,
+    )
+  }
+}
+
 type TurnstileEnv = WorkerEnv & { TURNSTILE_SECRET_KEY?: string }
 
 /** Check a Turnstile token with Cloudflare, when Turnstile is set up; otherwise a no-op. */
