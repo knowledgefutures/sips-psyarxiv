@@ -192,7 +192,7 @@ export function TrustPanel({ r }: { r: Review }) {
             </ul>
             <Link
               className="link mt-1 inline-block text-xs"
-              to={`/staff/submissions?submitter=${r.submitter?.id ?? ''}`}
+              to={`/staff/submissions?tab=all&submitter=${r.submitter?.id ?? ''}`}
             >
               View all from this submitter
             </Link>

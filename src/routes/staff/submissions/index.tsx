@@ -231,7 +231,8 @@ function QueuePage() {
   // The last decision, when it emptied the queue (the review screen sends it here).
   const state = useLocation().state as DecisionResult | null
   const result = state?.notice ? state : null
-  const tabKey = params.get('tab') ?? 'all'
+  // Moderators start with what nobody has flagged (#204); All is a tab like the others.
+  const tabKey = params.get('tab') ?? 'unflagged'
   const tab = TABS.find((t) => t.key === tabKey) ?? TABS[0]!
   const [text, setText] = useState(params.get('q') ?? '')
   const [layout, setLayout] = useListLayout()
@@ -297,7 +298,7 @@ function QueuePage() {
       <Segmented
         label="Queue views"
         value={tab.key}
-        onChange={(k) => set('tab', k === 'all' ? null : k)}
+        onChange={(k) => set('tab', k === 'unflagged' ? null : k)}
         options={TABS.map((t) => ({
           key: t.key,
           label: t.label,
@@ -402,11 +403,13 @@ function QueuePage() {
           title={
             tab.key === 'all'
               ? 'No submissions waiting'
-              : tab.key === 'with_authors'
-                ? 'None with authors'
-                : tab.key === 'appeal_requests'
-                  ? 'No appeals waiting'
-                  : 'None in this view'
+              : tab.key === 'unflagged'
+                ? 'No unflagged submissions waiting'
+                : tab.key === 'with_authors'
+                  ? 'None with authors'
+                  : tab.key === 'appeal_requests'
+                    ? 'No appeals waiting'
+                    : 'None in this view'
           }
         />
       ) : layout === 'table' ? (
