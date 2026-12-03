@@ -76,6 +76,43 @@ describe('preprint redirects', () => {
     expect(getPreprint).not.toHaveBeenCalled()
   })
 
+  it("sends OSF's front page and search for PsyArXiv to ours", async () => {
+    for (const [from, to] of [
+      ['/preprints/psyarxiv', '/'],
+      ['/preprints/psyarxiv/', '/'],
+      ['/preprints/psyarxiv/discover?q=memory', '/search?q=memory'],
+      ['/discover?q=memory', '/search?q=memory'],
+    ]) {
+      const res = await get(from!)
+      expect(res.status).toBe(301)
+      expect(res.headers.get('Location')).toBe(to)
+    }
+  })
+
+  it('sends the old blog to News and the About pages', async () => {
+    for (const [from, to] of [
+      ['/blog', '/news'],
+      ['/blog/', '/news'],
+      ['/blog/2026/11/02/psyarxiv-migration-faqs/', '/news/psyarxiv-migration-faqs'],
+      ['/blog/2016/09/19/psyarxiv-faq', '/news/psyarxiv-faq'],
+      ['/blog/2020/10/29/manymodels/?utm_source=x', '/news/manymodels?utm_source=x'],
+      ['/blog/psyarxiv-migration-faqs', '/news/psyarxiv-migration-faqs'],
+      ['/blog/faq-frequently-asked-questions/', '/about/faq'],
+      ['/blog/about-psyarxiv/', '/about'],
+      ['/blog/psyarxiv-member-institutions/', '/about#members'],
+      ['/blog/tag/preprints/', '/news'],
+      ['/blog/category/uncategorized/', '/news'],
+      ['/blog/2026/11/', '/news'],
+      ['/blog/page/2/', '/news'],
+      ['/blog/feed/', '/news'],
+      ['/blog/wp-content/uploads/2020/09/logo.png', '/news'],
+    ]) {
+      const res = await get(from!)
+      expect(res.status, from).toBe(301)
+      expect(res.headers.get('Location'), from).toBe(to)
+    }
+  })
+
   it('normalizes the version segment', async () => {
     const res = await get('/preprint/7hcjw/2')
     expect(res.status).toBe(301)

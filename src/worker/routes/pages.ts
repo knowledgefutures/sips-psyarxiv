@@ -156,6 +156,29 @@ function legacyRedirect(c: Context<AppEnv>, raw: string): Response {
   return redirect(c, split ? preprintPath(split.id, split.version) : preprintPath(raw), 301)
 }
 
+/** The old blog's pages (blog.psyarxiv.com/<slug>/) that became pages here, not news posts. */
+const BLOG_PAGES: Record<string, string> = {
+  'faq-frequently-asked-questions': '/about/faq',
+  'about-psyarxiv': '/about',
+  'psyarxiv-member-institutions': '/about#members',
+  feed: '/news',
+}
+
+/**
+ * Where an address of the old blog lives now. blog.psyarxiv.com forwards here as `/blog/<its
+ * path>`: a post was `/<yyyy>/<mm>/<dd>/<slug>/` and is `/news/<slug>` (every post kept its
+ * slug); its three pages are About pages; lists by tag, category, author or page number, the
+ * feed and anything else go to News.
+ */
+export function blogPath(pathname: string): string {
+  const parts = pathname.split('/').filter(Boolean).slice(1)
+  const slug = /^[a-z0-9-]+$/i.test(parts.at(-1) ?? '') ? parts.at(-1)!.toLowerCase() : null
+  const dated = parts.length === 4 && parts.slice(0, 3).every((p) => /^\d{2,4}$/.test(p))
+  if (slug && dated) return `/news/${slug}`
+  if (slug && parts.length === 1) return BLOG_PAGES[slug] ?? `/news/${slug}`
+  return '/news'
+}
+
 export const pages = new Hono<AppEnv>()
   .get('/', async (c) => {
     const [shell, stats, recent] = await Promise.all([
@@ -177,6 +200,20 @@ export const pages = new Hono<AppEnv>()
   .get('/policies', (c) => redirect(c, '/about/policies', 301))
   .get('/faq', (c) => redirect(c, '/about/faq', 301))
   .get('/faqs', (c) => redirect(c, '/about/faq', 301))
+
+  // The old blog, for blog.psyarxiv.com's links. A page's section (`#members`) ends the address,
+  // so nothing is added after one.
+  .get('/blog', (c) => redirect(c, '/news', 301))
+  .get('/blog/*', (c) => {
+    const to = blogPath(c.req.path)
+    return to.includes('#') ? c.redirect(to, 301) : redirect(c, to, 301)
+  })
+
+  // OSF's front page and search for PsyArXiv, which psyarxiv.com used to forward to.
+  .get('/preprints/psyarxiv', (c) => redirect(c, '/', 301))
+  .get('/preprints/psyarxiv/', (c) => redirect(c, '/', 301))
+  .get('/preprints/psyarxiv/discover', (c) => redirect(c, '/search', 301))
+  .get('/discover', (c) => redirect(c, '/search', 301))
 
   // OSF's addresses for a preprint, kept working: `/preprints/psyarxiv/<id>[_v<n>][/…]`.
   .get('/preprints/psyarxiv/:id/*', (c) => legacyRedirect(c, c.req.param('id')))
