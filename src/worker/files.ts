@@ -21,7 +21,7 @@ import type { AppEnv, WorkerEnv } from './env'
 import { sendGaugeEvent } from './gauge'
 import { HttpError } from './http'
 import { files, httpEtag } from './storage'
-import { countsAsFetch, recordUsage, splitOsfVersionId } from './usage'
+import { countsAsFetch, isBot, recordUsage, splitOsfVersionId } from './usage'
 
 export const FILE_PREFIX = 'files/'
 
@@ -112,6 +112,8 @@ async function access(
 /** Count a public file request as a download, or a read when the page's viewer asked. */
 function countFetch(c: Context<AppEnv>, v: PublishedVersion): void {
   if (!countsAsFetch(c.req.method, c.req.header('Range'))) return
+  // Crawlers take most files and none of theirs count: no row, and no event sent to Gauge.
+  if (isBot(c.req.header('User-Agent'))) return
   const kind = c.req.query('read') === '1' ? 'read' : 'download'
   recordUsage(c, { ...v, kind })
   sendGaugeEvent(c, { ...v, kind })
@@ -183,7 +185,8 @@ export async function serveFile(c: Context<AppEnv>): Promise<Response> {
   return respond(
     obj,
     obj.contentType || 'application/octet-stream',
-    decodeURIComponent(c.req.param('name') ?? 'manuscript'),
+    // Already decoded by the router: decoding again failed on a name with a `%` in it.
+    c.req.param('name') ?? 'manuscript',
     // Content-addressed: the bytes behind a hash never change, so a public file can be cached
     // for good. A withdrawal stops /files serving it, but copies already cached stay — the
     // same as a downloaded PDF.

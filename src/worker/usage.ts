@@ -59,8 +59,8 @@ export function underWriteLimit(source: string, at = Date.now()): boolean {
 
 /**
  * User agents that are not readers: crawlers, link checkers, scripts and HTTP libraries. The
- * common entries of the COUNTER-Robots list, kept short; the events keep the flag, so a later,
- * longer list can recount the last 40 days.
+ * common entries of the COUNTER-Robots list, kept short. Their requests are not recorded
+ * (`recordUsage`); rows from before that carry `bot = 1` and are never counted.
  */
 const BOT_UA =
   /bot|crawl|spider|slurp|archiver|scrap|fetch|monitor|preview|headless|phantom|lighthouse|curl|wget|python|java\/|okhttp|go-http|httpclient|libwww|axios|node-fetch|undici|ruby|perl|php|scholar|semantic|zotero|mendeley|citeulike|facebookexternalhit|embedly|whatsapp|slackbot|discordbot|telegrambot/i
@@ -96,6 +96,14 @@ export function fromOwnPage(
   }
 }
 
+/**
+ * The address a request is counted under. An IPv6 customer holds a whole /64, so one machine
+ * could otherwise be a new source on every request, past the per-source cap and the write limit.
+ */
+export function sourceAddress(ip: string): string {
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip
+}
+
 /** A day's pseudonym for one IP and user agent; tomorrow's differs, and neither reveals the IP. */
 export async function visitorId(
   secret: string,
@@ -103,7 +111,7 @@ export async function visitorId(
   ip: string,
   userAgent: string,
 ): Promise<string> {
-  return (await sha256Hex(`${secret}|${day}|${ip}|${userAgent}`)).slice(0, 20)
+  return (await sha256Hex(`${secret}|${day}|${sourceAddress(ip)}|${userAgent}`)).slice(0, 20)
 }
 
 function referrerHost(ref: string | undefined): string | null {
@@ -120,10 +128,14 @@ export function recordUsage(
   c: Context<AppEnv>,
   e: { preprintId: string; version: number; kind: UsageKind },
 ): void {
+  const ua = c.req.header('User-Agent') ?? ''
+  // A crawler's request is never counted, so it is not written either: a row per page and file
+  // a crawler takes would be most of the table, each a write at the primary, and the roll-up
+  // below would read them all only to leave them out.
+  if (isBot(ua)) return
   const work = (async () => {
     const at = now()
     const day = at.slice(0, 10)
-    const ua = c.req.header('User-Agent') ?? ''
     const ip = c.req.header('CF-Connecting-IP') ?? ''
     const cf = (c.req.raw as { cf?: { country?: string } }).cf
     const ref = referrerHost(c.req.header('Referer'))
@@ -147,7 +159,7 @@ export function recordUsage(
         cf?.country ?? null,
         // Our own pages as referrer say nothing; keep only outside ones.
         ref === host ? null : ref,
-        isBot(ua) ? 1 : 0,
+        0,
         isModerator(c.get('user')?.role) ? 1 : 0,
       )
       .run()
@@ -198,13 +210,17 @@ export async function rollUpUsage(db: D1Database, days: string[]): Promise<void>
   await db.batch(stmts)
 }
 
-/** Today and yesterday (UTC), every ten minutes of the cron. */
+/**
+ * Today (UTC), every ten minutes of the cron; yesterday too in the hour after midnight, to take
+ * in its last events. After that yesterday no longer changes, and recounting it each time was
+ * half of a write that holds the primary.
+ */
 export async function refreshUsage(env: WorkerEnv, at = new Date()): Promise<void> {
   if (at.getUTCMinutes() % 10 !== 0) return
   const today = at.toISOString().slice(0, 10)
   const yesterday = new Date(at.getTime() - 86_400_000).toISOString().slice(0, 10)
   try {
-    await rollUpUsage(env.DB, [yesterday, today])
+    await rollUpUsage(env.DB, at.getUTCHours() === 0 ? [yesterday, today] : [today])
   } catch (err) {
     console.error('[usage] roll-up failed', err)
   }
