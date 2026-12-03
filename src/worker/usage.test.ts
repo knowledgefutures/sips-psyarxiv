@@ -7,10 +7,12 @@ import {
   isBot,
   mergeMetrics,
   PER_SOURCE_CAP,
+  recountUsageDays,
   rollUpUsage,
   sourceAddress,
   splitOsfVersionId,
   underWriteLimit,
+  USAGE_CURSOR,
   usageStats,
   visitorId,
 } from './usage'
@@ -131,15 +133,43 @@ describe('mergeMetrics', () => {
   })
 })
 
-function catalogVersion(sqlite: ReturnType<typeof createTestD1>['sqlite']) {
+type Sqlite = ReturnType<typeof createTestD1>['sqlite']
+
+function catalogVersion(sqlite: Sqlite) {
   sqlite.exec(`
     INSERT INTO preprints (id, seq, title, state) VALUES ('abcde', 1, 'A preprint', 'published');
     INSERT INTO preprint_versions (id, preprint_id, version, title) VALUES ('v1', 'abcde', 1, 'A');
   `)
 }
 
+const DAY_MS = 86_400_000
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+const stamp = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19)
+
+/** `usage_daily`, in a fixed order. */
+function daily(sqlite: Sqlite) {
+  return sqlite
+    .prepare(
+      `SELECT preprint_id, version, kind, day, total, uniq FROM usage_daily
+       ORDER BY preprint_id, version, kind, day`,
+    )
+    .all()
+}
+
+/** From here on, counts the rows inserted into or updated in `usage_daily`. */
+function countWrites(sqlite: Sqlite): () => number {
+  sqlite.exec(`
+    CREATE TABLE daily_writes (n INTEGER);
+    CREATE TRIGGER daily_insert AFTER INSERT ON usage_daily
+      BEGIN INSERT INTO daily_writes VALUES (1); END;
+    CREATE TRIGGER daily_update AFTER UPDATE ON usage_daily
+      BEGIN INSERT INTO daily_writes VALUES (1); END;
+  `)
+  return () => (sqlite.prepare('SELECT count(*) AS n FROM daily_writes').get() as { n: number }).n
+}
+
 describe('rollUpUsage', () => {
-  it('counts repeats within 30 seconds once, skips bots, and replaces the day', async () => {
+  it('counts repeats within 30 seconds once, skips bots, and is idempotent', async () => {
     const { d1, sqlite } = createTestD1()
     catalogVersion(sqlite)
     const insert = sqlite.prepare(
@@ -153,8 +183,8 @@ describe('rollUpUsage', () => {
     insert.run(`${day} 10:00:02`, day, 'view', 'b', 0)
     insert.run(`${day} 10:00:03`, day, 'view', 'bot', 1) // not counted
     insert.run(`${day} 10:01:00`, day, 'download', 'a', 0)
-    await rollUpUsage(d1, [day])
-    await rollUpUsage(d1, [day]) // idempotent
+    await rollUpUsage(d1, day)
+    await rollUpUsage(d1, day) // idempotent
     const rows = sqlite
       .prepare('SELECT kind, total, uniq FROM usage_daily ORDER BY kind')
       .all() as { kind: string; total: number; uniq: number }[]
@@ -177,7 +207,7 @@ describe('rollUpUsage', () => {
     // Two readers elsewhere.
     insert.run(`${day} 10:00:00`, day, 'r1', 'ip-2')
     insert.run(`${day} 10:00:00`, day, 'r2', 'ip-3')
-    await rollUpUsage(d1, [day])
+    await rollUpUsage(d1, day)
     const row = sqlite.prepare('SELECT total, uniq FROM usage_daily').get()
     expect(row).toEqual({ total: PER_SOURCE_CAP + 2, uniq: PER_SOURCE_CAP + 2 })
   })
@@ -190,8 +220,175 @@ describe('rollUpUsage', () => {
       VALUES ('2026-11-11 10:00:00', '2026-11-11', 'zzzzz', 1, 'view', 'a', 0, 0),
              ('2026-11-11 10:00:00', '2026-11-11', 'abcde', 9, 'view', 'a', 0, 0);
     `)
-    await rollUpUsage(d1, ['2026-11-11'])
+    await rollUpUsage(d1, '2026-11-11')
     expect(sqlite.prepare('SELECT count(*) AS n FROM usage_daily').get()).toEqual({ n: 0 })
+  })
+
+  it('equals a full recount after every run, over events spread across midnight', async () => {
+    const { d1, sqlite } = createTestD1()
+    sqlite.exec(`
+      INSERT INTO preprints (id, seq, title, state)
+        VALUES ('abcde', 1, 'A', 'published'), ('fghij', 2, 'B', 'published');
+      INSERT INTO preprint_versions (id, preprint_id, version, title)
+        VALUES ('v1', 'abcde', 1, 'A'), ('v2', 'abcde', 2, 'A'), ('v3', 'fghij', 1, 'B');
+    `)
+    const insert = sqlite.prepare(
+      `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, source, bot, staff)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+    )
+    const add = (
+      ms: number,
+      [id, version]: [string, number],
+      kind: string,
+      visitor: string,
+      source: string | null,
+      bot = 0,
+    ) => {
+      const at = stamp(ms)
+      insert.run(at, at.slice(0, 10), id, version, kind, visitor, source, bot)
+    }
+    // The last one is not in the catalog.
+    const targets: [string, number][] = [
+      ['abcde', 1],
+      ['abcde', 2],
+      ['fghij', 1],
+      ['zzzzz', 1],
+    ]
+    const kinds = ['view', 'read', 'download']
+    let seed = 7
+    const rand = (n: number) => {
+      seed = (seed * 48271) % 2147483647
+      return seed % n
+    }
+    const day1 = isoDay(Date.now() - DAY_MS)
+    const day2 = isoDay(Date.now())
+    const base = Date.parse(`${day1}T23:30:00Z`)
+    // Six ten-minute runs, three before midnight and three after.
+    for (let run = 0; run < 6; run++) {
+      const start = base + run * 600_000
+      for (let i = 0; i < 40; i++) {
+        add(
+          start + rand(600) * 1000,
+          targets[rand(4)]!,
+          kinds[rand(3)]!,
+          `v${rand(6)}`,
+          rand(4) ? `s${rand(3)}` : null,
+          rand(10) ? 0 : 1,
+        )
+      }
+      // One address, many user agents: past the cap on each day.
+      for (let i = 0; i < 8; i++)
+        add(start + i * 1000, targets[0]!, 'view', `f${run}-${i}`, 'flood')
+      // A repeat within 30 seconds of one counted in the run before.
+      if (run === 1) add(Date.parse(`${day1}T23:49:31Z`), targets[0]!, 'view', 'x', 's0')
+      if (run === 2) add(Date.parse(`${day1}T23:49:45Z`), targets[0]!, 'view', 'x', 's0')
+      // Written after midnight, from requests before it.
+      if (run === 3) {
+        for (let i = 0; i < 3; i++)
+          add(base + 1_790_000 + i * 1000, targets[i]!, 'view', `late${i}`, 's1')
+      }
+      await rollUpUsage(d1, day1)
+      const rolled = daily(sqlite)
+      await recountUsageDays(d1, [day1, day2])
+      expect(rolled).toEqual(daily(sqlite))
+    }
+    const days = new Set(daily(sqlite).map((r) => r['day']))
+    expect([...days].sort()).toEqual([day1, day2])
+    const flooded = sqlite
+      .prepare(
+        `SELECT total FROM usage_daily
+         WHERE preprint_id = 'abcde' AND version = 1 AND kind = 'view' AND day = ?`,
+      )
+      .get(day1) as { total: number }
+    expect(flooded.total).toBeGreaterThanOrEqual(PER_SOURCE_CAP)
+  })
+
+  it('writes only the rows whose counts changed, and moves its cursor', async () => {
+    const { d1, sqlite } = createTestD1()
+    sqlite.exec(`
+      INSERT INTO preprints (id, seq, title, state)
+        VALUES ('abcde', 1, 'A', 'published'), ('fghij', 2, 'B', 'published');
+      INSERT INTO preprint_versions (id, preprint_id, version, title)
+        VALUES ('v1', 'abcde', 1, 'A'), ('v2', 'fghij', 1, 'B');
+    `)
+    const insert = sqlite.prepare(
+      `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, bot, staff)
+       VALUES (?, ?, ?, 1, 'view', ?, 0, 0)`,
+    )
+    const day = isoDay(Date.now())
+    insert.run(`${day} 10:00:00`, day, 'abcde', 'a')
+    insert.run(`${day} 10:00:00`, day, 'fghij', 'a')
+    await rollUpUsage(d1, day)
+    const writes = countWrites(sqlite)
+    const cursor = () =>
+      sqlite.prepare('SELECT value FROM catalog_aggregates WHERE key = ?').get(USAGE_CURSOR)
+    const lastId = () => sqlite.prepare('SELECT max(id) AS id FROM usage_events').get()!['id']
+    expect(cursor()).toEqual({ value: String(lastId()) })
+
+    // Nothing new: nothing written.
+    await rollUpUsage(d1, day)
+    expect(writes()).toBe(0)
+    // A repeat within 30 seconds: counted again, the same, so not written.
+    insert.run(`${day} 10:00:10`, day, 'abcde', 'a')
+    await rollUpUsage(d1, day)
+    expect(writes()).toBe(0)
+    expect(cursor()).toEqual({ value: String(lastId()) })
+    // A new reader of one: that row alone.
+    insert.run(`${day} 10:05:00`, day, 'fghij', 'b')
+    await rollUpUsage(d1, day)
+    expect(writes()).toBe(1)
+    expect(daily(sqlite)).toEqual([
+      { preprint_id: 'abcde', version: 1, kind: 'view', day, total: 1, uniq: 1 },
+      { preprint_id: 'fghij', version: 1, kind: 'view', day, total: 2, uniq: 2 },
+    ])
+  })
+
+  it('counts an event for yesterday written after midnight on yesterday', async () => {
+    const { d1, sqlite } = createTestD1()
+    catalogVersion(sqlite)
+    const insert = sqlite.prepare(
+      `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, bot, staff)
+       VALUES (?, ?, 'abcde', 1, 'view', ?, 0, 0)`,
+    )
+    const day1 = isoDay(Date.now() - DAY_MS)
+    const day2 = isoDay(Date.now())
+    insert.run(`${day1} 23:55:00`, day1, 'a')
+    await rollUpUsage(d1, day1)
+    const writes = countWrites(sqlite)
+    insert.run(`${day1} 23:59:59`, day1, 'b')
+    insert.run(`${day2} 00:00:05`, day2, 'c')
+    await rollUpUsage(d1, day2)
+    expect(writes()).toBe(2)
+    expect(daily(sqlite)).toEqual([
+      { preprint_id: 'abcde', version: 1, kind: 'view', day: day1, total: 2, uniq: 2 },
+      { preprint_id: 'abcde', version: 1, kind: 'view', day: day2, total: 1, uniq: 1 },
+    ])
+  })
+
+  it('drops a version taken out of the catalog from the days it counts again', async () => {
+    const { d1, sqlite } = createTestD1()
+    catalogVersion(sqlite)
+    sqlite.exec(
+      `INSERT INTO preprint_versions (id, preprint_id, version, title) VALUES ('v2', 'abcde', 2, 'A')`,
+    )
+    const insert = sqlite.prepare(
+      `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, bot, staff)
+       VALUES (?, ?, 'abcde', ?, 'view', ?, 0, 0)`,
+    )
+    const day = isoDay(Date.now())
+    insert.run(`${day} 10:00:00`, day, 1, 'a')
+    insert.run(`${day} 10:00:00`, day, 2, 'a')
+    await rollUpUsage(d1, day)
+    expect(daily(sqlite)).toHaveLength(2)
+    sqlite.exec(`DELETE FROM preprint_versions WHERE id = 'v2'`)
+    insert.run(`${day} 10:05:00`, day, 1, 'b')
+    await rollUpUsage(d1, day)
+    const rolled = daily(sqlite)
+    expect(rolled).toEqual([
+      { preprint_id: 'abcde', version: 1, kind: 'view', day, total: 2, uniq: 2 },
+    ])
+    await recountUsageDays(d1, [day])
+    expect(daily(sqlite)).toEqual(rolled)
   })
 
   it('feeds the stats with OSF and site counts together', async () => {
