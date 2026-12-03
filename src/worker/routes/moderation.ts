@@ -1336,10 +1336,16 @@ export const moderationRoutes = new Hono<AppEnv>()
              pe.osf_created_at AS submitterSince
            FROM submissions s LEFT JOIN people pe ON pe.id = s.submitter_id
            WHERE s.source = 'osf' AND s.state = 'pending'
-             ${text ? 'AND (s.title LIKE ? OR pe.name LIKE ?)' : ''}
+             ${text ? 'AND (s.title LIKE ? OR pe.name LIKE ? OR s.osf_id = ? OR s.osf_id LIKE ?)' : ''}
            ORDER BY s.submitted_at DESC LIMIT ? OFFSET ?`,
         )
-        .bind(...(text ? [`%${text}%`, `%${text}%`] : []), perPage, (page - 1) * perPage)
+        .bind(
+          ...(text
+            ? [`%${text}%`, `%${text}%`, text.toLowerCase(), `${text.toLowerCase()}_v%`]
+            : []),
+          perPage,
+          (page - 1) * perPage,
+        )
         .all<{
           id: string
           title: string
@@ -1396,8 +1402,14 @@ export const moderationRoutes = new Hono<AppEnv>()
       LEFT JOIN people sp ON sp.id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id)
       LEFT JOIN users su ON su.id = coalesce(s.submitter_id, p.submitter_id)`
     if (text) {
-      where.push('(coalesce(s.title, p.title) LIKE ? OR coalesce(su.name, sp.name) LIKE ?)')
-      binds.push(`%${text}%`, `%${text}%`)
+      // A title or a name, or an id: the preprint's or submission's own, or OSF's version id
+      // (`nbdwj_v1`) for a submission imported from OSF.
+      const id = text.toLowerCase()
+      where.push(
+        `(coalesce(s.title, p.title) LIKE ? OR coalesce(su.name, sp.name) LIKE ?
+          OR e.entity_id = ? OR s.osf_id = ? OR s.osf_id LIKE ?)`,
+      )
+      binds.push(`%${text}%`, `%${text}%`, id, id, `${id}_v%`)
     }
     const whereSql = where.join(' AND ')
     // A moderator's decisions are a few thousand at most: read them by actor (~40 ms for 10,000),
@@ -1406,10 +1418,15 @@ export const moderationRoutes = new Hono<AppEnv>()
     // Without a text filter, choose the page of events first (an index range read) and join only
     // those 50 to their preprints and people; joining all ~32,000 decisions before sorting read
     // 188,000 rows for the first page. A text filter needs the joins to match on.
+    // With a text filter the WHERE, order and page go on the outer query, after its own joins: put
+    // here, LIMIT came before the outer LEFT JOINs, a syntax error for every search.
     const source_ = text
-      ? `${fromEvents} ${joins} WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
+      ? `${fromEvents} ${joins}`
       : `(SELECT * FROM ${moderator ? fromEvents : `events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}`}
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
+    const outerTail = text
+      ? `WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
+      : 'ORDER BY e.created_at DESC'
     // Without a text filter, the total is one of the outcome counts already in hand (they follow
     // the year and source).
     // The counts take only standing decisions; the list shows the replaced ones too (struck
@@ -1447,7 +1464,7 @@ export const moderationRoutes = new Hono<AppEnv>()
            FROM ${source_}
            LEFT JOIN users u ON u.id = e.actor_id LEFT JOIN people pe ON pe.id = e.actor_id
            LEFT JOIN events ch ON ch.id = e.superseded_by LEFT JOIN users chu ON chu.id = ch.actor_id
-           ORDER BY e.created_at DESC`,
+           ${outerTail}`,
         )
         .bind(...binds, perPage, (page - 1) * perPage),
       // Without a text filter the count needs no joins.
