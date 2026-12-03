@@ -156,6 +156,33 @@ function legacyRedirect(c: Context<AppEnv>, raw: string): Response {
   return redirect(c, split ? preprintPath(split.id, split.version) : preprintPath(raw), 301)
 }
 
+/** An OSF guid, alone or with its version (`7hcjw`, `7hcjw_v2`). */
+const OSF_ID = /^[a-z0-9]{5}(?:_v\d+)?$/i
+
+/**
+ * OSF's download link for a preprint or one version (`<id>/download`, `<id>_v<n>/download`,
+ * also under `/preprints/psyarxiv/`): the file, when it is our own copy, else the version's page.
+ * osf.io forwards its preprint links to psyarxiv.org/<path>, so these arrive at the site root.
+ * The record comes through the API's edge cache. A file on osf.io is never the target, since
+ * osf.io forwards back here. 302: the latest version, and its file, change.
+ */
+async function legacyDownload(c: Context<AppEnv>, raw: string): Promise<Response> {
+  if (!OSF_ID.test(raw)) return shellOnly(c, 404)
+  const split = splitVersionedId(raw.toLowerCase())
+  const id = split?.id ?? raw.toLowerCase()
+  const { status, data: rec } = await apiFetch<PreprintRecord>(
+    c,
+    `/api/v1/preprints/${encodeURIComponent(id)}`,
+  )
+  if (status === 404) return shellOnly(c, 404)
+  // A failure: the page, which retries.
+  if (!rec) return redirect(c, preprintPath(id, split?.version), 302)
+  const v = rec.versions.find((x) => x.version === (split?.version ?? rec.version))
+  if (!v) return redirect(c, preprintPath(rec.id), 302)
+  if (rec.filesAvailable && v.fileUrl?.startsWith('/files/')) return redirect(c, v.fileUrl, 302)
+  return redirect(c, preprintPath(rec.id, v.version), 302)
+}
+
 /** The old blog's pages (blog.psyarxiv.com/<slug>/) that became pages here, not news posts. */
 const BLOG_PAGES: Record<string, string> = {
   'faq-frequently-asked-questions': '/about/faq',
@@ -215,6 +242,12 @@ export const pages = new Hono<AppEnv>()
   .get('/preprints/psyarxiv/discover', (c) => redirect(c, '/search', 301))
   .get('/preprints/psyarxiv/submit', (c) => redirect(c, '/submit', 301))
   .get('/discover', (c) => redirect(c, '/search', 301))
+
+  // OSF's download links, at the root (where osf.io now forwards them) and on OSF's own path.
+  .get('/:id/download', (c) => legacyDownload(c, c.req.param('id')))
+  .get('/:id/download/', (c) => legacyDownload(c, c.req.param('id')))
+  .get('/preprints/psyarxiv/:id/download', (c) => legacyDownload(c, c.req.param('id')))
+  .get('/preprints/psyarxiv/:id/download/', (c) => legacyDownload(c, c.req.param('id')))
 
   // OSF's addresses for a preprint, kept working: `/preprints/psyarxiv/<id>[_v<n>][/…]`.
   .get('/preprints/psyarxiv/:id/*', (c) => legacyRedirect(c, c.req.param('id')))

@@ -70,10 +70,61 @@ describe('preprint redirects', () => {
       expect(res.status).toBe(301)
       expect(res.headers.get('Location')).toBe('/preprint/7hcjw/v2')
     }
-    const bare = await get('/preprints/psyarxiv/7hcjw/download')
-    expect(bare.status).toBe(301)
-    expect(bare.headers.get('Location')).toBe('/preprint/7hcjw')
     expect(getPreprint).not.toHaveBeenCalled()
+  })
+
+  describe("OSF's download links", () => {
+    const rec = (over: Partial<PreprintRecord> = {}) =>
+      ({
+        id: '7hcjw',
+        version: 2,
+        filesAvailable: true,
+        versions: [
+          { version: 1, fileUrl: '/files/osf/7hcjw_v1/1/a.pdf' },
+          { version: 2, fileUrl: '/files/abc123/b.pdf' },
+        ],
+        ...over,
+      }) as unknown as PreprintRecord
+
+    it('sends the work, or a version, to its file', async () => {
+      getPreprint.mockResolvedValue(rec())
+      for (const [from, to] of [
+        ['/7hcjw/download', '/files/abc123/b.pdf'],
+        ['/7hcjw/download/', '/files/abc123/b.pdf'],
+        ['/7HCJW/download', '/files/abc123/b.pdf'],
+        ['/7hcjw_v1/download', '/files/osf/7hcjw_v1/1/a.pdf'],
+        ['/preprints/psyarxiv/7hcjw/download', '/files/abc123/b.pdf'],
+        ['/preprints/psyarxiv/7hcjw_v1/download/', '/files/osf/7hcjw_v1/1/a.pdf'],
+      ]) {
+        const res = await get(from!)
+        expect(res.status, from).toBe(302)
+        expect(res.headers.get('Location'), from).toBe(to)
+      }
+    })
+
+    it("sends to the page when there is no copy here, the files are gone, or there's no such version", async () => {
+      getPreprint.mockResolvedValue(
+        rec({
+          versions: [
+            { version: 1, fileUrl: 'https://osf.io/download/46s3c/' },
+            { version: 2, fileUrl: null },
+          ],
+        } as never),
+      )
+      expect((await get('/7hcjw_v1/download')).headers.get('Location')).toBe('/preprint/7hcjw/v1')
+      expect((await get('/7hcjw/download')).headers.get('Location')).toBe('/preprint/7hcjw/v2')
+      expect((await get('/7hcjw_v9/download')).headers.get('Location')).toBe('/preprint/7hcjw')
+      getPreprint.mockResolvedValue(rec({ filesAvailable: false }))
+      expect((await get('/7hcjw/download')).headers.get('Location')).toBe('/preprint/7hcjw/v2')
+    })
+
+    it('is a 404 for a preprint that does not exist, or a path that is not an OSF id', async () => {
+      getPreprint.mockResolvedValue(null)
+      expect((await get('/zzzzz/download')).status).toBe(404)
+      getPreprint.mockReset()
+      expect((await get('/about-us/download')).status).toBe(404)
+      expect(getPreprint).not.toHaveBeenCalled()
+    })
   })
 
   it("sends OSF's front page, search and submit form for PsyArXiv to ours", async () => {
