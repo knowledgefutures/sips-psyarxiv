@@ -75,6 +75,7 @@ import {
   versionMetadataSql,
   versionRecord,
   versionRecordSql,
+  unescapeOsf,
   versionSubmission,
 } from './model.mjs'
 
@@ -87,7 +88,9 @@ const FILE_BYTES = 20_000_000
 
 // --- Reading ------------------------------------------------------------------
 
-const read = (path) => JSON.parse(gunzipSync(readFileSync(join(SRC, path))).toString('utf8'))
+// OSF's strings arrive HTML-escaped; unescapeOsf (model.mjs) makes them plain text.
+const read = (path) =>
+  unescapeOsf(JSON.parse(gunzipSync(readFileSync(join(SRC, path))).toString('utf8')))
 const pages = (dir) =>
   existsSync(join(SRC, dir))
     ? readdirSync(join(SRC, dir))

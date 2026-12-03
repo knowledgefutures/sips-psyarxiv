@@ -27,6 +27,7 @@ import {
   peopleRegistry,
   permissionRows,
   ts,
+  unescapeOsf,
   versionRecord,
   type OsfResource,
   type OsfWork,
@@ -129,7 +130,8 @@ export function osfClient(fetcher: typeof fetch = fetch, gapMs = GAP_MS): OsfCli
   }
   async function page(path: string): Promise<Page | null> {
     const res = await get(path)
-    return res.ok ? ((await res.json()) as Page) : null
+    // OSF's strings arrive HTML-escaped; unescapeOsf (model.mjs) makes them plain text.
+    return res.ok ? (unescapeOsf(await res.json()) as Page) : null
   }
   async function all(path: string): Promise<OsfResource[] | null> {
     const out: OsfResource[] = []

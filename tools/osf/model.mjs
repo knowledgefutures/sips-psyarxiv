@@ -13,6 +13,40 @@ export const base = (versionId) => versionId.split('_v')[0]
 export const assertion = (v) => (['available', 'no', 'not_applicable'].includes(v) ? v : null)
 export const clean = (s) => (typeof s === 'string' ? s.trim() : s)
 
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+/**
+ * One pass of HTML unescaping: `Urbach &amp; Kutas` → `Urbach & Kutas`, `p &lt; .05` → `p < .05`.
+ * Single pass, so a writer's literal `&amp;lt;` becomes `&lt;`, not `<`.
+ */
+export function unescapeHtml(s) {
+  return s.replace(
+    /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));/g,
+    (m, dec, hex, name) => {
+      if (name) return NAMED[name]
+      const cp = dec ? Number(dec) : parseInt(hex, 16)
+      return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : m
+    },
+  )
+}
+
+/**
+ * OSF's API hands back every string its users typed HTML-escaped: titles, abstracts, statements,
+ * keywords, links (`?a=1&amp;b=2`), names and profiles. The catalog keeps plain text and escapes
+ * on output, so each OSF response is unescaped once, whole, where it comes in (build.mjs's
+ * `read`, osf-sync.ts's `page`), before anything here reads it.
+ */
+export function unescapeOsf(v) {
+  if (typeof v === 'string') return v.includes('&') ? unescapeHtml(v) : v
+  if (Array.isArray(v)) return v.map(unescapeOsf)
+  if (v && typeof v === 'object') {
+    const out = {}
+    for (const [k, x] of Object.entries(v)) out[k] = unescapeOsf(x)
+    return out
+  }
+  return v
+}
+
 // --- SQL ----------------------------------------------------------------------------
 
 export const q = (v) => {

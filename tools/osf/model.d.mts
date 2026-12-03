@@ -65,6 +65,8 @@ export function ts(v: unknown): string | null
 export function base(versionId: string): string
 export function assertion(v: unknown): string | null
 export function clean<T>(s: T): T
+export function unescapeHtml(s: string): string
+export function unescapeOsf<T>(v: T): T
 export function isPublic(v: OsfResource): boolean
 
 export function peopleRegistry(): {
