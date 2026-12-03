@@ -20,7 +20,7 @@ import {
   correspondingIndex,
   LANGUAGE_CODES,
   licenseAllowedAfter,
-  MAX_SUBJECTS,
+  subjectSaveProblem,
   type MyPreprintRow,
   type PreprintPeopleList,
   type MySubmissionRow,
@@ -153,7 +153,8 @@ const AuthorsBody = z.object({
     .max(500),
 })
 
-const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(MAX_SUBJECTS) })
+// Over MAX_SUBJECTS only while shrinking an imported list (`subjectSaveProblem`); 50 is a sanity cap.
+const SubjectsBody = z.object({ subjectIds: z.array(z.string()).max(50) })
 
 const DeclarationAnswersBody = z.object({
   setId: z.string().max(100),
@@ -1094,15 +1095,21 @@ export const submissionRoutes = new Hono<AppEnv>()
     requireEditable(row)
     const { subjectIds } = await readBody(c, SubjectsBody)
     const ids = [...new Set(subjectIds)]
-    if (ids.length) {
-      const found = await d
-        .select({ id: schema.subjects.id, active: schema.subjects.active })
-        .from(schema.subjects)
-        .where(inArray(schema.subjects.id, ids))
-      const ok = new Set(found.filter((s) => s.active).map((s) => s.id))
-      const bad = ids.filter((i) => !ok.has(i))
-      if (bad.length) throw new HttpError(422, 'One of those subjects is not offered any more.')
-    }
+    const current = (
+      await d
+        .select({ id: schema.submissionSubjects.subjectId })
+        .from(schema.submissionSubjects)
+        .where(eq(schema.submissionSubjects.submissionId, row.id))
+    ).map((r) => r.id)
+    const found = ids.length
+      ? await d
+          .select({ id: schema.subjects.id, active: schema.subjects.active })
+          .from(schema.subjects)
+          .where(inArray(schema.subjects.id, ids))
+      : []
+    const offered = new Set(found.filter((s) => s.active).map((s) => s.id))
+    const problem = subjectSaveProblem(current, ids, offered)
+    if (problem) throw new HttpError(422, problem)
     // One batch, so the list is replaced in a single transaction: two quick saves used to
     // interleave their deletes and inserts and fail on a duplicate row.
     await d.batch([

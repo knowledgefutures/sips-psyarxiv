@@ -17,6 +17,29 @@ export const EDITOR_STEPS = [
 export type EditorStep = (typeof EDITOR_STEPS)[number]['key']
 
 export const MAX_SUBJECTS = 5
+
+/**
+ * Why a save of a submission's subjects is refused, or null. A new version of a preprint
+ * imported from OSF starts with OSF's subjects, which include every parent of the one chosen
+ * (eight is common), so a list over the limit may always shrink: the editor saves each change,
+ * and refusing 7 of 8 left no way down to 5. Submitting still needs at most MAX_SUBJECTS
+ * (`checklist`). Only subjects being added must still be offered; one already on the list stays
+ * until it is removed.
+ */
+export function subjectSaveProblem(
+  current: readonly string[],
+  next: readonly string[],
+  offered: ReadonlySet<string>,
+): string | null {
+  if (next.length > MAX_SUBJECTS && next.length >= current.length) {
+    return `Choose at most ${MAX_SUBJECTS} subjects`
+  }
+  const had = new Set(current)
+  if (next.some((id) => !had.has(id) && !offered.has(id))) {
+    return 'One of those subjects is not offered any more.'
+  }
+  return null
+}
 export const MAX_ABSTRACT = 5000
 /** SIPS asked for at least 200 characters; ideally 100 to 250 words. */
 export const MIN_ABSTRACT = 200

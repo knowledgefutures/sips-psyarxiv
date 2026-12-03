@@ -6,8 +6,31 @@ import {
   CC0_LICENSE_ID,
   correspondingIndex,
   missingRequirements,
+  subjectSaveProblem,
   type SubmissionDraft,
 } from './submission'
+
+describe('subjectSaveProblem', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`)
+  const offered = new Set(ids(10))
+
+  it('lets an imported list over the limit shrink one at a time', () => {
+    expect(subjectSaveProblem(ids(8), ids(7), offered)).toBeNull()
+    expect(subjectSaveProblem(ids(7), ids(6), offered)).toBeNull()
+    expect(subjectSaveProblem(ids(6), ids(5), offered)).toBeNull()
+  })
+
+  it('never lets a list grow, or stay, past the limit', () => {
+    expect(subjectSaveProblem(ids(5), ids(6), offered)).toMatch(/at most 5/)
+    expect(subjectSaveProblem(ids(8), ids(8), offered)).toMatch(/at most 5/)
+  })
+
+  it('keeps a subject no longer offered until it is removed, but never adds one', () => {
+    const old = ['retired', ...ids(3)]
+    expect(subjectSaveProblem(old, ['retired', 's0'], offered)).toBeNull()
+    expect(subjectSaveProblem(ids(2), [...ids(2), 'retired'], offered)).toMatch(/not offered/)
+  })
+})
 
 const complete: SubmissionDraft = {
   title: 'A title',
