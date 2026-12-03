@@ -23,6 +23,7 @@ import type { Context } from 'hono'
 import { isModerator } from '~/shared/roles'
 
 import type { UsageKind } from '../db/schema'
+import { sha256Hex } from './crypto'
 import type { AppEnv, WorkerEnv } from './env'
 import { now } from './http'
 
@@ -95,11 +96,6 @@ export function fromOwnPage(
   }
 }
 
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
 /** A day's pseudonym for one IP and user agent; tomorrow's differs, and neither reveals the IP. */
 export async function visitorId(
   secret: string,
@@ -107,7 +103,7 @@ export async function visitorId(
   ip: string,
   userAgent: string,
 ): Promise<string> {
-  return (await sha256(`${secret}|${day}|${ip}|${userAgent}`)).slice(0, 20)
+  return (await sha256Hex(`${secret}|${day}|${ip}|${userAgent}`)).slice(0, 20)
 }
 
 function referrerHost(ref: string | undefined): string | null {

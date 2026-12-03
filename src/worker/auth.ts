@@ -12,6 +12,7 @@
  */
 import { getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
 
+import { base64Url, randomToken, sha256 } from './crypto'
 import type { AppContext, SessionUser } from './env'
 import { findOrCreateUser, promoteByAccount } from './middleware'
 import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
@@ -46,20 +47,8 @@ export async function discover(issuerUrl: string): Promise<OidcConfig> {
   return discovered
 }
 
-function base64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
-}
-
-function randomToken(byteLength = 32): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(byteLength)))
-}
-
 async function pkceChallenge(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return base64Url(new Uint8Array(digest))
+  return base64Url(await sha256(verifier))
 }
 
 /** Only relative paths — blocks open redirects. */

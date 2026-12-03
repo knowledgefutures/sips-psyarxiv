@@ -29,11 +29,11 @@ import {
 } from '~/shared/news'
 
 import { edgeCached, POLICIES, purge } from '../cache'
+import { sha256Hex } from '../crypto'
 import { jsonList } from '../d1'
 import { db, readReplica } from '../db'
 import type { AppEnv } from '../env'
 import { logEvent } from '../events'
-import { sha256Hex } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { files, httpEtag } from '../storage'
 

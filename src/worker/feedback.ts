@@ -26,6 +26,7 @@ import { z } from 'zod'
 import * as schema from '~/db/schema'
 import { isAdmin } from '~/shared/roles'
 
+import { randomToken, sha256Hex } from './crypto'
 import { db } from './db'
 import type { AppEnv, UserRow, WorkerEnv } from './env'
 import { HttpError, readBody } from './http'
@@ -104,17 +105,6 @@ export async function fileFeedback(
   return row!
 }
 
-const base64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
-
-async function sha256(s: string): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
-  return [...d].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
 /** The outbox's screenshot for a token's hash, in staging's file store. */
 const screenshotKeyOf = (hash: string) => `feedback-outbox/${hash}.txt`
 
@@ -130,8 +120,8 @@ export async function relayFeedback(
   body: FeedbackInput,
 ): Promise<{ id: string; number: number | null }> {
   const to = env.FEEDBACK_RELAY_URL!.replace(/\/+$/, '')
-  const token = base64url(crypto.getRandomValues(new Uint8Array(32)))
-  const hash = await sha256(token)
+  const token = randomToken(32)
+  const hash = await sha256Hex(token)
   const { screenshot, ...note } = body
   // Old entries a crash left behind, so the outbox never grows.
   await env.DB.prepare(
@@ -182,7 +172,7 @@ export async function relayFeedback(
 export async function handOverFeedback(c: Context<AppEnv>): Promise<Response> {
   const token = c.req.param('token') ?? ''
   if (!c.env.FEEDBACK_RELAY_URL || !TOKEN.test(token)) throw new HttpError(404, 'Not found')
-  const hash = await sha256(token)
+  const hash = await sha256Hex(token)
   const row = await c.env.DB.prepare(
     `DELETE FROM feedback_outbox
      WHERE token_hash = ? AND created_at > datetime('now', '${OUTBOX_TTL}')

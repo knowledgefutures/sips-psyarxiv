@@ -16,6 +16,7 @@ import type { Context } from 'hono'
 
 import { isAdmin, isModerator, type Role } from '~/shared/roles'
 
+import { sha256Hex } from './crypto'
 import type { AppEnv, WorkerEnv } from './env'
 import { sendGaugeEvent } from './gauge'
 import { HttpError } from './http'
@@ -37,11 +38,6 @@ export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 /** Types a browser may show in place. Not HTML or SVG, which can carry script. */
 const INLINE_TYPES = /^(application\/pdf|text\/plain|text\/markdown|image\/(png|jpe?g|gif|webp))$/i
-
-export async function sha256Hex(data: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', data)
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
 
 export function fileUrl(hash: string, fileName: string): string {
   return `/files/${hash}/${encodeURIComponent(fileName)}`
