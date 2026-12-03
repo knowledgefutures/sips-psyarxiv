@@ -73,12 +73,16 @@ export async function promoteByAccount(
   console.log('[auth] admin by KF account', { user: row.id })
 }
 
+/** What someone whose KF account carries an unverified address is told (`findOrCreateUser`). */
+export const UNVERIFIED_EMAIL =
+  'This email address is not verified on your KF account. Verify it there, then sign in again.'
+
 /**
  * The `users` row for a signed-in identity, created on first sign-in. Shared by `loadUser` and
  * the sign-in callback (auth.ts), which claims OSF records for the row before the first page.
  *
  * Resolve by KF Auth's `sub` (the row's id, or the `kf_sub` that took it over), then by a
- * verified email.
+ * verified email. An identity with no row and no verified email gets none (403).
  *
  * The email fallback is not a convenience. `users.email` is unique, so a person whose
  * row was created under one `sub` and who later arrives under another — a KF account
@@ -98,23 +102,23 @@ export async function findOrCreateUser(
   if (byId) return { row: byId, created: false }
   const [bySub] = await d.select().from(schema.users).where(eq(schema.users.kfSub, session.sub))
   if (bySub) return { row: bySub, created: false }
+  // Past here a row is made, or handed over, by email, so KF Auth must have verified that this
+  // person holds the address (an ORCID sign-in can carry one nobody verified). Without this,
+  // someone carrying another person's address would sign in as them where a row exists, and
+  // where none does yet would hold the row that its owner, or an admin adding the address as a
+  // moderator, lands on later. Refused before the lookup, so the answer says nothing about
+  // whether the address has an account.
+  if (!session.emailVerified) {
+    if (session.emailVerified === undefined) {
+      console.warn('[auth] no email_verified claim; refusing a row by email', {
+        sub: session.sub,
+      })
+    }
+    throw new HttpError(403, UNVERIFIED_EMAIL)
+  }
   const [byEmail] = await d.select().from(schema.users).where(eq(schema.users.email, email))
   if (byEmail) {
-    // A row goes to a new identity only when KF Auth has verified that it holds the address
-    //. Without this, anyone whose KF identity carried someone else's email, unverified,
-    // would sign in as them, admin role and all. The row then remembers the `sub`, so this
-    // person's later requests find it above.
-    if (!session.emailVerified) {
-      if (session.emailVerified === undefined) {
-        console.warn('[auth] no email_verified claim; refusing to adopt a row by email', {
-          sub: session.sub,
-        })
-      }
-      throw new HttpError(
-        403,
-        'This email address is not verified on your KF account. Verify it there, then sign in again.',
-      )
-    }
+    // The row remembers the `sub`, so this person's later requests find it above.
     await d
       .update(schema.users)
       .set({ kfSub: session.sub, updatedAt: now() })
@@ -130,7 +134,7 @@ export async function findOrCreateUser(
       name: session.name,
       givenName: session.givenName ?? null,
       familyName: session.familyName ?? null,
-      role: (session.emailVerified && isBootstrapAdmin(c, email) ? 'admin' : 'author') as Role,
+      role: (isBootstrapAdmin(c, email) ? 'admin' : 'author') as Role,
       lastSeenAt: now(),
     })
     .onConflictDoNothing()
@@ -172,8 +176,10 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   // copying the email over would hit the unique index and fail every request this person makes.
   // An unverified new address is not taken over from another row, nor copied onto this one.
   let syncEmail = session.emailVerified ? session.email : existing.email
+  let claimed = false
   if (session.emailVerified && existing.email.toLowerCase() !== email) {
     const claim = await claimEmail(c.env.DB, existing, session.email)
+    claimed = true
     syncEmail = claim.email
     existing.role = claim.role
     existing.betaTester = claim.betaTester
@@ -206,8 +212,10 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
         name: session.name,
         ...parts,
         lastSeenAt: now(),
-        role: promote ? 'admin' : existing.role,
-        betaTester: existing.betaTester,
+        // The role and beta access only where this request changed them: writing back what was
+        // read a moment ago would undo an admin's change made in between.
+        ...(promote ? { role: 'admin' as Role } : claimed ? { role: existing.role } : {}),
+        ...(claimed ? { betaTester: existing.betaTester } : {}),
       })
       .where(eq(schema.users.id, existing.id))
   }
@@ -235,8 +243,11 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
  */
 export const d1Session: MiddlewareHandler<AppEnv> = async (c, next) => {
   const read = c.req.method === 'GET' || c.req.method === 'HEAD'
+  // A DOI's status is the same for everyone and resolves no session (index.ts), so a cookie
+  // says nothing there: without this, a made-up one sent every such read to the primary.
+  const signedIn = hasSessionCookie(c) && !c.req.path.startsWith('/api/dois/')
   const constraint: Constraint =
-    read && !hasSessionCookie(c) && !c.req.path.startsWith('/auth/')
+    read && !signedIn && !c.req.path.startsWith('/auth/')
       ? 'first-unconstrained'
       : 'first-primary'
   c.env = { ...c.env, DB: d1SessionFor(c.env.DB, constraint) }

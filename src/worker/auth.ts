@@ -10,10 +10,11 @@
  * The session cookie carries identity only. Roles come from the `users` row, resolved per
  * request in middleware; see the note in env.ts.
  */
-import { getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
+import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
 
 import { base64Url, randomToken, sha256 } from './crypto'
 import type { AppContext, SessionUser } from './env'
+import { HttpError } from './http'
 import { findOrCreateUser, promoteByAccount } from './middleware'
 import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
 
@@ -27,6 +28,31 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7
  * the user re-authenticates instead of the app reading fields that aren't there.
  */
 const SESSION_VERSION = 2
+
+/**
+ * Cookies signed before sessions carried their own expiry (`exp`) are accepted until this
+ * moment, a week after that release: by then every browser has dropped its copy. After it a
+ * cookie without one is refused, so a copied cookie stops working when its week is up rather
+ * than only when the secret changes.
+ */
+const NO_EXPIRY_UNTIL = Date.UTC(2026, 11, 11)
+
+/** The signed session payload: identity, the payload's version, and when it stops counting. */
+export function sessionPayload(user: SessionUser, nowMs = Date.now()): string {
+  return JSON.stringify({ v: SESSION_VERSION, exp: nowMs + SESSION_TTL_SECONDS * 1000, ...user })
+}
+
+/** The identity in a verified session payload; null when it is another version or has expired. */
+export function readSessionPayload(raw: string, nowMs = Date.now()): SessionUser | null {
+  try {
+    const parsed = JSON.parse(raw) as SessionUser & { v?: number; exp?: unknown }
+    if (parsed.v !== SESSION_VERSION) return null
+    if (typeof parsed.exp === 'number' ? parsed.exp < nowMs : nowMs > NO_EXPIRY_UNTIL) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
 
 interface OidcConfig {
   authorization_endpoint: string
@@ -63,7 +89,10 @@ export function safeReturnTo(raw: string | undefined): string {
   const base = 'https://return.invalid'
   try {
     const u = new URL(raw, base)
-    return u.origin === base ? u.pathname + u.search + u.hash : '/'
+    if (u.origin !== base) return '/'
+    // Resolving drops dot segments, so `/.//evil.example` comes out as `//evil.example`.
+    const path = u.pathname + u.search + u.hash
+    return path.startsWith('//') ? '/' : path
   } catch {
     return '/'
   }
@@ -107,7 +136,7 @@ export async function startLogin(c: AppContext): Promise<Response> {
   await setSignedCookie(
     c,
     OAUTH_COOKIE,
-    JSON.stringify({ verifier, state, returnTo, silent }),
+    JSON.stringify({ verifier, state, returnTo, silent, exp: Date.now() + 600_000 }),
     sessionSecret(c),
     { httpOnly: true, secure: isSecure(c), sameSite: 'Lax', path: '/', maxAge: 600 },
   )
@@ -131,7 +160,10 @@ export function namePart(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : null
 }
 
-/** Back to the home page with a reason, and the reason in the logs: these never reach a person. */
+/**
+ * Back to the home page with a reason, and the reason in the logs. The page explains
+ * `email_unverified` (SiteLayout); the others are ours to read, not the reader's.
+ */
 function failLogin(c: AppContext, reason: string, detail?: string): Response {
   console.error(`[auth] sign-in failed: ${reason}${detail ? ` — ${detail.slice(0, 300)}` : ''}`)
   return c.redirect(`/?error=${reason}`, 302)
@@ -141,12 +173,16 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   const raw = await getSignedCookie(c, sessionSecret(c), OAUTH_COOKIE)
   if (!raw) return failLogin(c, 'oauth_state_missing')
 
-  const { verifier, state, returnTo, silent } = JSON.parse(raw) as {
+  const { verifier, state, returnTo, silent, exp } = JSON.parse(raw) as {
     verifier: string
     state: string
     returnTo: string
     silent?: boolean
+    exp?: number
   }
+  // One use, within ten minutes: a saved copy of this cookie can't be played back at KF Auth.
+  deleteCookie(c, OAUTH_COOKIE, { path: '/', secure: isSecure(c) })
+  if (typeof exp === 'number' && exp < Date.now()) return failLogin(c, 'oauth_state_missing')
   if (c.req.query('state') !== state) return failLogin(c, 'oauth_state_mismatch')
 
   const code = c.req.query('code')
@@ -215,9 +251,19 @@ export async function completeLogin(c: AppContext): Promise<Response> {
     givenName: namePart(info['given_name']),
     familyName: namePart(info['family_name']),
   }
-  const payload = JSON.stringify({ v: SESSION_VERSION, ...user })
+  const payload = sessionPayload(user)
   if (encodeURIComponent(payload).length > 3000) {
     console.warn(`[auth] session cookie is ${encodeURIComponent(payload).length} bytes encoded`)
+  }
+
+  // The account row, made or found now rather than on the first page. Someone whose address KF
+  // Auth has not verified, and who has no row yet, gets none (middleware.ts): they are sent
+  // back signed out and told why, instead of signed in to a site that refuses every request.
+  try {
+    await findOrCreateUser(c, user)
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 403) return failLogin(c, 'email_unverified')
+    console.error('[auth] account row not ready at sign-in', e)
   }
 
   await claimAtSignIn(c, user, info)
@@ -302,14 +348,7 @@ export async function getSessionUser(c: AppContext): Promise<SessionUser | null>
   if (!getCookie(c, SESSION_COOKIE)) return null
 
   const raw = await getSignedCookie(c, sessionSecret(c), SESSION_COOKIE)
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as SessionUser & { v?: number }
-    if (parsed.v !== SESSION_VERSION) return null
-    return parsed
-  } catch {
-    return null
-  }
+  return raw ? readSessionPayload(raw) : null
 }
 
 /**
@@ -359,7 +398,7 @@ export async function devLogin(c: AppContext): Promise<Response> {
   await setSignedCookie(
     c,
     SESSION_COOKIE,
-    JSON.stringify({ v: SESSION_VERSION, ...user }),
+    sessionPayload(user),
     sessionSecret(c),
     { httpOnly: true, secure: false, sameSite: 'Lax', path: '/', maxAge: SESSION_TTL_SECONDS },
   )

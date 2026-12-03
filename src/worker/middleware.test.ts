@@ -63,4 +63,25 @@ describe('findOrCreateUser', () => {
     expect(created).toBe(true)
     expect(row).toMatchObject({ id: 'kf-x', role: 'author' })
   })
+
+  it('makes no row for an address KF Auth has not verified', async () => {
+    // Otherwise someone carrying another person's address would hold the row that its owner, or
+    // an admin adding the address as a moderator, lands on later.
+    const { c, sqlite, session } = setup()
+    const mallory = { sub: 'kf-mallory', email: 'victim@example.org' }
+    for (const claim of [{ emailVerified: false }, {}]) {
+      await expect(findOrCreateUser(c, session({ ...mallory, ...claim }))).rejects.toMatchObject({
+        status: 403,
+      })
+    }
+    expect(sqlite.prepare("SELECT count(*) AS n FROM users WHERE id = 'kf-mallory'").get()).toEqual({
+      n: 0,
+    })
+  })
+
+  it('still finds the row of someone who has one, whatever the cookie says of the email', async () => {
+    const { c, session } = setup()
+    const s = session({ sub: 'kf-ada', email: 'ada@example.org', emailVerified: false })
+    expect((await findOrCreateUser(c, s)).row.id).toBe('row-ada')
+  })
 })
