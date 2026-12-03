@@ -11,7 +11,10 @@
  */
 import { whistle } from '@knowledgefutures/sdk/whistle'
 import { Hono, type MiddlewareHandler } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
+
+import { MAX_NEWS_IMAGE_BYTES } from '~/shared/news'
 
 import { clearSession, completeLogin, devLogin, safeReturnTo, startLogin } from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
@@ -21,7 +24,7 @@ import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
 import { receiveDoiEvent } from './dois/webhook'
 import type { AppEnv, WorkerEnv } from './env'
 import { handOverFeedback, RELAY_PATH, receiveRelayedFeedback } from './feedback'
-import { serveFile, serveOsfCopy } from './files'
+import { MAX_UPLOAD_BYTES, serveFile, serveOsfCopy } from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
 import { HttpError } from './http'
 import { d1Session, loadUser } from './middleware'
@@ -99,6 +102,35 @@ export const sameOriginWrites: MiddlewareHandler<AppEnv> = async (c, next) => {
   return next()
 }
 
+const MB = 1024 * 1024
+
+/**
+ * The largest body each API write may carry, refused by `Content-Length` before any of it is
+ * read. The handlers check sizes too, but only after the whole body is in memory, and an
+ * isolate has 128 MB for every request it is serving. The first pattern that matches decides.
+ */
+const BODY_LIMITS: [RegExp, number][] = [
+  // A manuscript, with room for the form around it.
+  [/^\/api\/submissions\/[^/]+\/file$/, MAX_UPLOAD_BYTES + MB],
+  [/^\/api\/admin\/news\/images$/, MAX_NEWS_IMAGE_BYTES + MB],
+  // A note with a screenshot as a data URL (feedback.ts caps it at 5.5 MB).
+  [/^\/api\/me\/feedback$/, 6 * MB],
+  [/^\/api\//, MB],
+]
+
+export function bodyLimitFor(path: string): number {
+  return BODY_LIMITS.find(([pattern]) => pattern.test(path))?.[1] ?? MB
+}
+
+const tooLarge = () => {
+  throw new HttpError(413, 'That is more than this request can carry.')
+}
+
+const apiBodyLimit: MiddlewareHandler<AppEnv> = (c, next) =>
+  WRITE_METHODS.has(c.req.method)
+    ? bodyLimit({ maxSize: bodyLimitFor(c.req.path), onError: tooLarge })(c, next)
+    : next()
+
 /** Where Doily posts deposit events: `webhook` under kf/doily@1 in kf.project.jsonc. */
 const DOI_EVENTS = '/api/doi-events'
 
@@ -115,6 +147,7 @@ app.use('*', d1Session)
 // During a move between databases, nothing is written (READ_ONLY=1).
 app.use('/api/*', readOnlyGuard)
 app.use('/api/*', sameOriginWrites)
+app.use('/api/*', apiBodyLimit)
 
 // --- Auth ---
 
@@ -178,6 +211,12 @@ app.use(
 )
 app.use('/files/*', loadUser)
 app.use('/files/*', viewAs)
+// A blocked account reads files as a signed-out reader does: only `requireUser` and
+// `requireRole` refuse one, and file routes run neither.
+app.use('/files/*', (c, next) => {
+  if (c.get('user')?.status === 'blocked') c.set('user', undefined as never)
+  return next()
+})
 
 app.get('/api/health', (c) => c.json({ ok: true }))
 /**
