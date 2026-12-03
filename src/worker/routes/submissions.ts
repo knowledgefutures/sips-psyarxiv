@@ -69,7 +69,7 @@ import { checkDeclarations, currentDeclarations } from '../submissions/declarati
 import { checkDailyLimit, checkDraftLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
-  lastDecision,
+  lastDecisions,
   loadOwned,
   loadVisible,
   openSubmissionFor,
@@ -424,6 +424,11 @@ export const submissionRoutes = new Hono<AppEnv>()
         ),
       )
       .orderBy(desc(schema.submissions.updatedAt))
+    // Every decision in one statement: one a submission cost a round trip each, in turn.
+    const decisions = await lastDecisions(
+      c.env.DB,
+      subs.filter((s) => s.state !== 'draft').map((s) => s.id),
+    )
     const submissions: MySubmissionRow[] = []
     for (const s of subs) {
       submissions.push({
@@ -436,7 +441,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         updatedAt: s.updatedAt,
         submittedAt: s.submittedAt,
         decidedAt: s.decidedAt,
-        lastMessage: s.state === 'draft' ? null : await lastDecision(d, s.id),
+        lastMessage: decisions.get(s.id) ?? null,
         source: s.source,
         // OSF history is listed only for the user's own OSF account, so they submitted it.
         role:

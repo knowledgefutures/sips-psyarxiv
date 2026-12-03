@@ -21,14 +21,24 @@ export function isTab(s: string | null): s is Tab {
   return TABS.some((t) => t.key === s)
 }
 
+/** `key` is unique across kinds; `text` is what a search reads, lowercased once. */
+type Common = { key: string; id: string; at: number; text: string }
 export type Item =
-  | { kind: 'submission'; id: string; tab: Exclude<Tab, 'all'>; at: number; s: MySubmissionRow }
-  | { kind: 'preprint'; id: string; tab: 'posted'; at: number; p: MyPreprintRow }
+  | (Common & { kind: 'submission'; tab: Exclude<Tab, 'all'>; s: MySubmissionRow })
+  | (Common & { kind: 'preprint'; tab: 'posted'; p: MyPreprintRow })
 
-const time = (...ds: (string | null | undefined)[]) => {
-  for (const d of ds) if (d) return parseSqlTime(d).getTime() || 0
-  return 0
-}
+/** The latest of some stored times, in ms; 0 for none. */
+const latest = (...ds: (string | null | undefined)[]) =>
+  Math.max(0, ...ds.map((d) => (d ? parseSqlTime(d).getTime() || 0 : 0)))
+
+/**
+ * A submission's last activity: a draft's last edit; otherwise its last submit or decision. Not
+ * `updatedAt` there: an OSF-era row's is the day it was imported.
+ */
+const submissionAt = (s: MySubmissionRow) =>
+  s.state === 'draft'
+    ? latest(s.updatedAt, s.createdAt)
+    : latest(s.submittedAt, s.decidedAt) || latest(s.createdAt)
 
 function submissionTab(s: MySubmissionRow): Exclude<Tab, 'all'> {
   if (s.state === 'draft') return 'drafts'
@@ -48,18 +58,22 @@ export function toItems(subs: MySubmissionRow[], preprints: MyPreprintRow[]): It
     if (s.state === 'accepted' && s.preprintId && listed.has(s.preprintId)) continue
     items.push({
       kind: 'submission',
+      key: `s:${s.id}`,
       id: s.id,
       tab: submissionTab(s),
-      at: time(s.decidedAt, s.submittedAt, s.updatedAt, s.createdAt),
+      at: submissionAt(s),
+      text: [s.title || 'Untitled submission', s.preprintId ?? ''].join(' ').toLowerCase(),
       s,
     })
   }
   for (const p of preprints)
     items.push({
       kind: 'preprint',
+      key: `p:${p.id}`,
       id: p.id,
       tab: 'posted',
-      at: Math.max(time(p.versionPostedAt, p.firstPostedAt), time(p.withdrawal?.createdAt)),
+      at: latest(p.versionPostedAt, p.firstPostedAt, p.withdrawal?.createdAt),
+      text: [p.title, p.id, p.doi ?? ''].join(' ').toLowerCase(),
       p,
     })
   return items
@@ -82,22 +96,14 @@ export const itemTitle = (i: Item) =>
 /** Whether an item matches the search: words of its title, in any order, or its preprint id. */
 export function matches(i: Item, q: string): boolean {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return true
-  const hay = [
-    itemTitle(i),
-    i.kind === 'preprint' ? i.p.id : (i.s.preprintId ?? ''),
-    i.kind === 'preprint' ? (i.p.doi ?? '') : '',
-  ]
-    .join(' ')
-    .toLowerCase()
-  return words.every((w) => hay.includes(w))
+  return words.every((w) => i.text.includes(w))
 }
+
+const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 
 export function sortItems(items: Item[], sort: Sort): Item[] {
   return [...items].sort((a, b) =>
-    sort === 'title'
-      ? itemTitle(a).localeCompare(itemTitle(b), 'en', { sensitivity: 'base' }) || b.at - a.at
-      : b.at - a.at,
+    sort === 'title' ? collator.compare(itemTitle(a), itemTitle(b)) || b.at - a.at : b.at - a.at,
   )
 }
 

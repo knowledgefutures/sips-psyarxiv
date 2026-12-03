@@ -82,6 +82,27 @@ describe('My preprints items', () => {
     expect(matches(items[0]!, '   ')).toBe(true)
   })
 
+  it('dates a resubmission by its submit, not the decision before it', () => {
+    const [item] = toItems(
+      [
+        sub({
+          id: 'rs',
+          state: 'pending',
+          decidedAt: '2026-01-01 00:00:00',
+          submittedAt: '2026-03-01 00:00:00',
+          updatedAt: '2026-10-18 00:00:00',
+        }),
+      ],
+      [],
+    )
+    expect(new Date(item!.at).toISOString().slice(0, 10)).toBe('2026-03-01')
+  })
+
+  it('keys submissions and preprints apart when their ids match', () => {
+    const both = toItems([sub({ id: 'same1', state: 'draft' })], [pre({ id: 'same1' })])
+    expect(new Set(both.map((i) => i.key)).size).toBe(2)
+  })
+
   it('lists accepted submissions by preprint, latest version first', () => {
     expect(
       acceptedByPreprint(subs)

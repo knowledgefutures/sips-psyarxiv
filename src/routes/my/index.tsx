@@ -44,7 +44,8 @@ import {
   acceptedByPreprint,
   isTab,
   itemTitle,
-  shown,
+  matches,
+  sortItems,
   TABS,
   toItems,
   type Item,
@@ -551,7 +552,7 @@ function AllTable({
       <tbody className="block sm:table-row-group">
         {items.map((i) => (
           <AllRow
-            key={i.id}
+            key={i.key}
             item={i}
             accepted={i.kind === 'preprint' ? (accepted.get(i.p.id) ?? []) : []}
           />
@@ -566,9 +567,9 @@ function Rows({ items, accepted }: { items: Item[]; accepted: Map<string, MySubm
     <ul className="divide-line divide-y">
       {items.map((i) =>
         i.kind === 'submission' ? (
-          <SubmissionRow key={i.id} s={i.s} />
+          <SubmissionRow key={i.key} s={i.s} />
         ) : (
-          <PreprintRow key={i.id} p={i.p} accepted={accepted.get(i.p.id) ?? []} />
+          <PreprintRow key={i.key} p={i.p} accepted={accepted.get(i.p.id) ?? []} />
         ),
       )}
     </ul>
@@ -669,7 +670,7 @@ function Tabs({
             {t.label}
             <span
               className={`rounded-full px-1.5 text-xs font-semibold tabular-nums ${
-                hot ? 'bg-caution-500 text-white' : 'bg-line text-ink-soft'
+                hot ? 'bg-amber-100 text-amber-900' : 'bg-line text-ink-soft'
               }`}
             >
               {counts[t.key].toLocaleString('en')}
@@ -798,6 +799,22 @@ export default function MyPreprints() {
   const preprints = useMemo(() => mine.data?.preprints ?? [], [mine.data])
   const items = useMemo(() => toItems(subs, preprints), [subs, preprints])
   const accepted = useMemo(() => acceptedByPreprint(subs), [subs])
+  // Searched once for every tab's count; only the open tab's list is sorted.
+  const found = useMemo(() => items.filter((i) => matches(i, q)), [items, q])
+  const counts = useMemo(() => {
+    const n = { all: found.length, drafts: 0, progress: 0, posted: 0, past: 0 }
+    for (const i of found) n[i.tab]++
+    return n
+  }, [found])
+  const attention = useMemo(
+    () =>
+      found.filter((i) => i.kind === 'submission' && i.s.state === 'revisions_requested').length,
+    [found],
+  )
+  const list = useMemo(
+    () => sortItems(tab === 'all' ? found : found.filter((i) => i.tab === tab), sort),
+    [found, tab, sort],
+  )
 
   if (ctx && !ctx.user) {
     return (
@@ -819,13 +836,6 @@ export default function MyPreprints() {
       },
       { replace: true },
     )
-  const counts = Object.fromEntries(
-    TABS.map((t) => [t.key, shown(items, t.key, q, sort).length]),
-  ) as Record<Tab, number>
-  const attention = shown(items, 'progress', q, sort).filter(
-    (i) => i.kind === 'submission' && i.s.state === 'revisions_requested',
-  ).length
-  const list = shown(items, tab, q, sort)
   const claim = mine.data?.osfClaim
 
   return (

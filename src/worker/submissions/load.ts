@@ -128,6 +128,36 @@ export async function lastDecision(d: Db, submissionId: string): Promise<PublicD
   return e ? { kind: e.kind, toState: e.toState, message: e.publicMessage, at: e.createdAt } : null
 }
 
+/** The decisions `lastDecision` reads: by the state each moved to. */
+const DECISION_STATES = ['accepted', 'revisions_requested', 'rejected', 'declined']
+
+/**
+ * `lastDecision` for many submissions in one statement (My preprints lists them all): the
+ * newest decision event per submission, its ids as one JSON parameter.
+ */
+export async function lastDecisions(
+  db: D1Database,
+  submissionIds: string[],
+): Promise<Map<string, PublicDecision>> {
+  const out = new Map<string, PublicDecision>()
+  if (!submissionIds.length) return out
+  const { results } = await db
+    .prepare(
+      `SELECT entity_id AS id, kind, to_state AS toState, public_message AS message, created_at AS at
+       FROM (SELECT e.entity_id, e.kind, e.to_state, e.public_message, e.created_at,
+               ROW_NUMBER() OVER (PARTITION BY e.entity_id ORDER BY e.created_at DESC) AS n
+             FROM events e
+             WHERE e.entity_type = 'submission'
+               AND e.entity_id IN (SELECT value FROM json_each(?1))
+               AND e.to_state IN (SELECT value FROM json_each(?2)))
+       WHERE n = 1`,
+    )
+    .bind(JSON.stringify(submissionIds), JSON.stringify(DECISION_STATES))
+    .all<PublicDecision & { id: string }>()
+  for (const { id, ...decision } of results) out.set(id, decision)
+  return out
+}
+
 export async function detail(
   d: Db,
   row: SubmissionRow,
