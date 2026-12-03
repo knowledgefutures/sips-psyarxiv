@@ -91,9 +91,7 @@
             "EMAIL_SEND_TEMPLATES": "",
             "BOOTSTRAP_ADMIN_EMAILS": "",
             "BOOTSTRAP_ADMIN_ACCOUNTS": "",
-            // PsyArXiv's own prefix, never KF's 10.21428. No kf/doily@1 here until the credentials
-            // for it come over from COS: an accepted version's DOI waits, and is sent once Doily is
-            // declared (docs/dois.md).
+            // PsyArXiv's own prefix, never KF's 10.21428 (docs/dois.md).
             "DOI_PREFIX": "10.31234",
             // Copying OSF's manuscripts goes on until the last import from OSF, then "0".
             "MIRROR_FILES": "1",
@@ -114,6 +112,13 @@
           // Attached once it is detached from the Worker deployed by hand (sips-psyarxiv);
           // until then the console reports it as drift and skips it.
           "domains": ["next.psyarxiv.org"],
+        },
+        // Real DOIs under 10.31234 with SIPS's Crossref login. Nothing is deposited until KF
+        // approves live mode and the prefix on this project in Doily.
+        "kf/doily@1": {
+          "prefixes": ["10.31234"],
+          "mode": "live",
+          "webhook": "/api/doi-events",
         },
       },
     },

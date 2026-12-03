@@ -73,8 +73,9 @@ The prefix is one setting, `DOI_PREFIX` in `wrangler.jsonc` `vars` (override it 
 `.dev.vars`): `10.21428` by default, KF's and the only one the test Doily project is approved
 for, or PsyArXiv's own `10.31234`. The environment's `kf/doily@1` must declare that prefix and
 no other (the SDK checks), or nothing is sent. Staging deposits under `10.21428` in test mode.
-Production sets `10.31234` and declares no `kf/doily@1` until PsyArXiv's own Crossref
-credentials are in place, so its DOIs wait and go out once it does; it never uses `10.21428`. A change applies to DOIs
+Production sets `10.31234` and declares `kf/doily@1` in live mode with SIPS's Crossref login
+(from 2026-12-03); until KF approves live mode and the prefix in Doily, its DOIs wait and go out
+once approved. It never uses `10.21428`. A change applies to DOIs
 not yet sent; a DOI already made keeps its form. A value that is not a prefix sends nothing
 until it is fixed; the logs and a banner on Staff → DOIs name the setting, while Doily's events
 and `/api/dois/:id` keep working.
