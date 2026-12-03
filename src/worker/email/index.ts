@@ -62,7 +62,8 @@ class CloudflareTransport implements EmailTransport {
       await this.env.EMAIL.send({
         to: msg.to,
         from: name ? { email: address, name } : address,
-        subject: msg.subject,
+        // One line: a title can hold line breaks, and a header must not.
+        subject: msg.subject.replace(/\s+/g, ' ').trim(),
         html: msg.html,
         text: msg.text ?? stripHtml(msg.html),
         ...(replyTo ? { replyTo } : {}),

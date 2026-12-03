@@ -113,38 +113,3 @@ export function retryDelay(failures: number, error: unknown): number {
 export const apiGet = <T = unknown>(path: string) => api<T>(path)
 export const apiPost = <T = unknown>(path: string, body?: unknown) =>
   api<T>(path, { method: 'POST', body })
-export const apiPut = <T = unknown>(path: string, body?: unknown) =>
-  api<T>(path, { method: 'PUT', body })
-export const apiDelete = <T = unknown>(path: string) => api<T>(path, { method: 'DELETE' })
-
-/**
- * Show a toast notification.
- * Creates a lightweight ephemeral element — no library needed.
- */
-export function toast(message: string, type: 'success' | 'error' | 'info' = 'info') {
-  const container = document.getElementById('toast-container') ?? createToastContainer()
-
-  const el = document.createElement('div')
-  el.className = `alert alert-${type} shadow-lg mb-2 animate-in`
-  el.textContent = message
-  el.style.cssText = 'animation: slideIn 0.2s ease; max-width: 400px; cursor: pointer;'
-  el.addEventListener('click', () => el.remove())
-
-  container.appendChild(el)
-  setTimeout(() => el.remove(), 4000)
-}
-
-function createToastContainer(): HTMLElement {
-  const el = document.createElement('div')
-  el.id = 'toast-container'
-  el.style.cssText =
-    'position: fixed; top: 1rem; right: 1rem; z-index: 9999; display: flex; flex-direction: column; align-items: flex-end;'
-  document.body.appendChild(el)
-
-  // Add slide-in animation
-  const style = document.createElement('style')
-  style.textContent = `@keyframes slideIn { from { opacity: 0; transform: translateX(1rem); } to { opacity: 1; transform: translateX(0); } }`
-  document.head.appendChild(style)
-
-  return el
-}

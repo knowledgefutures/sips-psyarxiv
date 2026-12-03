@@ -25,6 +25,8 @@ export function toOrg(it: RorItem): RorOrg {
 }
 
 const API = 'https://api.ror.org/v2/organizations'
+/** ROR is a suggestion, never a requirement: a slow answer is treated as none. */
+const ROR_TIMEOUT_MS = 4000
 
 /**
  * ROR's advanced query for what has been typed so far: every word, the last one as a prefix, so
@@ -65,8 +67,8 @@ export async function searchRor(q: string): Promise<RorOrg[]> {
   ]
   const lists = await Promise.all(
     urls.map(async (u) => {
-      const res = await fetch(u)
-      if (!res.ok) return []
+      const res = await fetch(u, { signal: AbortSignal.timeout(ROR_TIMEOUT_MS) }).catch(() => null)
+      if (!res?.ok) return []
       const data = (await res.json()) as { items?: RorItem[] }
       return (data.items ?? []).map(toOrg)
     }),
@@ -88,8 +90,10 @@ export async function searchRor(q: string): Promise<RorOrg[]> {
  * University of Amsterdam"), or null. ROR marks at most one result `chosen`.
  */
 export async function matchRor(affiliation: string): Promise<RorOrg | null> {
-  const res = await fetch(`${API}?affiliation=${encodeURIComponent(affiliation)}`)
-  if (!res.ok) return null
+  const res = await fetch(`${API}?affiliation=${encodeURIComponent(affiliation)}`, {
+    signal: AbortSignal.timeout(ROR_TIMEOUT_MS),
+  }).catch(() => null)
+  if (!res?.ok) return null
   const data = (await res.json()) as { items?: { chosen: boolean; organization: RorItem }[] }
   const hit = (data.items ?? []).find((i) => i.chosen)
   return hit ? toOrg(hit.organization) : null

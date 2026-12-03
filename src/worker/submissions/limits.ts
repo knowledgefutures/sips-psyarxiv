@@ -81,7 +81,9 @@ export async function verifyTurnstile(
   const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
     body: form,
-  })
+    signal: AbortSignal.timeout(8000),
+  }).catch(() => null)
+  if (!res) throw new HttpError(503, 'The check could not be verified just now. Please try again.')
   const out = (await res.json().catch(() => ({}))) as { success?: boolean }
   if (!out.success) {
     throw new HttpError(400, 'The check above the Submit button failed. Please try it again.')

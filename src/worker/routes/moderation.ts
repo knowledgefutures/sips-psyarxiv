@@ -975,8 +975,9 @@ export const moderationRoutes = new Hono<AppEnv>()
           .bind(id)
           .first<{ name: string }>()
         const message = body.message
-          .replace(/\{\{\s*title\s*\}\}/g, sub.title)
-          .replace(/\{\{\s*authorName\s*\}\}/g, first?.name ?? 'author')
+          // As functions: in a replacement string, `$&` or `$'` in a title would be a pattern.
+          .replace(/\{\{\s*title\s*\}\}/g, () => sub.title)
+          .replace(/\{\{\s*authorName\s*\}\}/g, () => first?.name ?? 'author')
         await decide(c, id, body.action, message, nonEmpty(body.privateNote), {}, body.templateId, {
           bulk: body.ids.length,
         })
