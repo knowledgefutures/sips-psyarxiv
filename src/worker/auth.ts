@@ -256,15 +256,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
     console.warn(`[auth] session cookie is ${encodeURIComponent(payload).length} bytes encoded`)
   }
 
-  // The account row, made or found now rather than on the first page. Someone whose address KF
-  // Auth has not verified, and who has no row yet, gets none (middleware.ts): they are sent
-  // back signed out and told why, instead of signed in to a site that refuses every request.
-  try {
-    await findOrCreateUser(c, user)
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 403) return failLogin(c, 'email_unverified')
-    console.error('[auth] account row not ready at sign-in', e)
-  }
+  if (!(await accountFor(c, user))) return failLogin(c, 'email_unverified')
 
   await claimAtSignIn(c, user, info)
   await promoteByAccount(c, user, info).catch((e) => console.error('[auth] promote failed', e))
@@ -279,6 +271,22 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   })
 
   return c.redirect(safeReturnTo(returnTo), 302)
+}
+
+/**
+ * The account row, made or found at sign-in rather than on the first page. False for someone
+ * whose address KF Auth has not verified and who has no row yet: they get none (middleware.ts),
+ * so they are sent back signed out and told why, instead of signed in to a site that refuses
+ * every request. Any other failure is left for the first request to meet again.
+ */
+async function accountFor(c: AppContext, user: SessionUser): Promise<boolean> {
+  try {
+    await findOrCreateUser(c, user)
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 403) return false
+    console.error('[auth] account row not ready at sign-in', e)
+  }
+  return true
 }
 
 /**
@@ -395,6 +403,7 @@ export async function devLogin(c: AppContext): Promise<Response> {
     givenName: namePart(c.req.query('given')),
     familyName: namePart(c.req.query('family')),
   }
+  if (!(await accountFor(c, user))) return failLogin(c, 'email_unverified')
   await setSignedCookie(c, SESSION_COOKIE, sessionPayload(user), sessionSecret(c), {
     httpOnly: true,
     secure: false,
