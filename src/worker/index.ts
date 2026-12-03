@@ -16,7 +16,14 @@ import { cors } from 'hono/cors'
 
 import { MAX_NEWS_IMAGE_BYTES } from '~/shared/news'
 
-import { clearSession, completeLogin, devLogin, safeReturnTo, startLogin } from './auth'
+import {
+  clearSession,
+  completeLogin,
+  devLogin,
+  keepSession,
+  safeReturnTo,
+  startLogin,
+} from './auth'
 import { refreshCatalogAggregates } from './catalog/refresh'
 import { readReplica } from './db'
 import { doiStatus } from './dois/status'
@@ -182,6 +189,8 @@ app.use('/api/*', (c, next) =>
     ? next()
     : loadUser(c, next),
 )
+// Signed-in use of the site renews the session, so only time away signs someone out.
+app.use('/api/*', keepSession)
 // An admin viewing as someone else sees their pages, read only.
 app.use('/api/*', viewAs)
 app.delete('/api/view-as', async (c) => {

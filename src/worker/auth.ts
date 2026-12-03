@@ -10,10 +10,11 @@
  * The session cookie carries identity only. Roles come from the `users` row, resolved per
  * request in middleware; see the note in env.ts.
  */
+import type { MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie'
 
 import { base64Url, randomToken, sha256 } from './crypto'
-import type { AppContext, SessionUser } from './env'
+import type { AppContext, AppEnv, SessionUser } from './env'
 import { HttpError } from './http'
 import { findOrCreateUser, promoteByAccount } from './middleware'
 import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
@@ -21,7 +22,13 @@ import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
 const SESSION_COOKIE = 'px_session'
 const OAUTH_COOKIE = 'px_oauth'
 const CLAIM_COOKIE = 'px_claim'
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7
+/**
+ * How long a session lasts without use. Using the site while signed in renews it (`keepSession`),
+ * so someone is signed out only after this long away.
+ */
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
+/** A session is renewed once it is this old: a day's use sets one cookie, not one per request. */
+const SESSION_RENEW_AFTER_MS = 86_400_000
 
 /**
  * Bump when the session payload's shape changes. Old cookies are then treated as absent, so
@@ -31,9 +38,9 @@ const SESSION_VERSION = 2
 
 /**
  * Cookies signed before sessions carried their own expiry (`exp`) are accepted until this
- * moment, a week after that release: by then every browser has dropped its copy. After it a
- * cookie without one is refused, so a copied cookie stops working when its week is up rather
- * than only when the secret changes.
+ * moment, a week after that release: they were set for a week, so by then every browser has
+ * dropped its copy or been given a renewed one. After it a cookie without an expiry is refused,
+ * so a copied one stops working rather than lasting until the secret changes.
  */
 const NO_EXPIRY_UNTIL = Date.UTC(2026, 11, 11)
 
@@ -42,16 +49,36 @@ export function sessionPayload(user: SessionUser, nowMs = Date.now()): string {
   return JSON.stringify({ v: SESSION_VERSION, exp: nowMs + SESSION_TTL_SECONDS * 1000, ...user })
 }
 
-/** The identity in a verified session payload; null when it is another version or has expired. */
-export function readSessionPayload(raw: string, nowMs = Date.now()): SessionUser | null {
+/** A verified payload's identity and expiry; null when it is another version or has expired. */
+function parseSession(
+  raw: string,
+  nowMs: number,
+): { user: SessionUser; exp: number | null } | null {
   try {
-    const parsed = JSON.parse(raw) as SessionUser & { v?: number; exp?: unknown }
-    if (parsed.v !== SESSION_VERSION) return null
-    if (typeof parsed.exp === 'number' ? parsed.exp < nowMs : nowMs > NO_EXPIRY_UNTIL) return null
-    return parsed
+    const { v, exp, ...user } = JSON.parse(raw) as SessionUser & { v?: number; exp?: unknown }
+    if (v !== SESSION_VERSION) return null
+    if (typeof exp === 'number' ? exp < nowMs : nowMs > NO_EXPIRY_UNTIL) return null
+    return { user, exp: typeof exp === 'number' ? exp : null }
   } catch {
     return null
   }
+}
+
+/** The identity in a verified session payload; null when it is another version or has expired. */
+export function readSessionPayload(raw: string, nowMs = Date.now()): SessionUser | null {
+  return parseSession(raw, nowMs)?.user ?? null
+}
+
+/**
+ * The same session with a full life ahead of it, when it is due one: a day or more since it
+ * was last set, or set before sessions lasted this long. Null when it is fresh or not valid.
+ */
+export function renewedSessionPayload(raw: string, nowMs = Date.now()): string | null {
+  const session = parseSession(raw, nowMs)
+  if (!session) return null
+  const fullLife = SESSION_TTL_SECONDS * 1000
+  if (session.exp !== null && session.exp - nowMs > fullLife - SESSION_RENEW_AFTER_MS) return null
+  return sessionPayload(session.user, nowMs)
 }
 
 interface OidcConfig {
@@ -262,13 +289,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   await promoteByAccount(c, user, info).catch((e) => console.error('[auth] promote failed', e))
 
   // Access token is used once for userinfo, then discarded — never stored.
-  await setSignedCookie(c, SESSION_COOKIE, payload, sessionSecret(c), {
-    httpOnly: true,
-    secure: isSecure(c),
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: SESSION_TTL_SECONDS,
-  })
+  await setSession(c, payload)
 
   return c.redirect(safeReturnTo(returnTo), 302)
 }
@@ -349,6 +370,31 @@ export function clearPendingClaim(c: AppContext): void {
   )
 }
 
+async function setSession(c: AppContext, payload: string): Promise<void> {
+  await setSignedCookie(c, SESSION_COOKIE, payload, sessionSecret(c), {
+    httpOnly: true,
+    secure: isSecure(c),
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: SESSION_TTL_SECONDS,
+  })
+}
+
+/**
+ * Using the site keeps a person signed in: after a request that found their account, a session
+ * a day old or more is set again with a full life. It runs where `loadUser` does, so never on
+ * the public API, whose answers are shared and cached. A blocked account's session is left to
+ * run out, and so is one whose request failed.
+ */
+export const keepSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  await next()
+  const user = c.get('user')
+  if (!user || user.status === 'blocked' || c.res.status >= 400) return
+  const raw = await getSignedCookie(c, sessionSecret(c), SESSION_COOKIE)
+  const renewed = raw ? renewedSessionPayload(raw) : null
+  if (renewed) await setSession(c, renewed)
+}
+
 export async function getSessionUser(c: AppContext): Promise<SessionUser | null> {
   // Most traffic here is anonymous — readers browsing published posts. Check for the cookie
   // before deriving a key, so the common path does no crypto and a missing secret cannot
@@ -404,12 +450,6 @@ export async function devLogin(c: AppContext): Promise<Response> {
     familyName: namePart(c.req.query('family')),
   }
   if (!(await accountFor(c, user))) return failLogin(c, 'email_unverified')
-  await setSignedCookie(c, SESSION_COOKIE, sessionPayload(user), sessionSecret(c), {
-    httpOnly: true,
-    secure: false,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: SESSION_TTL_SECONDS,
-  })
+  await setSession(c, sessionPayload(user))
   return c.redirect(safeReturnTo(c.req.query('returnTo')), 302)
 }
