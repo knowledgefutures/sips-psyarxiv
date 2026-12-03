@@ -134,3 +134,5 @@ export const sitemap = new Hono<AppEnv>()
       [],
     )
   })
+  // Any other name here is not a file: 404, not the app's page with a 200.
+  .get('/sitemaps/*', (c) => c.text('Not found', 404))
