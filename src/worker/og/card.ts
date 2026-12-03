@@ -113,11 +113,24 @@ export function plain(s: string): string {
 }
 
 /**
+ * `s` cut to `max` characters at a word, with an ellipsis. The card's limits are above what can
+ * show (a title of 400 characters fills the box at the smallest size; the layout clamps the rest);
+ * they keep text imported unchecked from OSF from making the layout work hard for nothing.
+ */
+export function clip(s: string, max: number): string {
+  if (s.length <= max) return s
+  const cut = s.slice(0, max)
+  // At the last space if one is near the end, else mid-word at the limit.
+  const space = cut.lastIndexOf(' ')
+  return `${cut.slice(0, space > max - 20 ? space : max).trimEnd()}…`
+}
+
+/**
  * The byline: every name up to four ("A, B, C, and D"), else the first three and how many more.
  * `total` is the author count when the list given is shorter.
  */
 export function byline(names: string[], total = names.length): string {
-  const list = names.map(plain).filter(Boolean)
+  const list = names.map((n) => clip(plain(n), 100)).filter(Boolean)
   const n = Math.max(total, list.length)
   if (!list.length) return ''
   if (n <= 4 && list.length === n) {
@@ -185,7 +198,7 @@ export function preprintCard(
   if (rec.purgedAt) return null
   const card: PreprintCard = {
     kind: 'preprint',
-    title: plain(version.title || rec.title),
+    title: clip(plain(version.title || rec.title), 400),
     byline: byline(
       shown.authors.map((a) => a.name),
       shown.authorCount,

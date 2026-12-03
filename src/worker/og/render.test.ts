@@ -6,8 +6,16 @@ import { describe, expect, it } from 'vitest'
 
 import { TEST_OG_FONTS as fonts } from '~/test/og-fonts'
 
-import { byline, linesAt, OG_HEIGHT, OG_WIDTH, TITLE_SIZES, type PreprintCard } from './card'
-import { renderCard, titleLines, titleSize } from './render'
+import {
+  byline,
+  linesAt,
+  OG_HEIGHT,
+  OG_WIDTH,
+  preprintTree,
+  TITLE_SIZES,
+  type PreprintCard,
+} from './card'
+import { cardSvg, renderCard, titleLines, titleSize } from './render'
 
 const years = [188, 983, 2324, 3410, 5873, 6397, 6093, 6547, 6299, 7646, 8707].map((count, i) => ({
   year: 2016 + i,
@@ -45,6 +53,19 @@ describe('share image rendering', () => {
     expect(await titleLines(LONG, s, fonts)).toBeLessThanOrEqual(linesAt(s))
     // Too long for any size: the smallest, cut with an ellipsis by the layout.
     expect(await titleSize(LONG.repeat(3), fonts)).toBe(TITLE_SIZES.at(-1))
+  })
+
+  it('draws markup in a title or name as text, never as markup', async () => {
+    const evil =
+      '</text><text y="5000">x</text><script>alert(1)</script><image href="https://evil.example/x"/>'
+    const svg = await cardSvg(
+      preprintTree(card(evil, { byline: byline([evil]) }), TITLE_SIZES.at(-1)!, years),
+      fonts,
+    )
+    expect(svg).not.toMatch(/<text|<script|evil\.example/)
+    expect(svg.match(/<image/g)).toHaveLength(1) // the logo
+    // The measuring layout keeps text, escaped: still one run per line, no extra lines.
+    expect(await titleLines(evil, 60, fonts)).toBeLessThanOrEqual(3)
   })
 
   it('draws the site card', async () => {

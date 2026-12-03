@@ -50,9 +50,16 @@ export async function treeFor(card: Card, fonts: Font[], years: YearCount[]): Pr
   return preprintTree(card, await titleSize(card.title, fonts), years)
 }
 
+/**
+ * The card as SVG. Text is drawn as glyph outlines (satori embeds the fonts), so nothing a title
+ * says can become markup: the only element that is not a shape is the logo's image, ours.
+ */
+export function cardSvg(tree: El, fonts: Font[]): Promise<string> {
+  return satori(tree as never, { width: OG_WIDTH, height: OG_HEIGHT, fonts })
+}
+
 export async function renderPng(tree: El, fonts: Font[]): Promise<Uint8Array> {
-  const svg = await satori(tree as never, { width: OG_WIDTH, height: OG_HEIGHT, fonts })
-  const resvg = await Resvg.async(svg, { fitTo: { mode: 'original' } })
+  const resvg = await Resvg.async(await cardSvg(tree, fonts), { fitTo: { mode: 'original' } })
   return resvg.render().asPng()
 }
 

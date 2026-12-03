@@ -4,6 +4,7 @@ import type { PreprintRecord, PreprintVersion } from '../catalog/search'
 import {
   byline,
   cardHash,
+  clip,
   covered,
   imagePath,
   monthYear,
@@ -49,6 +50,11 @@ describe('text', () => {
     expect(covered('Ψ and χ²: Łódź café — Влияние')).toBe(true)
     expect(covered('神経心理学誌')).toBe(false)
     expect(covered('Math ≠ Me')).toBe(false)
+  })
+  it('cuts text past the card’s limits at a word', () => {
+    expect(clip('short', 10)).toBe('short')
+    expect(clip('one two three four', 12)).toBe('one two…')
+    expect(byline(['x'.repeat(300)]).length).toBe(101)
   })
   it('dates by month', () => {
     expect(monthYear('2025-04-04 09:01:42')).toBe('April 2025')

@@ -114,6 +114,17 @@ describe('share images', () => {
     expect(renderCard).not.toHaveBeenCalled()
   })
 
+  it('sends a card that fails to draw to the site image, and keeps nothing', async () => {
+    renderCard.mockRejectedValueOnce(new Error('boom'))
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await get(`/og/bupz6/${hash}.png`)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('Location')).toBe(SITE_IMAGE_PATH)
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(await store.get(`og/bupz6-${hash}.png`)).toBeNull()
+    err.mockRestore()
+  })
+
   it('answers 404 for no such preprint or file name', async () => {
     getPreprint.mockResolvedValueOnce(null)
     expect((await get(`/og/nope1/${hash}.png`)).status).toBe(404)

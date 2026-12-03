@@ -70,6 +70,11 @@ function cache(): Cache {
   return (caches as unknown as { default: Cache }).default
 }
 
+/** The data center's cache for responses that are not JSON (share images), where there is one. */
+export function edgeCache(): Cache | null {
+  return typeof caches === 'undefined' ? null : cache()
+}
+
 /**
  * The cache key for a URL: canonical host, sorted non-empty parameters.
  *

@@ -15,12 +15,14 @@
  */
 import { Hono, type Context } from 'hono'
 
+import { edgeCache } from '../cache'
 import { recordAtVersion, type PreprintRecord } from '../catalog/search'
 import type { AppEnv } from '../env'
 import {
   cardHash,
   imagePath,
   preprintCard,
+  SITE_IMAGE_PATH,
   type Card,
   type PreprintCard,
   type YearCount,
@@ -29,7 +31,7 @@ import { files } from '../storage'
 import { apiFetch, apiJson } from './pages'
 
 /** Storage keys of drawn images. */
-export const OG_PREFIX = 'og/'
+const OG_PREFIX = 'og/'
 
 const YEAR = 365 * 86_400
 
@@ -59,10 +61,6 @@ function png(body: Uint8Array | ArrayBuffer, maxAge: number): Response {
   })
 }
 
-/** The edge cache (as in cache.ts), where there is one. */
-const edge = (): Cache | null =>
-  typeof caches === 'undefined' ? null : (caches as unknown as { default: Cache }).default
-
 /**
  * One image: the edge cache, then storage (when `stored`), then drawn and kept in both. `name`
  * identifies what is drawn.
@@ -73,7 +71,7 @@ async function serve(
   o: { maxAge: number; stored: boolean; make: () => Promise<Uint8Array> },
 ): Promise<Response> {
   const cacheKey = new Request(`${c.env.APP_URL}/og-cache/${name}`)
-  const cache = edge()
+  const cache = edgeCache()
   const hit = await cache?.match(cacheKey)
   if (hit) return hit
 
@@ -87,7 +85,18 @@ async function serve(
     const obj = await store.get(OG_PREFIX + name).catch(() => null)
     if (obj) return keep(png(await obj.arrayBuffer(), o.maxAge))
   }
-  const bytes = await o.make()
+  let bytes: Uint8Array
+  try {
+    bytes = await o.make()
+  } catch (err) {
+    // A preview should never break: the site image stands in, and nothing is kept.
+    console.error('[og] could not draw', name, err)
+    if (name.startsWith('site-')) throw err
+    return new Response(null, {
+      status: 302,
+      headers: { Location: SITE_IMAGE_PATH, 'Cache-Control': 'no-store' },
+    })
+  }
   if (store) {
     c.executionCtx.waitUntil(
       store
