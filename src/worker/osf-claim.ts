@@ -172,6 +172,36 @@ export async function claimOsfRecords(
   return { people: linked, preprints, conflicts }
 }
 
+/**
+ * The sign-in claim again, from the OSF GUID and verified ORCID the account already holds
+ * (`recordIdentities` stored them at sign-in): an OSF person imported after that sign-in, by a
+ * later import or the rolling sync, becomes theirs without signing in again. Only one indexed
+ * read when there is nothing new to claim; null then.
+ */
+export async function claimFromAccount(
+  db: D1Database,
+  userId: string,
+): Promise<ClaimResult | null> {
+  const u = await db
+    .prepare(`SELECT osf_guid, orcid, orcid_verified FROM users WHERE id = ?`)
+    .bind(userId)
+    .first<{ osf_guid: string | null; orcid: string | null; orcid_verified: number }>()
+  if (!u) return null
+  const ids: Identities = {}
+  if (u.osf_guid) ids.osf = u.osf_guid
+  if (u.orcid && u.orcid_verified) ids.orcid = u.orcid
+  if (!ids.osf && !ids.orcid) return null
+  const waiting = await db
+    .prepare(
+      `SELECT 1 FROM people WHERE user_id IS NULL AND (id = ?
+         OR (orcid = ? AND orcid_verified = 1 AND id LIKE 'osf:%')) LIMIT 1`,
+    )
+    .bind(ids.osf ? `osf:${ids.osf}` : null, ids.orcid ?? null)
+    .first()
+  if (!waiting) return null
+  return claimOsfRecords(db, userId, ids)
+}
+
 /** An admin-facing flag on the account, logged once per (kind, person). */
 async function flagOnce(
   db: D1Database,

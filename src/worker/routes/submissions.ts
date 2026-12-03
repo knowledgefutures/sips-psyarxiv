@@ -42,6 +42,7 @@ import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAddresses, notifyPreprintAuthors, receiptAddresses, systemNotice } from '../notify'
+import { claimFromAccount } from '../osf-claim'
 import {
   COAUTHOR_SUBMISSIONS,
   MANAGES,
@@ -395,6 +396,9 @@ export const submissionRoutes = new Hono<AppEnv>()
     const user = c.get('user')
     // Rows other submitters listed this person on, by their verified email (coauthors.ts).
     await claimAuthorRows(c.env.DB, user, ownEmailVerified(c))
+    // OSF people imported since this account signed in (a later import, the sync) become theirs,
+    // so their OSF history, rejections included, is listed below without signing in again.
+    await claimFromAccount(c.env.DB, user.id)
     const { results: coauthored } = await c.env.DB.prepare(COAUTHOR_SUBMISSIONS)
       .bind(user.id)
       .all<{ id: string; role: 'edit' | 'view' }>()

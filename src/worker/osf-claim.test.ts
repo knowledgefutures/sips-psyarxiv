@@ -4,7 +4,13 @@ import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../test/d1-sqlite'
-import { claimOsfRecords, IDENTITIES_CLAIM, readIdentities, recordIdentities } from './osf-claim'
+import {
+  claimFromAccount,
+  claimOsfRecords,
+  IDENTITIES_CLAIM,
+  readIdentities,
+  recordIdentities,
+} from './osf-claim'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -204,5 +210,40 @@ describe('recordIdentities', () => {
     expect(usable).toEqual({})
     expect(row('u-ada').osf_guid).toBeNull()
     expect(events('osf.guid_conflict')).toHaveLength(1)
+  })
+})
+
+describe('claimFromAccount', () => {
+  const link = (id: string, guid: string | null, orcid: string | null = null, verified = false) =>
+    sqlite
+      .prepare('UPDATE users SET osf_guid = ?, orcid = ?, orcid_verified = ? WHERE id = ?')
+      .run(guid, orcid, verified ? 1 : 0, id)
+
+  it('claims an OSF person imported after the account signed in', async () => {
+    link('u-ada', 'abc12')
+    // Signed in before any record of theirs was imported: nothing to claim.
+    expect(await claimFromAccount(db, 'u-ada')).toBeNull()
+    person('osf:abc12')
+    const r = await claimFromAccount(db, 'u-ada')
+    expect(r?.people).toEqual(['osf:abc12'])
+    expect(personUser('osf:abc12')).toBe('u-ada')
+    // Already theirs: nothing more to do, and nothing written.
+    expect(await claimFromAccount(db, 'u-ada')).toBeNull()
+    expect(events('osf.claimed')).toHaveLength(1)
+  })
+
+  it('claims by the stored ORCID only when it was verified', async () => {
+    person('osf:orc01', { orcid: '0000-0002-1825-0097', verified: true })
+    link('u-bob', null, '0000-0002-1825-0097', false)
+    expect(await claimFromAccount(db, 'u-bob')).toBeNull()
+    link('u-bob', null, '0000-0002-1825-0097', true)
+    expect((await claimFromAccount(db, 'u-bob'))?.people).toEqual(['osf:orc01'])
+  })
+
+  it('leaves a person another account holds', async () => {
+    person('osf:abc12', { userId: 'u-bob' })
+    link('u-ada', 'abc12')
+    expect(await claimFromAccount(db, 'u-ada')).toBeNull()
+    expect(personUser('osf:abc12')).toBe('u-bob')
   })
 })
