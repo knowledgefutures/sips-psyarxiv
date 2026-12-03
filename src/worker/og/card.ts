@@ -1,7 +1,7 @@
 /**
  * Share images (Open Graph `og:image`): what one says and how it is laid out. A preprint's card is
  * its title in Source Serif, its authors and date in Source Sans, the logo, and the catalog drawn
- * as the logo's squares, one per 400 preprints, a column a year, this year in the logo's red, on
+ * as the logo's squares, a column a year scaled to the catalog, this year in the logo's red, on
  * the site's navy. Other pages share one site card. Rendering is render.ts; serving and caching
  * routes/og.ts.
  *
@@ -15,7 +15,7 @@ import type { PreprintRecord, PreprintVersion } from '../catalog/search'
 export const OG_WIDTH = 1200
 export const OG_HEIGHT = 630
 /** Bump when the design changes: it is part of every card's address, so caches let go. */
-export const OG_DESIGN = 1
+export const OG_DESIGN = 2
 
 const NAVY = '#0e152d'
 const INK = '#ffffff'
@@ -246,13 +246,19 @@ export const TITLE_BOX = { width: OG_WIDTH - 2 * PAD_X, height: 268 }
 export const linesAt = (size: number) =>
   Math.floor(TITLE_BOX.height / Math.ceil(size * TITLE_LEADING))
 
-/** The squares: one per `per` preprints, `wide` to a row, a column a year. */
-function squares(years: YearCount[], o: { per: number; wide: number; cell: number }): El {
+/**
+ * The squares: a column a year, `wide` to a row, each square the same share of the catalog, sized
+ * so the busiest year is `rows` tall (on production about 400 preprints a square). Scaling to the
+ * catalog keeps the picture the same on staging's small sample.
+ */
+function squares(years: YearCount[], o: { rows: number; wide: number; cell: number }): El {
   const gap = Math.round(o.cell * 0.3)
   const pitch = o.cell + gap
   const colGap = Math.round(o.cell * 0.9)
   const colW = o.wide * pitch - gap
-  const cols = years.map((y) => Math.max(1, Math.round(y.count / o.per)))
+  const busiest = Math.max(1, ...years.map((y) => y.count))
+  const per = Math.max(1, Math.ceil(busiest / (o.rows * o.wide)))
+  const cols = years.map((y) => Math.max(1, Math.round(y.count / per)))
   const rows = Math.max(1, ...cols.map((k) => Math.ceil(k / o.wide)))
   const width = years.length * (colW + colGap) - colGap
   const height = rows * pitch - gap
@@ -325,7 +331,7 @@ export function titleEl(title: string, size: number, clamp?: number): El {
 }
 
 export function preprintTree(card: PreprintCard, titleSize: number, years: YearCount[]): El {
-  const art = years.length ? squares(years, { per: 400, wide: 2, cell: 10 }) : null
+  const art = years.length ? squares(years, { rows: 11, wide: 2, cell: 10 }) : null
   return frame([
     logo(),
     el('div', { display: 'flex', marginTop: 40, height: TITLE_BOX.height }, [
@@ -393,7 +399,7 @@ export function siteTree(years: YearCount[]): El {
               ]
             : []),
         ]),
-        ...(years.length ? [squares(years, { per: 200, wide: 3, cell: 8 })] : []),
+        ...(years.length ? [squares(years, { rows: 15, wide: 3, cell: 8 })] : []),
       ],
     ),
   ])
