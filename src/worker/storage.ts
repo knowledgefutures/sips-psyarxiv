@@ -11,9 +11,10 @@
 import { createStorage, type Storage } from '@knowledgefutures/sdk/storage'
 import { memoryStorage } from '@knowledgefutures/sdk/storage/testing'
 
+import { endedRequest } from './ended-request'
 import type { WorkerEnv } from './env'
 
-let client: { url: string; store: Storage } | undefined
+let client: { url: string; store: Storage; raw: Storage } | undefined
 let local: Storage | undefined
 let override: Storage | undefined
 
@@ -26,7 +27,7 @@ export function files(env: WorkerEnv): Storage {
   if (override) return override
   const url = env.KF_STORAGE_URL
   if (url) {
-    if (client?.url !== url) client = { url, store: createStorage({ KF_STORAGE_URL: url }) }
+    if (client?.url !== url) client = fresh(url)
     return client.store
   }
   if (!isLocal(env.APP_URL)) {
@@ -39,6 +40,47 @@ export function files(env: WorkerEnv): Storage {
     local = memoryStorage()
   }
   return local
+}
+
+/**
+ * Calls that are safe to make twice. A retried put or upload could find its body already read.
+ */
+const RETRIED = new Set<string>(['get', 'head', 'list', 'signDownload', 'delete'])
+
+/**
+ * The isolate's client, made again when it is stuck. The client shares one credential exchange
+ * among the requests that need it (about once an hour). If the request that started the
+ * exchange ends first, the runtime fails every request waiting on it ("created by a request
+ * that has since ended"), and the client can stay stuck on that exchange: on 2026-12-04 one
+ * isolate failed every file read for minutes. A call that meets this error replaces the
+ * isolate's client and is made once more on the new one, which exchanges for itself.
+ */
+function fresh(url: string): { url: string; store: Storage; raw: Storage } {
+  const store = createStorage({ KF_STORAGE_URL: url })
+  const wrapped = new Proxy(store, {
+    get(target, prop, receiver) {
+      const value: unknown = Reflect.get(target, prop, receiver)
+      if (typeof prop !== 'string' || !RETRIED.has(prop) || typeof value !== 'function') {
+        return value
+      }
+      return async (...args: unknown[]) => {
+        try {
+          return await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args)
+        } catch (err) {
+          if (!endedRequest(err)) throw err
+          console.warn(
+            `[storage] ${prop}: credential exchange belonged to an ended request; new client`,
+          )
+          const next = fresh(url)
+          if (client?.store === wrapped) client = next
+          // Once, on the new client itself: a second failure goes to the caller.
+          const retry = Reflect.get(next.raw, prop) as (...a: unknown[]) => Promise<unknown>
+          return retry.apply(next.raw, args)
+        }
+      }
+    },
+  })
+  return { url, store: wrapped, raw: store }
 }
 
 function isLocal(appUrl: string | undefined): boolean {

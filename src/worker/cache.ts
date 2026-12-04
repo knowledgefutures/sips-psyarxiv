@@ -32,6 +32,7 @@ import { parseSqlTime } from '~/shared/sql-time'
 
 import { EXPORT_FORMATS } from './catalog/export'
 import { readReplica } from './db'
+import { endedRequest } from './ended-request'
 import type { AppEnv, WorkerEnv } from './env'
 
 export interface CachePolicy {
@@ -151,11 +152,6 @@ function computeOnce(
   const p = computeHere(c, key, policy, compute).finally(() => computing.delete(key.url))
   computing.set(key.url, p)
   return p
-}
-
-/** The runtime's refusal to settle a promise for a request other than the one that made it. */
-export function endedRequest(err: unknown): boolean {
-  return err instanceof Error && /request that has since ended|can never settle/i.test(err.message)
 }
 
 async function computeHere(
