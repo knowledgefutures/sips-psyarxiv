@@ -7,7 +7,7 @@
  * (`?read=1`), once per request that starts at the file's first byte, so a PDF viewer's range
  * requests count once. Each is one `usage_events` row, written after the response.
  *
- * Counting. The cron rolls the events up into `usage_daily`: per version, kind and day, bots
+ * Counting. The cron rolls new events up into `usage_daily`: per version, kind and day, bots
  * left out, a visitor's repeat within 30 seconds counted once (COUNTER's double-click rule),
  * and distinct visitors as `uniq`. Only versions in the catalog count, and one IP address
  * counts at most `PER_SOURCE_CAP` times per version, kind and day, however many user agents
@@ -177,50 +177,95 @@ export function splitOsfVersionId(id: string): { preprintId: string; version: nu
   return m ? { preprintId: m[1]!, version: Number(m[2]) } : null
 }
 
+/** What counts, per version, kind and day, over the events `where` keeps; `?2` is the cap. */
+const countsSql = (where: string) => `
+  SELECT preprint_id, version, kind, day, sum(total) AS total, sum(uniq) AS uniq FROM (
+    SELECT e.preprint_id, e.version, e.kind, e.day,
+      min(count(DISTINCT e.visitor || ':' || (CAST(strftime('%s', e.at) AS INTEGER) / 30)), ?2)
+        AS total,
+      min(count(DISTINCT e.visitor), ?2) AS uniq
+    FROM usage_events e
+    CROSS JOIN preprint_versions v ON v.preprint_id = e.preprint_id AND v.version = e.version
+    WHERE ${where} AND e.bot = 0
+    GROUP BY e.preprint_id, e.version, e.kind, e.day, coalesce(e.source, e.visitor)
+  )
+  GROUP BY preprint_id, version, kind, day`
+
+/** The `catalog_aggregates` row holding the last event id rolled up. */
+export const USAGE_CURSOR = 'usage_cursor'
+
+/** The last event id rolled up; without a cursor yet, start at day `?1`. */
+const SINCE = `coalesce(
+  (SELECT CAST(value AS INTEGER) FROM catalog_aggregates WHERE key = '${USAGE_CURSOR}'),
+  (SELECT min(id) - 1 FROM usage_events WHERE day >= ?1),
+  (SELECT max(id) FROM usage_events),
+  0)`
+
+/** Every version, kind and day with an event since the last roll-up. */
+const TOUCHED = `SELECT preprint_id, version, kind, day FROM usage_events WHERE id > ${SINCE}`
+
+/** All events of those, read through the day index. */
+const OF_TOUCHED = `e.day IN (SELECT day FROM (${TOUCHED}))
+  AND (e.preprint_id, e.version, e.kind, e.day) IN (${TOUCHED})`
+
 /**
- * Recompute `usage_daily` for the given days from the events, and drop events past keeping.
- * Idempotent: a day's rows are replaced whole.
+ * Recount only the version, kind and days with events past the cursor, writing changed rows.
+ * The cursor is an event id, given in commit order, so late writes and missed runs are caught.
  */
-export async function rollUpUsage(db: D1Database, days: string[]): Promise<void> {
+export async function rollUpUsage(db: D1Database, bootstrapDay: string): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO usage_daily (preprint_id, version, kind, day, total, uniq)
+         ${countsSql(OF_TOUCHED)}
+         ON CONFLICT (preprint_id, version, kind, day) DO UPDATE
+           SET total = excluded.total, uniq = excluded.uniq
+           WHERE usage_daily.total IS NOT excluded.total OR usage_daily.uniq IS NOT excluded.uniq`,
+      )
+      .bind(bootstrapDay, PER_SOURCE_CAP),
+    // A version taken out of the catalog no longer counts on the days being counted.
+    db
+      .prepare(
+        `DELETE FROM usage_daily WHERE day IN (SELECT day FROM (${TOUCHED}))
+           AND NOT EXISTS (SELECT 1 FROM preprint_versions v
+             WHERE v.preprint_id = usage_daily.preprint_id AND v.version = usage_daily.version)`,
+      )
+      .bind(bootstrapDay),
+    db
+      .prepare(
+        `INSERT INTO catalog_aggregates (key, value, computed_at)
+         SELECT '${USAGE_CURSOR}', CAST(id AS TEXT), datetime('now') FROM usage_events
+         WHERE id = (SELECT max(id) FROM usage_events) AND id > ${SINCE}
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, computed_at = excluded.computed_at`,
+      )
+      .bind(bootstrapDay),
+    db.prepare(`DELETE FROM usage_events WHERE day < date('now', ?)`).bind(`-${KEEP_DAYS} days`),
+  ])
+}
+
+/** Recount whole days from their events, for repairs and tests; the cron never does. */
+export async function recountUsageDays(db: D1Database, days: string[]): Promise<void> {
   const stmts: D1PreparedStatement[] = []
   for (const day of days) {
-    stmts.push(db.prepare('DELETE FROM usage_daily WHERE day = ?').bind(day))
     stmts.push(
+      db.prepare('DELETE FROM usage_daily WHERE day = ?').bind(day),
       db
         .prepare(
           `INSERT INTO usage_daily (preprint_id, version, kind, day, total, uniq)
-           SELECT preprint_id, version, kind, day, sum(total), sum(uniq) FROM (
-             SELECT e.preprint_id, e.version, e.kind, e.day,
-               min(count(DISTINCT e.visitor || ':' || (CAST(strftime('%s', e.at) AS INTEGER) / 30)), ?)
-                 AS total,
-               min(count(DISTINCT e.visitor), ?) AS uniq
-             FROM usage_events e
-             JOIN preprint_versions v ON v.preprint_id = e.preprint_id AND v.version = e.version
-             WHERE e.day = ? AND e.bot = 0
-             GROUP BY e.preprint_id, e.version, e.kind, coalesce(e.source, e.visitor)
-           )
-           GROUP BY preprint_id, version, kind`,
+           ${countsSql('e.day = ?1')}`,
         )
-        .bind(PER_SOURCE_CAP, PER_SOURCE_CAP, day),
+        .bind(day, PER_SOURCE_CAP),
     )
   }
-  stmts.push(
-    db.prepare(`DELETE FROM usage_events WHERE day < date('now', ?)`).bind(`-${KEEP_DAYS} days`),
-  )
   await db.batch(stmts)
 }
 
-/**
- * Today (UTC), every ten minutes of the cron; yesterday too in the hour after midnight, to take
- * in its last events. After that yesterday no longer changes, and recounting it each time was
- * half of a write that holds the primary.
- */
+/** Every ten minutes of the cron. */
 export async function refreshUsage(env: WorkerEnv, at = new Date()): Promise<void> {
   if (at.getUTCMinutes() % 10 !== 0) return
-  const today = at.toISOString().slice(0, 10)
   const yesterday = new Date(at.getTime() - 86_400_000).toISOString().slice(0, 10)
   try {
-    await rollUpUsage(env.DB, at.getUTCHours() === 0 ? [yesterday, today] : [today])
+    await rollUpUsage(env.DB, yesterday)
   } catch (err) {
     console.error('[usage] roll-up failed', err)
   }
