@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../test/d1-sqlite'
+import { CATALOG_STAMP_SQL } from './cache'
 import {
   countsAsFetch,
   fromOwnPage,
@@ -341,6 +342,27 @@ describe('rollUpUsage', () => {
       { preprint_id: 'abcde', version: 1, kind: 'view', day, total: 1, uniq: 1 },
       { preprint_id: 'fghij', version: 1, kind: 'view', day, total: 2, uniq: 2 },
     ])
+  })
+
+  it('moves its cursor without moving the catalog stamp', async () => {
+    const { d1, sqlite } = createTestD1()
+    catalogVersion(sqlite)
+    sqlite.exec(
+      `INSERT OR REPLACE INTO catalog_aggregates (key, value, computed_at)
+         VALUES ('changed', 'null', '2026-01-01 00:00:00')`,
+    )
+    const day = isoDay(Date.now())
+    sqlite
+      .prepare(
+        `INSERT INTO usage_events (at, day, preprint_id, version, kind, visitor, bot, staff)
+         VALUES (?, ?, 'abcde', 1, 'view', 'a', 0, 0)`,
+      )
+      .run(`${day} 10:00:00`, day)
+    await rollUpUsage(d1, day)
+    expect(
+      sqlite.prepare('SELECT key FROM catalog_aggregates WHERE key = ?').get(USAGE_CURSOR),
+    ).toBeTruthy()
+    expect(sqlite.prepare(CATALOG_STAMP_SQL).get()).toEqual({ at: '2026-01-01 00:00:00' })
   })
 
   it('counts an event for yesterday written after midnight on yesterday', async () => {

@@ -33,6 +33,7 @@ import { parseSqlTime } from '~/shared/sql-time'
 import { EXPORT_FORMATS } from './catalog/export'
 import { readReplica } from './db'
 import type { AppEnv, WorkerEnv } from './env'
+import { USAGE_CURSOR } from './usage'
 
 export interface CachePolicy {
   /** Seconds a copy is served without a background refresh. */
@@ -199,6 +200,13 @@ const STAMP_TTL_MS = 30_000
 let stamp: { at: number | null; readAt: number } | null = null
 
 /**
+ * The newest `computed_at` in `catalog_aggregates`, leaving out the usage roll-up's cursor,
+ * which moves every ten minutes and changes no list.
+ */
+export const CATALOG_STAMP_SQL = `SELECT max(computed_at) AS at FROM catalog_aggregates
+  WHERE key != '${USAGE_CURSOR}'`
+
+/**
  * When the catalog last changed or a stored count was last recomputed (the newest
  * `computed_at` in `catalog_aggregates`: the `changed` row that moderation, submissions, the
  * importer and DOI registration write, and each stored aggregate), in milliseconds. Read from
@@ -208,9 +216,7 @@ async function catalogStamp(env: WorkerEnv): Promise<number | null> {
   if (stamp && Date.now() - stamp.readAt < STAMP_TTL_MS) return stamp.at
   let at: number | null = null
   try {
-    const row = await readReplica(env)
-      .DB.prepare('SELECT max(computed_at) AS at FROM catalog_aggregates')
-      .first<{ at: string | null }>()
+    const row = await readReplica(env).DB.prepare(CATALOG_STAMP_SQL).first<{ at: string | null }>()
     const t = row?.at ? parseSqlTime(row.at).getTime() : NaN
     at = Number.isFinite(t) ? t : null
   } catch (err) {
