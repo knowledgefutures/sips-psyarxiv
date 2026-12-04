@@ -4,7 +4,8 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  // A tenth of invocations in Workers Logs; Whistle tails every one for errors (kf.project.jsonc).
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
 
   // The share images' fonts (src/worker/og/fonts.ts) are bundled as data. WebAssembly
   // (`@cf-wasm/*`) is wrangler's default rule.
