@@ -21,9 +21,83 @@ const bindings = new WeakMap<object, D1Database>()
 export function session(binding: D1Database, constraint: Constraint): D1Database {
   if (typeof (binding as Partial<D1Database> | undefined)?.withSession !== 'function')
     return binding
-  const s = binding.withSession(constraint) as unknown as D1Database
+  const s = retryingReads(binding.withSession(constraint) as unknown as D1Database)
   bindings.set(s, binding)
   return s
+}
+
+/**
+ * D1's answers when a query never reached the database or failed inside it before running:
+ * worth one more try for a read. Not "overloaded": that is a ten-second budget, and asking
+ * again at once only adds to it.
+ */
+const TRANSIENT = /Network connection lost|internal error|storage operation exceeded timeout/i
+
+/** A statement that only reads. A `WITH` may end in a write, so it counts only without one. */
+export function readOnly(sql: string): boolean {
+  if (/^\s*select\b/i.test(sql)) return true
+  return /^\s*with\b/i.test(sql) && !/\b(insert|update|delete|replace)\b/i.test(sql)
+}
+
+const RETRY_AFTER_MS = 150
+const RUNS = new Set(['first', 'all', 'raw', 'run'])
+
+/** The statements behind the wrapped ones, for `batch`, which takes only D1's own. */
+const unwrapped = new WeakMap<object, D1PreparedStatement>()
+
+function retryingStatement(stmt: D1PreparedStatement, sql: string): D1PreparedStatement {
+  const wrapped = new Proxy(stmt, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop, target)
+      if (typeof value !== 'function') return value
+      const fn = value as (...a: unknown[]) => unknown
+      if (prop === 'bind') {
+        return (...args: unknown[]) =>
+          retryingStatement(fn.apply(target, args) as D1PreparedStatement, sql)
+      }
+      if (typeof prop === 'string' && RUNS.has(prop) && readOnly(sql)) {
+        return async (...args: unknown[]) => {
+          try {
+            return await fn.apply(target, args)
+          } catch (err) {
+            if (!(err instanceof Error) || !TRANSIENT.test(err.message)) throw err
+            console.warn(`[d1] read retried after: ${err.message}`)
+            await new Promise((r) => setTimeout(r, RETRY_AFTER_MS))
+            return fn.apply(target, args)
+          }
+        }
+      }
+      return fn.bind(target)
+    },
+  })
+  unwrapped.set(wrapped, stmt)
+  return wrapped
+}
+
+/**
+ * A session whose reads are tried once more on a transient D1 error (about 1 in 10,000 requests
+ * at launch, in bursts: "Network connection lost", "internal error"). A read is safe to repeat;
+ * writes and batches are left as they are, since one that failed may have been applied.
+ */
+function retryingReads(db: D1Database): D1Database {
+  return new Proxy(db, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop, target)
+      if (typeof value !== 'function') return value
+      const fn = value as (...a: unknown[]) => unknown
+      if (prop === 'prepare') {
+        return (sql: string) => retryingStatement(fn.call(target, sql) as D1PreparedStatement, sql)
+      }
+      if (prop === 'batch') {
+        return (stmts: D1PreparedStatement[]) =>
+          fn.call(
+            target,
+            stmts.map((s) => unwrapped.get(s) ?? s),
+          )
+      }
+      return fn.bind(target)
+    },
+  })
 }
 
 /**
