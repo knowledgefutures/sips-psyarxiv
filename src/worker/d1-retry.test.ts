@@ -68,6 +68,38 @@ describe('session(): reads tried once more on a transient D1 error', () => {
     expect(runs).toHaveLength(1)
   })
 
+  it('retries a batch of reads, once', async () => {
+    const { DB, batched } = binding([])
+    let calls = 0
+    const s = (
+      DB as unknown as { withSession: () => { batch: ReturnType<typeof vi.fn> } }
+    ).withSession()
+    s.batch.mockImplementation(async (stmts: unknown[]) => {
+      batched.push(stmts)
+      calls += 1
+      if (calls === 1) throw new Error(LOST)
+      return [{ results: [] }]
+    })
+    const db = session(DB, 'first-primary')
+    await expect(
+      db.batch([db.prepare('SELECT 1'), db.prepare('SELECT 2').bind()]),
+    ).resolves.toEqual([{ results: [] }])
+    expect(calls).toBe(2)
+  })
+
+  it('never repeats a batch that writes', async () => {
+    const { DB } = binding([])
+    const s = (
+      DB as unknown as { withSession: () => { batch: ReturnType<typeof vi.fn> } }
+    ).withSession()
+    s.batch.mockRejectedValue(new Error(LOST))
+    const db = session(DB, 'first-primary')
+    await expect(
+      db.batch([db.prepare('SELECT 1'), db.prepare('INSERT INTO t VALUES (1)')]),
+    ).rejects.toThrow()
+    expect(s.batch).toHaveBeenCalledTimes(1)
+  })
+
   it("hands batch D1's own statements", async () => {
     const { DB, batched } = binding([])
     const db = session(DB, 'first-primary')
