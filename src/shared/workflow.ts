@@ -161,7 +161,7 @@ export const ACTIONS: Record<SubmissionAction, ActionInfo> = {
     from: ['pending'],
     to: 'declined',
     template: 'decline',
-    hint: 'Not accepted to the service. Not eligible for appeal.',
+    hint: 'Not accepted and not eligible for appeal; verify before selecting.',
   },
   reopen: {
     label: 'Reopen after appeal',

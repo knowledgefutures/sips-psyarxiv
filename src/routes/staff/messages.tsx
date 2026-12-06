@@ -36,7 +36,7 @@ const KINDS: { kind: string; label: string; hint: string; publicReason?: boolean
   {
     kind: 'decline',
     label: 'Decline',
-    hint: 'Not accepted to the service. Not eligible for appeal.',
+    hint: 'Not accepted and not eligible for appeal; verify before selecting.',
   },
   {
     kind: 'withdraw',
