@@ -795,6 +795,9 @@ export const TEMPLATE_KINDS = [
   'withdraw',
   'approve_withdrawal',
   'decline_withdrawal',
+  /** An admin's answer to an author's appeal of a rejection. */
+  'appeal_accept',
+  'appeal_reject',
   /** Emails the site sends by itself (received, new in the queue…), keyed by fixed `sys-` ids. */
   'system',
 ] as const

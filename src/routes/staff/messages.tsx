@@ -55,6 +55,16 @@ const KINDS: { kind: string; label: string; hint: string; publicReason?: boolean
     label: 'Decline a withdrawal request',
     hint: 'The preprint stays public.',
   },
+  {
+    kind: 'appeal_accept',
+    label: 'Accept an appeal',
+    hint: 'The submission goes back to the queue for a new decision.',
+  },
+  {
+    kind: 'appeal_reject',
+    label: 'Reject an appeal',
+    hint: 'The rejection stands. The appeal cannot be made again.',
+  },
 ]
 
 function Editor({

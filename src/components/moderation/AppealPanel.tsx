@@ -6,10 +6,11 @@
  * the authors a message. While it waits, the decision card is locked. Moderators see where it
  * stands.
  */
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { formatDate, Notice } from '~/components/ui'
-import { apiPost } from '~/lib/api-client'
+import { apiGet, apiPost } from '~/lib/api-client'
 
 import { MessageBlock, Panel } from './frame'
 import type { AppealInfo } from './types'
@@ -38,7 +39,20 @@ export function AppealPanel({
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [templateId, setTemplateId] = useState('')
   const waiting = appeal.state === 'requested'
+  // Saved answers (Staff → Message templates), for the outcome being written.
+  const kind = mode === 'accept' ? 'appeal_accept' : mode === 'reject' ? 'appeal_reject' : null
+  const { data } = useQuery({
+    queryKey: ['templates', kind],
+    queryFn: () =>
+      apiGet<{ templates: { id: string; title: string; body: string }[] }>(
+        `/api/moderation/templates?kind=${kind}`,
+      ),
+    enabled: !!kind && isAdmin,
+    staleTime: 300_000,
+  })
+  const templates = data?.templates ?? []
 
   const answer = async (how: 'accept' | 'reject') => {
     setBusy(true)
@@ -83,14 +97,20 @@ export function AppealPanel({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            onClick={() => setMode('accept')}
+            onClick={() => {
+              setMode('accept')
+              setTemplateId('')
+            }}
           >
             Accept appeal…
           </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setMode('reject')}
+            onClick={() => {
+              setMode('reject')
+              setTemplateId('')
+            }}
           >
             Reject appeal…
           </button>
@@ -119,9 +139,36 @@ export function AppealPanel({
               />
             </>
           ) : null}
+          {templates.length ? (
+            <>
+              <label
+                htmlFor="appeal-tpl"
+                className={`label ${mode === 'accept' && !fromOsf ? 'mt-3' : ''}`}
+              >
+                Saved message
+              </label>
+              <select
+                id="appeal-tpl"
+                className="input text-sm"
+                value={templateId}
+                onChange={(e) => {
+                  const t = templates.find((x) => x.id === e.target.value)
+                  setTemplateId(t?.id ?? '')
+                  if (t) setMessage(t.body)
+                }}
+              >
+                <option value="">Write my own</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
           <label
             htmlFor="appeal-msg"
-            className={`label ${mode === 'accept' && !fromOsf ? 'mt-3' : ''}`}
+            className={`label ${(mode === 'accept' && !fromOsf) || templates.length ? 'mt-3' : ''}`}
           >
             Message to the authors{' '}
             <span className="text-muted font-normal">
