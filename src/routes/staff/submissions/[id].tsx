@@ -213,6 +213,57 @@ function Orcid({ orcid, short = false }: { orcid: string | null; short?: boolean
   )
 }
 
+/** A word for an earlier decision's outcome. */
+const OUTCOME_LABEL: Record<string, string> = {
+  accepted: 'Accepted',
+  rejected: 'Rejected',
+  declined: 'Declined',
+  revisions_requested: 'Revisions requested',
+  withdrawn: 'Withdrawn',
+}
+
+/**
+ * On a new version, the decisions on the preprint's earlier versions, here and on OSF, each with
+ * its message and a link to its record.
+ */
+function EarlierDecisions({ items }: { items: Review['earlierDecisions'] }) {
+  return (
+    <details className="border-line mt-3 rounded-md border px-3 py-2" open>
+      <summary className="text-ink cursor-pointer text-sm font-medium">
+        Earlier versions: {items.length} decision{items.length === 1 ? '' : 's'}
+      </summary>
+      <ul className="divide-line mt-1 divide-y text-sm">
+        {items.map((d) => (
+          <li key={d.id} className="py-1.5">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-ink font-medium">
+                {d.version ? `v${d.version}` : 'Version unknown'}
+              </span>
+              <span className={d.replaced ? 'text-muted line-through' : 'text-ink'}>
+                {OUTCOME_LABEL[d.outcome] ?? d.outcome}
+              </span>
+              <span className="text-muted">
+                {formatDate(d.at)}
+                {d.moderatorName ? `, ${d.moderatorName}` : ''}
+                {d.fromOsf ? ', on OSF' : ''}
+              </span>
+              <Link to={d.link} className="link ml-auto text-xs">
+                Open<span className="sr-only"> the version {d.version ?? ''} decision</span>
+              </Link>
+            </div>
+            {d.message ? (
+              <details className="mt-0.5">
+                <summary className="text-muted cursor-pointer text-xs">Message</summary>
+                <p className="text-ink-soft mt-1 text-xs whitespace-pre-line">{d.message}</p>
+              </details>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
   const s = r.submission
   const v = r.version
@@ -240,6 +291,8 @@ function Metadata({ r, fixed = false }: { r: Review; fixed?: boolean }) {
           {s.language !== 'en' ? <Badge tone="info">{languageName(s.language)}</Badge> : null}
           <span className="text-muted">Submitted {timeAgo(s.submittedAt)}</span>
         </div>
+
+        {r.earlierDecisions?.length ? <EarlierDecisions items={r.earlierDecisions} /> : null}
 
         <FieldLabel className="mt-3">Title</FieldLabel>
         <p className="text-ink font-serif text-xl leading-snug">

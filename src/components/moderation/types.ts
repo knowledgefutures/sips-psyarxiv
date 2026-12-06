@@ -197,6 +197,19 @@ export interface Review {
     changes: { title: boolean; abstract: boolean; authors: boolean }
   }
   events: TimelineEvent[]
+  /** Decisions on the preprint's other versions, here and on OSF, oldest first. */
+  earlierDecisions: {
+    id: string
+    version: number | null
+    outcome: string
+    at: string
+    message: string | null
+    moderatorName: string | null
+    fromOsf: boolean
+    /** Replaced by a later decision. */
+    replaced: boolean
+    link: string
+  }[]
   lastChecklist: Record<string, ChecklistValue> | null
   lastDecision: { kind: string; actorName: string | null; createdAt: string } | null
   flags: Flag[]

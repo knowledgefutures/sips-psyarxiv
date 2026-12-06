@@ -170,6 +170,7 @@ export async function reviewPayload(
     preprintR,
     preprintAuthorsR,
     declinesR,
+    earlierR,
   ] = await env.DB.batch([
     env.DB.prepare(
       'SELECT * FROM submission_authors WHERE submission_id = ? ORDER BY position',
@@ -228,6 +229,24 @@ export async function reviewPayload(
          WHERE submitter_id = ? AND id != ? AND state = 'declined' AND source = 'native'
          ORDER BY decided_at DESC LIMIT 10`,
     ).bind(sub.submitter_id, id),
+    // The decisions on this preprint's other versions, here and on OSF, for a new version: the
+    // same events Decisions lists for the preprint's id.
+    env.DB.prepare(
+      `SELECT e.id, e.entity_type AS entityType, e.entity_id AS entityId, e.to_state AS toState,
+         e.created_at AS at, e.public_message AS message,
+         json_extract(e.data, '$.source') = 'osf' OR s.source = 'osf' AS fromOsf,
+         coalesce(json_extract(e.data, '$.version'), s.version) AS version,
+         ${ACTOR_NAME} AS moderatorName, e.superseded_by IS NOT NULL AS replaced
+       FROM events e
+       LEFT JOIN submissions s ON e.entity_type = 'submission' AND s.id = e.entity_id
+       ${ACTOR_JOINS}
+       WHERE ((e.entity_type = 'preprint' AND e.entity_id = ?1)
+           OR (e.entity_type = 'submission' AND e.entity_id IN (
+             SELECT id FROM submissions WHERE preprint_id = ?1 AND id != ?2)))
+         AND e.to_state IN ('accepted', 'rejected', 'declined', 'revisions_requested', 'withdrawn')
+         AND e.kind != 'osf_edit_comment'
+       ORDER BY e.created_at`,
+    ).bind(sub.preprint_id ?? '', id),
   ])
 
   const authorRows = authorsR!.results as {
@@ -509,6 +528,26 @@ export async function reviewPayload(
           createdAt: lastDecision.createdAt,
         }
       : null,
+    earlierDecisions: (earlierR!.results as Record<string, unknown>[]).map((e) => {
+      const entityId = e['entityId'] as string
+      const fromOsf = !!e['fromOsf']
+      return {
+        id: e['id'] as string,
+        version: (e['version'] as number | null) ?? null,
+        outcome: e['toState'] as string,
+        at: e['at'] as string,
+        message: (e['message'] as string | null) ?? null,
+        moderatorName: (e['moderatorName'] as string | null) ?? null,
+        fromOsf,
+        replaced: !!e['replaced'],
+        link:
+          e['entityType'] === 'preprint'
+            ? `/staff/preprints/${entityId}`
+            : fromOsf
+              ? `/staff/decisions/${entityId}`
+              : `/staff/submissions/${entityId}`,
+      }
+    }),
     flags: flagsR!.results,
     claim:
       claimant && claimIsLive(sub.claimed_at)
