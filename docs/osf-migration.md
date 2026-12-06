@@ -44,8 +44,9 @@ sync, so take the snapshot in a fresh folder with a fresh list:
 `OSF_OUT=~/psyarxiv-osf-final node tools/osf/metrics.mjs` and load it. (Reusing the old folder
 without a token would skip the wrong pages: the list is shorter without the rejected and pending
 versions, so its pages shift.) That final snapshot was taken 2026-12-04 to 2026-12-06 and loaded
-2026-12-06: 67,274 versions. z9hwx_v1 and pcq6a_v1 need sign-in on OSF and have no counts;
-y5v79_v1, dt9p6_v1 and ty68s_v4, hidden on OSF since, kept November's.
+2026-12-06: 67,274 versions. z9hwx_v1 and pcq6a_v1 need sign-in on OSF; their counts came with
+the admin token the same day (0 views, OSF's figure). y5v79_v1, dt9p6_v1 and ty68s_v4, hidden on
+OSF since, kept November's. Every OSF-era version has OSF counts.
 
 **Loading into production now that the site is live:** never `wrangler d1 execute --file`
 (which `tools/import/load.mjs --remote` uses). A file goes through D1's import API, which locks
