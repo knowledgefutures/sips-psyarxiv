@@ -84,3 +84,16 @@ export async function decisionCounts(
   countsCache.set(key, { at: Date.now(), value })
   return value
 }
+
+/**
+ * How a Decisions search reads as an id: a submission's UUID, a version id (`nbdwj_v1`), or a
+ * bare five-character preprint id. Anything else is a title or a name. A bare id is also a
+ * five-letter word ("sleep"), so the caller searches titles when no record has that id.
+ */
+export function decisionSearchId(text: string): 'uuid' | 'version' | 'bare' | null {
+  const t = text.toLowerCase()
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(t)) return 'uuid'
+  if (/^[a-z0-9]{5}_v\d+$/.test(t)) return 'version'
+  if (/^[a-z0-9]{5}$/.test(t)) return 'bare'
+  return null
+}

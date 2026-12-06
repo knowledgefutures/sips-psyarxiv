@@ -48,7 +48,7 @@ import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { requireRole } from '../middleware'
-import { ACCOUNT_ACTORS, decisionCounts } from '../moderation/decisions'
+import { ACCOUNT_ACTORS, decisionCounts, decisionSearchId } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
 import {
   osfHistoryEnds,
@@ -1404,8 +1404,21 @@ export const moderationRoutes = new Hono<AppEnv>()
       LEFT JOIN users su ON su.id = coalesce(s.submitter_id, p.submitter_id)`
     // An id (a preprint's, OSF's version id `nbdwj_v1`, or a submission's) is looked up by the
     // events' entity index: the events of that preprint, and of the submissions it names. Any
-    // other text is a title or a name, which needs every decision joined to match on.
-    const idTerm = text && /^[a-z0-9][a-z0-9_-]{3,40}$/i.test(text) ? text.toLowerCase() : null
+    // other text is a title or a name, which needs every decision joined to match on. A bare
+    // five-character id is also an ordinary word: searched as a title unless a record has it.
+    const idShape = text ? decisionSearchId(text) : null
+    let idTerm = idShape ? text!.toLowerCase() : null
+    if (idTerm && idShape === 'bare') {
+      // On a replica: a miss reads all submissions, as the title search after it reads more.
+      const known = await readReplica(c.env)
+        .DB.prepare(
+          `SELECT 1 FROM preprints WHERE id = ?1
+           UNION ALL SELECT 1 FROM submissions WHERE osf_id = ?1 OR osf_id LIKE ?2 LIMIT 1`,
+        )
+        .bind(idTerm, `${idTerm}_v%`)
+        .first()
+      if (!known) idTerm = null
+    }
     const idSplit = idTerm ? splitVersionedId(idTerm) : null
     const idEvents = idTerm
       ? `(SELECT * FROM events WHERE entity_type = 'preprint' AND entity_id = ?
