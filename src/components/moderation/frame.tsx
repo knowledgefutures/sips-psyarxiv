@@ -235,6 +235,8 @@ export function ChoiceCard({
   label,
   hint,
   tone = 'peer-checked:border-brand-600 peer-checked:bg-brand-50',
+  base = 'border-line bg-surface',
+  icon,
 }: {
   name: string
   checked: boolean
@@ -243,6 +245,10 @@ export function ChoiceCard({
   hint?: ReactNode
   /** `peer-checked:` classes for the selected state. */
   tone?: string
+  /** Border and background before it is chosen. */
+  base?: string
+  /** Shown before the label, decorative: the label says what it is. */
+  icon?: ReactNode
 }) {
   return (
     <label className="relative block cursor-pointer">
@@ -254,12 +260,19 @@ export function ChoiceCard({
         className="peer sr-only"
       />
       <span
-        className={`border-line bg-surface peer-focus-visible:ring-brand-300 hover:border-brand-300 block h-full rounded-md border px-3 py-2 transition peer-focus-visible:ring-2 ${tone}`}
+        className={`${base} peer-focus-visible:ring-brand-300 hover:border-brand-300 flex h-full gap-2 rounded-md border px-3 py-2 transition peer-focus-visible:ring-2 ${tone}`}
       >
-        <span className="text-ink block text-sm font-semibold">{label}</span>
-        {hint ? (
-          <span className="text-ink-soft mt-0.5 block text-xs leading-snug">{hint}</span>
+        {icon ? (
+          <span className="mt-0.5 shrink-0" aria-hidden="true">
+            {icon}
+          </span>
         ) : null}
+        <span className="block">
+          <span className="text-ink block text-sm font-semibold">{label}</span>
+          {hint ? (
+            <span className="text-ink-soft mt-0.5 block text-xs leading-snug">{hint}</span>
+          ) : null}
+        </span>
       </span>
     </label>
   )

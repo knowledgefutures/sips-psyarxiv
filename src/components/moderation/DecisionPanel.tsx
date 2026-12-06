@@ -5,7 +5,7 @@
  * as a problem go into that message too, where the moderator can edit them.
  */
 import { useQuery } from '@tanstack/react-query'
-import { Send } from 'lucide-react'
+import { Ban, Check, RotateCcw, Send, X } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 
 import { Notice } from '~/components/ui'
@@ -20,11 +20,32 @@ export function fill(body: string, vars: Record<string, string>): string {
   return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? '')
 }
 
-const TONE: Record<string, string> = {
-  accept: 'peer-checked:border-emerald-600 peer-checked:bg-emerald-50',
-  request_revisions: 'peer-checked:border-sky-600 peer-checked:bg-sky-50',
-  reject: 'peer-checked:border-accent-500 peer-checked:bg-accent-50',
-  decline: 'peer-checked:border-accent-700 peer-checked:bg-accent-100',
+/**
+ * Each outcome's box, tinted in its color before anything is chosen so the four read apart at a
+ * glance, and one shade deeper with a full-color border once chosen (feedback #210). The icon
+ * repeats the color; the label carries the meaning.
+ */
+export const DECISION_LOOK: Record<string, { base: string; tone: string; icon: ReactNode }> = {
+  accept: {
+    base: 'border-emerald-200 bg-emerald-50',
+    tone: 'peer-checked:border-emerald-600 peer-checked:bg-emerald-100 peer-checked:ring-1 peer-checked:ring-inset peer-checked:ring-emerald-600',
+    icon: <Check className="h-4 w-4 text-emerald-600" />,
+  },
+  request_revisions: {
+    base: 'border-sky-200 bg-sky-50',
+    tone: 'peer-checked:border-sky-600 peer-checked:bg-sky-100 peer-checked:ring-1 peer-checked:ring-inset peer-checked:ring-sky-600',
+    icon: <RotateCcw className="h-4 w-4 text-sky-600" />,
+  },
+  reject: {
+    base: 'border-accent-200 bg-accent-50',
+    tone: 'peer-checked:border-accent-500 peer-checked:bg-accent-100 peer-checked:ring-1 peer-checked:ring-inset peer-checked:ring-accent-500',
+    icon: <X className="text-accent-500 h-4 w-4" />,
+  },
+  decline: {
+    base: 'border-accent-300 bg-accent-100',
+    tone: 'peer-checked:border-accent-700 peer-checked:bg-accent-200 peer-checked:ring-1 peer-checked:ring-inset peer-checked:ring-accent-700',
+    icon: <Ban className="text-accent-700 h-4 w-4" />,
+  },
 }
 
 export interface DecisionDraft {
@@ -133,7 +154,7 @@ export function DecisionPanel({
               onChange={() => setDraft(startDraft(a, draft.privateNote))}
               label={ACTIONS[a].label}
               hint={ACTIONS[a].hint}
-              tone={TONE[a] ?? ''}
+              {...(DECISION_LOOK[a] ?? {})}
             />
           ))}
         </div>

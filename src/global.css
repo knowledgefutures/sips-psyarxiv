@@ -85,6 +85,8 @@
 
   --color-accent-50: color-mix(in oklab, var(--accent) 6%, white);
   --color-accent-100: color-mix(in oklab, var(--accent) 15%, white);
+  --color-accent-200: color-mix(in oklab, var(--accent) 28%, white);
+  --color-accent-300: color-mix(in oklab, var(--accent) 40%, white);
   --color-accent-400: color-mix(in oklab, var(--accent) 82%, white);
   --color-accent-500: var(--accent);
   --color-accent-600: color-mix(in oklab, var(--accent) 86%, black);

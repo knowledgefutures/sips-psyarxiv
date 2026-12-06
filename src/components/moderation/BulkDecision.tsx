@@ -11,6 +11,7 @@ import { Notice } from '~/components/ui'
 import { apiGet, apiPost } from '~/lib/api-client'
 import { ACTIONS } from '~/shared/workflow'
 
+import { DECISION_LOOK } from './DecisionPanel'
 import { ChoiceCard, Panel } from './frame'
 import type { QueueRow, Template } from './types'
 
@@ -136,6 +137,7 @@ export function BulkDecision({ rows, submitterName }: { rows: QueueRow[]; submit
               onChange={() => choose(a)}
               label={ACTIONS[a].label}
               hint={ACTIONS[a].hint}
+              {...DECISION_LOOK[a]}
             />
           ))}
         </div>
