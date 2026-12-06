@@ -12,8 +12,8 @@ import { parseSqlTime } from '~/shared/sql-time'
  * A stored value is recomputed when the catalog has changed since it was computed (moderation,
  * submissions, taxonomy edits and the OSF importer mark it), but at most once an hour, so a
  * moderator accepting ten preprints in ten minutes costs one recount, not ten; and otherwise
- * once a day. Each recompute of all four reads a few million D1 rows; every 15 minutes, as at
- * first, came to ~350M rows a day (2026-11-17). `usage` (views and downloads) moves with the
+ * once a day; one value a cron run. Each recompute of all four reads a few million D1 rows;
+ * every 15 minutes, as at first, came to ~350M rows a day (2026-11-17). `usage` (views and downloads) moves with the
  * ten-minute rollup rather than the catalog, so it is kept apart and recomputed hourly.
  */
 import { now } from '../http'
@@ -116,8 +116,11 @@ export function dueKeys(
 }
 
 /**
- * Recompute what is due, one at a time so the cron never holds D1 for long in one go. The
- * time stored is when the computation started, so a change made during it is caught next run.
+ * Recompute the first value that is due, one a run, so the others wait for the next minutes.
+ * A change makes all four catalog counts due at once, and computing them back to back in one
+ * run (a few million rows within seconds) overloaded production's D1 on 2026-12-03 22:53 and
+ * 2026-12-06 14:45 and 15:49, failing readers' requests. The time stored is when the
+ * computation started, so a change made during it is caught next run.
  */
 export async function refreshAggregates(
   db: D1Database,
@@ -126,10 +129,9 @@ export async function refreshAggregates(
   const { results } = await db
     .prepare('SELECT key, computed_at AS at FROM catalog_aggregates')
     .all<{ key: string; at: string }>()
-  const due = dueKeys(new Map(results.map((r) => [r.key, r.at])), Date.now())
-  for (const key of due) {
-    const at = now()
-    await store(db, key, await compute[key](), at)
-  }
-  return due
+  const [key] = dueKeys(new Map(results.map((r) => [r.key, r.at])), Date.now())
+  if (!key) return []
+  const at = now()
+  await store(db, key, await compute[key](), at)
+  return [key]
 }

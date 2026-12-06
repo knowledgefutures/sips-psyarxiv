@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { dueKeys } from './aggregates'
+import { AGGREGATE_KEYS, type AggregateKey, dueKeys, refreshAggregates } from './aggregates'
 
 const at = (s: string) => new Date(s.replace(' ', 'T') + 'Z').getTime()
 
@@ -64,5 +64,53 @@ describe('dueKeys', () => {
     const both = ['stats', 'usage'] as const
     expect(dueKeys(rows, at('2026-10-29 12:59:00'), both)).toEqual([])
     expect(dueKeys(rows, at('2026-10-29 13:01:00'), both)).toEqual(['usage'])
+  })
+})
+
+describe('refreshAggregates', () => {
+  /** A database whose catalog_aggregates holds `rows`; records what is stored. */
+  function fakeDb(rows: { key: string; at: string }[]) {
+    const stored: string[] = []
+    const db = {
+      prepare: (sql: string) => ({
+        all: async () => ({ results: rows }),
+        bind: (key: string) => ({
+          run: async () => {
+            if (sql.startsWith('INSERT')) stored.push(key)
+          },
+        }),
+      }),
+    } as unknown as D1Database
+    return { db, stored }
+  }
+
+  /** A computation per key that records which ran. */
+  function computations() {
+    const computed: AggregateKey[] = []
+    const compute = {} as Record<AggregateKey, () => Promise<unknown>>
+    for (const k of AGGREGATE_KEYS) {
+      compute[k] = async () => {
+        computed.push(k)
+        return {}
+      }
+    }
+    return { compute, computed }
+  }
+
+  it('recomputes one due value a run, in order', async () => {
+    const { db, stored } = fakeDb([])
+    const { compute, computed } = computations()
+    expect(await refreshAggregates(db, compute)).toEqual(['stats'])
+    expect(computed).toEqual(['stats'])
+    expect(stored).toEqual(['stats'])
+  })
+
+  it('does nothing when nothing is due', async () => {
+    const fresh = new Date().toISOString().slice(0, 19).replace('T', ' ')
+    const { db, stored } = fakeDb(AGGREGATE_KEYS.map((key) => ({ key, at: fresh })))
+    const { compute, computed } = computations()
+    expect(await refreshAggregates(db, compute)).toEqual([])
+    expect(computed).toEqual([])
+    expect(stored).toEqual([])
   })
 })
