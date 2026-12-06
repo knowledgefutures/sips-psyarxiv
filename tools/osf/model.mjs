@@ -635,3 +635,89 @@ FROM preprints p JOIN preprint_versions v ON v.preprint_id = p.id AND v.version 
 WHERE p.id IN (${LATEST_IS_NATIVE});`,
   `DROP TABLE import_keep;`,
 ]
+
+// --- Moderation statistics -----------------------------------------------------------
+
+/** OSF's withdrawal request states, in this site's words. */
+export const REQUEST_STATE = { accepted: 'approved', rejected: 'declined', pending: 'pending' }
+
+/** The Monday that starts the week of a date, as YYYY-MM-DD. */
+export const weekOf = (d) => {
+  const t = new Date(`${d.slice(0, 10)}T00:00:00Z`)
+  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7))
+  return t.toISOString().slice(0, 10)
+}
+const median = (xs) => {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  return Math.round(s[Math.floor(s.length / 2)] * 10) / 10
+}
+
+/** Submissions, decisions and median hours to decision per period (`keyOf` maps a date). */
+function periodStats(actionsByVersion, requests, keyOf) {
+  const periods = new Map()
+  const at = (key) => {
+    if (!periods.has(key))
+      periods.set(key, {
+        period: key,
+        submitted: 0,
+        accepted: 0,
+        rejected: 0,
+        withdrawn: 0,
+        hours: [],
+        moderators: new Set(),
+        requests: { approved: 0, declined: 0, pending: 0 },
+      })
+    return periods.get(key)
+  }
+  for (const list of actionsByVersion.values()) {
+    const submit = list.find((x) => x.attributes.trigger === 'submit')
+    for (const x of list) {
+      const a = x.attributes
+      const row = at(keyOf(a.date_created))
+      if (a.trigger === 'submit') row.submitted++
+      if (a.trigger === 'accept' || a.trigger === 'reject') {
+        row[a.trigger === 'accept' ? 'accepted' : 'rejected']++
+        row.moderators.add(x.relationships.creator.data.id)
+        if (submit)
+          row.hours.push(
+            (Date.parse(a.date_created) - Date.parse(submit.attributes.date_created)) / 3_600_000,
+          )
+      }
+      if (a.trigger === 'withdraw') row.withdrawn++
+    }
+  }
+  for (const r of requests) {
+    at(keyOf(r.attributes.created)).requests[
+      REQUEST_STATE[r.attributes.machine_state] ?? 'pending'
+    ]++
+  }
+  return [...periods.values()]
+    .sort((a, b) => a.period.localeCompare(b.period))
+    .map((x) => ({
+      period: x.period,
+      submitted: x.submitted,
+      accepted: x.accepted,
+      rejected: x.rejected,
+      withdrawn: x.withdrawn,
+      medianHoursToDecision: median(x.hours),
+      activeModerators: x.moderators.size,
+      withdrawalRequests: x.requests,
+    }))
+}
+
+/**
+ * OSF's moderation per month and per week, from its review actions (by version, oldest first)
+ * and withdrawal requests: `osf_records` `moderation_stats` and `moderation_stats_weekly`, which
+ * the staff overview and Admin → OSF import chart. `month` stays on the monthly rows for readers
+ * of the earlier shape.
+ */
+export function moderationStatsOf(actionsByVersion, requests) {
+  return {
+    monthly: periodStats(actionsByVersion, requests, (d) => d.slice(0, 7)).map((x) => ({
+      month: x.period,
+      ...x,
+    })),
+    weekly: periodStats(actionsByVersion, requests, weekOf),
+  }
+}

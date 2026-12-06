@@ -43,6 +43,7 @@ import {
   PEOPLE_INSERT,
   peopleRegistry,
   q,
+  REQUEST_STATE,
   row,
   submissionId,
   submissionSql,
@@ -297,7 +298,6 @@ function eventRow(e) {
   )
 }
 
-const REQUEST_STATE = { accepted: 'approved', rejected: 'declined', pending: 'pending' }
 const requestRows = []
 const requestSamples = []
 for (const r of requests) {

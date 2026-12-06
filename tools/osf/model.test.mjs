@@ -7,6 +7,7 @@ import { osfHistory } from '../../src/worker/moderation/osf'
 import {
   CLEAR_IMPORT,
   groupWorks,
+  moderationStatsOf,
   HOLD_LOCAL,
   PEOPLE_INSERT,
   PEOPLE_UPSERT,
@@ -553,6 +554,47 @@ describe('OSF permissions', () => {
       { preprintId: 'qup53', personId: 'osf:hkw4x', permission: 'admin' },
       { preprintId: 'qup53', personId: 'osf:ph9rr', permission: 'admin' },
       { preprintId: 'qup53', personId: 'osf:rd001', permission: 'read' },
+    ])
+  })
+})
+
+describe('OSF moderation statistics', () => {
+  const action = (id, trigger, at, creator = 'mod01') => ({
+    id,
+    attributes: { trigger, date_created: at },
+    relationships: { creator: { data: { id: creator } } },
+  })
+  it('counts per week and month, with hours from submit to decision', () => {
+    const byVersion = new Map([
+      [
+        'abc12_v1',
+        [
+          action('a1', 'submit', '2026-11-28T10:00:00Z', 'auth1'),
+          action('a2', 'accept', '2026-12-01T10:00:00Z'),
+        ],
+      ],
+      [
+        'def34_v1',
+        [
+          action('b1', 'submit', '2026-12-01T09:00:00Z', 'auth2'),
+          action('b2', 'reject', '2026-12-02T09:00:00Z', 'mod02'),
+        ],
+      ],
+    ])
+    const requests = [
+      { attributes: { created: '2026-12-02T00:00:00Z', machine_state: 'rejected' } },
+    ]
+    const { weekly, monthly } = moderationStatsOf(byVersion, requests)
+    expect(weekly.map((w) => [w.period, w.submitted, w.accepted, w.rejected])).toEqual([
+      ['2026-11-23', 1, 0, 0],
+      ['2026-11-30', 1, 1, 1],
+    ])
+    expect(weekly[1].medianHoursToDecision).toBe(72)
+    expect(weekly[1].activeModerators).toBe(2)
+    expect(weekly[1].withdrawalRequests).toEqual({ approved: 0, declined: 1, pending: 0 })
+    expect(monthly.map((m) => [m.month, m.period, m.submitted])).toEqual([
+      ['2026-11', '2026-11', 1],
+      ['2026-12', '2026-12', 1],
     ])
   })
 })

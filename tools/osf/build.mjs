@@ -56,11 +56,13 @@ import {
   groupWorks,
   HOLD_LOCAL,
   json,
+  moderationStatsOf,
   osfNames,
   PEOPLE_INSERT,
   PEOPLE_UPSERT,
   peopleRegistry,
   q,
+  REQUEST_STATE,
   RESTORE_LOCAL,
   row,
   submissionId,
@@ -497,7 +499,6 @@ for (const a of actions) {
   )
 }
 
-const REQUEST_STATE = { accepted: 'approved', rejected: 'declined', pending: 'pending' }
 // Works OSF already logs a withdraw review action for. An approved request on any other work
 // gets a preprint 'withdrawn' event, as an approval here does, so the decision history counts it.
 const withdrawActionOn = new Set(
@@ -738,73 +739,10 @@ if (kindsFromHistory.length) {
 
 // --- Moderation statistics (monthly and weekly) ---------------------------------------
 
-const month = (d) => d.slice(0, 7)
-/** The Monday that starts the week of a date, as YYYY-MM-DD. */
-const weekOf = (d) => {
-  const t = new Date(`${d.slice(0, 10)}T00:00:00Z`)
-  t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7))
-  return t.toISOString().slice(0, 10)
-}
-const median = (xs) => {
-  if (!xs.length) return null
-  const s = [...xs].sort((a, b) => a - b)
-  return Math.round(s[Math.floor(s.length / 2)] * 10) / 10
-}
-/** Submissions, decisions and median hours to decision per period (`keyOf` maps a date). */
-function periodStats(keyOf) {
-  const periods = new Map()
-  const at = (key) => {
-    if (!periods.has(key))
-      periods.set(key, {
-        period: key,
-        submitted: 0,
-        accepted: 0,
-        rejected: 0,
-        withdrawn: 0,
-        hours: [],
-        moderators: new Set(),
-        requests: { approved: 0, declined: 0, pending: 0 },
-      })
-    return periods.get(key)
-  }
-  for (const list of actionsByVersion.values()) {
-    const submit = list.find((x) => x.attributes.trigger === 'submit')
-    for (const x of list) {
-      const a = x.attributes
-      const row = at(keyOf(a.date_created))
-      if (a.trigger === 'submit') row.submitted++
-      if (a.trigger === 'accept' || a.trigger === 'reject') {
-        row[a.trigger === 'accept' ? 'accepted' : 'rejected']++
-        row.moderators.add(x.relationships.creator.data.id)
-        if (submit)
-          row.hours.push(
-            (Date.parse(a.date_created) - Date.parse(submit.attributes.date_created)) / 3_600_000,
-          )
-      }
-      if (a.trigger === 'withdraw') row.withdrawn++
-    }
-  }
-  for (const r of requests) {
-    at(keyOf(r.attributes.created)).requests[
-      REQUEST_STATE[r.attributes.machine_state] ?? 'pending'
-    ]++
-  }
-  return [...periods.values()]
-    .sort((a, b) => a.period.localeCompare(b.period))
-    .map((x) => ({
-      period: x.period,
-      submitted: x.submitted,
-      accepted: x.accepted,
-      rejected: x.rejected,
-      withdrawn: x.withdrawn,
-      medianHoursToDecision: median(x.hours),
-      activeModerators: x.moderators.size,
-      withdrawalRequests: x.requests,
-    }))
-}
-// `month` stays for readers of the earlier shape.
-const moderationStats = periodStats(month).map((x) => ({ month: x.period, ...x }))
-const moderationStatsWeekly = periodStats(weekOf)
+const { monthly: moderationStats, weekly: moderationStatsWeekly } = moderationStatsOf(
+  actionsByVersion,
+  requests,
+)
 
 // --- osf_records ----------------------------------------------------------------------
 
