@@ -93,9 +93,10 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
   {
     key: 'reopen',
     name: 'Reopened after an appeal',
-    when: 'An admin reopens a rejected or declined submission after an appeal. The admin writes the message.',
+    when: 'An admin reopens a rejected or declined submission after an appeal. The admin picks a saved message or writes one.',
     to: EVERY_AUTHOR,
     subject: 'Reopened after your appeal: <title>',
+    kind: 'appeal_accept',
   },
   {
     key: 'decision-changed',
@@ -107,9 +108,10 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
   {
     key: 'appeal-denied',
     name: 'Appeal turned down',
-    when: "An admin turns down an author's appeal of a rejection. The admin writes the message.",
+    when: "An admin turns down an author's appeal of a rejection. The admin picks a saved message or writes one.",
     to: 'The authors, and whoever appealed.',
     subject: 'Your appeal: <title>',
+    kind: 'appeal_reject',
   },
   {
     key: 'appeal-granted-osf',
@@ -117,6 +119,7 @@ export const AUTHOR_EMAILS: AuthorEmail[] = [
     when: 'An admin grants an appeal of a rejection made on OSF; a new submission is started from it for the author to finish.',
     to: 'Whoever appealed.',
     subject: 'Your appeal: <title>',
+    kind: 'appeal_accept',
   },
   {
     key: 'withdrawal-received',
