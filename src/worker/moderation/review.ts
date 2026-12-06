@@ -24,6 +24,7 @@ import {
   osfPersonForUser,
   type OsfHistory,
 } from './osf'
+import { queueFilter, queueIdsQuery, type QueueFilter } from './queue-filter'
 
 export const CLAIM_MINUTES = 30
 
@@ -141,6 +142,8 @@ export async function reviewPayload(
   id: string,
   viewerId: string,
   waitUntil?: (p: Promise<unknown>) => void,
+  /** The list the moderator came from, for previous and next: the whole queue by default. */
+  list: QueueFilter = queueFilter(() => undefined),
 ) {
   const sub = await loadSubmission(env, id)
   const d = db({ env })
@@ -209,10 +212,7 @@ export async function reviewPayload(
       `SELECT id, name, languages FROM users WHERE role IN ('moderator', 'admin')
            AND status = 'active' AND languages != '[]'`,
     ),
-    env.DB.prepare(
-      `SELECT id FROM submissions WHERE state = 'pending' AND source = 'native'
-       ORDER BY submitted_at, id`,
-    ),
+    queueIdsQuery(env.DB, list, id),
     env.DB.prepare(osfPersonSql).bind(sub.source === 'osf' ? sub.submitter_id : '', id),
     env.DB.prepare(
       'SELECT id, title, abstract, current_version, state FROM preprints WHERE id = ?',
@@ -406,8 +406,12 @@ export async function reviewPayload(
   }))
   const lastDecision = [...events].reverse().find((e) => e.data && 'checklist' in e.data)
 
-  const queue = (neighboursR!.results as { id: string }[]).map((r) => r.id)
+  // The list holds this submission in its place even when it no longer matches (decided, or
+  // flagged since): its neighbors are still the ones around it, but it has no position.
+  const listed = neighboursR!.results as { id: string; inList: number }[]
+  const queue = listed.map((r) => r.id)
   const at = queue.indexOf(id)
+  const inList = !!listed[at]?.inList
   const claimant = claimR!.results[0] as { id: string; name: string } | undefined
 
   const declarations = await declarationRecord(env.DB, sub)
@@ -521,8 +525,8 @@ export async function reviewPayload(
       languages: parseList(m.languages),
     })),
     queue: {
-      position: at >= 0 ? at + 1 : null,
-      total: queue.length,
+      position: inList ? at + 1 : null,
+      total: inList ? queue.length : queue.length - 1,
       prevId: at > 0 ? queue[at - 1]! : null,
       nextId: at >= 0 ? (queue[at + 1] ?? null) : (queue[0] ?? null),
     },

@@ -17,7 +17,7 @@ import {
   MessageSquare,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
 import { AppealPanel } from '~/components/moderation/AppealPanel'
@@ -42,6 +42,7 @@ import {
 } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { languageName } from '~/components/moderation/languages'
+import { listSearch, queueQuery, withSearch } from '~/components/moderation/queue-list'
 import { ReopenPanel } from '~/components/moderation/ReopenPanel'
 import { Timeline } from '~/components/moderation/Timeline'
 import { TrustPanel } from '~/components/moderation/TrustPanel'
@@ -446,6 +447,12 @@ function ReviewScreen() {
   const result = (location.state as DecisionResult | null)?.notice
     ? (location.state as DecisionResult)
     : null
+  // The list this review was opened from (its tab, search and sort), which previous, next and
+  // the move after a decision follow; none from elsewhere, so the whole queue.
+  const [searchParams] = useSearchParams()
+  const list = listSearch(searchParams, false)
+  const listQuery = list ? queueQuery(searchParams) : ''
+  const reviewUrl = (sid: string) => withSearch(`/api/moderation/submissions/${sid}`, listQuery)
 
   const {
     data: r,
@@ -453,8 +460,8 @@ function ReviewScreen() {
     isLoading,
     refetch,
   } = useQuery({
-    queryKey: ['review', id],
-    queryFn: () => apiGet<Review>(`/api/moderation/submissions/${id}`),
+    queryKey: ['review', id, listQuery],
+    queryFn: () => apiGet<Review>(reviewUrl(id)),
   })
   useDocumentTitle(r ? r.submission.title || 'Untitled submission' : null)
 
@@ -505,15 +512,16 @@ function ReviewScreen() {
     for (const other of [r?.queue.nextId, r?.queue.prevId]) {
       if (other)
         void qc.prefetchQuery({
-          queryKey: ['review', other],
-          queryFn: () => apiGet<Review>(`/api/moderation/submissions/${other}`),
+          queryKey: ['review', other, listQuery],
+          queryFn: () => apiGet<Review>(reviewUrl(other)),
         })
     }
-  }, [r?.queue.nextId, r?.queue.prevId, qc])
+  }, [r?.queue.nextId, r?.queue.prevId, qc, listQuery]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = useCallback(
-    (target: string | null | undefined) => target && navigate(`/staff/submissions/${target}`),
-    [navigate],
+    (target: string | null | undefined) =>
+      target && navigate(withSearch(`/staff/submissions/${target}`, list)),
+    [navigate, list],
   )
 
   useEffect(() => {
@@ -579,7 +587,7 @@ function ReviewScreen() {
         state: string
         nextId: string | null
         published: { preprintId: string; version: number } | null
-      }>(`/api/moderation/submissions/${id}/decision`, {
+      }>(withSearch(`/api/moderation/submissions/${id}/decision`, listQuery), {
         action: draft.action,
         message: draft.message,
         ...(draft.privateNote.trim() ? { privateNote: draft.privateNote.trim() } : {}),
@@ -595,10 +603,15 @@ function ReviewScreen() {
       // then refreshed.
       void qc.invalidateQueries({ queryKey: ['review'] })
       if (res.nextId) {
-        navigate(`/staff/submissions/${res.nextId}`, { state: { notice: msg, published } })
+        navigate(withSearch(`/staff/submissions/${res.nextId}`, list), {
+          state: { notice: msg, published },
+        })
       } else {
-        navigate('/staff/submissions', {
-          state: { notice: `${msg} The queue is clear.`, published },
+        navigate(withSearch('/staff/submissions', list), {
+          state: {
+            notice: `${msg} ${list ? 'This list is clear.' : 'The queue is clear.'}`,
+            published,
+          },
         })
       }
     } catch (e) {

@@ -63,6 +63,12 @@ import {
   type StaffPreprintStatus,
 } from '../moderation/preprints'
 import { publishSubmission } from '../moderation/publish'
+import {
+  nextInQueue,
+  queueFilter,
+  queueFilterFrom,
+  queueIdsQuery,
+} from '../moderation/queue-filter'
 import { PURGEABLE, purgeRemoved } from '../moderation/removal'
 import {
   claimIsLive,
@@ -178,18 +184,12 @@ async function bumpTemplate(c: AppContext, templateId: string | undefined) {
 
 /** The oldest pending submission other than `exceptId` that nobody else has open. */
 async function nextPending(c: AppContext, exceptId: string | null): Promise<string | null> {
-  const me = c.get('user').id
-  const { results } = await c.env.DB.prepare(
-    `SELECT id, claimed_by, claimed_at FROM submissions
-     WHERE state = 'pending' AND source = 'native' AND id != ?
-     ORDER BY submitted_at, id LIMIT 25`,
-  )
-    .bind(exceptId ?? '')
-    .all<{ id: string; claimed_by: string | null; claimed_at: string | null }>()
-  const free = results.find(
-    (r) => !r.claimed_by || r.claimed_by === me || !claimIsLive(r.claimed_at),
-  )
-  return free?.id ?? results[0]?.id ?? null
+  const { results } = await queueIdsQuery(
+    c.env.DB,
+    queueFilterFrom(c.req.query()),
+    exceptId ?? '',
+  ).all<{ id: string; claimedBy: string | null; claimedAt: string | null }>()
+  return nextInQueue(results, exceptId, c.get('user').id, claimIsLive)
 }
 
 /** A decision changed after it was taken (shared/decision-change.ts): why, for the record. */
@@ -624,65 +624,7 @@ export const moderationRoutes = new Hono<AppEnv>()
 
   .get('/queue', async (c) => {
     const q = (k: string) => c.req.query(k)?.trim() || undefined
-    // `state=revisions`: the submissions back with their authors, revisions requested.
-    // `state=appeals`: rejections the authors have appealed, OSF's history included.
-    const appeals = q('state') === 'appeals'
-    const state = q('state') === 'revisions' ? 'revisions_requested' : 'pending'
-    const where = appeals
-      ? ["s.appeal_state = 'requested'", "s.state = 'rejected'"]
-      : [`s.state = '${state}'`, "s.source = 'native'"]
-    const binds: unknown[] = []
-    if (q('flagged')) {
-      where.push(
-        'EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL)',
-      )
-    }
-    const flag = q('flag')
-    if (flag) {
-      if (!schema.FLAG_KINDS.includes(flag as schema.FlagKind))
-        throw new HttpError(400, 'Unknown flag')
-      where.push(
-        'EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.kind = ? AND f.resolved_at IS NULL)',
-      )
-      binds.push(flag)
-    }
-    if (q('unflagged')) {
-      where.push(
-        'NOT EXISTS (SELECT 1 FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL)',
-      )
-    }
-    const language = q('language')
-    if (language === 'non-en') where.push("s.language != 'en'")
-    else if (language) {
-      where.push('s.language = ?')
-      binds.push(language)
-    }
-    const submitter = q('submitter')
-    if (submitter) {
-      where.push('s.submitter_id = ?')
-      binds.push(submitter)
-    }
-    const authors = q('authors')
-    if (authors === 'solo')
-      where.push('(SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) = 1')
-    if (authors === 'multi')
-      where.push('(SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) > 1')
-    const type = q('type')
-    if (type === 'version') where.push('s.preprint_id IS NOT NULL')
-    if (type === 'new') where.push('s.preprint_id IS NULL')
-    const text = q('q')
-    if (text) {
-      where.push(
-        `(s.title LIKE ? OR EXISTS (SELECT 1 FROM submission_authors a WHERE a.submission_id = s.id AND a.name LIKE ?))`,
-      )
-      binds.push(`%${text}%`, `%${text}%`)
-    }
-    const order =
-      {
-        newest: 's.submitted_at DESC',
-        authors_asc: 'author_count ASC, s.submitted_at',
-        authors_desc: 'author_count DESC, s.submitted_at',
-      }[q('sort') ?? ''] ?? 's.submitted_at ASC'
+    const { where, binds, order } = queueFilter(q)
 
     const [rows, counts, flagCounts] = await c.env.DB.batch([
       c.env.DB.prepare(
@@ -704,7 +646,7 @@ export const moderationRoutes = new Hono<AppEnv>()
          LEFT JOIN users u ON u.id = s.submitter_id
          LEFT JOIN people sp ON sp.id = s.submitter_id
          LEFT JOIN users cu ON cu.id = s.claimed_by
-         WHERE ${where.join(' AND ')} ORDER BY ${appeals ? 's.appeal_at ASC' : order} LIMIT 200`,
+         WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 200`,
       ).bind(...binds),
       c.env.DB.prepare(
         `SELECT
@@ -753,8 +695,12 @@ export const moderationRoutes = new Hono<AppEnv>()
   .get('/next', async (c) => c.json({ id: await nextPending(c, c.req.query('after') ?? null) }))
 
   .get('/submissions/:id', async (c) => {
-    const payload = await reviewPayload(c.env, c.req.param('id'), c.get('user').id, (p) =>
-      c.executionCtx.waitUntil(p),
+    const payload = await reviewPayload(
+      c.env,
+      c.req.param('id'),
+      c.get('user').id,
+      (p) => c.executionCtx.waitUntil(p),
+      queueFilterFrom(c.req.query()),
     )
     // Whether this staff member may change the decision, and to what; for an appeal, where it
     // stands. Only for a decided submission.

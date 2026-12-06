@@ -37,35 +37,22 @@ import {
 } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { languageName, LANGUAGES } from '~/components/moderation/languages'
+import {
+  DEFAULT_TAB,
+  listSearch,
+  QUEUE_TABS,
+  queueQuery,
+  queueTab,
+  withSearch,
+} from '~/components/moderation/queue-list'
 import type { Flag, QueueResponse, QueueRow } from '~/components/moderation/types'
 import { Empty, ErrorNote, Loading, Notice, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 import { daysSince } from '~/shared/sql-time'
 
-const TABS: { key: string; label: string; params: Record<string, string> }[] = [
-  { key: 'all', label: 'All', params: {} },
-  { key: 'unflagged', label: 'Unflagged', params: { unflagged: '1' } },
-  { key: 'flagged', label: 'Flagged', params: { flagged: '1' } },
-  {
-    key: 'second_opinion',
-    label: 'Second opinion',
-    params: { flag: 'second_opinion' },
-  },
-  { key: 'tricky', label: 'Tricky', params: { flag: 'tricky' } },
-  { key: 'language', label: 'Language', params: { flag: 'language' } },
-  { key: 'spam', label: 'Possible spam', params: { flag: 'spam' } },
-  { key: 'appeal', label: 'Appeals', params: { flag: 'appeal' } },
-  { key: 'training', label: 'Training cases', params: { flag: 'training' } },
-  { key: 'versions', label: 'New versions', params: { type: 'version' } },
-  { key: 'with_authors', label: 'With authors', params: { state: 'revisions' } },
-  // Rejections the authors have appealed, waiting for an admin (submissions/appeal.ts); not yet
-  // back in the queue, so apart from the Appeals flag, which marks reopened ones.
-  { key: 'appeal_requests', label: 'Appeal requests', params: { state: 'appeals' } },
-]
-
 /** A submission decided on OSF opens in Decisions, where its history is. */
-const hrefFor = (r: QueueRow) =>
-  r.source === 'osf' ? `/staff/decisions/${r.id}` : `/staff/submissions/${r.id}`
+const hrefFor = (r: QueueRow, list: string) =>
+  r.source === 'osf' ? `/staff/decisions/${r.id}` : withSearch(`/staff/submissions/${r.id}`, list)
 
 /** When it came in, or for an appeal, when the author appealed. */
 const whenFor = (r: QueueRow) =>
@@ -77,11 +64,11 @@ function accountAge(since: string | null): { text: string; fresh: boolean } {
   return { text: timeAgo(since).replace(' ago', ''), fresh: days < 14 }
 }
 
-function Row({ r }: { r: QueueRow }) {
+function Row({ r, list }: { r: QueueRow; list: string }) {
   const age = accountAge(r.submitterSince)
   const solo = r.authorCount === 1
   return (
-    <ListRow to={hrefFor(r)}>
+    <ListRow to={hrefFor(r, list)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -152,7 +139,7 @@ function Row({ r }: { r: QueueRow }) {
 }
 
 /** The queue as a table: one line per submission, for scanning many at once. */
-function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
+function QueueTable({ rows, stale, list }: { rows: QueueRow[]; stale: boolean; list: string }) {
   return (
     <ModTable
       caption="Submissions awaiting a decision"
@@ -163,9 +150,9 @@ function QueueTable({ rows, stale }: { rows: QueueRow[]; stale: boolean }) {
         const age = accountAge(r.submitterSince)
         const solo = r.authorCount === 1
         return (
-          <ModTableRow key={r.id} to={hrefFor(r)}>
+          <ModTableRow key={r.id} to={hrefFor(r, list)}>
             <Td className="min-w-[18rem]">
-              <Link to={hrefFor(r)} className="text-ink hover:text-brand-700 font-medium">
+              <Link to={hrefFor(r, list)} className="text-ink hover:text-brand-700 font-medium">
                 {r.title || '(untitled)'}
               </Link>
               {r.preprintId ? <span className="text-muted"> · v{r.version ?? '?'}</span> : null}
@@ -232,20 +219,13 @@ function QueuePage() {
   // The last decision, when it emptied the queue (the review screen sends it here).
   const state = useLocation().state as DecisionResult | null
   const result = state?.notice ? state : null
-  // Moderators start with what nobody has flagged; All is a tab like the others.
-  const tabKey = params.get('tab') ?? 'unflagged'
-  const tab = TABS.find((t) => t.key === tabKey) ?? TABS[0]!
+  const tab = queueTab(params)
   const [text, setText] = useState(params.get('q') ?? '')
   const [layout, setLayout] = useListLayout()
 
-  const query = useMemo(() => {
-    const qs = new URLSearchParams(tab.params)
-    for (const k of ['q', 'language', 'authors', 'sort', 'submitter']) {
-      const v = params.get(k)
-      if (v) qs.set(k, v)
-    }
-    return qs.toString()
-  }, [params, tab])
+  const query = useMemo(() => queueQuery(params), [params])
+  // Carried onto each review, so its next and previous follow this list.
+  const list = useMemo(() => listSearch(params, true), [params])
 
   const { data, error, isLoading, isPlaceholderData } = useQuery({
     queryKey: ['mod-queue', query],
@@ -288,7 +268,7 @@ function QueuePage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => navigate(hrefFor(data.results[0]!))}
+              onClick={() => navigate(hrefFor(data.results[0]!, list))}
             >
               Start reviewing <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -299,8 +279,8 @@ function QueuePage() {
       <Segmented
         label="Queue views"
         value={tab.key}
-        onChange={(k) => set('tab', k === 'unflagged' ? null : k)}
-        options={TABS.map((t) => ({
+        onChange={(k) => set('tab', k === DEFAULT_TAB ? null : k)}
+        options={QUEUE_TABS.map((t) => ({
           key: t.key,
           label: t.label,
           count: countFor(t.key),
@@ -414,11 +394,11 @@ function QueuePage() {
           }
         />
       ) : layout === 'table' ? (
-        <QueueTable rows={data.results} stale={isPlaceholderData} />
+        <QueueTable rows={data.results} stale={isPlaceholderData} list={list} />
       ) : (
         <RowList stale={isPlaceholderData}>
           {data.results.map((r) => (
-            <Row key={r.id} r={r} />
+            <Row key={r.id} r={r} list={list} />
           ))}
         </RowList>
       )}
