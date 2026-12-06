@@ -388,7 +388,7 @@ export function UsageCounts({ p }: { p: PreprintRecord }) {
   const note = m.osf
     ? `All versions. Includes ${m.osf.views.toLocaleString('en-US')} views and ${m.osf.downloads.toLocaleString('en-US')} downloads on OSF, counted to ${formatDate(m.osf.capturedAt)}.`
     : p.source === 'osf'
-      ? 'All versions, counted on psyarxiv.org. Views and downloads on OSF are not included yet.'
+      ? 'All versions, counted on psyarxiv.org. Views and downloads on OSF are not included.'
       : 'All versions.'
   return (
     <div className="border-line border-t py-2.5">

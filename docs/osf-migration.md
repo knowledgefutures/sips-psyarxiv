@@ -43,7 +43,15 @@ sync, so take the snapshot in a fresh folder with a fresh list:
 `OSF_OUT=~/psyarxiv-osf-final OSF_API_TOKEN=none node tools/osf/scrape.mjs preprints metrics`, then
 `OSF_OUT=~/psyarxiv-osf-final node tools/osf/metrics.mjs` and load it. (Reusing the old folder
 without a token would skip the wrong pages: the list is shorter without the rejected and pending
-versions, so its pages shift.)
+versions, so its pages shift.) That final snapshot was taken 2026-12-04 to 2026-12-06 and loaded
+2026-12-06: 67,274 versions. z9hwx_v1 and pcq6a_v1 need sign-in on OSF and have no counts;
+y5v79_v1, dt9p6_v1 and ty68s_v4, hidden on OSF since, kept November's.
+
+**Loading into production now that the site is live:** never `wrangler d1 execute --file`
+(which `tools/import/load.mjs --remote` uses). A file goes through D1's import API, which locks
+the database while it runs, and readers fail with "Currently processing an import job"
+(2026-12-06, 37 failed requests for one short SELECT). Send each statement with `--command`
+instead, in chunks under D1's statement size limit, one at a time.
 
 **Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
 `osf_files` (one row per file revision, `pending` until the store holds it at the length OSF sent),

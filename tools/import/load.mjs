@@ -7,6 +7,10 @@
  *   node tools/import/load.mjs --local --dir data/import-osf
  *
  * Run `build.mjs` first. Then rebuild the bulk dumps from the site (Admin → Data).
+ *
+ * `--remote` sends each file with `wrangler d1 execute --file`, D1's import API, which locks the
+ * database while it runs: readers fail with "Currently processing an import job". Since launch,
+ * load production with `--command` statements instead (docs/osf-migration.md).
  */
 import { execFileSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
