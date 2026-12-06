@@ -16,6 +16,7 @@ import { api, apiGet } from '~/lib/api-client'
 import { createSaver, type SaveState } from '~/lib/autosave'
 import { splitKeywords } from '~/shared/keywords'
 import { newsStatus, slugify, type NewsDraft } from '~/shared/news'
+import { parseSqlTime, sqlNow } from '~/shared/sql-time'
 
 interface Changes {
   title?: string
@@ -81,6 +82,28 @@ function SaveStatus({ state, live }: { state: SaveState; live: boolean }) {
   )
 }
 
+/** A stored UTC timestamp as a `datetime-local` value in the editor's own time zone. */
+function toLocalInput(sqlTime: string): string {
+  const d = parseSqlTime(sqlTime)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** A `datetime-local` value, read in the editor's time zone, as a stored UTC timestamp. */
+function fromLocalInput(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? null : sqlNow(d)
+}
+
+/** Tomorrow at 9:00 in the editor's time zone: where a new schedule starts. */
+function tomorrowMorning(): string {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  d.setHours(9, 0, 0, 0)
+  return toLocalInput(sqlNow(d))
+}
+
 function PostEditor({ initial }: { initial: NewsDraft }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -101,6 +124,8 @@ function PostEditor({ initial }: { initial: NewsDraft }) {
     !initial.publishedAt &&
       (initial.slug.startsWith('untitled-') || initial.slug === slugify(initial.title)),
   )
+  // A draft's chosen time to go live, while the admin is scheduling it.
+  const [scheduleAt, setScheduleAt] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<unknown>(null)
 
@@ -197,23 +222,23 @@ function PostEditor({ initial }: { initial: NewsDraft }) {
               <>
                 <div>
                   <label className="label" htmlFor={ids.date}>
-                    Publication date
+                    {status === 'Scheduled' ? 'Goes live' : 'Publication date'}
                   </label>
                   <input
                     id={ids.date}
-                    type="date"
+                    type="datetime-local"
                     className="input"
-                    value={saved.publishedAt.slice(0, 10)}
+                    value={toLocalInput(saved.publishedAt)}
                     onChange={(e) => {
-                      const day = e.target.value
-                      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-                        change(
-                          { publishedAt: `${day} ${saved.publishedAt!.slice(11) || '12:00:00'}` },
-                          true,
-                        )
-                      }
+                      const at = fromLocalInput(e.target.value)
+                      if (at) change({ publishedAt: at }, true)
                     }}
                   />
+                  <p className="hint">
+                    {status === 'Scheduled'
+                      ? 'Your time zone. It appears on the site within a few minutes of this time.'
+                      : 'Your time zone. A later time takes the post off the site until then.'}
+                  </p>
                 </div>
                 {live ? (
                   <a
@@ -226,27 +251,84 @@ function PostEditor({ initial }: { initial: NewsDraft }) {
                     <span className="sr-only">(opens in a new tab)</span>
                   </a>
                 ) : null}
+                {status === 'Scheduled' ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary w-full"
+                    disabled={state === 'conflict'}
+                    onClick={() => change({ publishedAt: 'now' }, true)}
+                  >
+                    Publish now
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-secondary w-full"
                   disabled={state === 'conflict'}
                   onClick={() => change({ publishedAt: null }, true)}
                 >
-                  Unpublish
+                  {status === 'Scheduled' ? 'Back to draft' : 'Unpublish'}
+                </button>
+              </>
+            ) : scheduleAt !== null ? (
+              <>
+                <div>
+                  <label className="label" htmlFor={ids.date}>
+                    Goes live
+                  </label>
+                  <input
+                    id={ids.date}
+                    type="datetime-local"
+                    className="input"
+                    value={scheduleAt}
+                    onChange={(e) => setScheduleAt(e.target.value)}
+                  />
+                  <p className="hint">Your time zone.</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary w-full"
+                  disabled={!title.trim() || state === 'conflict' || !fromLocalInput(scheduleAt)}
+                  onClick={() => {
+                    const at = fromLocalInput(scheduleAt)
+                    if (!at) return
+                    setSlugFollows(false)
+                    setScheduleAt(null)
+                    change({ publishedAt: at }, true)
+                  }}
+                >
+                  Schedule
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost w-full"
+                  onClick={() => setScheduleAt(null)}
+                >
+                  Cancel
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className="btn btn-primary w-full"
-                disabled={!title.trim() || state === 'conflict'}
-                onClick={() => {
-                  setSlugFollows(false)
-                  change({ publishedAt: 'now' }, true)
-                }}
-              >
-                Publish
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary w-full"
+                  disabled={!title.trim() || state === 'conflict'}
+                  onClick={() => {
+                    setSlugFollows(false)
+                    change({ publishedAt: 'now' }, true)
+                  }}
+                >
+                  Publish
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary w-full"
+                  disabled={!title.trim() || state === 'conflict'}
+                  onClick={() => setScheduleAt(tomorrowMorning())}
+                >
+                  Schedule…
+                </button>
+              </>
             )}
             {saved.updatedByName ? (
               <p className="text-muted text-xs">
