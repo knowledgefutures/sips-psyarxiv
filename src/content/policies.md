@@ -24,6 +24,8 @@ Moderators will check the following in the preprint (i.e., the manuscript file) 
 
 Moderators will also check that submissions meet the submission terms below.
 
+Where moderators have little experience in a topic or when the format is a review, theory paper, opinion piece, commentary, or other similar work, the publication history of the authors will be checked to ensure that submissions are sufficiently grounded in scientific psychological expertise.
+
 ### Submission terms {#terms}
 
 By submitting your paper to PsyArXiv, you assert that:
@@ -42,8 +44,8 @@ Contributions not meeting these requirements will be rejected, and violations of
 - Joke submissions.
 - Incomplete submissions (e.g., table of contents for published books, references only, working paper in note format).
 - Copyrighted content or a publisher's version of a paper. Most journals in psychology permit posting of preprints and postprints. If your article has already been published in a journal, be sure to check the journal's policy; most are available in [Jisc's Open Policy Finder](https://openpolicyfinder.jisc.ac.uk/) (formerly SHERPA/RoMEO). Complying with copyright policies is the authors' responsibility.
-- Student coursework or class assignments; if there is a reason to publish them, they should instead be posted in an open repository such as an OSF project. For submissions with primary or secondary data, we encourage adding supervisors as authors, and indicating their role in a CRediT statement.
-- Questionnaires, scientific protocols, data dictionaries, proposals, or other supplemental materials that do not constitute a complete contribution on their own. These should be added as files in an open repository such as an OSF project, and can be linked from a preprint's statements.
+- Student coursework or class assignments. For submissions with primary or secondary data, we encourage adding supervisors as authors, and indicating their role in a CRediT statement.
+- Questionnaires, scientific protocols, data dictionaries, proposals, or other supplemental materials that do not constitute a complete contribution on their own. These should be added as files in an open repository, and can be linked from a preprint's statements.
 - Preregistrations and study plans. These should instead be registered in a registry such as [OSF Registrations](https://help.osf.io/article/604-registrations-101), and can be linked from a preprint's statements.
 
 ## Best practices {#best-practices}
