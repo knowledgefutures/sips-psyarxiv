@@ -56,41 +56,69 @@ export async function claimAuthorRows(
 }
 
 /**
- * The author page made for a co-author before they had an account: publishing gives each author
- * without one a `people` row, and claiming their rows later doesn't reach it. Linked when it is
- * unambiguous: the account has no page yet, exactly one page of a native preprint names them, and
- * every author entry pointing at that page is theirs (no other submitter listed someone else
- * there). Their verified ORCID iD goes on it unless another page has it. Returns the page linked.
+ * The catalog people (`people` rows) that publishing made for this person before their author
+ * entries were theirs: an author with no account gets a row of their own, which nothing pointed
+ * at an account. Adopted when every author entry pointing at the row is theirs (no other
+ * submitter listed someone else on it), and only rows of native preprints: OSF people are
+ * claimed through OSF (osf-claim.ts).
+ *
+ * The account keeps one row. The row it already has, or else the first of these, takes the
+ * others: their preprints' and versions' author rows and entries point at it, and they are
+ * deleted. Only `person_id` moves; what each version printed stays as accepted. A row it takes
+ * on gets its verified ORCID iD unless another row has it. An account with several rows already
+ * (more than one OSF identity) is left to an admin.
  */
-export async function linkAuthorPage(db: D1Database, user: Claimant): Promise<string | null> {
-  const { results } = await db
+export async function adoptPeople(
+  db: D1Database,
+  user: Claimant,
+): Promise<{ person: string; merged: string[] } | null> {
+  const { results: orphans } = await db
     .prepare(
       `SELECT DISTINCT sa.person_id AS id FROM submission_authors sa
        JOIN submissions s ON s.id = sa.submission_id AND s.source = 'native'
        JOIN people pe ON pe.id = sa.person_id AND pe.user_id IS NULL
        WHERE sa.user_id = ?1 AND sa.person_id NOT LIKE 'osf:%'
-         AND NOT EXISTS (SELECT 1 FROM people mine WHERE mine.user_id = ?1)
          AND NOT EXISTS (SELECT 1 FROM submission_authors x
                          WHERE x.person_id = sa.person_id AND x.user_id IS NOT ?1)
-       LIMIT 2`,
+       ORDER BY sa.person_id`,
     )
     .bind(user.id)
     .all<{ id: string }>()
-  if (results.length !== 1) return null
-  const id = results[0]!.id
-  const orcid = user.orcidVerified ? user.orcid : null
-  const takesOrcid = `orcid IS NULL AND ?2 IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2)`
-  const r = await db
-    .prepare(
-      `UPDATE people SET user_id = ?1,
-         orcid = CASE WHEN ${takesOrcid} THEN ?2 ELSE orcid END,
-         orcid_verified = CASE WHEN ${takesOrcid} THEN 1 ELSE orcid_verified END
-       WHERE id = ?3 AND user_id IS NULL`,
+  if (!orphans.length) return null
+  const { results: owned } = await db
+    .prepare('SELECT id FROM people WHERE user_id = ? LIMIT 2')
+    .bind(user.id)
+    .all<{ id: string }>()
+  if (owned.length > 1) return null
+
+  const stmts: D1PreparedStatement[] = []
+  let person = owned[0]?.id
+  if (!person) {
+    person = orphans[0]!.id
+    const orcid = user.orcidVerified ? user.orcid : null
+    const takesOrcid = `orcid IS NULL AND ?2 IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2)`
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE people SET user_id = ?1,
+             orcid = CASE WHEN ${takesOrcid} THEN ?2 ELSE orcid END,
+             orcid_verified = CASE WHEN ${takesOrcid} THEN 1 ELSE orcid_verified END
+           WHERE id = ?3 AND user_id IS NULL`,
+        )
+        .bind(user.id, orcid, person),
     )
-    .bind(user.id, orcid, id)
-    .run()
-  return r.meta.changes ? id : null
+  }
+  const merged = orphans.map((o) => o.id).filter((id) => id !== person)
+  for (const id of merged) {
+    for (const table of ['preprint_authors', 'version_authors', 'submission_authors'])
+      stmts.push(
+        db.prepare(`UPDATE ${table} SET person_id = ? WHERE person_id = ?`).bind(person, id),
+      )
+    stmts.push(db.prepare('DELETE FROM people WHERE id = ? AND user_id IS NULL').bind(id))
+  }
+  await db.batch(stmts)
+  return { person, merged }
 }
 
 /** The authors of the preprint's latest accepted submission, with their access. */

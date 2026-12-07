@@ -12,7 +12,7 @@ import {
   preprintRole,
   submissionRole,
 } from './access'
-import { claimAuthorRows, linkAuthorPage, preprintPeople, setPreprintAccess } from './coauthors'
+import { adoptPeople, claimAuthorRows, preprintPeople, setPreprintAccess } from './coauthors'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -130,49 +130,98 @@ describe("co-authors' accounts", () => {
     )
     expect((await preprintPeople(db, 'nope'))?.people).toBeUndefined()
   })
-  it("links the author page made before the co-author's account, when it is unambiguous", async () => {
-    sqlite.exec(`
-      INSERT INTO people (id, name) VALUES ('pb', 'Bea'), ('pc', 'Cy'), ('pd', 'Dee'), ('osf:x', 'X');
-      UPDATE submission_authors SET person_id = 'pb' WHERE id = 'a2';
-      UPDATE submission_authors SET person_id = 'pc' WHERE id = 'a3';
-      UPDATE submission_authors SET person_id = 'osf:x' WHERE id = 'a4';
-      -- Another submission lists someone else, by another address, on Cy's page.
-      INSERT INTO submissions (id, submitter_id, state) VALUES ('s9', 'eve', 'pending');
-      INSERT INTO submission_authors (id, submission_id, position, name, email, person_id, access)
-        VALUES ('z1', 's9', 0, 'Cy', 'someone@else.org', 'pc', 'view');
-    `)
-    const page = (id: string) =>
-      sqlite.prepare('SELECT user_id, orcid, orcid_verified FROM people WHERE id = ?').get(id)
+  describe('adopting the people publishing made for them', () => {
     const ORCID2 = '0000-0001-5491-3946'
+    const person = (id: string) =>
+      sqlite.prepare('SELECT user_id, orcid, orcid_verified FROM people WHERE id = ?').get(id)
+    /** A second preprint `pp002` from `s5`, listing bea (by address) as `pb2`. */
+    const second = () =>
+      sqlite.exec(`
+        INSERT INTO preprints (id, seq, title, source, submitter_id) VALUES ('pp002', 2, 'Q', 'native', 'eve');
+        INSERT INTO submissions (id, submitter_id, state, preprint_id, version)
+          VALUES ('s5', 'eve', 'accepted', 'pp002', 1);
+        INSERT INTO people (id, name) VALUES ('pb2', 'Bea B.');
+        INSERT INTO submission_authors (id, submission_id, position, name, email, person_id, access)
+          VALUES ('e2', 's5', 1, 'Bea B.', 'bea@x.org', 'pb2', 'view');
+        INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('pp002', 'pb2', 1);
+        INSERT INTO preprint_versions (id, preprint_id, version, title) VALUES ('v2', 'pp002', 1, 'Q');
+        INSERT INTO version_authors (version_id, position, person_id, name)
+          VALUES ('v2', 1, 'pb2', 'Bea B.');
+      `)
+    const pointsAt = (id: string) =>
+      ['preprint_authors', 'version_authors', 'submission_authors'].map(
+        (t) =>
+          (
+            sqlite.prepare(`SELECT count(*) n FROM ${t} WHERE person_id = ?`).get(id) as {
+              n: number
+            }
+          ).n,
+      )
 
-    // Not before their rows are theirs.
-    expect(await linkAuthorPage(db, user('bea', ORCID2))).toBeNull()
-    await claimAuthorRows(db, user('bea', ORCID2), true)
-    expect(await linkAuthorPage(db, user('bea', ORCID2))).toBe('pb')
-    expect(page('pb')).toEqual({ user_id: 'bea', orcid: ORCID2, orcid_verified: 1 })
-    expect(await linkAuthorPage(db, user('bea', ORCID2))).toBeNull()
+    beforeEach(() => {
+      sqlite.exec(`
+        INSERT INTO people (id, name) VALUES ('pb', 'Bea'), ('pc', 'Cy'), ('osf:x', 'X');
+        UPDATE submission_authors SET person_id = 'pb' WHERE id = 'a2';
+        UPDATE submission_authors SET person_id = 'pc' WHERE id = 'a3';
+        UPDATE submission_authors SET person_id = 'osf:x' WHERE id = 'a4';
+      `)
+    })
 
-    // Someone else is listed on Cy's page: left for a moderator.
-    await claimAuthorRows(db, user('cy'), true)
-    expect(await linkAuthorPage(db, user('cy'))).toBeNull()
-    expect(page('pc')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+    it('links the one row to their account, with their verified ORCID iD', async () => {
+      // Not before their entries are theirs.
+      expect(await adoptPeople(db, user('bea', ORCID2))).toBeNull()
+      await claimAuthorRows(db, user('bea', ORCID2), true)
+      expect(await adoptPeople(db, user('bea', ORCID2))).toEqual({ person: 'pb', merged: [] })
+      expect(person('pb')).toEqual({ user_id: 'bea', orcid: ORCID2, orcid_verified: 1 })
+      expect(await adoptPeople(db, user('bea', ORCID2))).toBeNull()
+    })
 
-    // An OSF person is never linked this way.
-    await claimAuthorRows(db, user('dee'), true)
-    expect(await linkAuthorPage(db, user('dee'))).toBeNull()
-  })
+    it('leaves out an iD another row has', async () => {
+      sqlite.exec(
+        `INSERT INTO people (id, name, orcid, orcid_verified) VALUES ('po', 'Other', '${ORCID}', 1)`,
+      )
+      await claimAuthorRows(db, user('bea', ORCID), true)
+      await adoptPeople(db, user('bea', ORCID))
+      expect(person('pb')).toEqual({ user_id: 'bea', orcid: null, orcid_verified: 0 })
+    })
 
-  it('links the page without an ORCID iD another page has', async () => {
-    sqlite.exec(`
-      INSERT INTO people (id, name) VALUES ('pb', 'Bea');
-      INSERT INTO people (id, name, orcid, orcid_verified) VALUES ('po', 'Other', '${ORCID}', 1);
-      UPDATE submission_authors SET person_id = 'pb' WHERE id = 'a2';
-    `)
-    await claimAuthorRows(db, user('bea', ORCID), true)
-    expect(await linkAuthorPage(db, user('bea', ORCID))).toBe('pb')
-    expect(sqlite.prepare("SELECT user_id, orcid FROM people WHERE id = 'pb'").get()).toEqual({
-      user_id: 'bea',
-      orcid: null,
+    it('merges the rest into the first, or into the row the account has', async () => {
+      second()
+      await claimAuthorRows(db, user('bea'), true)
+      expect(await adoptPeople(db, user('bea'))).toEqual({ person: 'pb', merged: ['pb2'] })
+      expect(pointsAt('pb')).toEqual([1, 1, 2])
+      expect(person('pb2')).toBeUndefined()
+
+      // A row of their own already (an OSF identity they claimed): that one is kept.
+      sqlite.exec(`
+        UPDATE people SET user_id = NULL WHERE id = 'pb';
+        UPDATE people SET user_id = 'bea' WHERE id = 'osf:x';
+      `)
+      expect(await adoptPeople(db, user('bea'))).toEqual({ person: 'osf:x', merged: ['pb'] })
+      expect(pointsAt('osf:x')).toEqual([1, 1, 3])
+      expect(person('pb')).toBeUndefined()
+    })
+
+    it('leaves a row someone else is listed on, OSF people, and an account with several rows', async () => {
+      // Another submission lists someone else, by another address, on Cy's row.
+      sqlite.exec(`
+        INSERT INTO submissions (id, submitter_id, state) VALUES ('s9', 'eve', 'pending');
+        INSERT INTO submission_authors (id, submission_id, position, name, email, person_id, access)
+          VALUES ('z1', 's9', 0, 'Cy', 'someone@else.org', 'pc', 'view');
+      `)
+      await claimAuthorRows(db, user('cy'), true)
+      expect(await adoptPeople(db, user('cy'))).toBeNull()
+      expect(person('pc')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+
+      await claimAuthorRows(db, user('dee'), true)
+      expect(await adoptPeople(db, user('dee'))).toBeNull()
+
+      sqlite.exec(
+        `INSERT INTO people (id, name, user_id) VALUES ('osf:b1', 'B', 'bea'), ('osf:b2', 'B', 'bea')`,
+      )
+      await claimAuthorRows(db, user('bea'), true)
+      expect(await adoptPeople(db, user('bea'))).toBeNull()
+      expect(person('pb')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
     })
   })
 })

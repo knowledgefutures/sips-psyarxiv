@@ -152,8 +152,8 @@ async function snapshot(
  * keeps their own name and identifiers.
  *
  * An author listed by the address of an account here, who hasn't opened the submission since,
- * becomes that account's author first (as signing in would, coauthors.ts), so the page they get
- * is theirs from the start.
+ * becomes that account's author first (as signing in would, coauthors.ts), so the person found
+ * or made for them is the account's from the start.
  */
 async function resolvePeople(
   env: WorkerEnv,
