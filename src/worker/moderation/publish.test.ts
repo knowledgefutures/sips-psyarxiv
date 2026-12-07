@@ -26,7 +26,7 @@ beforeEach(() => {
       ('a', 's1', 0, 'Ada', 'ada@x.org', 'u-ada'),
       ('b', 's1', 1, 'Bea Smith', 'bea@x.org', NULL),
       ('c', 's1', 2, 'Cy', 'cy@x.org', NULL),
-      ('d', 's1', 3, 'Dee Roy', 'lab@x.org', NULL);
+      ('d', 's1', 3, 'Cy Jones', 'lab@x.org', NULL);
   `)
 })
 
@@ -44,8 +44,7 @@ describe('publishing', () => {
       { id: 'b', entry: 'u-bea', page: 'u-bea' },
       // No account with that address: the page waits for one (coauthors.ts, at sign-in).
       { id: 'c', entry: null, page: null },
-      // Cy's address, Dee's name: not Cy's.
-      { id: 'd', entry: null, page: null },
+      { id: 'd', entry: 'u-cy', page: 'u-cy' },
     ])
   })
 

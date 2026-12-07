@@ -12,13 +12,7 @@ import {
   preprintRole,
   submissionRole,
 } from './access'
-import {
-  adoptPeople,
-  claimAuthorRows,
-  namesAgree,
-  preprintPeople,
-  setPreprintAccess,
-} from './coauthors'
+import { adoptPeople, claimAuthorRows, preprintPeople, setPreprintAccess } from './coauthors'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -230,12 +224,7 @@ describe("co-authors' accounts", () => {
       expect(await adoptPeople(db, user('bea'))).toBeNull()
       expect(person('pb')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
     })
-    it('waits on a row whose name is not theirs, or that one submission lists them twice on', async () => {
-      // A lab address: listed for Cy on s1, and Bea signs up with it.
-      await claimAuthorRows(db, { ...user('bea'), email: 'cy@x.org' }, true)
-      expect(await adoptPeople(db, { ...user('bea'), email: 'cy@x.org' })).toBeNull()
-      expect(person('pc')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
-
+    it('waits on a row that one submission lists them twice on', async () => {
       // Bea listed twice on s1 (her row and, by her address, Dee's): neither is adopted.
       sqlite.exec(`UPDATE submission_authors SET user_id = 'bea' WHERE id IN ('a2', 'a4')`)
       expect(await adoptPeople(db, user('bea'))).toBeNull()
@@ -273,17 +262,5 @@ describe("co-authors' accounts", () => {
         }
       ).user_id
     expect(['d1', 'd2', 'd3', 'd4'].map(owner)).toEqual(['ada', null, null, null])
-  })
-
-  it('compares surnames without accents or case', () => {
-    expect(
-      namesAgree({ name: 'Adéla Sodoma' }, { name: 'Adéla Sodoma', family_name: 'Sodoma' }),
-    ).toBe(true)
-    expect(namesAgree({ name: 'Hanna Falbén' }, { name: 'H. Falben' })).toBe(true)
-    expect(namesAgree({ name: 'x', familyName: 'Júnior' }, { name: 'A Junior' })).toBe(true)
-    expect(namesAgree({ name: 'Priya Saha' }, { name: 'Ankit Roy', family_name: 'Roy' })).toBe(
-      false,
-    )
-    expect(namesAgree({ name: 'someone@x.org' }, { name: 'Bea Smith' })).toBe(false)
   })
 })

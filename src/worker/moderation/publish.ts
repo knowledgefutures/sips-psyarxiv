@@ -16,7 +16,6 @@ import { indexPreprint } from '../catalog/fts'
 import { requestBaseDoi, requestDoi } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { HttpError, now } from '../http'
-import { namesAgree, type AccountNames } from '../submissions/coauthors'
 
 /** OSF guids avoid easily confused characters; ours follow suit so ids look alike. */
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -154,17 +153,15 @@ async function snapshot(
  *
  * An author listed by the address of an account here, who hasn't opened the submission since,
  * becomes that account's author first (as signing in would, coauthors.ts), when the address is
- * on the submission once, the account is on it nowhere else, and the surname is in the account's
- * name (`namesAgree`). The account's person is used, as for one who opened it, but not renamed:
- * the name was typed by the submitter.
+ * on the submission once and the account is on it nowhere else. The account's person is used, as
+ * for one who opened it, but not renamed: the name was typed by the submitter.
  *
- * Any co-author's account counts as theirs only on the same terms (one entry, and the name or
- * a verified iD agrees), so an address typed for the wrong person never makes two authors one.
+ * An account on the submission twice (a submitter who typed their own address for a co-author)
+ * is the person of neither entry but its own, so two authors never become one.
  */
 async function resolvePeople(
   env: WorkerEnv,
   authors: AuthorRow[],
-  submitterId: string,
 ): Promise<{ ids: string[]; inserts: D1PreparedStatement[]; created: string[] }> {
   const ids: string[] = []
   const inserts: D1PreparedStatement[] = []
@@ -176,23 +173,19 @@ async function resolvePeople(
   }
   const emails = tally(authors.map((a) => a.email?.trim().toLowerCase() || null))
   const users = tally(authors.map((a) => a.user_id))
-  // Every account named here or listed by address, in one read.
+  // The accounts of every address listed, in one read.
   const { results: accounts } = await env.DB.prepare(
-    `SELECT id, lower(email) AS email, name, given_name AS givenName, family_name AS familyName
-     FROM users
-     WHERE lower(email) IN (SELECT value FROM json_each(?1))
-        OR id IN (SELECT value FROM json_each(?2))`,
+    'SELECT id, lower(email) AS email FROM users WHERE lower(email) IN (SELECT value FROM json_each(?))',
   )
-    .bind(JSON.stringify([...emails.keys()]), JSON.stringify([...users.keys()]))
-    .all<AccountNames & { id: string; email: string }>()
-  const byId = new Map(accounts.map((u) => [u.id, u]))
+    .bind(JSON.stringify([...emails.keys()]))
+    .all<{ id: string; email: string }>()
   for (const a of authors) {
     const email = a.email?.trim().toLowerCase()
     let byEmail = false
     if (!a.user_id && email && emails.get(email) === 1) {
       const owners = accounts.filter((u) => u.email === email)
       const u = owners.length === 1 ? owners[0]! : null
-      if (u && !users.has(u.id) && namesAgree(u, a)) {
+      if (u && !users.has(u.id)) {
         a.user_id = u.id
         users.set(u.id, 1)
         byEmail = true
@@ -211,11 +204,7 @@ async function resolvePeople(
       )
         .bind(a.user_id, a.orcid)
         .first())
-    const account = a.user_id ? byId.get(a.user_id) : undefined
-    const theirs =
-      !!a.user_id &&
-      users.get(a.user_id) === 1 &&
-      (a.user_id === submitterId || verifiedIn || (!!account && namesAgree(account, a)))
+    const theirs = !!a.user_id && users.get(a.user_id) === 1
     const verified = theirs && verifiedIn
     let id = a.person_id
     let own = false
@@ -357,7 +346,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     ids: personIds,
     inserts: personStmts,
     created: newPeople,
-  } = await resolvePeople(env, authors, sub.submitter_id)
+  } = await resolvePeople(env, authors)
   const stmts: D1PreparedStatement[] = [...personStmts]
   if (!isNew) {
     // The version this one follows keeps its own abstract: an imported version that was current

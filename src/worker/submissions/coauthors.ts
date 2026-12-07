@@ -17,31 +17,6 @@ export interface Claimant {
   orcidVerified: boolean
 }
 
-/** The account's names, to check an author entry against (`namesAgree`). */
-export interface AccountNames {
-  name: string
-  givenName?: string | null
-  familyName?: string | null
-}
-
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
-/**
- * Whether an author entry's surname appears in the account's name, accents and case aside
- * ("Sodoma" in "Adéla Sodoma", "Falben" in "Hanna Falbén"). An address is not a person: a
- * submitter who types their own address for a co-author, or a lab address shared by two people,
- * would otherwise make one person of two. A surname spelled differently fails, and is left for a
- * moderator.
- */
-export function namesAgree(
-  account: AccountNames,
-  author: { name: string; family_name?: string | null },
-): boolean {
-  const surname = fold(author.family_name?.trim() || author.name.trim().split(/\s+/).pop() || '')
-  if (!surname) return false
-  return fold([account.name, account.givenName, account.familyName].join(' ')).includes(surname)
-}
-
 /** Rows waiting for this account: a cheap read, so the write runs only when there are some. */
 export async function claimAuthorRows(
   db: D1Database,
@@ -94,8 +69,7 @@ export async function claimAuthorRows(
  *
  * - it is of native preprints (OSF people are claimed through OSF, osf-claim.ts),
  * - every author entry pointing at it is theirs (no other submitter listed someone else on it),
- * - none of those submissions lists them twice, and
- * - its surname is in the account's name (`namesAgree`).
+ * - none of those submissions lists them twice.
  *
  * The account keeps one row. The row it already has, or else the first of these, takes the
  * others: their preprints' and versions' author rows and entries point at it, and they are
@@ -107,11 +81,11 @@ export async function claimAuthorRows(
  */
 export async function adoptPeople(
   db: D1Database,
-  user: Claimant & AccountNames,
+  user: Claimant,
 ): Promise<{ person: string; merged: string[] } | null> {
-  const { results } = await db
+  const { results: orphans } = await db
     .prepare(
-      `SELECT DISTINCT pe.id, pe.name, pe.family_name,
+      `SELECT DISTINCT pe.id,
          EXISTS (SELECT 1 FROM version_authors va
                  JOIN preprint_versions pv ON pv.id = va.version_id
                  JOIN version_dois vd ON vd.preprint_id = pv.preprint_id
@@ -131,8 +105,7 @@ export async function adoptPeople(
        ORDER BY pe.id`,
     )
     .bind(user.id)
-    .all<{ id: string; name: string; family_name: string | null; undoable: number }>()
-  const orphans = results.filter((o) => namesAgree(user, o))
+    .all<{ id: string; undoable: number }>()
   if (!orphans.length) return null
   const { results: owned } = await db
     .prepare('SELECT id FROM people WHERE user_id = ? LIMIT 2')
