@@ -12,7 +12,7 @@ import {
   preprintRole,
   submissionRole,
 } from './access'
-import { claimAuthorRows, preprintPeople, setPreprintAccess } from './coauthors'
+import { claimAuthorRows, linkAuthorPage, preprintPeople, setPreprintAccess } from './coauthors'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -129,5 +129,50 @@ describe("co-authors' accounts", () => {
       /not on the latest version/,
     )
     expect((await preprintPeople(db, 'nope'))?.people).toBeUndefined()
+  })
+  it("links the author page made before the co-author's account, when it is unambiguous", async () => {
+    sqlite.exec(`
+      INSERT INTO people (id, name) VALUES ('pb', 'Bea'), ('pc', 'Cy'), ('pd', 'Dee'), ('osf:x', 'X');
+      UPDATE submission_authors SET person_id = 'pb' WHERE id = 'a2';
+      UPDATE submission_authors SET person_id = 'pc' WHERE id = 'a3';
+      UPDATE submission_authors SET person_id = 'osf:x' WHERE id = 'a4';
+      -- Another submission lists someone else, by another address, on Cy's page.
+      INSERT INTO submissions (id, submitter_id, state) VALUES ('s9', 'eve', 'pending');
+      INSERT INTO submission_authors (id, submission_id, position, name, email, person_id, access)
+        VALUES ('z1', 's9', 0, 'Cy', 'someone@else.org', 'pc', 'view');
+    `)
+    const page = (id: string) =>
+      sqlite.prepare('SELECT user_id, orcid, orcid_verified FROM people WHERE id = ?').get(id)
+    const ORCID2 = '0000-0001-5491-3946'
+
+    // Not before their rows are theirs.
+    expect(await linkAuthorPage(db, user('bea', ORCID2))).toBeNull()
+    await claimAuthorRows(db, user('bea', ORCID2), true)
+    expect(await linkAuthorPage(db, user('bea', ORCID2))).toBe('pb')
+    expect(page('pb')).toEqual({ user_id: 'bea', orcid: ORCID2, orcid_verified: 1 })
+    expect(await linkAuthorPage(db, user('bea', ORCID2))).toBeNull()
+
+    // Someone else is listed on Cy's page: left for a moderator.
+    await claimAuthorRows(db, user('cy'), true)
+    expect(await linkAuthorPage(db, user('cy'))).toBeNull()
+    expect(page('pc')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+
+    // An OSF person is never linked this way.
+    await claimAuthorRows(db, user('dee'), true)
+    expect(await linkAuthorPage(db, user('dee'))).toBeNull()
+  })
+
+  it('links the page without an ORCID iD another page has', async () => {
+    sqlite.exec(`
+      INSERT INTO people (id, name) VALUES ('pb', 'Bea');
+      INSERT INTO people (id, name, orcid, orcid_verified) VALUES ('po', 'Other', '${ORCID}', 1);
+      UPDATE submission_authors SET person_id = 'pb' WHERE id = 'a2';
+    `)
+    await claimAuthorRows(db, user('bea', ORCID), true)
+    expect(await linkAuthorPage(db, user('bea', ORCID))).toBe('pb')
+    expect(sqlite.prepare("SELECT user_id, orcid FROM people WHERE id = 'pb'").get()).toEqual({
+      user_id: 'bea',
+      orcid: null,
+    })
   })
 })

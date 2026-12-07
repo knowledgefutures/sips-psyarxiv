@@ -55,6 +55,44 @@ export async function claimAuthorRows(
   return claimed?.meta.changes ?? 0
 }
 
+/**
+ * The author page made for a co-author before they had an account: publishing gives each author
+ * without one a `people` row, and claiming their rows later doesn't reach it. Linked when it is
+ * unambiguous: the account has no page yet, exactly one page of a native preprint names them, and
+ * every author entry pointing at that page is theirs (no other submitter listed someone else
+ * there). Their verified ORCID iD goes on it unless another page has it. Returns the page linked.
+ */
+export async function linkAuthorPage(db: D1Database, user: Claimant): Promise<string | null> {
+  const { results } = await db
+    .prepare(
+      `SELECT DISTINCT sa.person_id AS id FROM submission_authors sa
+       JOIN submissions s ON s.id = sa.submission_id AND s.source = 'native'
+       JOIN people pe ON pe.id = sa.person_id AND pe.user_id IS NULL
+       WHERE sa.user_id = ?1 AND sa.person_id NOT LIKE 'osf:%'
+         AND NOT EXISTS (SELECT 1 FROM people mine WHERE mine.user_id = ?1)
+         AND NOT EXISTS (SELECT 1 FROM submission_authors x
+                         WHERE x.person_id = sa.person_id AND x.user_id IS NOT ?1)
+       LIMIT 2`,
+    )
+    .bind(user.id)
+    .all<{ id: string }>()
+  if (results.length !== 1) return null
+  const id = results[0]!.id
+  const orcid = user.orcidVerified ? user.orcid : null
+  const takesOrcid = `orcid IS NULL AND ?2 IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2)`
+  const r = await db
+    .prepare(
+      `UPDATE people SET user_id = ?1,
+         orcid = CASE WHEN ${takesOrcid} THEN ?2 ELSE orcid END,
+         orcid_verified = CASE WHEN ${takesOrcid} THEN 1 ELSE orcid_verified END
+       WHERE id = ?3 AND user_id IS NULL`,
+    )
+    .bind(user.id, orcid, id)
+    .run()
+  return r.meta.changes ? id : null
+}
+
 /** The authors of the preprint's latest accepted submission, with their access. */
 export async function preprintPeople(
   db: D1Database,
