@@ -17,6 +17,31 @@ export interface Claimant {
   orcidVerified: boolean
 }
 
+/** The account's names, to check an author entry against (`namesAgree`). */
+export interface AccountNames {
+  name: string
+  givenName?: string | null
+  familyName?: string | null
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * Whether an author entry's surname appears in the account's name, accents and case aside
+ * ("Sodoma" in "Adéla Sodoma", "Falben" in "Hanna Falbén"). An address is not a person: a
+ * submitter who types their own address for a co-author, or a lab address shared by two people,
+ * would otherwise make one person of two. A surname spelled differently fails, and is left for a
+ * moderator.
+ */
+export function namesAgree(
+  account: AccountNames,
+  author: { name: string; family_name?: string | null },
+): boolean {
+  const surname = fold(author.family_name?.trim() || author.name.trim().split(/\s+/).pop() || '')
+  if (!surname) return false
+  return fold([account.name, account.givenName, account.familyName].join(' ')).includes(surname)
+}
+
 /** Rows waiting for this account: a cheap read, so the write runs only when there are some. */
 export async function claimAuthorRows(
   db: D1Database,
@@ -37,9 +62,16 @@ export async function claimAuthorRows(
   const [claimed] = await db.batch([
     db
       .prepare(
+        // One entry per account on a submission: not one listed by an address that is on it
+        // twice, nor one where the account already is (a submitter who typed their own address
+        // for a co-author), or two authors would be one person.
         `UPDATE submission_authors SET user_id = ?1
          WHERE email = ?2 AND user_id IS NULL
-           AND submission_id IN (SELECT id FROM submissions WHERE source = 'native')`,
+           AND submission_id IN (SELECT id FROM submissions WHERE source = 'native')
+           AND NOT EXISTS (SELECT 1 FROM submission_authors o
+                           WHERE o.submission_id = submission_authors.submission_id
+                             AND o.id != submission_authors.id
+                             AND (o.user_id = ?1 OR o.email = ?2))`,
       )
       .bind(user.id, email),
     // Their verified iD onto rows still being written; a submitted one waits for its next edit.
@@ -58,32 +90,49 @@ export async function claimAuthorRows(
 /**
  * The catalog people (`people` rows) that publishing made for this person before their author
  * entries were theirs: an author with no account gets a row of their own, which nothing pointed
- * at an account. Adopted when every author entry pointing at the row is theirs (no other
- * submitter listed someone else on it), and only rows of native preprints: OSF people are
- * claimed through OSF (osf-claim.ts).
+ * at an account. A row is adopted when
+ *
+ * - it is of native preprints (OSF people are claimed through OSF, osf-claim.ts),
+ * - every author entry pointing at it is theirs (no other submitter listed someone else on it),
+ * - none of those submissions lists them twice, and
+ * - its surname is in the account's name (`namesAgree`).
  *
  * The account keeps one row. The row it already has, or else the first of these, takes the
  * others: their preprints' and versions' author rows and entries point at it, and they are
- * deleted. Only `person_id` moves; what each version printed stays as accepted. A row it takes
- * on gets its verified ORCID iD unless another row has it. An account with several rows already
- * (more than one OSF identity) is left to an admin.
+ * deleted. Only `person_id` moves; what each version printed stays as accepted. A row whose
+ * preprint has a version whose accept can still be undone (its DOI not yet sent) is not merged
+ * yet, since undoing restores the author list by person id (unpublish.ts); a later sign-in does
+ * it. A row it takes on gets its verified ORCID iD unless another row has it. An account with
+ * several rows already (more than one OSF identity) is left to an admin.
  */
 export async function adoptPeople(
   db: D1Database,
-  user: Claimant,
+  user: Claimant & AccountNames,
 ): Promise<{ person: string; merged: string[] } | null> {
-  const { results: orphans } = await db
+  const { results } = await db
     .prepare(
-      `SELECT DISTINCT sa.person_id AS id FROM submission_authors sa
+      `SELECT DISTINCT pe.id, pe.name, pe.family_name,
+         EXISTS (SELECT 1 FROM version_authors va
+                 JOIN preprint_versions pv ON pv.id = va.version_id
+                 JOIN version_dois vd ON vd.preprint_id = pv.preprint_id
+                 WHERE va.person_id = pe.id
+                   AND vd.doi IS NULL AND vd.mint_request IS NULL AND vd.deposit_id IS NULL)
+           AS undoable
+       FROM submission_authors sa
        JOIN submissions s ON s.id = sa.submission_id AND s.source = 'native'
        JOIN people pe ON pe.id = sa.person_id AND pe.user_id IS NULL
        WHERE sa.user_id = ?1 AND sa.person_id NOT LIKE 'osf:%'
          AND NOT EXISTS (SELECT 1 FROM submission_authors x
                          WHERE x.person_id = sa.person_id AND x.user_id IS NOT ?1)
-       ORDER BY sa.person_id`,
+         AND NOT EXISTS (SELECT 1 FROM submission_authors x
+                         JOIN submission_authors y ON y.submission_id = x.submission_id
+                           AND y.id != x.id AND y.user_id = ?1
+                         WHERE x.person_id = sa.person_id)
+       ORDER BY pe.id`,
     )
     .bind(user.id)
-    .all<{ id: string }>()
+    .all<{ id: string; name: string; family_name: string | null; undoable: number }>()
+  const orphans = results.filter((o) => namesAgree(user, o))
   if (!orphans.length) return null
   const { results: owned } = await db
     .prepare('SELECT id FROM people WHERE user_id = ? LIMIT 2')
@@ -109,7 +158,7 @@ export async function adoptPeople(
         .bind(user.id, orcid, person),
     )
   }
-  const merged = orphans.map((o) => o.id).filter((id) => id !== person)
+  const merged = orphans.filter((o) => o.id !== person && !o.undoable).map((o) => o.id)
   for (const id of merged) {
     for (const table of ['preprint_authors', 'version_authors', 'submission_authors'])
       stmts.push(
@@ -117,6 +166,7 @@ export async function adoptPeople(
       )
     stmts.push(db.prepare('DELETE FROM people WHERE id = ? AND user_id IS NULL').bind(id))
   }
+  if (!stmts.length) return null
   await db.batch(stmts)
   return { person, merged }
 }

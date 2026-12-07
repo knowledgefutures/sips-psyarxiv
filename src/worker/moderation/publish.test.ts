@@ -15,7 +15,7 @@ beforeEach(() => {
   ;({ d1: db, sqlite } = createTestD1())
   env = { DB: db, DOI_PREFIX: '10.21428' } as unknown as WorkerEnv
   sqlite.exec(`
-    INSERT INTO users (id, email, name) VALUES ('u-ada', 'ada@x.org', 'Ada'), ('u-bea', 'Bea@X.org', 'Bea');
+    INSERT INTO users (id, email, name) VALUES ('u-ada', 'ada@x.org', 'Ada'), ('u-bea', 'Bea@X.org', 'Bea Smith'), ('u-cy', 'lab@x.org', 'Cy Jones');
     INSERT OR REPLACE INTO licenses (id, name) VALUES ('cc-by', 'CC BY 4.0');
     INSERT INTO subjects (id, name) VALUES ('sub-1', 'Cognition');
     INSERT INTO submissions (id, submitter_id, state, title, abstract, license_id, language,
@@ -24,8 +24,9 @@ beforeEach(() => {
     INSERT INTO submission_subjects VALUES ('s1', 'sub-1');
     INSERT INTO submission_authors (id, submission_id, position, name, email, user_id) VALUES
       ('a', 's1', 0, 'Ada', 'ada@x.org', 'u-ada'),
-      ('b', 's1', 1, 'Bea', 'bea@x.org', NULL),
-      ('c', 's1', 2, 'Cy', 'cy@x.org', NULL);
+      ('b', 's1', 1, 'Bea Smith', 'bea@x.org', NULL),
+      ('c', 's1', 2, 'Cy', 'cy@x.org', NULL),
+      ('d', 's1', 3, 'Dee Roy', 'lab@x.org', NULL);
   `)
 })
 
@@ -43,6 +44,41 @@ describe('publishing', () => {
       { id: 'b', entry: 'u-bea', page: 'u-bea' },
       // No account with that address: the page waits for one (coauthors.ts, at sign-in).
       { id: 'c', entry: null, page: null },
+      // Cy's address, Dee's name: not Cy's.
+      { id: 'd', entry: null, page: null },
     ])
+  })
+
+  it('never makes one person of two authors listed by one address', async () => {
+    sqlite.exec(`
+      UPDATE submission_authors SET email = 'ada@x.org', name = 'Ada Byron' WHERE id = 'b';
+    `)
+    await publishSubmission(env, 's1')
+    const people = sqlite
+      .prepare(
+        `SELECT sa.id, sa.user_id AS entry, pe.user_id AS page, pe.name FROM submission_authors sa
+         JOIN people pe ON pe.id = sa.person_id WHERE sa.id IN ('a', 'b') ORDER BY sa.position`,
+      )
+      .all()
+    expect(people).toEqual([
+      { id: 'a', entry: 'u-ada', page: 'u-ada', name: 'Ada' },
+      { id: 'b', entry: null, page: null, name: 'Ada Byron' },
+    ])
+  })
+
+  it("does not rename an account's person from an entry matched by address", async () => {
+    sqlite.exec(`
+      INSERT INTO people (id, name, family_name, user_id) VALUES ('pbea', 'Bea Smith', 'Smith', 'u-bea');
+      UPDATE submission_authors SET name = 'B. Smith', family_name = 'Smith' WHERE id = 'b';
+    `)
+    await publishSubmission(env, 's1')
+    expect(sqlite.prepare("SELECT person_id FROM submission_authors WHERE id = 'b'").get()).toEqual(
+      {
+        person_id: 'pbea',
+      },
+    )
+    expect(sqlite.prepare("SELECT name FROM people WHERE id = 'pbea'").get()).toEqual({
+      name: 'Bea Smith',
+    })
   })
 })

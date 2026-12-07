@@ -16,6 +16,7 @@ import { indexPreprint } from '../catalog/fts'
 import { requestBaseDoi, requestDoi } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { HttpError, now } from '../http'
+import { namesAgree, type AccountNames } from '../submissions/coauthors'
 
 /** OSF guids avoid easily confused characters; ours follow suit so ids look alike. */
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -152,25 +153,49 @@ async function snapshot(
  * keeps their own name and identifiers.
  *
  * An author listed by the address of an account here, who hasn't opened the submission since,
- * becomes that account's author first (as signing in would, coauthors.ts), so the person found
- * or made for them is the account's from the start.
+ * becomes that account's author first (as signing in would, coauthors.ts), when the address is
+ * on the submission once, the account is on it nowhere else, and the surname is in the account's
+ * name (`namesAgree`). The account's person is used, as for one who opened it, but not renamed:
+ * the name was typed by the submitter.
+ *
+ * Any co-author's account counts as theirs only on the same terms (one entry, and the name or
+ * a verified iD agrees), so an address typed for the wrong person never makes two authors one.
  */
 async function resolvePeople(
   env: WorkerEnv,
   authors: AuthorRow[],
+  submitterId: string,
 ): Promise<{ ids: string[]; inserts: D1PreparedStatement[]; created: string[] }> {
   const ids: string[] = []
   const inserts: D1PreparedStatement[] = []
   const created: string[] = []
+  const tally = (keys: (string | null)[]) => {
+    const m = new Map<string, number>()
+    for (const k of keys) if (k) m.set(k, (m.get(k) ?? 0) + 1)
+    return m
+  }
+  const emails = tally(authors.map((a) => a.email?.trim().toLowerCase() || null))
+  const users = tally(authors.map((a) => a.user_id))
+  // Every account named here or listed by address, in one read.
+  const { results: accounts } = await env.DB.prepare(
+    `SELECT id, lower(email) AS email, name, given_name AS givenName, family_name AS familyName
+     FROM users
+     WHERE lower(email) IN (SELECT value FROM json_each(?1))
+        OR id IN (SELECT value FROM json_each(?2))`,
+  )
+    .bind(JSON.stringify([...emails.keys()]), JSON.stringify([...users.keys()]))
+    .all<AccountNames & { id: string; email: string }>()
+  const byId = new Map(accounts.map((u) => [u.id, u]))
   for (const a of authors) {
-    if (!a.user_id && a.email) {
-      const { results: owners } = await env.DB.prepare(
-        'SELECT id FROM users WHERE lower(email) = ? LIMIT 2',
-      )
-        .bind(a.email.trim().toLowerCase())
-        .all<{ id: string }>()
-      if (owners.length === 1) {
-        a.user_id = owners[0]!.id
+    const email = a.email?.trim().toLowerCase()
+    let byEmail = false
+    if (!a.user_id && email && emails.get(email) === 1) {
+      const owners = accounts.filter((u) => u.email === email)
+      const u = owners.length === 1 ? owners[0]! : null
+      if (u && !users.has(u.id) && namesAgree(u, a)) {
+        a.user_id = u.id
+        users.set(u.id, 1)
+        byEmail = true
         inserts.push(
           env.DB.prepare(
             'UPDATE submission_authors SET user_id = ? WHERE id = ? AND user_id IS NULL',
@@ -178,7 +203,7 @@ async function resolvePeople(
         )
       }
     }
-    const verified =
+    const verifiedIn =
       !!a.orcid &&
       !!a.user_id &&
       !!(await env.DB.prepare(
@@ -186,9 +211,15 @@ async function resolvePeople(
       )
         .bind(a.user_id, a.orcid)
         .first())
+    const account = a.user_id ? byId.get(a.user_id) : undefined
+    const theirs =
+      !!a.user_id &&
+      users.get(a.user_id) === 1 &&
+      (a.user_id === submitterId || verifiedIn || (!!account && namesAgree(account, a)))
+    const verified = theirs && verifiedIn
     let id = a.person_id
     let own = false
-    if (!id && a.user_id) {
+    if (!id && theirs) {
       const p = await env.DB.prepare('SELECT id FROM people WHERE user_id = ? LIMIT 1')
         .bind(a.user_id)
         .first<{ id: string }>()
@@ -216,8 +247,17 @@ async function resolvePeople(
           a.family_name,
           verified ? a.orcid : null,
           verified ? 1 : 0,
-          a.user_id,
+          theirs ? a.user_id : null,
         ),
+      )
+    } else if (own && byEmail) {
+      // Matched by address only: fill in what we didn't have, keep their name.
+      inserts.push(
+        env.DB.prepare(
+          `UPDATE people SET user_id = coalesce(user_id, ?1), orcid = coalesce(orcid, ?2),
+             orcid_verified = max(orcid_verified, ?3)
+           WHERE id = ?4`,
+        ).bind(a.user_id, verified ? a.orcid : null, verified ? 1 : 0, id),
       )
     } else if (own) {
       // Their own record: take the name as they gave it on this submission, and fill in
@@ -317,7 +357,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     ids: personIds,
     inserts: personStmts,
     created: newPeople,
-  } = await resolvePeople(env, authors)
+  } = await resolvePeople(env, authors, sub.submitter_id)
   const stmts: D1PreparedStatement[] = [...personStmts]
   if (!isNew) {
     // The version this one follows keeps its own abstract: an imported version that was current

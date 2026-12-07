@@ -665,6 +665,7 @@ export const submissionAuthors = sqliteTable(
     index('submission_authors_submission_idx').on(t.submissionId, t.position),
     index('submission_authors_user_idx').on(t.userId),
     index('submission_authors_email_idx').on(t.email),
+    index('submission_authors_person_idx').on(t.personId),
   ],
 )
 

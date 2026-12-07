@@ -12,7 +12,13 @@ import {
   preprintRole,
   submissionRole,
 } from './access'
-import { adoptPeople, claimAuthorRows, preprintPeople, setPreprintAccess } from './coauthors'
+import {
+  adoptPeople,
+  claimAuthorRows,
+  namesAgree,
+  preprintPeople,
+  setPreprintAccess,
+} from './coauthors'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -23,6 +29,7 @@ const user = (id: string, orcid: string | null = null) => ({
   email: `${id}@x.org`,
   orcid,
   orcidVerified: !!orcid,
+  name: id[0]!.toUpperCase() + id.slice(1),
 })
 
 /**
@@ -140,13 +147,13 @@ describe("co-authors' accounts", () => {
         INSERT INTO preprints (id, seq, title, source, submitter_id) VALUES ('pp002', 2, 'Q', 'native', 'eve');
         INSERT INTO submissions (id, submitter_id, state, preprint_id, version)
           VALUES ('s5', 'eve', 'accepted', 'pp002', 1);
-        INSERT INTO people (id, name) VALUES ('pb2', 'Bea B.');
+        INSERT INTO people (id, name) VALUES ('pb2', 'B. Bea');
         INSERT INTO submission_authors (id, submission_id, position, name, email, person_id, access)
-          VALUES ('e2', 's5', 1, 'Bea B.', 'bea@x.org', 'pb2', 'view');
+          VALUES ('e2', 's5', 1, 'B. Bea', 'bea@x.org', 'pb2', 'view');
         INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('pp002', 'pb2', 1);
         INSERT INTO preprint_versions (id, preprint_id, version, title) VALUES ('v2', 'pp002', 1, 'Q');
         INSERT INTO version_authors (version_id, position, person_id, name)
-          VALUES ('v2', 1, 'pb2', 'Bea B.');
+          VALUES ('v2', 1, 'pb2', 'B. Bea');
       `)
     const pointsAt = (id: string) =>
       ['preprint_authors', 'version_authors', 'submission_authors'].map(
@@ -223,5 +230,60 @@ describe("co-authors' accounts", () => {
       expect(await adoptPeople(db, user('bea'))).toBeNull()
       expect(person('pb')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
     })
+    it('waits on a row whose name is not theirs, or that one submission lists them twice on', async () => {
+      // A lab address: listed for Cy on s1, and Bea signs up with it.
+      await claimAuthorRows(db, { ...user('bea'), email: 'cy@x.org' }, true)
+      expect(await adoptPeople(db, { ...user('bea'), email: 'cy@x.org' })).toBeNull()
+      expect(person('pc')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+
+      // Bea listed twice on s1 (her row and, by her address, Dee's): neither is adopted.
+      sqlite.exec(`UPDATE submission_authors SET user_id = 'bea' WHERE id IN ('a2', 'a4')`)
+      expect(await adoptPeople(db, user('bea'))).toBeNull()
+    })
+
+    it('links but does not merge a row whose accept can still be undone', async () => {
+      second()
+      sqlite.exec(`
+        INSERT INTO version_dois (version_id, preprint_id, version) VALUES ('v2', 'pp002', 1);
+      `)
+      await claimAuthorRows(db, user('bea'), true)
+      expect(await adoptPeople(db, user('bea'))).toEqual({ person: 'pb', merged: [] })
+      expect(person('pb2')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+      // Once its DOI is sent, the next sign-in merges it.
+      sqlite.exec(`UPDATE version_dois SET deposit_id = 'd1'`)
+      expect(await adoptPeople(db, user('bea'))).toEqual({ person: 'pb', merged: ['pb2'] })
+    })
+  })
+
+  it('claims no entry for an account already on that submission, or an address on it twice', async () => {
+    sqlite.exec(`
+      INSERT INTO submissions (id, submitter_id, state) VALUES ('s7', 'ada', 'draft');
+      INSERT INTO submission_authors (id, submission_id, position, name, email, user_id, access) VALUES
+        ('d1', 's7', 0, 'Ada', 'ada@x.org', 'ada', 'view'),
+        ('d2', 's7', 1, 'Eve', 'ada@x.org', NULL, 'view'),
+        ('d3', 's7', 2, 'Cy', 'cy@x.org', NULL, 'view'),
+        ('d4', 's7', 3, 'Cyd', 'cy@x.org', NULL, 'view');
+    `)
+    await claimAuthorRows(db, user('ada'), true)
+    await claimAuthorRows(db, user('cy'), true)
+    const owner = (id: string) =>
+      (
+        sqlite.prepare('SELECT user_id FROM submission_authors WHERE id = ?').get(id) as {
+          user_id: string | null
+        }
+      ).user_id
+    expect(['d1', 'd2', 'd3', 'd4'].map(owner)).toEqual(['ada', null, null, null])
+  })
+
+  it('compares surnames without accents or case', () => {
+    expect(
+      namesAgree({ name: 'Adéla Sodoma' }, { name: 'Adéla Sodoma', family_name: 'Sodoma' }),
+    ).toBe(true)
+    expect(namesAgree({ name: 'Hanna Falbén' }, { name: 'H. Falben' })).toBe(true)
+    expect(namesAgree({ name: 'x', familyName: 'Júnior' }, { name: 'A Junior' })).toBe(true)
+    expect(namesAgree({ name: 'Priya Saha' }, { name: 'Ankit Roy', family_name: 'Roy' })).toBe(
+      false,
+    )
+    expect(namesAgree({ name: 'someone@x.org' }, { name: 'Bea Smith' })).toBe(false)
   })
 })
