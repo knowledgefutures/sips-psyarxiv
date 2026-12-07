@@ -18,6 +18,7 @@ import type { AppContext, AppEnv, SessionUser } from './env'
 import { HttpError } from './http'
 import { findOrCreateUser, promoteByAccount } from './middleware'
 import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
+import { claimAuthorRows, linkAuthorPage } from './submissions/coauthors'
 
 const SESSION_COOKIE = 'px_session'
 const OAUTH_COOKIE = 'px_oauth'
@@ -319,6 +320,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
   if (!(await accountFor(c, user))) return failLogin(c, 'email_unverified')
 
   await claimAtSignIn(c, user, info)
+  await adoptAtSignIn(c, user)
   await promoteByAccount(c, user, info).catch((e) => console.error('[auth] promote failed', e))
 
   // Access token is used once for userinfo, then discarded — never stored.
@@ -366,6 +368,25 @@ async function claimAtSignIn(
     }
   } catch (e) {
     console.error('[auth] OSF claim failed', e)
+  }
+}
+
+/**
+ * Preprints listing this person's verified email become theirs (coauthors.ts): their author
+ * entries, and the author page one made for them before they had an account. After the OSF
+ * claim, so an ORCID iD it just verified goes on that page. Never stops the sign-in.
+ */
+async function adoptAtSignIn(c: AppContext, session: SessionUser): Promise<void> {
+  if (!session.emailVerified) return
+  try {
+    const { row } = await findOrCreateUser(c, session)
+    // The address KF Auth just verified, which the row takes on its next request.
+    const user = { ...row, email: session.email }
+    const rows = await claimAuthorRows(c.env.DB, user, true)
+    const page = await linkAuthorPage(c.env.DB, user)
+    if (rows || page) console.log('[auth] adopted by email', { user: row.id, rows, page })
+  } catch (e) {
+    console.error('[auth] adopting by email failed', e)
   }
 }
 

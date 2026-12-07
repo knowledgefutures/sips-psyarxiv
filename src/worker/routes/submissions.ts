@@ -60,7 +60,6 @@ import {
 } from '../submissions/appeal'
 import {
   claimAuthorRows,
-  linkAuthorPage,
   osfPreprintPeople,
   preprintPeople,
   setOsfAccess,
@@ -397,9 +396,6 @@ export const submissionRoutes = new Hono<AppEnv>()
     const user = c.get('user')
     // Rows other submitters listed this person on, by their verified email (coauthors.ts).
     await claimAuthorRows(c.env.DB, user, ownEmailVerified(c))
-    // And the author page a preprint gave them before they had an account. Not while an admin
-    // views as them.
-    if (!c.get('viewer')) await linkAuthorPage(c.env.DB, user)
     // OSF people imported since this account signed in (a later import, the sync) become theirs,
     // so their OSF history, rejections included, is listed below without signing in again.
     await claimFromAccount(c.env.DB, user.id)

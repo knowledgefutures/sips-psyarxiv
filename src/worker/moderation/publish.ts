@@ -150,6 +150,10 @@ async function snapshot(
  * itself to someone else's record; it goes on a new person, marked unverified. A person picked
  * from the catalog in the Authors step is linked as chosen (moderators check authorship) but
  * keeps their own name and identifiers.
+ *
+ * An author listed by the address of an account here, who hasn't opened the submission since,
+ * becomes that account's author first (as signing in would, coauthors.ts), so the page they get
+ * is theirs from the start.
  */
 async function resolvePeople(
   env: WorkerEnv,
@@ -159,6 +163,21 @@ async function resolvePeople(
   const inserts: D1PreparedStatement[] = []
   const created: string[] = []
   for (const a of authors) {
+    if (!a.user_id && a.email) {
+      const { results: owners } = await env.DB.prepare(
+        'SELECT id FROM users WHERE lower(email) = ? LIMIT 2',
+      )
+        .bind(a.email.trim().toLowerCase())
+        .all<{ id: string }>()
+      if (owners.length === 1) {
+        a.user_id = owners[0]!.id
+        inserts.push(
+          env.DB.prepare(
+            'UPDATE submission_authors SET user_id = ? WHERE id = ? AND user_id IS NULL',
+          ).bind(a.user_id, a.id),
+        )
+      }
+    }
     const verified =
       !!a.orcid &&
       !!a.user_id &&
