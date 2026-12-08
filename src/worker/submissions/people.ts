@@ -6,6 +6,8 @@
 import type { NameParts } from '~/shared/names'
 import type { AuthorSuggestion } from '~/shared/submission'
 
+import { containsPattern } from '../like'
+
 const API = 'https://pub.orcid.org/v3.0'
 const TTL_SECONDS = 24 * 60 * 60
 
@@ -140,7 +142,7 @@ export async function searchPeople(
        ORDER BY orcid IS NULL, length(name), name
        LIMIT 8`,
     )
-    .bind(...words.map((w) => `%${w}%`))
+    .bind(...words.map((w) => containsPattern(w)))
     .all<AuthorSuggestion>()
   return r.results
 }

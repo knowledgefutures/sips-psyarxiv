@@ -5,6 +5,8 @@
  */
 import * as schema from '~/db/schema'
 
+import { containsPattern } from './like'
+
 export interface PeopleFilter {
   q?: string | undefined
   role?: string | undefined
@@ -31,7 +33,7 @@ function whereOf(f: PeopleFilter): { sql: string; binds: unknown[] } {
   const q = f.q?.trim()
   if (q) {
     where.push('(u.email LIKE ? OR u.name LIKE ?)')
-    binds.push(`%${q}%`, `%${q}%`)
+    binds.push(containsPattern(q), containsPattern(q))
   }
   if (f.role === 'beta') where.push('u.beta_tester = 1')
   else if (f.role && schema.ROLES.includes(f.role as schema.Role)) {

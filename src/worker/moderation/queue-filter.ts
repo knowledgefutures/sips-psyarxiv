@@ -6,6 +6,7 @@ import * as schema from '~/db/schema'
  * goes on to, follow the list the moderator came from: a tab, a search, a sort.
  */
 import { HttpError } from '../http'
+import { containsPattern } from '../like'
 
 export interface QueueFilter {
   /** SQL conditions on `submissions s`, joined with AND. */
@@ -69,7 +70,7 @@ export function queueFilter(q: (k: string) => string | undefined): QueueFilter {
     where.push(
       `(s.title LIKE ? OR EXISTS (SELECT 1 FROM submission_authors a WHERE a.submission_id = s.id AND a.name LIKE ?))`,
     )
-    binds.push(`%${text}%`, `%${text}%`)
+    binds.push(containsPattern(text), containsPattern(text))
   }
   const order = appeals
     ? 's.appeal_at ASC'

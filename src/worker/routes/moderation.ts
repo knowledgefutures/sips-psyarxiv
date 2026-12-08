@@ -47,6 +47,7 @@ import {
 import type { AppContext, AppEnv } from '../env'
 import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
+import { containsPattern, versionPrefixPattern } from '../like'
 import { requireRole } from '../middleware'
 import { ACCOUNT_ACTORS, decisionCounts, decisionSearchId } from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
@@ -1288,7 +1289,12 @@ export const moderationRoutes = new Hono<AppEnv>()
         )
         .bind(
           ...(text
-            ? [`%${text}%`, `%${text}%`, text.toLowerCase(), `${text.toLowerCase()}_v%`]
+            ? [
+                containsPattern(text),
+                containsPattern(text),
+                text.toLowerCase(),
+                versionPrefixPattern(text.toLowerCase()),
+              ]
             : []),
           perPage,
           (page - 1) * perPage,
@@ -1378,7 +1384,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const byText = !!text && !idTerm
     if (byText) {
       where.push('(coalesce(s.title, p.title) LIKE ? OR coalesce(su.name, sp.name) LIKE ?)')
-      binds.push(`%${text}%`, `%${text}%`)
+      binds.push(containsPattern(text), containsPattern(text))
     }
     const whereSql = where.join(' AND ')
     // A moderator's decisions are a few thousand at most: read them by actor (~40 ms for 10,000),
@@ -1537,7 +1543,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const text = c.req.query('q')?.trim()
     if (text) {
       where.push('(p.title LIKE ? OR w.reason LIKE ? OR coalesce(u.name, pe.name) LIKE ?)')
-      binds.push(`%${text}%`, `%${text}%`, `%${text}%`)
+      binds.push(containsPattern(text), containsPattern(text), containsPattern(text))
     }
     const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1)
     const perPage = 50

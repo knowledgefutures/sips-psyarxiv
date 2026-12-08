@@ -27,6 +27,7 @@ import {
   revokeInvitation,
   sendInvitation,
 } from '../invitations'
+import { containsPattern } from '../like'
 import { requireRole } from '../middleware'
 import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
@@ -1012,7 +1013,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const page = intParam(c.req.query('page'), 1, 10_000) || 1
     const per = 50
     const where = q ? 'WHERE to_address LIKE ? OR subject LIKE ?' : ''
-    const binds = q ? [`%${q}%`, `%${q}%`] : []
+    const binds = q ? [containsPattern(q), containsPattern(q)] : []
     const [rows, count] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT id, to_address AS toAddress, subject, body, template_name AS templateName,
