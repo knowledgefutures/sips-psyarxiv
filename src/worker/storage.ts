@@ -48,6 +48,24 @@ export function files(env: WorkerEnv): Storage {
 const RETRIED = new Set<string>(['get', 'head', 'list', 'signDownload', 'delete'])
 
 /**
+ * Storage's own passing failures ("InternalError: We encountered an internal error. Please try
+ * again.", "ServiceUnavailable", or the storage service's "answered 500: internal error"), which
+ * cost several downloads on 2026-12-09 that worked a minute later. A read is made
+ * once more on the same client after a short wait. A 520 (an object storage cannot read at all,
+ * as for the old OSF names with control characters) is not one of these.
+ */
+const TRANSIENT_RETRY_MS = 200
+export function storageTransient(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    /InternalError|internal error|Please try again|ServiceUnavailable|SlowDown|answered 5(00|02|03|04)\b/i.test(
+      err.message,
+    ) &&
+    !/\b520\b/.test(err.message)
+  )
+}
+
+/**
  * The isolate's client, made again when it is stuck. The client shares one credential exchange
  * among the requests that need it (about once an hour). If the request that started the
  * exchange ends first, the runtime fails every request waiting on it ("created by a request
@@ -67,6 +85,11 @@ function fresh(url: string): { url: string; store: Storage; raw: Storage } {
         try {
           return await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args)
         } catch (err) {
+          if (storageTransient(err)) {
+            console.warn(`[storage] ${prop}: storage asked to try again; retrying once`)
+            await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_MS))
+            return (value as (...a: unknown[]) => Promise<unknown>).apply(target, args)
+          }
           if (!endedRequest(err)) throw err
           console.warn(
             `[storage] ${prop}: credential exchange belonged to an ended request; new client`,

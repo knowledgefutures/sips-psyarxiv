@@ -66,4 +66,25 @@ describe('files(env): a client stuck on an ended request', () => {
     await expect(files(env()).put('k', 'x')).rejects.toThrow(/since ended/)
     expect(made).toHaveLength(1)
   })
+
+  it('reads once more on the same client when storage asks to try again', async () => {
+    const busy = 'get osf/x/r1: InternalError — We encountered an internal error. Please try again.'
+    answers = [(s) => s.get.mockRejectedValueOnce(new Error(busy)).mockResolvedValue('body')]
+    await expect(files(env()).get('k')).resolves.toBe('body')
+    expect(made).toHaveLength(1)
+    expect(made[0]!.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads once more when the storage service answers 500', async () => {
+    const busy = 'the storage service answered 500: internal error'
+    answers = [(s) => s.get.mockRejectedValueOnce(new Error(busy)).mockResolvedValue('body')]
+    await expect(files(env()).get('k')).resolves.toBe('body')
+    expect(made[0]!.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry an object storage cannot read (520)', async () => {
+    answers = [(s) => s.get.mockRejectedValue(new Error('get osf/jtr78_v1/r2: 520'))]
+    await expect(files(env()).get('k')).rejects.toThrow('520')
+    expect(made[0]!.get).toHaveBeenCalledTimes(1)
+  })
 })
