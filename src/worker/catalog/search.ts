@@ -190,7 +190,10 @@ export function build(p: SearchParams): Built {
     // With an author filter, `+` keeps SQLite off the state index: it would otherwise walk every
     // published preprint and test each against the author's list (53,256 rows read for an
     // author of 15, on production 2026-11-25) instead of looking up the author's few (46).
-    where.push(p.author ? '+p.state = ?' : 'p.state = ?')
+    // A date filter too: "posted since <date>" (API tools polling ?from=<today>) otherwise walks
+    // the state index across every published preprint, ~55k rows a count (2026-12-09 00:01, 19:11),
+    // where the first-posted index reads only the days asked for.
+    where.push(p.author || p.from || p.yearFrom ? '+p.state = ?' : 'p.state = ?')
     binds.push(state)
   }
   // A purged preprint has no title or authors left to list.

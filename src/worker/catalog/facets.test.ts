@@ -279,6 +279,15 @@ describe('the author filter', () => {
     // Without an author the state index is the right way in.
     expect(build({}).where).toEqual(['p.state = ?'])
   })
+
+  it('counts "posted since a date" from the first-posted index, not every published one', () => {
+    const b = build({ from: '2026-12-09' })
+    expect(b.where[0]).toBe('+p.state = ?')
+    const plan = sqlite
+      .prepare(`EXPLAIN QUERY PLAN SELECT count(*) FROM ${b.from} WHERE ${b.where.join(' AND ')}`)
+      .all(...(b.binds as string[])) as { detail: string }[]
+    expect(plan.map((r) => r.detail).join(' ')).toMatch(/preprints_first_posted_idx/)
+  })
 })
 
 describe('title order', () => {
