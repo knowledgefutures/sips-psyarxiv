@@ -18,7 +18,7 @@ import { citationDoi } from '~/shared/dois'
 import { lastPage, MAX_PAGED_RESULTS, pastPagingLimit } from '~/shared/paging'
 
 import { cacheKey, edgeCached, POLICIES } from '../cache'
-import { aggregate, store } from '../catalog/aggregates'
+import { aggregate, store, storedAggregate } from '../catalog/aggregates'
 import { listDumps, DUMP_PREFIX } from '../catalog/dumps'
 import { EXPORT_FORMATS, EXPORT_TYPES, render, type ExportFormat } from '../catalog/export'
 import { suggestKeywords } from '../catalog/keywords'
@@ -319,14 +319,39 @@ export const v1 = new Hono<AppEnv>()
       c,
       POLICIES.reference,
       async () => {
-        const { results } = await readReplica(c.env)
-          .DB.prepare(
-            `SELECT l.id, l.name, l.short_name AS shortName, l.url, l.selectable,
-           (SELECT count(*) FROM preprints p WHERE p.license_id = l.id AND p.state = 'published') AS count
-         FROM licenses l ORDER BY count DESC`,
-          )
-          .all()
-        return c.json({ licenses: results.map((l) => ({ ...l, selectable: !!l['selectable'] })) })
+        // Counts come from the stored stats (the cron recomputes them), not a live count per
+        // license: a data center's cache miss recounted every published preprint, 1.6 s of D1
+        // each, and six at once helped overload it on 2026-12-07 10:02 and 12:30.
+        const db = readReplica(c.env).DB
+        const [{ results }, stats] = await Promise.all([
+          db
+            .prepare(
+              'SELECT l.id, l.name, l.short_name AS shortName, l.url, l.selectable FROM licenses l',
+            )
+            .all<{ id: string; name: string; shortName: string | null; url: string | null }>(),
+          storedAggregate<{ licenses?: { id: string; count: number }[] }>(db, 'stats'),
+        ])
+        let counts: Map<string, number>
+        if (stats?.licenses) {
+          counts = new Map(stats.licenses.map((l) => [l.id, l.count]))
+        } else {
+          // Before the cron has stored the stats (a new database): count, as before.
+          const live = await db
+            .prepare(
+              `SELECT license_id AS id, count(*) AS count FROM preprints
+               WHERE state = 'published' AND license_id IS NOT NULL GROUP BY license_id`,
+            )
+            .all<{ id: string; count: number }>()
+          counts = new Map(live.results.map((l) => [l.id, l.count]))
+        }
+        const licenses = results
+          .map((l) => ({
+            ...l,
+            selectable: !!(l as { selectable?: unknown }).selectable,
+            count: counts.get(l.id) ?? 0,
+          }))
+          .sort((a, b) => b.count - a.count)
+        return c.json({ licenses })
       },
       c.req.url,
       NO_PARAMS,
