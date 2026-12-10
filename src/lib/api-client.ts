@@ -88,6 +88,9 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   return data as T
 }
 
+/** How long a server failure waits before its one retry (doubled on any later one). */
+const SERVER_RETRY_MS = 3000
+
 /**
  * React Query's retry rule for every query: a rate-limited request (429) waits as long as the
  * server asks and tries again, up to three times, so a reader who clicks quickly sees a short
@@ -101,10 +104,13 @@ export function shouldRetry(failures: number, error: unknown): boolean {
 }
 
 export function retryDelay(failures: number, error: unknown): number {
+  // A server failure waits a few seconds: D1's "overloaded" is a ten-second budget, and an
+  // immediate retry from every page that failed only adds to it (2026-12-07, 06:56 and 10:18).
+  const base = error instanceof ApiError && error.statusCode >= 500 ? SERVER_RETRY_MS : 1000
   const wait =
     error instanceof ApiError && error.retryAfter
       ? Math.min(error.retryAfter, 10) * 1000
-      : Math.min(1000 * 2 ** failures, 10_000)
+      : Math.min(base * 2 ** failures, 10_000)
   // Up to half as long again, so the tabs behind one address don't all come back at once.
   return Math.round(wait * (1 + Math.random() * 0.5))
 }

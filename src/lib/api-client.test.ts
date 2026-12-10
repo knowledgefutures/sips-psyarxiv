@@ -63,4 +63,11 @@ describe('retries', () => {
     expect(shouldRetry(0, err(404))).toBe(false)
     expect(shouldRetry(0, err(400))).toBe(false)
   })
+
+  it('waits a few seconds before trying a server failure again', () => {
+    const d = retryDelay(0, err(503))
+    expect(d).toBeGreaterThanOrEqual(3000)
+    expect(d).toBeLessThanOrEqual(4500)
+    expect(retryDelay(0, new Error('network'))).toBeLessThanOrEqual(1500)
+  })
 })
