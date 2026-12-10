@@ -63,9 +63,17 @@ export async function searchOrcid(text: string): Promise<OrcidPerson[] | null> {
       headers: { Accept: 'application/json', 'User-Agent': 'PsyArXiv submissions (psyarxiv.org)' },
       signal: AbortSignal.timeout(5000),
     })
-    if (!res.ok) return null
+    if (!res.ok) {
+      // Every lookup failed from 2026-12-06 while the same request from elsewhere worked: say what
+      // ORCID answered, so a refusal (403/429) and an outage can be told apart.
+      const body = (await res.text().catch(() => '')).slice(0, 200)
+      console.warn(`[orcid] search answered ${res.status}: ${body}`)
+      return null
+    }
     people = orcidPeople((await res.json()) as { 'expanded-result'?: ExpandedResult[] | null })
-  } catch {
+  } catch (err) {
+    const why = err instanceof Error && err.name === 'TimeoutError' ? 'timed out' : String(err)
+    console.warn(`[orcid] search failed: ${why}`)
     return null
   }
   await cache?.put(
