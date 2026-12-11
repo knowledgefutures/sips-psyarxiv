@@ -62,3 +62,12 @@ the few files OSF refused keep OSF's link. `node tools/osf/mirror-status.mjs` pr
 and errors. Pause, resume and retry failures from Staff → OSF migration; `MIRROR_FILES`,
 `MIRROR_BATCH` and `MIRROR_CONCURRENCY` (production's in `kf.project.jsonc`, defaults in
 `wrangler.jsonc`) switch it off or set its pace.
+
+**History manuscripts** (rejected and canceled OSF versions, never posted, so not in that queue).
+OSF serves them only to a provider moderator's token, and only through WaterButler
+(`files.osf.io/v1/resources/<version>/providers/osfstorage/<file>`); `osf.io/download` refuses.
+`OSF_API_TOKEN=… node tools/osf/history-files.mjs --states rejected,canceled` copies each to
+`files/<sha256>` and sets the submission's file columns, so the review screen shows it to
+moderators and admins like an upload. Progress is in `~/psyarxiv-osf-history-files/progress.jsonl`;
+a run picks up where the last stopped. A full re-import (`load.mjs`) rewrites OSF submissions
+without their files: run the script again after one, which writes those rows again from its progress file.

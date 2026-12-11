@@ -75,8 +75,8 @@ function Manuscript({ r }: { r: Review }) {
       </div>
     )
   }
-  // OSF history (rejected or pending on OSF): not public, so never copied; the file is on OSF
-  // behind its moderator sign-in and can't be embedded.
+  // OSF history whose file wasn't copied (tools/osf/history-files.mjs copies them): the file is
+  // on OSF behind its moderator sign-in and can't be embedded.
   if (/^https?:/.test(r.file.url)) {
     return (
       <div className="card text-ink-soft flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm">
