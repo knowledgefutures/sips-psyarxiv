@@ -1,7 +1,8 @@
 /**
  * A manuscript shown in the page, whatever its format: PDFs and plain text in the browser's own
- * viewer; Word (.docx) and Markdown converted to HTML in the browser (mammoth, marked). The
- * converters load only when such a file is opened.
+ * viewer; Word (.docx) and Markdown converted to HTML in the browser (mammoth, marked), a Word file's
+ * footnotes and endnotes as a Notes section at the end (docx-notes.ts). The converters load
+ * only when such a file is opened.
  *
  * Converted HTML is the author's content, shown to moderators, so it is sanitized (DOMPurify)
  * and rendered in a sandboxed frame with no script and a policy that loads nothing from outside
@@ -29,6 +30,10 @@ function frameDoc(body: string): string {
   pre { padding: 0.8em; overflow-x: auto; white-space: pre-wrap }
   blockquote { border-left: 3px solid #d1d5db; margin: 1em 0; padding-left: 1em; color: #4b5563 }
   a { color: #1d4ed8 }
+  sup a { text-decoration: none; padding: 0 0.1em }
+  .notes { border-top: 1px solid #d1d5db; margin-top: 2.5em; font-size: 0.92em }
+  .notes li p { margin: 0 0 0.4em }
+  .notes a[aria-label] { text-decoration: none }
 </style></head><body>${body}</body></html>`
 }
 
@@ -38,9 +43,11 @@ async function convert(url: string, kind: 'docx' | 'markdown') {
   const { markdownHtml, sanitize } = await import('~/lib/markdown')
   if (kind === 'docx') {
     const mammoth = await import('mammoth/mammoth.browser')
+    const { withNotes } = await import('~/lib/docx-notes')
     const out = await mammoth.convertToHtml({ arrayBuffer: await res.arrayBuffer() })
     return {
-      html: sanitize(out.value),
+      // Footnotes and endnotes as a Notes section at the end (docx-notes.ts).
+      html: withNotes(sanitize(out.value)),
       warnings: out.messages.filter((m) => m.type === 'warning').length,
     }
   }
