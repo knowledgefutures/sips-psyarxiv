@@ -206,10 +206,11 @@ export default function Workflow() {
           <h3>New versions</h3>
           <p>
             To post a corrected, revised, or final version (for example, the version a journal
-            accepted), submit a new version from the preprint's page. It is moderated like a new
-            submission. Once accepted, it is the version readers see first. Earlier versions stay
-            available, each at its own address and with its own DOI. A journal article DOI can be
-            added at any time without a new version.
+            accepted), submit a new version from the preprint's page. Navigate to your preprint
+            using the author view under <Link to="/my">My Preprints</Link>. New versions are
+            moderated like a new submission. Once accepted, the most recent version is the one
+            readers see first. Earlier versions stay available, each at its own address and with its
+            own DOI. A journal article DOI can be added at any time without a new version.
           </p>
           <h3>Withdrawal</h3>
           <p>
