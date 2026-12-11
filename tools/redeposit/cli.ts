@@ -1,0 +1,316 @@
+/**
+ * The redeposit of PsyArXiv's OSF-era DOIs, run by hand from a laptop. It reads local copies of
+ * PsyArXiv's and Doily's production databases, never the databases themselves, and sends through
+ * Doily's project API with PsyArXiv's own key. Rules in plan.ts; sending in send.ts.
+ *
+ *   pnpm redeposit plan --psyarxiv px.db --doily doily.db --out <dir>
+ *       Every record built and compared with Doily's copy; nothing is sent. Writes
+ *       <dir>/plan.jsonl.gz (every DOI: sent, held or skipped, with the record and the diff),
+ *       <dir>/summary.md, <dir>/held.csv, <dir>/flags.csv and <dir>/version-dois.csv.
+ *
+ *   KF_DOILY_URL=… pnpm redeposit send --out <dir> --limit 9000 [--ordinary] [--dois list.txt]
+ *       Sends up to --limit records from the plan that have not been sent, writing each outcome
+ *       to <dir>/sent.jsonl. --ordinary sends only records with nothing to look at (the test
+ *       batch); --dois only those listed; --retry a list of failed ones to send again. Refuses a
+ *       plan older than --max-age-hours (36): export and plan again first.
+ *
+ *   KF_DOILY_URL=… pnpm redeposit status --out <dir>
+ *       Asks Doily about what is still queued; writes <dir>/failures.csv.
+ *
+ * The local copies, made by whoever has production access (an export blocks the database while
+ * it runs, so at a quiet hour):
+ *
+ *   npx wrangler@latest d1 export kf-sips-psyarxiv--db --remote --compatibility sqlite3_cli_only \
+ *     --table preprints --table preprint_versions --table version_authors \
+ *     --table preprint_authors --table people --table users --table licenses \
+ *     --table version_dois --output px.sql && sqlite3 px.db < px.sql
+ *   npx wrangler@latest d1 export kf-doily--db --remote --table deposit --output doily.sql \
+ *     && sqlite3 doily.db < doily.sql
+ */
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  appendFileSync,
+} from 'node:fs'
+import { createReadStream } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { parseArgs } from 'node:util'
+import { createGunzip, createGzip } from 'node:zlib'
+
+import { doily } from '@knowledgefutures/sdk/doily'
+
+import { d1FromSqlite } from '~/test/d1-sqlite'
+
+import { plan, type DoilyRecord, type HoldReason, type PlanItem, type PlanResult } from './plan'
+import { checkSent, latest, sendItems, toSend, type DoilyApi, type SentEntry } from './send'
+import { summarize } from './summary'
+
+const HOLDS = new URL('./holds/', import.meta.url)
+
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: {
+    psyarxiv: { type: 'string' },
+    doily: { type: 'string' },
+    out: { type: 'string' },
+    'app-url': { type: 'string', default: 'https://www.psyarxiv.org' },
+    prefix: { type: 'string', default: '10.31234' },
+    limit: { type: 'string' },
+    concurrency: { type: 'string', default: '4' },
+    ordinary: { type: 'boolean', default: false },
+    dois: { type: 'string' },
+    retry: { type: 'string' },
+    'max-age-hours': { type: 'string', default: '36' },
+  },
+})
+
+const command = positionals[0]
+const out = values.out
+if (!out || !['plan', 'send', 'status'].includes(command ?? '')) {
+  console.error('usage: pnpm redeposit plan|send|status --out <dir> (see tools/redeposit/cli.ts)')
+  process.exit(2)
+}
+mkdirSync(out, { recursive: true })
+
+if (command === 'plan') await runPlan()
+else if (command === 'send') await runSend()
+else await runStatus()
+
+async function runPlan() {
+  if (!values.psyarxiv || !values.doily) throw new Error('plan needs --psyarxiv and --doily')
+  const px = new DatabaseSync(values.psyarxiv, { readOnly: true })
+  const deposits = readDoily(values.doily, values.prefix!)
+  const holds = new Map<string, HoldReason>()
+  for (const doi of listFile(new URL('crossref-move.txt', HOLDS))) holds.set(doi, 'crossref_move')
+  for (const doi of listFile(new URL('never-send.txt', HOLDS))) holds.set(doi, 'never_send')
+  const result = await plan({
+    db: d1FromSqlite(px),
+    deposits,
+    holds,
+    appUrl: values['app-url']!,
+    prefix: values.prefix!,
+  })
+  await writeJsonlGz(join(out!, 'plan.jsonl.gz'), result.items)
+  writeFileSync(
+    join(out!, 'plan.json'),
+    JSON.stringify(
+      {
+        createdAt: new Date().toISOString(),
+        psyarxiv: { file: values.psyarxiv, modified: statSync(values.psyarxiv).mtime },
+        doily: { file: values.doily, modified: statSync(values.doily).mtime },
+        appUrl: values['app-url'],
+        prefix: values.prefix,
+      },
+      null,
+      2,
+    ),
+  )
+  writeOutputs(result)
+  console.log(readFileSync(join(out!, 'summary.md'), 'utf8'))
+}
+
+async function runSend() {
+  const limit = Number(values.limit)
+  if (!Number.isInteger(limit) || limit < 1) throw new Error('send needs --limit, a whole number')
+  const meta = JSON.parse(readFileSync(join(out!, 'plan.json'), 'utf8')) as { createdAt: string }
+  const age = (Date.now() - Date.parse(meta.createdAt)) / 3_600_000
+  if (age > Number(values['max-age-hours'])) {
+    throw new Error(
+      `The plan is ${Math.round(age)} hours old: export both databases and plan again.`,
+    )
+  }
+  const lock = join(out!, 'send.lock')
+  if (existsSync(lock)) throw new Error(`${lock} exists: another send is running, or one died.`)
+  writeFileSync(lock, String(process.pid))
+  try {
+    const items = await readJsonlGz<PlanItem>(join(out!, 'plan.jsonl.gz'))
+    const sent = latest(readSent())
+    const queue = toSend(items, sent, {
+      ...(values.dois ? { only: new Set(listFile(values.dois)) } : {}),
+      ...(values.retry
+        ? { retry: new Set(listFile(values.retry)), only: new Set(listFile(values.retry)) }
+        : {}),
+      ordinary: values.ordinary!,
+    })
+    console.log(`${queue.length} to send; sending up to ${limit}.`)
+    const r = await sendItems(api(), queue, {
+      limit,
+      concurrency: Number(values.concurrency),
+      record: appendSent,
+    })
+    console.log(`Sent ${r.sent}, refused ${r.failed}.${r.stopped ? ` Stopped: ${r.stopped}` : ''}`)
+    if (r.stopped) process.exitCode = 1
+  } finally {
+    rmSync(lock, { force: true })
+  }
+}
+
+async function runStatus() {
+  const sent = latest(readSent())
+  const r = await checkSent(api(), sent, { record: appendSent })
+  const now = latest(readSent())
+  const counts = { queued: 0, registered: 0, failed: 0 }
+  for (const e of now.values()) counts[e.status]++
+  const failures = [...now.values()].filter((e) => e.status === 'failed')
+  writeFileSync(
+    join(out!, 'failures.csv'),
+    [
+      'doi,at,code,error',
+      ...failures.map((e) => csv([e.doi, e.at, e.code ?? '', e.error ?? ''])),
+    ].join('\n') + '\n',
+  )
+  console.log(`Asked Doily about ${r.asked}.`)
+  console.log(
+    `Sent so far: ${now.size}: ${counts.registered} registered, ${counts.queued} queued, ${counts.failed} failed (failures.csv).`,
+  )
+}
+
+function api(): DoilyApi {
+  const url = process.env.KF_DOILY_URL
+  if (!url) throw new Error('KF_DOILY_URL is not set: production PsyArXiv’s, from the KF Console.')
+  const client = doily({ env: url, prefixes: [values.prefix!] })
+  return {
+    createDeposit: (kind, input) => client.createDeposit(kind, input as never) as never,
+    submitDeposit: (id) => client.submitDeposit(id) as never,
+    getDeposit: (id) => client.getDeposit(id) as never,
+  }
+}
+
+/** Doily's live deposits under the prefix, from a local copy of its `deposit` table. */
+function readDoily(file: string, prefix: string): DoilyRecord[] {
+  const db = new DatabaseSync(file, { readOnly: true })
+  const rows = db
+    .prepare(
+      `SELECT id, doi, url, status, input, unmapped,
+         (status = 'registered' OR imported_at IS NOT NULL OR first_registered_at IS NOT NULL) AS registered
+       FROM deposit WHERE mode = 'live' AND doi LIKE ?`,
+    )
+    .all(`${prefix.toLowerCase()}/%`) as {
+    id: string
+    doi: string
+    url: string
+    input: string
+    unmapped: string | null
+    registered: number
+  }[]
+  return rows.map((r) => ({
+    depositId: r.id,
+    doi: r.doi.toLowerCase(),
+    url: r.url,
+    input: JSON.parse(r.input) as Record<string, unknown>,
+    registered: !!r.registered,
+    unmapped: r.unmapped ? (JSON.parse(r.unmapped) as string[]) : [],
+  }))
+}
+
+function writeOutputs(result: PlanResult) {
+  writeFileSync(join(out!, 'summary.md'), summarize(result))
+  const held = result.items.filter((i) => i.outcome === 'hold')
+  writeFileSync(
+    join(out!, 'held.csv'),
+    [
+      'doi,reason,detail,preprint,role',
+      ...held.map((i) =>
+        csv([i.doi, i.reason ?? '', i.detail ?? '', i.preprintId ?? '', i.role ?? '']),
+      ),
+    ].join('\n') + '\n',
+  )
+  const flagged = result.items.filter((i) => i.outcome === 'send' && i.flags.length)
+  writeFileSync(
+    join(out!, 'flags.csv'),
+    [
+      'doi,flags,preprint,role',
+      ...flagged.map((i) => csv([i.doi, i.flags.join(' '), i.preprintId ?? '', i.role ?? ''])),
+    ].join('\n') + '\n',
+  )
+  writeFileSync(
+    join(out!, 'version-dois.csv'),
+    [
+      'doi,shows,preprint,version,state,version_id',
+      ...result.versionDoiFixes.map((f) =>
+        csv([f.doi, f.shows ?? '', f.preprintId, String(f.version), f.state, f.versionId]),
+      ),
+    ].join('\n') + '\n',
+  )
+  writeFileSync(join(out!, 'version-dois.sql'), versionDoiSql(result))
+}
+
+/**
+ * The version pages' fix as a migration: each version shows the `_v<n>` DOI Crossref holds for
+ * it, only where it still shows what the export had, so a page changed since is left alone.
+ */
+function versionDoiSql(result: PlanResult): string {
+  const q = (v: string | null) => (v === null ? 'NULL' : `'${v.replace(/'/g, "''")}'`)
+  const head = [
+    `-- ${result.versionDoiFixes.length} OSF-era versions whose page showed the preprint's plain DOI (or none)`,
+    "-- where Crossref has the version's own _v<n> DOI: they show their own. Made by",
+    '-- `pnpm redeposit plan` (tools/redeposit), from production as exported for it.',
+  ].join('\n')
+  const updates = result.versionDoiFixes.map(
+    (f) =>
+      `UPDATE preprint_versions SET doi = ${q(f.doi)}, updated_at = datetime('now') WHERE preprint_id = ${q(f.preprintId)} AND version = ${f.version} AND doi IS ${q(f.shows)};`,
+  )
+  return `${head}\n${updates.join('\n--> statement-breakpoint\n')}\n`
+}
+
+function readSent(): SentEntry[] {
+  const file = join(out!, 'sent.jsonl')
+  if (!existsSync(file)) return []
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as SentEntry)
+}
+
+function appendSent(e: SentEntry) {
+  appendFileSync(join(out!, 'sent.jsonl'), JSON.stringify(e) + '\n')
+}
+
+function listFile(file: string | URL): string[] {
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .map((l) =>
+      l
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\/(dx\.)?doi\.org\//, ''),
+    )
+    .filter((l) => l && !l.startsWith('#'))
+}
+
+function csv(fields: string[]): string {
+  return fields.map((f) => (/[",\n]/.test(f) ? `"${f.replace(/"/g, '""')}"` : f)).join(',')
+}
+
+async function writeJsonlGz(file: string, rows: unknown[]) {
+  const gz = createGzip()
+  const done = new Promise<void>((resolve, reject) => {
+    const sink = createWriteStream(file)
+    sink.on('finish', resolve).on('error', reject)
+    gz.pipe(sink)
+  })
+  for (const r of rows) {
+    if (!gz.write(JSON.stringify(r) + '\n')) await new Promise((r2) => gz.once('drain', r2))
+  }
+  gz.end()
+  await done
+}
+
+/** Split on newlines only: readline also breaks at U+2028, which abstracts hold. */
+async function readJsonlGz<T>(file: string): Promise<T[]> {
+  const out: T[] = []
+  let rest = ''
+  for await (const chunk of createReadStream(file).pipe(createGunzip()).setEncoding('utf8')) {
+    const lines = (rest + (chunk as string)).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) if (line) out.push(JSON.parse(line) as T)
+  }
+  if (rest) out.push(JSON.parse(rest) as T)
+  return out
+}
