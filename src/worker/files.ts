@@ -25,15 +25,6 @@ import { countsAsFetch, isBot, recordUsage, splitOsfVersionId } from './usage'
 
 export const FILE_PREFIX = 'files/'
 
-/** What an author may upload: PDF, Word, Markdown, plain text. */
-export const ALLOWED_TYPES: Record<string, string> = {
-  'application/pdf': 'pdf',
-  'application/msword': 'doc',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'text/markdown': 'md',
-  'text/plain': 'txt',
-  'application/vnd.oasis.opendocument.text': 'odt',
-}
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 /** Types a browser may show in place. Not HTML or SVG, which can carry script. */

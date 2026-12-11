@@ -20,6 +20,53 @@ export function documentKind(
   return 'other'
 }
 
+/**
+ * What a new manuscript may be, for a new submission or a new version: PDF or Word (.docx), and
+ * Markdown or plain text, which the preview also shows. Old Word .doc and OpenDocument .odt are
+ * refused (SIPS, 2026-12-11): a browser can't show them, so moderators and readers had to
+ * download them. Those already in the catalog stay, as downloads.
+ */
+export const UPLOAD_TYPES: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'text/markdown': 'md',
+  'text/plain': 'txt',
+}
+
+export const UPLOAD_EXTENSIONS = Object.values(UPLOAD_TYPES)
+
+export const UPLOAD_REFUSED =
+  'Please upload a .docx or PDF file. Older .doc files can be saved as .docx from Word.'
+
+/**
+ * The type to store a new manuscript as, from its own type or else its extension; null when it
+ * may not be uploaded. A .doc or .odt name is refused whatever type it claims.
+ */
+export function uploadType(
+  mime: string | null | undefined,
+  name: string | null | undefined,
+): string | null {
+  const ext = name?.includes('.') ? (name.split('.').pop()?.toLowerCase() ?? '') : ''
+  if (ext === 'doc' || ext === 'odt') return null
+  if (mime && UPLOAD_TYPES[mime]) return mime
+  return Object.entries(UPLOAD_TYPES).find(([, e]) => e === ext)?.[0] ?? null
+}
+
+/**
+ * An old Word .doc or OpenDocument .odt, by its name, or by its type when the name says nothing
+ * we know: what a draft may not be submitted with (a file uploaded before the rule, or carried
+ * into a new version from one).
+ */
+export function isOldDocument(
+  mime: string | null | undefined,
+  name: string | null | undefined,
+): boolean {
+  const ext = name?.includes('.') ? (name.split('.').pop()?.toLowerCase() ?? '') : ''
+  if (ext === 'doc' || ext === 'odt') return true
+  if (UPLOAD_EXTENSIONS.includes(ext)) return false
+  return mime === 'application/msword' || mime === 'application/vnd.oasis.opendocument.text'
+}
+
 /** Shown by the browser itself (PDF, plain text) or converted in the page (Word, Markdown). */
 export function isViewable(kind: DocumentKind): boolean {
   return kind !== 'other'

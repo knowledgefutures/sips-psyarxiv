@@ -12,7 +12,7 @@ const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/'
 const NEEDS: { title: string; body: ReactNode }[] = [
   {
     title: 'The manuscript',
-    body: 'PDF preferred; Word, OpenDocument, and Markdown are also accepted, up to 50 MB. Include a title page with a contact email, the title, and the authors and their affiliations.',
+    body: 'PDF preferred; Word (.docx) and Markdown are also accepted, up to 50 MB. Older .doc files can be saved as .docx from Word. Include a title page with a contact email, the title, and the authors and their affiliations.',
   },
   {
     title: 'Your ORCID iD',

@@ -7,13 +7,14 @@ import { FileText, UploadCloud } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { DocumentPreview } from '~/components/DocumentPreview'
+import { UPLOAD_EXTENSIONS, UPLOAD_REFUSED, uploadType } from '~/shared/documents'
 import type { SubmissionDetail } from '~/shared/submission'
 
 import { errorMessage, uploadFile } from './api'
 import { formatBytes, StepIntro } from './fields'
 
-const ACCEPT = '.pdf,.docx,.doc,.odt,.md,.txt'
-const OK_EXT = ['pdf', 'docx', 'doc', 'odt', 'md', 'txt']
+// PDF, .docx, Markdown, plain text; never .doc or .odt (src/shared/documents.ts).
+const ACCEPT = UPLOAD_EXTENSIONS.map((e) => `.${e}`).join(',')
 const MAX = 50 * 1024 * 1024
 
 export function FileStep({
@@ -65,11 +66,8 @@ export function FileStep({
 
   const send = async (file: File) => {
     setError(null)
-    const ext = (file.name.split('.').pop() ?? '').toLowerCase()
-    if (!OK_EXT.includes(ext)) {
-      setError(
-        'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown, or plain-text file.',
-      )
+    if (!uploadType(file.type, file.name)) {
+      setError(UPLOAD_REFUSED)
       return
     }
     if (file.size > MAX) {
@@ -129,9 +127,7 @@ export function FileStep({
           <p className="text-ink mt-2 font-medium">
             {sub.file ? 'Drop a file here to replace it' : 'Drop your manuscript here'}
           </p>
-          <p className="text-muted text-sm">
-            PDF, Word, OpenDocument, Markdown, or text · up to 50 MB
-          </p>
+          <p className="text-muted text-sm">PDF, Word (.docx), Markdown, or text · up to 50 MB</p>
           <button
             type="button"
             className="btn btn-secondary mt-4"

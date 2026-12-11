@@ -49,7 +49,7 @@ PsyArXiv is not intended to replace journals. A preprint service is primarily in
 
 ### What files can I upload, and how large can they be? {#file-size}
 
-PDF, Word (.docx or .doc), OpenDocument (.odt), Markdown, or plain text, up to 50 MB. PDF is preferred.
+PDF, Word (.docx), Markdown, or plain text, up to 50 MB. PDF is preferred. Older Word .doc and OpenDocument .odt files are not accepted, because they can't be shown in the browser; Word can save a .doc file as .docx.
 
 ### I have uploaded different versions of my article. Is there any way to remove or delete the previous versions? {#remove-versions}
 
