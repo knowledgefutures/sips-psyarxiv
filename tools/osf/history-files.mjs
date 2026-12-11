@@ -85,7 +85,10 @@ if (existsSync(PROGRESS)) {
 // `gone` and `nofile` are final. A `done` one without a file here lost it to a re-import: its
 // object is still stored, so only the row is written again.
 const rewrite = todoAll.filter((r) => seen.get(r.id)?.status === 'done').map((r) => seen.get(r.id))
-let todo = todoAll.filter((r) => !['gone', 'nofile', 'done'].includes(seen.get(r.id)?.status))
+// A 403 is retried: OSF answers some requests with one while it throttles.
+const final = (r) =>
+  ['nofile', 'done'].includes(r?.status) || (r?.status === 'gone' && r.error !== 'HTTP 403')
+let todo = todoAll.filter((r) => !final(seen.get(r.id)))
 if (LIMIT) todo = todo.slice(0, LIMIT)
 log(`${todoAll.length} without a file (${STATES.join(', ')}); ${todo.length} to try`)
 
@@ -136,7 +139,7 @@ async function osf(url, opts = {}) {
 async function primaryFile(osfId) {
   if (fileOf.has(osfId)) return fileOf.get(osfId)
   const res = await osf(`https://api.osf.io/v2/preprints/${osfId}/`)
-  if ([403, 404, 410].includes(res.status)) return null
+  if ([404, 410].includes(res.status)) return null
   if (!res.ok) throw new Error(`preprint HTTP ${res.status}`)
   return (await res.json()).data?.relationships?.primary_file?.data?.id ?? null
 }
