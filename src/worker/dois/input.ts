@@ -220,7 +220,7 @@ function contributor(a: VersionRecord['authors'][number]): PreprintContributor {
 }
 
 /** Paragraphs separated by one blank line, as Doily reads them; null when there is no text. */
-function paragraphs(text: string | null): string | null {
+export function paragraphs(text: string | null): string | null {
   const ps = (text ?? '')
     .replace(/\r\n?/g, '\n')
     .split(/\n\s*\n/)
@@ -229,7 +229,7 @@ function paragraphs(text: string | null): string | null {
   return ps.length ? ps.join('\n\n') : null
 }
 
-function bareOrcid(raw: string | null): string | null {
+export function bareOrcid(raw: string | null): string | null {
   const v = (raw ?? '')
     .trim()
     .replace(/^https?:\/\/orcid\.org\//i, '')

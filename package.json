@@ -20,6 +20,7 @@
     "import:build": "node tools/import/build.mjs",
     "import:local": "node tools/import/load.mjs --local",
     "import:remote": "node tools/import/load.mjs --remote",
+    "redeposit": "node --import ./tools/redeposit/register.mjs tools/redeposit/cli.ts",
     "check": "tsc --noEmit && oxfmt --check && oxlint --deny-warnings . && vitest run && vite build"
   },
   "dependencies": {
