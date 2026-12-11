@@ -12,6 +12,7 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { MAX_STATEMENTS } from '~/shared/declarations'
+import { isOldDocument, UPLOAD_REFUSED, UPLOAD_TYPES, uploadType } from '~/shared/documents'
 import { cleanKeywords } from '~/shared/keywords'
 import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
@@ -38,12 +39,13 @@ import { db, type Db } from '../db'
 import { markDoisStale, requestBaseDoi, sendDoisSoon } from '../dois/sync'
 import type { AppEnv, UserRow } from '../env'
 import { logEvent } from '../events'
-import { ALLOWED_TYPES, MAX_UPLOAD_BYTES, putFile } from '../files'
+import { MAX_UPLOAD_BYTES, putFile } from '../files'
 import { HttpError, now, readBody } from '../http'
 import { requireUser } from '../middleware'
 import { notifyAddresses, notifyPreprintAuthors, receiptAddresses, systemNotice } from '../notify'
 import { claimFromAccount } from '../osf-claim'
 import {
+  authorView,
   COAUTHOR_SUBMISSIONS,
   MANAGES,
   managesPreprint,
@@ -292,6 +294,11 @@ async function transition(
       )
     }
     if (action === 'submit') {
+      // New submissions and versions go in as .docx or PDF (or Markdown, text): a .doc or .odt
+      // uploaded before that rule, or carried from an earlier version, is replaced first.
+      if (row.fileHash && isOldDocument(row.fileMime, row.fileName)) {
+        throw new HttpError(422, UPLOAD_REFUSED)
+      }
       // Bot deterrents: a daily cap per account, and Turnstile when it is set up.
       await checkDailyLimit(c.env, user)
       await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
@@ -502,6 +509,12 @@ export const submissionRoutes = new Hono<AppEnv>()
     })
     return c.json({ submissions, preprints, osfClaim: await lastOsfClaim(c.env.DB, user.id) })
   })
+
+  // The viewer as an author of one preprint, for the bar on its public page. Asked only by a
+  // signed-in reader's browser, so the cached public page costs anonymous readers nothing.
+  .get('/preprints/:id/author', async (c) =>
+    c.json(await authorView(c.env.DB, c.get('user').id, c.req.param('id'))),
+  )
 
   // --- Co-authors' access to a posted preprint ------------------
 
@@ -1151,20 +1164,14 @@ export const submissionRoutes = new Hono<AppEnv>()
       throw new HttpError(413, `The file is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`)
     }
     if (file.size === 0) throw new HttpError(422, 'That file is empty.')
-    const ext = (file.name.split('.').pop() ?? '').toLowerCase()
-    const byExt = Object.entries(ALLOWED_TYPES).find(([, e]) => e === ext)?.[0]
-    const mime = file.type && ALLOWED_TYPES[file.type] ? file.type : byExt
-    if (!mime) {
-      throw new HttpError(
-        415,
-        'Upload a PDF, Word (.docx, .doc), OpenDocument (.odt), Markdown or plain-text file.',
-      )
-    }
+    // PDF, .docx, Markdown or plain text; never .doc or .odt (src/shared/documents.ts).
+    const mime = uploadType(file.type, file.name)
+    if (!mime) throw new HttpError(415, UPLOAD_REFUSED)
 
     const bytes = await file.arrayBuffer()
     const { hash, size } = await putFile(c.env, bytes, mime, user.id)
     const name =
-      file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${ALLOWED_TYPES[mime]}`
+      file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${UPLOAD_TYPES[mime]}`
     const replaced = !!row.fileHash
     await d
       .update(schema.submissions)

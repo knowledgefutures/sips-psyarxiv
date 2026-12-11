@@ -4,7 +4,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
-import { managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE, preprintRole } from './access'
+import { authorView, managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE, preprintRole } from './access'
 import { osfPreprintPeople, setOsfAccess } from './coauthors'
 
 let db: D1Database
@@ -89,5 +89,38 @@ describe("an OSF-era preprint's contributors", () => {
     await expect(
       setOsfAccess(db, 'qup53', [{ id: 'osf:nobody', access: 'edit' }]),
     ).rejects.toThrow()
+  })
+})
+
+describe('the author bar on a preprint page', () => {
+  it("gives each author their role, a claimed OSF contributor's included", async () => {
+    expect(await authorView(db, 'ada', 'qup53')).toEqual({
+      role: 'submitter',
+      state: 'published',
+      openSubmissionId: null,
+      openSubmissionMine: false,
+      withdrawal: null,
+    })
+    expect((await authorView(db, 'grace', 'qup53')).role).toBe('write')
+    expect((await authorView(db, 'reader', 'qup53')).role).toBe('read')
+  })
+
+  it('says nothing to someone who is not an author, or of a preprint that does not exist', async () => {
+    expect(await authorView(db, 'stranger', 'qup53')).toEqual({ role: null })
+    expect(await authorView(db, 'ada', 'nope1')).toEqual({ role: null })
+  })
+
+  it('shows a withdrawal request, and whose it is', async () => {
+    sqlite
+      .prepare(
+        `INSERT INTO withdrawal_requests (id, preprint_id, requester_id, reason) VALUES ('w1', 'qup53', 'grace', 'error')`,
+      )
+      .run()
+    expect((await authorView(db, 'grace', 'qup53')).withdrawal).toMatchObject({
+      id: 'w1',
+      state: 'pending',
+      mine: true,
+    })
+    expect((await authorView(db, 'ada', 'qup53')).withdrawal).toMatchObject({ mine: false })
   })
 })

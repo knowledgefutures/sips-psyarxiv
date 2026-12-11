@@ -349,6 +349,19 @@ export interface MyPreprintRow {
   managesAccess: boolean
 }
 
+/**
+ * The signed-in viewer as an author of one posted preprint, for the bar on its public page:
+ * their role (null when they are not one), and what stands in the way of a new version or a
+ * withdrawal request.
+ */
+export interface PreprintAuthorView {
+  role: NonNullable<MyPreprintRow['role']> | null
+  state?: MyPreprintRow['state']
+  openSubmissionId?: string | null
+  openSubmissionMine?: boolean
+  withdrawal?: MyPreprintRow['withdrawal']
+}
+
 /** One author of a posted preprint's latest version and their access, for the people panel. */
 export interface PreprintPerson {
   id: string

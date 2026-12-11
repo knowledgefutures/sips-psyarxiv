@@ -12,6 +12,8 @@
  * `preprint_permissions`. `admin` and `write` may add versions, request a withdrawal, set the
  * journal DOI and change co-authors' access; `read` sees it under My preprints with no actions.
  */
+import type { PreprintAuthorView } from '~/shared/submission'
+
 export type PreprintRole = 'submitter' | 'admin' | 'write' | 'read'
 
 export const MANAGES: readonly PreprintRole[] = ['submitter', 'admin', 'write']
@@ -80,6 +82,50 @@ export const MY_PREPRINTS_WHERE = `(p.submitter_id = ?1 OR p.id IN (
     AND s.id = ${latestAccepted('s.preprint_id')}))`
 
 export const MY_ROLE = roleSql('?1', 'p.id', 'p.submitter_id')
+
+/**
+ * One preprint as My preprints lists it for this user, for the author bar on its public page:
+ * their role, and any open new version or withdrawal request. One statement; `{ role: null }`
+ * when they are not an author of it.
+ */
+export async function authorView(
+  db: D1Database,
+  userId: string,
+  preprintId: string,
+): Promise<PreprintAuthorView> {
+  const r = await db
+    .prepare(
+      `SELECT p.state, ${roleSql('?1', 'p.id', 'p.submitter_id')} AS role,
+         (SELECT s.id FROM submissions s WHERE s.preprint_id = p.id
+            AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionId,
+         (SELECT s.submitter_id = ?1 OR EXISTS (SELECT 1 FROM submission_authors sa
+              WHERE sa.submission_id = s.id AND sa.user_id = ?1 AND sa.access = 'edit')
+            FROM submissions s WHERE s.preprint_id = p.id
+            AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionMine,
+         (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at,
+            'mine', w.requester_id = ?1)
+            FROM withdrawal_requests w WHERE w.preprint_id = p.id
+            ORDER BY w.created_at DESC LIMIT 1) AS withdrawal
+       FROM preprints p WHERE p.id = ?2`,
+    )
+    .bind(userId, preprintId)
+    .first<{
+      state: 'published' | 'withdrawn'
+      role: PreprintRole | null
+      openSubmissionId: string | null
+      openSubmissionMine: number | null
+      withdrawal: string | null
+    }>()
+  if (!r?.role) return { role: null }
+  const w = r.withdrawal ? JSON.parse(r.withdrawal) : null
+  return {
+    role: r.role,
+    state: r.state,
+    openSubmissionId: r.openSubmissionId,
+    openSubmissionMine: !!r.openSubmissionMine,
+    withdrawal: w ? { ...w, mine: !!w.mine } : null,
+  }
+}
 
 /**
  * A user's role on a submission: its submitter, or their access as a co-author. A `view`

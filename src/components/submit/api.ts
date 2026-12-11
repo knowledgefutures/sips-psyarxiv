@@ -8,6 +8,7 @@ import type {
   MyPreprintRow,
   MySubmissionRow,
   OsfClaimNotice,
+  PreprintAuthorView,
   PreprintPeopleList,
   SubmissionAuthor,
   SubmissionDetail,
@@ -32,6 +33,21 @@ export function useMine() {
   }>({
     queryKey: ['my-submissions'],
     queryFn: () => apiGet('/api/submissions'),
+  })
+}
+
+/**
+ * The signed-in viewer as an author of one preprint, for the bar on its public page. Asked only
+ * when someone is signed in (`enabled`), so anonymous readers never reach the database.
+ */
+export function usePreprintAuthor(preprintId: string, enabled: boolean) {
+  return useQuery<PreprintAuthorView>({
+    queryKey: ['preprint-author', preprintId],
+    queryFn: () =>
+      apiGet<PreprintAuthorView>(
+        `/api/submissions/preprints/${encodeURIComponent(preprintId)}/author`,
+      ),
+    enabled,
   })
 }
 

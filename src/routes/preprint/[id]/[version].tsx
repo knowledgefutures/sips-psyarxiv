@@ -12,8 +12,8 @@
  * their own DOI; pre-2025 versions list their replaced files as sub-versions (1.1,
  * 1.2…), which share it.
  * A withdrawn preprint keeps its whole page, with a banner saying so and the public statement,
- * and its files unless they were removed with the withdrawal: then the page says so in place of the download and reader. Moderators get a link to its history; the submitter of a posted
- * preprint gets "new version" and "request withdrawal".
+ * and its files unless they were removed with the withdrawal: then the page says so in place of the download and reader. Moderators get a link to its history; its signed-in authors get a
+ * bar with New version and Request withdrawal (AuthorBar).
  */
 import {
   BookOpen,
@@ -50,6 +50,7 @@ import {
   type Viewing,
 } from '~/components/public/PreprintExtras'
 import { PageLoading, StatusPage } from '~/components/public/states'
+import { usePreprintAuthor } from '~/components/submit/api'
 import { formatDate, Page } from '~/components/ui'
 import {
   usePreprint,
@@ -209,6 +210,74 @@ function WithdrawnBanner({ p }: { p: PreprintRecord }) {
           ? 'It should not be cited as current work. This record stays, so that citations and its DOI still resolve.'
           : 'It should not be cited as current work. It stays available, so that citations and its DOI still resolve.'}
       </p>
+    </div>
+  )
+}
+
+const MANAGES = new Set(['submitter', 'admin', 'write'])
+
+/**
+ * Above the page, for a signed-in author of this preprint (its submitter, a co-author with
+ * access, or someone who claimed an OSF author page with OSF access to it): where to post a new
+ * version or ask to withdraw it, the same actions as under My preprints. The page itself is the
+ * same cached page for everyone; who is an author is asked by the browser, and only when someone
+ * is signed in.
+ */
+function AuthorBar({ preprintId, signedIn }: { preprintId: string; signedIn: boolean }) {
+  const { data: a } = usePreprintAuthor(preprintId, signedIn)
+  if (!signedIn || !a?.role) return null
+  const acts = a.state === 'published' && MANAGES.has(a.role)
+  const w = a.withdrawal?.state === 'pending' ? a.withdrawal : null
+  return (
+    <div className="border-line bg-brand-50 border-b">
+      <div className="page flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 text-sm">
+        <span className="text-ink-soft">
+          You’re an author of this preprint.
+          {a.state === 'withdrawn'
+            ? ' It has been withdrawn.'
+            : !acts
+              ? ' Your access is view only.'
+              : ''}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {acts ? (
+            <>
+              {a.openSubmissionId && a.openSubmissionMine ? (
+                <Link to={`/submit/${a.openSubmissionId}`} className="link font-medium">
+                  <FilePlus2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  New version in progress
+                </Link>
+              ) : a.openSubmissionId ? (
+                <span className="text-ink-soft">Another author has a new version in progress.</span>
+              ) : (
+                <Link to={`/submit/new?version=${preprintId}`} className="link font-medium">
+                  <FilePlus2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  New version
+                </Link>
+              )}
+              {w?.mine ? (
+                <Link
+                  to={`/my/withdraw/${preprintId}?request=${w.id}`}
+                  className="link font-medium"
+                >
+                  <Undo2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  Withdrawal requested
+                </Link>
+              ) : w ? (
+                <span className="text-ink-soft">A withdrawal request is with the moderators.</span>
+              ) : (
+                <Link to={`/my/withdraw/${preprintId}`} className="link font-medium">
+                  <Undo2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                  Request withdrawal
+                </Link>
+              )}
+            </>
+          ) : null}
+          <Link to="/my?tab=posted" className="link font-medium">
+            My preprints
+          </Link>
+        </span>
+      </div>
     </div>
   )
 }
@@ -495,7 +564,6 @@ function VersionPage({
   if (sub && sub === subs.at(-1)) return <Navigate replace to={preprintPath(work.id, v.version)} />
 
   const isModerator = ctx?.capabilities.isModerator
-  const isSubmitter = !!ctx?.user && p.submitterId === ctx.user.id
   // Withdrawn with its files removed: the page stays, without the download or reader.
   const filesGone = work.filesAvailable === false
   // The latest version's page shows the preprint's base DOI (it resolves to the latest), or the
@@ -527,6 +595,7 @@ function VersionPage({
   return (
     <>
       {moderatorBar}
+      <AuthorBar preprintId={work.id} signedIn={!!ctx?.user} />
       <Page>
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
           <article className="min-w-0">
@@ -564,18 +633,6 @@ function VersionPage({
                 </a>
               ) : null}
             </div>
-
-            {isSubmitter && !withdrawn ? (
-              <div className="border-line bg-paper mt-5 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
-                <span className="mr-2 font-medium">You submitted this preprint.</span>
-                <Link to={`/submit/new?version=${p.id}`} className="btn btn-secondary btn-sm">
-                  <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" /> Update preprint
-                </Link>
-                <Link to={`/my/withdraw/${p.id}`} className="btn btn-ghost btn-sm">
-                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> Request withdrawal
-                </Link>
-              </div>
-            ) : null}
 
             {p.abstract ? <Abstract text={p.abstract} /> : null}
 
