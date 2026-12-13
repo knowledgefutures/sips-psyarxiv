@@ -66,8 +66,11 @@ and errors. Pause, resume and retry failures from Staff → OSF migration; `MIRR
 **History manuscripts** (rejected and canceled OSF versions, never posted, so not in that queue).
 OSF serves them only to a provider moderator's token, and only through WaterButler
 (`files.osf.io/v1/resources/<version>/providers/osfstorage/<file>`); `osf.io/download` refuses.
-`OSF_API_TOKEN=… node tools/osf/history-files.mjs --states rejected,canceled` copies each to
+`OSF_API_TOKEN=… node tools/osf/history-files.mjs --states rejected` copies each to
 `files/<sha256>` and sets the submission's file columns, so the review screen shows it to
 moderators and admins like an upload. Progress is in `~/psyarxiv-osf-history-files/progress.jsonl`;
 a run picks up where the last stopped. A full re-import (`load.mjs`) rewrites OSF submissions
 without their files: run the script again after one, which writes those rows again from its progress file.
+Run 2026-12-11/12: 8,095 of 8,098 rejected versions copied (9.2 GB); y4nx5_v1 and zanh9_v1 are
+deleted on OSF (410), skeqt_v1 fails there with a 500. None of the 1,754 canceled versions has a
+file on OSF (they were withdrawn before one was attached).
