@@ -16,7 +16,7 @@ import { formatDate, Loading, Notice, Page, StateBadge } from '~/components/ui'
 import { useDoiStatus } from '~/lib/dois'
 import { useDocumentTitle } from '~/lib/title'
 import { shownDoi } from '~/shared/dois'
-import { authorActions, STATES } from '~/shared/workflow'
+import { authorActions, STATES, TAKEN_BACK, wasTakenBack } from '~/shared/workflow'
 
 /**
  * The accepted version's DOI: being registered, then the DOI (a test one labeled so). One that
@@ -43,6 +43,7 @@ export default function MySubmission() {
   const write = useSubmissionWrite(id)
   const navigate = useNavigate()
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [confirmRetract, setConfirmRetract] = useState(false)
   useDocumentTitle(q.data ? q.data.title || 'Untitled submission' : null)
 
   if (q.isLoading) return <PageLoading label="Loading submission" />
@@ -62,6 +63,8 @@ export default function MySubmission() {
   const sub = q.data
   // A co-author who may only view sees it with no actions.
   const actions = sub.myRole === 'view' ? [] : authorActions(sub.state)
+  const takenBack = wasTakenBack(sub)
+  const confirming = confirmCancel || confirmRetract
 
   return (
     <Page width="reading">
@@ -78,13 +81,17 @@ export default function MySubmission() {
       <div className="text-muted mt-2 flex flex-wrap items-center gap-2 text-sm">
         <StateBadge state={sub.state} />
         {sub.version ? <span>Version {sub.version}</span> : null}
-        {sub.submittedAt ? <span>Submitted {formatDate(sub.submittedAt)}</span> : null}
+        {sub.submittedAt && !takenBack ? (
+          <span>Submitted {formatDate(sub.submittedAt)}</span>
+        ) : null}
         {sub.decidedAt ? <span>Decided {formatDate(sub.decidedAt)}</span> : null}
       </div>
       {sub.state === 'accepted' && sub.preprintId && sub.version ? (
         <VersionDoi preprintId={sub.preprintId} version={sub.version} />
       ) : null}
-      <p className="text-ink-soft mt-3">{STATES[sub.state].description}</p>
+      <p className="text-ink-soft mt-3">
+        {takenBack ? TAKEN_BACK.description : STATES[sub.state].description}
+      </p>
 
       <div className="mt-4 flex flex-wrap gap-2">
         {actions.includes('edit') ? (
@@ -105,23 +112,18 @@ export default function MySubmission() {
           </Link>
         ) : null}
         {sub.state === 'rejected' ? <SubmitAgain id={sub.id} /> : null}
-        {actions.includes('retract') ? (
+        {actions.includes('retract') && !confirming ? (
           // Changing it means taking it back first, so it never changes under a moderator.
+          // Confirmed first: a stray click right after submitting took papers out of the queue.
           <button
             type="button"
             className="btn btn-secondary"
-            title="Takes it out of the moderation queue so you can change it. Submit it again when it is ready."
-            disabled={write.transition.isPending}
-            onClick={() =>
-              write.transition.mutate('retract', {
-                onSuccess: () => void navigate(`/submit/${sub.id}`),
-              })
-            }
+            onClick={() => setConfirmRetract(true)}
           >
             Take back to edit
           </button>
         ) : null}
-        {actions.includes('cancel') && !confirmCancel ? (
+        {actions.includes('cancel') && !confirming ? (
           <button
             type="button"
             className="btn btn-secondary"
@@ -133,6 +135,42 @@ export default function MySubmission() {
       </div>
 
       {sub.state === 'rejected' ? <AppealBox id={sub.id} className="mt-4" /> : null}
+
+      {confirmRetract ? (
+        <div className="card mt-4 p-5 text-sm">
+          <p className="text-ink font-medium">Take this out of the moderation queue?</p>
+          <p className="text-ink-soft mt-1">
+            The moderators will not see it until you submit it again. Only do this if you need to
+            change something.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={write.transition.isPending}
+              onClick={() =>
+                write.transition.mutate('retract', {
+                  onSuccess: () => void navigate(`/submit/${sub.id}`),
+                })
+              }
+            >
+              Take back to edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setConfirmRetract(false)}
+            >
+              Leave it in the queue
+            </button>
+          </div>
+          {write.transition.error ? (
+            <p role="alert" className="text-accent-700 mt-2">
+              {errorMessage(write.transition.error)}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {confirmCancel ? (
         <div className="card mt-4 p-5 text-sm">

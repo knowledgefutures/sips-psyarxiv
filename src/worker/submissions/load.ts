@@ -69,6 +69,7 @@ const AUTHOR_KINDS = new Set([
   'version_started',
   'submitted',
   'resubmitted',
+  'retracted',
   'canceled',
   'file_uploaded',
   'author_reply',

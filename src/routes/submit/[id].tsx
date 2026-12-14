@@ -22,7 +22,7 @@ import { apiGet } from '~/lib/api-client'
 import { useAppContext } from '~/lib/context'
 import { useDocumentTitle } from '~/lib/title'
 import { EDITOR_STEPS, type EditorStep } from '~/shared/submission'
-import { canTake, STATES } from '~/shared/workflow'
+import { canTake, STATES, TAKEN_BACK, wasTakenBack } from '~/shared/workflow'
 
 export default function SubmissionEditor() {
   const { id = '' } = useParams()
@@ -132,6 +132,12 @@ export default function SubmissionEditor() {
             Make the requested changes, then resubmit from the Declarations step. The submission
             returns to the queue with this history attached.
           </p>
+        </Notice>
+      ) : null}
+
+      {wasTakenBack(sub) ? (
+        <Notice tone="warning" title={`${TAKEN_BACK.label}.`} className="mb-6">
+          {TAKEN_BACK.description} Submit it from the Declarations step.
         </Notice>
       ) : null}
 

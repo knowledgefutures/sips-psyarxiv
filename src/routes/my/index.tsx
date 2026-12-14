@@ -38,7 +38,7 @@ import type {
   OsfClaimNotice,
   PublicDecision,
 } from '~/shared/submission'
-import { canTake } from '~/shared/workflow'
+import { canTake, TAKEN_BACK, wasTakenBack } from '~/shared/workflow'
 
 import {
   acceptedByPreprint,
@@ -208,9 +208,11 @@ function SubmissionBody({ s }: { s: MySubmissionRow }) {
   return (
     <>
       <div className="text-muted mt-1 text-xs">
-        {s.submittedAt
-          ? `Submitted ${formatDate(s.submittedAt)}`
-          : `Started ${formatDate(s.createdAt)}`}
+        {wasTakenBack(s)
+          ? `Started ${formatDate(s.createdAt)} · ${TAKEN_BACK.label}, not submitted again yet`
+          : s.submittedAt
+            ? `Submitted ${formatDate(s.submittedAt)}`
+            : `Started ${formatDate(s.createdAt)}`}
         {s.decidedAt ? ` · Decided ${formatDate(s.decidedAt)}` : ''}
       </div>
       {s.lastMessage ? <Message m={s.lastMessage} osf={osf} /> : null}

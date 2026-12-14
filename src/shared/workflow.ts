@@ -183,6 +183,21 @@ export function canTake(action: SubmissionAction, state: SubmissionState): boole
   return ACTIONS[action].from.includes(state)
 }
 
+/**
+ * A draft that was submitted and then taken back to edit. Only a take-back leaves a draft with
+ * a submitted date (copies for a new version or an appeal start without one), and the author
+ * needs to know the moderators no longer have it.
+ */
+export function wasTakenBack(sub: { state: SubmissionState; submittedAt: string | null }): boolean {
+  return sub.state === 'draft' && !!sub.submittedAt
+}
+
+export const TAKEN_BACK = {
+  label: 'Taken back from moderation',
+  description:
+    'You took this out of the moderation queue, so the moderators do not have it. Submit it again when it is ready.',
+}
+
 /** Author-side actions available from a state, in display order. */
 export function authorActions(state: SubmissionState): SubmissionAction[] {
   return (['submit', 'resubmit', 'edit', 'retract', 'cancel'] as const).filter((a) =>
