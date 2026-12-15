@@ -1,6 +1,6 @@
 ---
 title: Terms of Service
-updated: 2026-12-03
+updated: 2026-12-15
 ---
 
 The Society for the Improvement of Psychological Science (“SIPS,” “we,” “us,” or “our”) is a Virginia nonprofit organization that operates PsyArXiv, a community-led preprint server for psychological science. These Terms of Service (“Terms”) are a legal agreement between SIPS and you.
@@ -71,7 +71,7 @@ We may remove, redact, or restrict access to accepted content in exceptional cas
 
 ## Copyright complaints
 
-Send copyright complaints to psyarxiv@improvingpsych.org. Identify the copyrighted work, the allegedly infringing material and its URL, your contact details, and your physical or electronic signature. Include a statement of good-faith belief that the disputed use is not authorized by the owner, its agent, or law, and a statement that the notice is accurate and, under penalty of perjury, that you are authorized to act for the owner. We respond expeditiously to qualifying notices and may remove or disable access to disputed material. We terminate access in appropriate circumstances for repeat infringers and accommodate applicable standard technical measures.
+Send copyright complaints to psyarxiv@improvingpsych.org. In accordance with the Online Copyright Infringement Liability Limitation Act of the Digital Millennium Copyright Act (17 U.S.C. § 512) (“DMCA”), the written notice must identify the following: the copyrighted work, the allegedly infringing material and its URL, your contact details, and your physical or electronic signature. Include a statement of good-faith belief that the disputed use is not authorized by the owner, its agent, or law, and a statement that the notice is accurate and, under penalty of perjury, that you are authorized to act for the owner. We respond expeditiously to qualifying notices and may remove or disable access to disputed material. We terminate access in appropriate circumstances for repeat infringers and accommodate applicable standard technical measures.
 
 If material you submitted is removed following a copyright notice and you believe removal was due to mistake or misidentification, you may send a signed counter-notice identifying the material and its former location, stating that belief under penalty of perjury, and providing your name, address, and telephone number. It must consent to the jurisdiction of the federal district court for your address or, if outside the United States, a judicial district where the service provider may be found, and to service of process from the complainant or its agent. We may share notices and counter-notices with the parties and Knowledge Futures. Following a qualifying counter-notice, we will follow the statutory process, including restoration within 10 to 14 business days unless notice of an action seeking a court order is received, subject to independent lawful grounds for restricting the material.
 
