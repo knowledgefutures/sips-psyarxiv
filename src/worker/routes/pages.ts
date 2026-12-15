@@ -166,6 +166,18 @@ function legacyRoot(c: Context<AppEnv>, next: Next): Response | Promise<void> {
   return redirect(c, preprintPath(split?.id ?? legacy, split?.version), 302)
 }
 
+/**
+ * `/<id>/v<n>` (or `v<n>.<m>`) at the root: the version address without `/preprint`, which reads
+ * naturally next to the `/<id>` short link. Anything else on to the next route.
+ */
+function legacyRootVersion(c: Context<AppEnv>, next: Next): Response | Promise<void> {
+  const id = legacyRootId(`/${c.req.param('id')}`)
+  const segment = c.req.param('version') ?? ''
+  const v = /^v/i.test(segment) ? parseVersionSegment(segment) : null
+  if (!id || splitVersionedId(id) || !v) return next()
+  return redirect(c, preprintPath(id, v.version, v.sub), 302)
+}
+
 /** An OSF guid, alone or with its version (`7hcjw`, `7hcjw_v2`). */
 const OSF_ID = /^[a-z0-9]{5}(?:_v\d+)?$/i
 
@@ -259,6 +271,8 @@ export const pages = new Hono<AppEnv>()
   // canonical address. Any other single segment falls through to the app.
   .get('/:id', legacyRoot)
   .get('/:id/', legacyRoot)
+  .get('/:id/:version', legacyRootVersion)
+  .get('/:id/:version/', legacyRootVersion)
 
   // OSF's download links, at the root (where osf.io now forwards them) and on OSF's own path.
   .get('/:id/download', (c) => legacyDownload(c, c.req.param('id')))
@@ -291,7 +305,7 @@ export const pages = new Hono<AppEnv>()
   .get('/preprint/:id/:version', async (c) => {
     const id = c.req.param('id')
     if (splitVersionedId(id)) return legacyRedirect(c, id)
-    const segment = c.req.param('version')
+    const segment = c.req.param('version') ?? ''
     const parsed = parseVersionSegment(segment)
     if (!parsed) return shellOnly(c, 404)
     const { version: n, sub: r } = parsed

@@ -88,6 +88,24 @@ describe('preprint redirects', () => {
     expect(getPreprint).not.toHaveBeenCalled()
   })
 
+  it('sends /<id>/v<n> at the root to the version, temporarily', async () => {
+    for (const [from, to] of [
+      ['/wu6sn/v1', '/preprint/wu6sn/v1'],
+      ['/wu6sn/v1/', '/preprint/wu6sn/v1'],
+      ['/WU6SN/V2', '/preprint/wu6sn/v2'],
+      ['/wu6sn/v1.2', '/preprint/wu6sn/v1.2'],
+      ['/wu6sn/v1?utm_source=x', '/preprint/wu6sn/v1?utm_source=x'],
+    ]) {
+      const res = await get(from!)
+      expect(res.status, from).toBe(302)
+      expect(res.headers.get('Location'), from).toBe(to)
+    }
+    for (const path of ['/staff/v1', '/wu6sn_v1/v1', '/wu6sn/1', '/wu6sn/v0', '/abcdef/v1']) {
+      expect((await get(path)).headers.get('Location'), path).toBeNull()
+    }
+    expect(getPreprint).not.toHaveBeenCalled()
+  })
+
   it("leaves the site's own names at the root to the app", async () => {
     for (const path of ['/about', '/stats', '/terms', '/staff', '/login', '/search', '/abcdef']) {
       const res = await get(path)
