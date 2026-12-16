@@ -32,6 +32,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -84,6 +85,7 @@ else await runStatus()
 
 async function runPlan() {
   if (!values.psyarxiv || !values.doily) throw new Error('plan needs --psyarxiv and --doily')
+  addIndexes(values.psyarxiv)
   const px = new DatabaseSync(values.psyarxiv, { readOnly: true })
   const deposits = readDoily(values.doily, values.prefix!)
   const holds = new Map<string, HoldReason>()
@@ -313,4 +315,22 @@ async function readJsonlGz<T>(file: string): Promise<T[]> {
   }
   if (rest) out.push(JSON.parse(rest) as T)
   return out
+}
+
+/** `wrangler d1 export` leaves out indexes; without the app's own, planning scans tables. */
+function addIndexes(file: string) {
+  const db = new DatabaseSync(file)
+  const dir = new URL('../../src/db/migrations/', import.meta.url)
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.sql'))) {
+    for (const m of readFileSync(new URL(name, dir), 'utf8').matchAll(
+      /CREATE (UNIQUE )?INDEX (IF NOT EXISTS )?([^;]+?)(;|-->|$)/gim,
+    )) {
+      try {
+        db.exec(`CREATE ${m[1] ?? ''}INDEX IF NOT EXISTS ${m[3]}`)
+      } catch {
+        // a table the export left out, or an index a later migration replaced
+      }
+    }
+  }
+  db.close()
 }

@@ -1,9 +1,6 @@
--- 201 OSF-era versions whose page showed the preprint's plain DOI (or none)
+-- 186 OSF-era versions whose page showed the preprint's plain DOI (or none)
 -- where Crossref has the version's own _v<n> DOI: they show their own. Made by
--- `pnpm redeposit plan` (tools/redeposit) from the 2026-12-03 bulk files and Crossref's 2026-12-10
--- listing; made again from the production export before it ships.
-UPDATE preprint_versions SET doi = '10.31234/osf.io/25fs4_v1', updated_at = datetime('now') WHERE preprint_id = '25fs4' AND version = 1 AND doi IS '10.31234/osf.io/25fs4';
---> statement-breakpoint
+-- `pnpm redeposit plan` (tools/redeposit), from production as exported on 2026-12-16.
 UPDATE preprint_versions SET doi = '10.31234/osf.io/25qsu_v1', updated_at = datetime('now') WHERE preprint_id = '25qsu' AND version = 1 AND doi IS '10.31234/osf.io/25qsu';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/28js3_v1', updated_at = datetime('now') WHERE preprint_id = '28js3' AND version = 1 AND doi IS '10.31234/osf.io/28js3';
@@ -44,8 +41,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/4cv6x_v1', updated_at = date
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/4fcz2_v2', updated_at = datetime('now') WHERE preprint_id = '4fcz2' AND version = 2 AND doi IS '10.31234/osf.io/4fcz2';
 --> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/4g9ux_v1', updated_at = datetime('now') WHERE preprint_id = '4g9ux' AND version = 1 AND doi IS '10.31234/osf.io/4g9ux';
---> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/4h2g7_v3', updated_at = datetime('now') WHERE preprint_id = '4h2g7' AND version = 3 AND doi IS '10.31234/osf.io/4h2g7';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/4nmxh_v1', updated_at = datetime('now') WHERE preprint_id = '4nmxh' AND version = 1 AND doi IS '10.31234/osf.io/4nmxh';
@@ -65,8 +60,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/5sw6m_v1', updated_at = date
 UPDATE preprint_versions SET doi = '10.31234/osf.io/5v8dh_v1', updated_at = datetime('now') WHERE preprint_id = '5v8dh' AND version = 1 AND doi IS '10.31234/osf.io/5v8dh';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/5vmfu_v1', updated_at = datetime('now') WHERE preprint_id = '5vmfu' AND version = 1 AND doi IS '10.31234/osf.io/5vmfu';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/632tm_v1', updated_at = datetime('now') WHERE preprint_id = '632tm' AND version = 1 AND doi IS '10.31234/osf.io/632tm';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/69z47_v2', updated_at = datetime('now') WHERE preprint_id = '69z47' AND version = 2 AND doi IS '10.31234/osf.io/69z47';
 --> statement-breakpoint
@@ -126,8 +119,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/bwhtu_v2', updated_at = date
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/byz5g_v1', updated_at = datetime('now') WHERE preprint_id = 'byz5g' AND version = 1 AND doi IS '10.31234/osf.io/byz5g';
 --> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/bzhn4_v1', updated_at = datetime('now') WHERE preprint_id = 'bzhn4' AND version = 1 AND doi IS '10.31234/osf.io/bzhn4';
---> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/c2ytb_v2', updated_at = datetime('now') WHERE preprint_id = 'c2ytb' AND version = 2 AND doi IS '10.31234/osf.io/c2ytb';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/czfds_v1', updated_at = datetime('now') WHERE preprint_id = 'czfds' AND version = 1 AND doi IS '10.31234/osf.io/czfds';
@@ -135,8 +126,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/czfds_v1', updated_at = date
 UPDATE preprint_versions SET doi = '10.31234/osf.io/d2cbg_v2', updated_at = datetime('now') WHERE preprint_id = 'd2cbg' AND version = 2 AND doi IS '10.31234/osf.io/d2cbg';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/dkgp6_v1', updated_at = datetime('now') WHERE preprint_id = 'dkgp6' AND version = 1 AND doi IS '10.31234/osf.io/dkgp6';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/dpuya_v1', updated_at = datetime('now') WHERE preprint_id = 'dpuya' AND version = 1 AND doi IS '10.31234/osf.io/dpuya';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/dx2er_v1', updated_at = datetime('now') WHERE preprint_id = 'dx2er' AND version = 1 AND doi IS '10.31234/osf.io/dx2er';
 --> statement-breakpoint
@@ -202,8 +191,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/j9gbx_v2', updated_at = date
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/jf26v_v2', updated_at = datetime('now') WHERE preprint_id = 'jf26v' AND version = 2 AND doi IS '10.31234/osf.io/jf26v';
 --> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/jng4f_v1', updated_at = datetime('now') WHERE preprint_id = 'jng4f' AND version = 1 AND doi IS '10.31234/osf.io/jng4f';
---> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/jr493_v2', updated_at = datetime('now') WHERE preprint_id = 'jr493' AND version = 2 AND doi IS '10.31234/osf.io/jr493';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/jrhs3_v2', updated_at = datetime('now') WHERE preprint_id = 'jrhs3' AND version = 2 AND doi IS '10.31234/osf.io/jrhs3';
@@ -227,10 +214,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/mky9j_v1', updated_at = date
 UPDATE preprint_versions SET doi = '10.31234/osf.io/mqa5u_v1', updated_at = datetime('now') WHERE preprint_id = 'mqa5u' AND version = 1 AND doi IS '10.31234/osf.io/mqa5u';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/mtprn_v1', updated_at = datetime('now') WHERE preprint_id = 'mtprn' AND version = 1 AND doi IS '10.31234/osf.io/mtprn';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/mvd96_v1', updated_at = datetime('now') WHERE preprint_id = 'mvd96' AND version = 1 AND doi IS '10.31234/osf.io/mvd96';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/mwfah_v1', updated_at = datetime('now') WHERE preprint_id = 'mwfah' AND version = 1 AND doi IS '10.31234/osf.io/mwfah';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/mx7rb_v1', updated_at = datetime('now') WHERE preprint_id = 'mx7rb' AND version = 1 AND doi IS '10.31234/osf.io/mx7rb';
 --> statement-breakpoint
@@ -258,11 +241,7 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/puhqj_v1', updated_at = date
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/pvxzy_v1', updated_at = datetime('now') WHERE preprint_id = 'pvxzy' AND version = 1 AND doi IS '10.31234/osf.io/pvxzy';
 --> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/q2a5u_v1', updated_at = datetime('now') WHERE preprint_id = 'q2a5u' AND version = 1 AND doi IS '10.31234/osf.io/q2a5u';
---> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/q57fm_v1', updated_at = datetime('now') WHERE preprint_id = 'q57fm' AND version = 1 AND doi IS '10.31234/osf.io/q57fm';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/qhme6_v1', updated_at = datetime('now') WHERE preprint_id = 'qhme6' AND version = 1 AND doi IS '10.31234/osf.io/qhme6';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/qjf7m_v1', updated_at = datetime('now') WHERE preprint_id = 'qjf7m' AND version = 1 AND doi IS '10.31234/osf.io/qjf7m';
 --> statement-breakpoint
@@ -282,8 +261,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/qymwh_v2', updated_at = date
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/r3znw_v1', updated_at = datetime('now') WHERE preprint_id = 'r3znw' AND version = 1 AND doi IS '10.31234/osf.io/r3znw';
 --> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/rewtq_v1', updated_at = datetime('now') WHERE preprint_id = 'rewtq' AND version = 1 AND doi IS '10.31234/osf.io/rewtq';
---> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/rfwyx_v1', updated_at = datetime('now') WHERE preprint_id = 'rfwyx' AND version = 1 AND doi IS '10.31234/osf.io/rfwyx';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/rgyfv_v3', updated_at = datetime('now') WHERE preprint_id = 'rgyfv' AND version = 3 AND doi IS '10.31234/osf.io/rgyfv';
@@ -299,8 +276,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/rxv94_v1', updated_at = date
 UPDATE preprint_versions SET doi = '10.31234/osf.io/sfdcr_v2', updated_at = datetime('now') WHERE preprint_id = 'sfdcr' AND version = 2 AND doi IS '10.31234/osf.io/sfdcr';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/sgfhv_v1', updated_at = datetime('now') WHERE preprint_id = 'sgfhv' AND version = 1 AND doi IS '10.31234/osf.io/sgfhv';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/sn27w_v1', updated_at = datetime('now') WHERE preprint_id = 'sn27w' AND version = 1 AND doi IS '10.31234/osf.io/sn27w';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/spd78_v1', updated_at = datetime('now') WHERE preprint_id = 'spd78' AND version = 1 AND doi IS '10.31234/osf.io/spd78';
 --> statement-breakpoint
@@ -318,8 +293,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/tf5m8_v1', updated_at = date
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/tjgev_v2', updated_at = datetime('now') WHERE preprint_id = 'tjgev' AND version = 2 AND doi IS '10.31234/osf.io/tjgev';
 --> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/tk6qe_v1', updated_at = datetime('now') WHERE preprint_id = 'tk6qe' AND version = 1 AND doi IS '10.31234/osf.io/tk6qe';
---> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/tks9m_v1', updated_at = datetime('now') WHERE preprint_id = 'tks9m' AND version = 1 AND doi IS '10.31234/osf.io/tks9m';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/ty68s_v4', updated_at = datetime('now') WHERE preprint_id = 'ty68s' AND version = 4 AND doi IS NULL;
@@ -327,8 +300,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/ty68s_v4', updated_at = date
 UPDATE preprint_versions SET doi = '10.31234/osf.io/u7f5v_v1', updated_at = datetime('now') WHERE preprint_id = 'u7f5v' AND version = 1 AND doi IS '10.31234/osf.io/u7f5v';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/umnyp_v2', updated_at = datetime('now') WHERE preprint_id = 'umnyp' AND version = 2 AND doi IS '10.31234/osf.io/umnyp';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/up6c8_v1', updated_at = datetime('now') WHERE preprint_id = 'up6c8' AND version = 1 AND doi IS '10.31234/osf.io/up6c8';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/urhq7_v1', updated_at = datetime('now') WHERE preprint_id = 'urhq7' AND version = 1 AND doi IS '10.31234/osf.io/urhq7';
 --> statement-breakpoint
@@ -339,8 +310,6 @@ UPDATE preprint_versions SET doi = '10.31234/osf.io/v5cxy_v1', updated_at = date
 UPDATE preprint_versions SET doi = '10.31234/osf.io/v5zyt_v1', updated_at = datetime('now') WHERE preprint_id = 'v5zyt' AND version = 1 AND doi IS '10.31234/osf.io/v5zyt';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/v8nyt_v1', updated_at = datetime('now') WHERE preprint_id = 'v8nyt' AND version = 1 AND doi IS '10.31234/osf.io/v8nyt';
---> statement-breakpoint
-UPDATE preprint_versions SET doi = '10.31234/osf.io/v9ygq_v1', updated_at = datetime('now') WHERE preprint_id = 'v9ygq' AND version = 1 AND doi IS '10.31234/osf.io/v9ygq';
 --> statement-breakpoint
 UPDATE preprint_versions SET doi = '10.31234/osf.io/va2zn_v1', updated_at = datetime('now') WHERE preprint_id = 'va2zn' AND version = 1 AND doi IS '10.31234/osf.io/va2zn';
 --> statement-breakpoint
