@@ -128,6 +128,18 @@ export async function sendItems(
       } catch (err) {
         const code = isDoilyError(err) ? String(err.code) : null
         const message = (err as Error).message
+        // Already waiting for the registrar, from a submit whose answer was lost: it went.
+        if (code === 'deposit_queued' && item.depositId) {
+          o.record({
+            doi: item.doi,
+            at: new Date().toISOString(),
+            depositId: item.depositId,
+            status: 'queued',
+          })
+          result.sent++
+          streak = 0
+          continue
+        }
         if (!code || STOP.has(code)) {
           result.stopped ??= code ? `${code}: ${message}` : message
           return
