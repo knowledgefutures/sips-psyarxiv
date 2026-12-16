@@ -196,11 +196,67 @@ describe("co-authors' accounts", () => {
       // A row of their own already (an OSF identity they claimed): that one is kept.
       sqlite.exec(`
         UPDATE people SET user_id = NULL WHERE id = 'pb';
-        UPDATE people SET user_id = 'bea' WHERE id = 'osf:x';
+        UPDATE people SET user_id = 'bea', name = 'Bea Osf' WHERE id = 'osf:x';
       `)
       expect(await adoptPeople(db, user('bea'))).toEqual({ person: 'osf:x', merged: ['pb'] })
       expect(pointsAt('osf:x')).toEqual([1, 1, 3])
       expect(person('pb')).toBeUndefined()
+    })
+
+    it('merges no row of another surname, and records each merge', async () => {
+      // One address (a lab's) on two people's entries: Bea on pp001, Carl Lee on pp002.
+      second()
+      sqlite.exec(`UPDATE people SET name = 'Carl Lee', family_name = 'Lee' WHERE id = 'pb2'`)
+      await claimAuthorRows(db, user('bea', ORCID2), true)
+      expect(await adoptPeople(db, user('bea', ORCID2))).toEqual({ person: 'pb', merged: [] })
+      expect(person('pb2')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+      expect(pointsAt('pb2')).toEqual([1, 1, 1])
+      expect(
+        sqlite.prepare(`SELECT count(*) n FROM events WHERE kind = 'people_merged'`).get(),
+      ).toEqual({ n: 0 })
+
+      // Spelled as hers, it merges, and the event says what moved.
+      sqlite.exec(`UPDATE people SET name = 'B. Bea', family_name = NULL WHERE id = 'pb2'`)
+      expect(await adoptPeople(db, user('bea', ORCID2))).toEqual({ person: 'pb', merged: ['pb2'] })
+      const e = sqlite
+        .prepare(`SELECT entity_id, data FROM events WHERE kind = 'people_merged'`)
+        .get() as { entity_id: string; data: string }
+      expect(e.entity_id).toBe('bea')
+      expect(JSON.parse(e.data)).toMatchObject({
+        into: 'pb',
+        people: [{ id: 'pb2', name: 'B. Bea' }],
+        preprintAuthors: [{ preprint_id: 'pp002', person_id: 'pb2' }],
+        versionAuthors: [{ version_id: 'v2', position: 1, person_id: 'pb2' }],
+        submissionAuthors: [{ id: 'e2', person_id: 'pb2' }],
+      })
+    })
+
+    it('takes the row that is theirs by name, and puts their iD only on a row of their name', async () => {
+      second()
+      sqlite.exec(`
+        UPDATE people SET name = 'Al Kay', family_name = 'Kay' WHERE id = 'pb';
+        UPDATE people SET name = 'Bea Vale', family_name = 'Vale' WHERE id = 'pb2';
+      `)
+      const bea = { ...user('bea', ORCID2), name: 'Bea Vale' }
+      await claimAuthorRows(db, bea, true)
+      expect(await adoptPeople(db, bea)).toEqual({ person: 'pb2', merged: [] })
+      expect(person('pb2')).toEqual({ user_id: 'bea', orcid: ORCID2, orcid_verified: 1 })
+      expect(person('pb')).toEqual({ user_id: null, orcid: null, orcid_verified: 0 })
+
+      // Only a row of another name waiting: theirs, but without their iD.
+      const { d1, sqlite: s2 } = createTestD1()
+      s2.exec(`
+        INSERT INTO users (id, email, name) VALUES ('bea', 'bea@x.org', 'Bea Vale');
+        INSERT INTO submissions (id, submitter_id, state) VALUES ('s1', 'ada', 'accepted');
+        INSERT INTO people (id, name, family_name) VALUES ('pk', 'Al Kay', 'Kay');
+        INSERT INTO submission_authors (id, submission_id, position, name, email, person_id)
+          VALUES ('k1', 's1', 0, 'Al Kay', 'bea@x.org', 'pk');`)
+      await claimAuthorRows(d1, bea, true)
+      expect(await adoptPeople(d1, bea)).toEqual({ person: 'pk', merged: [] })
+      expect(s2.prepare(`SELECT user_id, orcid FROM people WHERE id = 'pk'`).get()).toEqual({
+        user_id: 'bea',
+        orcid: null,
+      })
     })
 
     it('leaves a row someone else is listed on, OSF people, and an account with several rows', async () => {

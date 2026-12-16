@@ -15,6 +15,24 @@ export interface Claimant {
   email: string
   orcid: string | null
   orcidVerified: boolean
+  /** The account's name, to tell which waiting rows are this person (`sameSurname`). */
+  name?: string | null
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * Whether the surname of `row` appears in `other`'s names, accents and case aside ("Sodoma" in
+ * "Adéla Sodoma", "Falben" in "Hanna Falbén"). One address can reach rows of different people
+ * (a shared lab inbox, a mistyped address): rows that disagree are not one person.
+ */
+export function sameSurname(
+  row: { name: string; family_name?: string | null },
+  other: { name?: string | null; given_name?: string | null; family_name?: string | null },
+): boolean {
+  const surname = fold(row.family_name?.trim() || row.name.trim().split(/\s+/).pop() || '')
+  if (!surname) return false
+  return fold([other.name, other.given_name, other.family_name].join(' ')).includes(surname)
 }
 
 /** Rows waiting for this account: a cheap read, so the write runs only when there are some. */
@@ -71,13 +89,17 @@ export async function claimAuthorRows(
  * - every author entry pointing at it is theirs (no other submitter listed someone else on it),
  * - none of those submissions lists them twice.
  *
- * The account keeps one row. The row it already has, or else the first of these, takes the
- * others: their preprints' and versions' author rows and entries point at it, and they are
- * deleted. Only `person_id` moves; what each version printed stays as accepted. A row whose
- * preprint has a version whose accept can still be undone (its DOI not yet sent) is not merged
- * yet, since undoing restores the author list by person id (unpublish.ts); a later sign-in does
- * it. A row it takes on gets its verified ORCID iD unless another row has it. An account with
- * several rows already (more than one OSF identity) is left to an admin.
+ * The account keeps one row: the row it already has, or else one of these, preferring one whose
+ * surname is in the account's name. That row takes the others whose surname agrees with its own:
+ * their preprints' and versions' author rows and entries point at it, they are deleted, and an
+ * event on the account records what moved, so a wrong merge can be undone. Only `person_id`
+ * moves; what each version printed stays as accepted. A row with another surname is left for an
+ * admin: one address can reach two people (a shared lab inbox, a mistyped address), and merging
+ * deleted one of them. A row whose preprint has a version whose accept can still be undone (its
+ * DOI not yet sent) is not merged yet, since undoing restores the author list by person id
+ * (unpublish.ts); a later sign-in does it. A row it takes on gets the account's verified ORCID
+ * iD only when its surname is in the account's name, and unless another row has it. An account
+ * with several rows already (more than one OSF identity) is left to an admin.
  */
 export async function adoptPeople(
   db: D1Database,
@@ -85,7 +107,7 @@ export async function adoptPeople(
 ): Promise<{ person: string; merged: string[] } | null> {
   const { results: orphans } = await db
     .prepare(
-      `SELECT DISTINCT pe.id,
+      `SELECT DISTINCT pe.id, pe.name, pe.given_name, pe.family_name,
          EXISTS (SELECT 1 FROM version_authors va
                  JOIN preprint_versions pv ON pv.id = va.version_id
                  JOIN version_dois vd ON vd.preprint_id = pv.preprint_id
@@ -105,19 +127,20 @@ export async function adoptPeople(
        ORDER BY pe.id`,
     )
     .bind(user.id)
-    .all<{ id: string; undoable: number }>()
+    .all<PersonName & { id: string; undoable: number }>()
   if (!orphans.length) return null
   const { results: owned } = await db
-    .prepare('SELECT id FROM people WHERE user_id = ? LIMIT 2')
+    .prepare('SELECT id, name, given_name, family_name FROM people WHERE user_id = ? LIMIT 2')
     .bind(user.id)
-    .all<{ id: string }>()
+    .all<PersonName & { id: string }>()
   if (owned.length > 1) return null
 
+  const account = { name: user.name ?? '' }
   const stmts: D1PreparedStatement[] = []
-  let person = owned[0]?.id
-  if (!person) {
-    person = orphans[0]!.id
-    const orcid = user.orcidVerified ? user.orcid : null
+  let keep = owned[0]
+  if (!keep) {
+    keep = orphans.find((o) => sameSurname(o, account)) ?? orphans[0]!
+    const orcid = user.orcidVerified && sameSurname(keep, account) ? user.orcid : null
     const takesOrcid = `orcid IS NULL AND ?2 IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2)`
     stmts.push(
@@ -128,10 +151,60 @@ export async function adoptPeople(
              orcid_verified = CASE WHEN ${takesOrcid} THEN 1 ELSE orcid_verified END
            WHERE id = ?3 AND user_id IS NULL`,
         )
-        .bind(user.id, orcid, person),
+        .bind(user.id, orcid, keep.id),
     )
   }
-  const merged = orphans.filter((o) => o.id !== person && !o.undoable).map((o) => o.id)
+  const person = keep.id
+  const into = keep
+  const mergeable = orphans.filter((o) => o.id !== person && !o.undoable && sameSurname(o, into))
+  const merged = mergeable.map((o) => o.id)
+  if (merged.length) {
+    const ids = JSON.stringify(merged)
+    const [pa, va, sa] = await db.batch([
+      db
+        .prepare(
+          `SELECT preprint_id, person_id FROM preprint_authors
+         WHERE person_id IN (SELECT value FROM json_each(?))`,
+        )
+        .bind(ids),
+      db
+        .prepare(
+          `SELECT version_id, position, person_id FROM version_authors
+         WHERE person_id IN (SELECT value FROM json_each(?))`,
+        )
+        .bind(ids),
+      db
+        .prepare(
+          `SELECT id, person_id FROM submission_authors
+         WHERE person_id IN (SELECT value FROM json_each(?))`,
+        )
+        .bind(ids),
+    ])
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
+           VALUES (?, 'user', ?, ?, 'people_merged', ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          user.id,
+          user.id,
+          JSON.stringify({
+            into: person,
+            people: mergeable.map((p) => ({
+              id: p.id,
+              name: p.name,
+              given_name: p.given_name,
+              family_name: p.family_name,
+            })),
+            preprintAuthors: pa!.results,
+            versionAuthors: va!.results,
+            submissionAuthors: sa!.results,
+          }),
+        ),
+    )
+  }
   for (const id of merged) {
     for (const table of ['preprint_authors', 'version_authors', 'submission_authors'])
       stmts.push(
@@ -142,6 +215,12 @@ export async function adoptPeople(
   if (!stmts.length) return null
   await db.batch(stmts)
   return { person, merged }
+}
+
+interface PersonName {
+  name: string
+  given_name: string | null
+  family_name: string | null
 }
 
 /** The authors of the preprint's latest accepted submission, with their access. */
