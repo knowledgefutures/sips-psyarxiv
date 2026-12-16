@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Copy the manuscripts of OSF history submissions (rejected and canceled versions, never posted,
- * so never in the copy queue of `src/worker/mirror.ts`) into the file store, the way uploads are
+ * so never among the copies of posted files) into the file store, the way uploads are
  * kept: `files/<sha256>` with a `files` row, and the submission's `file_hash`, `file_name`,
  * `file_size` and `file_mime` set. The review screen then shows them like any submission's file,
  * to moderators and admins only (files.ts `access`).
@@ -9,12 +9,13 @@
  * OSF serves these only to a provider moderator, and only through WaterButler
  * (`files.osf.io/v1/resources/<version>/providers/osfstorage/<file>`); osf.io/download refuses.
  *
- *   OSF_API_TOKEN=… node tools/osf/history-files.mjs [--states rejected,canceled] [--limit N]
+ *   OSF_API_TOKEN=… node tools/osf/history-files.mjs --production [--states rejected,canceled] [--limit N]
  *
  * Progress is `~/psyarxiv-osf-history-files/progress.jsonl` (one line per submission, written once
  * D1 has it), so a run stopped at any point picks up where it was. Objects go up with
  * `wrangler r2 object put --remote`; rows with `wrangler d1 execute --remote --command`, a few at a
- * time (never `--file`, which locks the live database). PSYARXIV_D1 / PSYARXIV_BUCKET for staging.
+ * time (never `--file`, which locks the live database). `--production`, or PSYARXIV_D1 and
+ * PSYARXIV_BUCKET for staging's (tools/remote-target.mjs).
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -32,6 +33,8 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 
+import { remoteTarget } from '../remote-target.mjs'
+
 const run = promisify(execFile)
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -40,8 +43,8 @@ const arg = (name, dflt) => {
 const STATES = arg('states', 'rejected').split(',')
 const LIMIT = Number(arg('limit', '0'))
 const CONCURRENCY = Number(arg('concurrency', '4'))
-const DB = process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db'
-const BUCKET = process.env.PSYARXIV_BUCKET ?? 'kf-sips-psyarxiv'
+const DB = remoteTarget('d1').name
+const BUCKET = remoteTarget('bucket').name
 const TOKEN = process.env.OSF_API_TOKEN
 if (!TOKEN) throw new Error('OSF_API_TOKEN is required (a PsyArXiv moderator’s token)')
 const REPO = process.env.PSYARXIV_REPO ?? resolve(import.meta.dirname, '../..')
@@ -144,7 +147,7 @@ async function primaryFile(osfId) {
   return (await res.json()).data?.relationships?.primary_file?.data?.id ?? null
 }
 
-// mirror.ts's rules for names and types.
+// The rules the copies of posted files used for names and types.
 function fileNameOf(res) {
   const cd = res.headers.get('content-disposition') ?? ''
   const star = /filename\*=UTF-8''([^;]+)/i.exec(cd)

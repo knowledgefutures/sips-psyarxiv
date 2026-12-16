@@ -2,25 +2,36 @@
 /**
  * Apply the catalog import to D1, file by file, in order.
  *
- *   node tools/import/load.mjs --local     # .wrangler/state
- *   node tools/import/load.mjs --remote    # production (PSYARXIV_D1 for another database)
- *   node tools/import/load.mjs --local --dir data/import-osf
+ *   node tools/import/load.mjs --local --dir data/import-osf         # .wrangler/state
+ *   PSYARXIV_D1=kf-sips-psyarxiv--staging--db node tools/import/load.mjs --remote --dir …
  *
- * Run `build.mjs` first. Then rebuild the bulk dumps from the site (Admin → Data).
+ * Run `tools/osf/build.mjs` first. Then rebuild the bulk dumps from the site (Admin → Data).
  *
- * `--remote` sends each file with `wrangler d1 execute --file`, D1's import API, which locks the
- * database while it runs: readers fail with "Currently processing an import job". Since launch,
- * load production with `--command` statements instead (docs/osf-migration.md).
+ * Never production: each file goes through `wrangler d1 execute --file`, D1's import API, which
+ * locks the database while it runs (readers fail with "Currently processing an import job"), and
+ * a full OSF load rewrites every OSF-era version, DOIs fixed since included. Load production with
+ * `--command` statements instead (docs/osf-migration.md). `--remote` takes the database from
+ * PSYARXIV_D1 and refuses production's.
  */
 import { execFileSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
+import { remoteTarget } from '../remote-target.mjs'
+
 const target = process.argv.includes('--remote') ? '--remote' : '--local'
-// The local database is wrangler.jsonc's; the deployed one is the console's (PSYARXIV_D1 for
-// staging's, `kf-sips-psyarxiv--staging--db`).
-const DB =
-  target === '--remote' ? (process.env.PSYARXIV_D1 ?? 'kf-sips-psyarxiv--db') : 'sips-psyarxiv'
+// The local database is wrangler.jsonc's; a deployed one is named (tools/remote-target.mjs).
+let DB = 'sips-psyarxiv'
+if (target === '--remote') {
+  const remote = remoteTarget('d1')
+  if (remote.production) {
+    console.error(
+      'load.mjs never loads production: --file locks the live database. Use --command statements (docs/osf-migration.md).',
+    )
+    process.exit(1)
+  }
+  DB = remote.name
+}
 // --dir data/import-osf for the OSF import (tools/osf/build.mjs); data/import by default.
 const dirArg = process.argv.indexOf('--dir')
 const DIR = resolve(
@@ -39,71 +50,30 @@ function sql(command) {
   return JSON.parse(out)[0]?.results ?? []
 }
 
-/**
- * The manuscript copy job (src/worker/mirror.ts) writes to D1 every few seconds, and D1's file
- * import fails alongside it ("Not currently importing anything"). So a load pauses the job
- * through its state row, waits for any run in progress to finish, and resumes it afterwards,
- * unless it was already paused.
- */
-function pauseCopies() {
-  const [row] = sql(`SELECT value FROM osf_records WHERE key = 'mirror_state'`)
-  if (!row) return false
-  if (JSON.parse(row.value).manualPause) return false
-  sql(
-    `UPDATE osf_records SET value = json_set(value, '$.manualPause', json('true')) WHERE key = 'mirror_state'`,
-  )
-  for (let i = 0; i < 20; i++) {
-    const s = JSON.parse(sql(`SELECT value FROM osf_records WHERE key = 'mirror_state'`)[0].value)
-    if (s.manualPause && !(s.leaseUntil > Date.now())) break
-    if (!s.manualPause) {
-      sql(
-        `UPDATE osf_records SET value = json_set(value, '$.manualPause', json('true')) WHERE key = 'mirror_state'`,
-      )
-    }
-    console.log('  waiting for the copy job to finish its run…')
-    execFileSync('sleep', ['15'])
-  }
-  console.log('Copy job paused for the load.')
-  return true
-}
-
-function resumeCopies() {
-  sql(
-    `UPDATE osf_records SET value = json_remove(value, '$.manualPause') WHERE key = 'mirror_state'`,
-  )
-  console.log('Copy job resumed.')
-}
-
-const paused = target === '--remote' ? pauseCopies() : false
-
 // Each file is one transaction and safe to run again, so a transient D1 error (a storage
 // timeout, "Not currently importing anything") is retried before the load gives up. A load that
 // still fails can be rerun from the start.
-try {
-  for (const f of files) {
-    for (let attempt = 1; ; attempt++) {
-      console.log(`→ ${f}${attempt > 1 ? ` (attempt ${attempt})` : ''}`)
-      try {
-        execFileSync(
-          'npx',
-          ['wrangler', 'd1', 'execute', DB, target, '--yes', `--file=${join(DIR, f)}`],
-          { stdio: ['ignore', 'inherit', 'inherit'] },
-        )
-        break
-      } catch (err) {
-        if (attempt >= 3) throw err
-        console.log(`  ${f} failed; retrying in ${attempt * 30} s`)
-        execFileSync('sleep', [String(attempt * 30)])
-      }
+for (const f of files) {
+  for (let attempt = 1; ; attempt++) {
+    console.log(`→ ${f}${attempt > 1 ? ` (attempt ${attempt})` : ''}`)
+    try {
+      execFileSync(
+        'npx',
+        ['wrangler', 'd1', 'execute', DB, target, '--yes', `--file=${join(DIR, f)}`],
+        { stdio: ['ignore', 'inherit', 'inherit'] },
+      )
+      break
+    } catch (err) {
+      if (attempt >= 3) throw err
+      console.log(`  ${f} failed; retrying in ${attempt * 30} s`)
+      execFileSync('sleep', [String(attempt * 30)])
     }
   }
-  // The stored catalog counts (src/worker/catalog/aggregates.ts) are recomputed on a change
-  // and otherwise only daily; this load bypasses the Worker, so mark the change here.
-  sql(
-    `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES ('changed', 'null', datetime('now'))
-     ON CONFLICT(key) DO UPDATE SET computed_at = excluded.computed_at`,
-  )
-} finally {
-  if (paused) resumeCopies()
 }
+// The stored catalog counts (src/worker/catalog/aggregates.ts) are recomputed on a change
+// and otherwise only daily; this load bypasses the Worker, so mark the change here.
+sql(
+  `INSERT INTO catalog_aggregates (key, value, computed_at) VALUES ('changed', 'null', datetime('now'))
+   ON CONFLICT(key) DO UPDATE SET computed_at = excluded.computed_at`,
+)
 console.log(`Applied ${files.length} files (${target.slice(2)}).`)

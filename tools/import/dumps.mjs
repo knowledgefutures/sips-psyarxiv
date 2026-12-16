@@ -3,7 +3,8 @@
  * Build the yearly bulk files from the public API and upload them to the file store's bucket — the same files
  * Admin → Data builds, for when no admin session is at hand (after an import, from a terminal).
  *
- *   node tools/import/dumps.mjs [--base https://next.psyarxiv.org]
+ *   node tools/import/dumps.mjs --production [--base https://www.psyarxiv.org]
+ *   PSYARXIV_BUCKET=kf-sips-psyarxiv--staging node tools/import/dumps.mjs --base https://staging.psyarxiv.org
  *
  * Each year: every published and withdrawn preprint first posted that year, as JSON Lines
  * (`format=jsonl`, 1,000 per request), gzipped, put at `dumps/psyarxiv-<year>.jsonl.gz` with
@@ -15,10 +16,12 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
+import { remoteTarget } from '../remote-target.mjs'
+
 const baseArg = process.argv.indexOf('--base')
-const BASE = baseArg > -1 ? process.argv[baseArg + 1] : 'https://next.psyarxiv.org'
-// The console's bucket for production (kf/storage@1); PSYARXIV_BUCKET for staging's.
-const BUCKET = process.env.PSYARXIV_BUCKET ?? 'kf-sips-psyarxiv'
+const BASE = baseArg > -1 ? process.argv[baseArg + 1] : 'https://www.psyarxiv.org'
+// The console's bucket (kf/storage@1): --production, or PSYARXIV_BUCKET (tools/remote-target.mjs).
+const BUCKET = remoteTarget('bucket').name
 const OUT = resolve(import.meta.dirname, '../../data/dumps')
 const UA = 'psyarxiv-dumps/1'
 
