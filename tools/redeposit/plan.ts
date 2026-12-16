@@ -466,10 +466,17 @@ export async function plan(o: {
     const relations = ((before.relations as Json[] | undefined) ?? []).filter((r) => {
       const id = String(r.identifier ?? '').toLowerCase()
       if (id === d.doi) return false
-      if (!VERSION_LINKS.has(String(r.relationshipType))) return true
+      if (!VERSION_LINKS.has(String(r.relationshipType))) return !missing.has(id)
       return !id.startsWith(`${prefix}/`) || registered.has(id)
     })
-    const dropped = ((before.relations as Json[] | undefined) ?? []).length - relations.length
+    const unknown = ((before.relations as Json[] | undefined) ?? []).filter(
+      (r) =>
+        !VERSION_LINKS.has(String(r.relationshipType)) &&
+        missing.has(String(r.identifier ?? '').toLowerCase()),
+    ).length
+    if (unknown) flags.push('journal_missing')
+    const dropped =
+      ((before.relations as Json[] | undefined) ?? []).length - relations.length - unknown
     const has = (type: string, id: string) =>
       relations.some(
         (r) => r.relationshipType === type && String(r.identifier).toLowerCase() === id,
@@ -485,7 +492,9 @@ export async function plan(o: {
       .map((r) => String(r.identifier).toLowerCase())
     const journal = journalDoi(record.publicationDoi)
     let journalAdded = false
-    if (journal && missing.has(journal)) flags.push('journal_missing')
+    if (journal === d.doi) {
+      // PsyArXiv's journal field holding the preprint's own DOI: not a journal article.
+    } else if (journal && missing.has(journal)) flags.push('journal_missing')
     else if (journal && !journals.includes(journal)) {
       if (journals.length) flags.push('journal_conflict')
       else {
@@ -530,18 +539,34 @@ export async function plan(o: {
       role.kind === 'base' ? { ...record, kind: 'base', versionDois: [] } : record,
       app,
     ) as unknown as Json
+    const id = (r: Json) => String(r.identifier ?? '').toLowerCase()
     const others = ((own.relations as Json[] | undefined) ?? []).filter(
-      (r) => !VERSION_LINKS.has(String(r.relationshipType)),
+      (r) => !VERSION_LINKS.has(String(r.relationshipType)) && id(r) !== doi,
     )
-    const journal = others.filter((r) => !missing.has(String(r.identifier).toLowerCase()))
+    const journal = others.filter((r) => !missing.has(id(r)))
+    // Version links COS had that still hold, beside ours.
+    const kept = ((before?.relations as Json[] | undefined) ?? []).filter(
+      (r) =>
+        VERSION_LINKS.has(String(r.relationshipType)) &&
+        id(r) !== doi &&
+        registered.has(id(r)) &&
+        !links.some((l) => l.relationshipType === r.relationshipType && id(l) === id(r)),
+    )
+    const relations = [...links, ...kept, ...journal]
     const input: Json = {
       ...own,
       doi,
       url: pageUrl(app, record.preprintId, role),
       itemNumber: osfItemNumber(record.preprintId, role),
-      ...(links.length || journal.length ? { relations: [...links, ...journal] } : {}),
+      ...(relations.length ? { relations } : {}),
     }
-    if (!links.length && !journal.length) delete input.relations
+    if (!relations.length) delete input.relations
+    // Crossref's posted date stands, as in a patch.
+    if (typeof before?.postedDate === 'string') {
+      input.postedDate = before.postedDate
+      const license = input.license as Json | undefined
+      if (license?.startDate) input.license = { ...license, startDate: before.postedDate }
+    }
     return {
       input,
       changes: before ? ['full_record'] : ['new_doi'],
@@ -597,6 +622,34 @@ const NOT_A_NAME = new Set([
   'iii',
 ])
 
+/** Family-name particles: matched only as the whole family name, never as a shared word. */
+const PARTICLES = new Set([
+  'de',
+  'da',
+  'di',
+  'do',
+  'du',
+  'del',
+  'della',
+  'der',
+  'den',
+  'des',
+  'dos',
+  'das',
+  'van',
+  'von',
+  'la',
+  'le',
+  'ten',
+  'ter',
+  'y',
+  'e',
+  'al',
+  'el',
+  'bin',
+  'ibn',
+])
+
 /** A name's words, lowercased without accents or punctuation, degrees left out. */
 export function nameWords(s: unknown): string[] {
   return String(s ?? '')
@@ -627,17 +680,25 @@ export function mergeOrcids(
     const orcid = a.orcidVerified ? bareOrcid(a.orcid) : null
     if (!orcid || held().has(orcid)) return
     const { givenName, familyName } = nameParts(a)
-    // Any word in common, so "Meier" matches "Meier-Ernst" and "Hopper PhD" matches "Hopper".
-    const family = new Set(nameWords(familyName).filter((w) => w.length > 1))
-    if (!family.size) return
-    const initial = nameWords(givenName)[0]?.[0]
-    const sameFamily = (c: Json) => nameWords(c.familyName).some((w) => family.has(w))
-    let match = people.filter(sameFamily)
-    if (match.length > 1 && initial) {
-      match = match.filter((c) => nameWords(c.givenName)[0]?.[0] === initial)
+    // Any word in common, so "Meier" matches "Meier-Ernst" and "Hopper PhD" matches "Hopper";
+    // a particle ("de", "van") only when it is the whole family name.
+    const words = nameWords(familyName).filter((w) => w.length > 1)
+    if (!words.length) return
+    const core = new Set(words.filter((w) => !PARTICLES.has(w)))
+    const sameFamily = (c: Json) => {
+      const theirs = nameWords(c.familyName)
+      return core.size ? theirs.some((w) => core.has(w)) : theirs.join(' ') === words.join(' ')
     }
+    // The given initial has to agree too, so one Vowels doesn't take another's ORCID.
+    const initial = nameWords(givenName)[0]?.[0]
+    const sameInitial = (c: Json) => {
+      const theirs = nameWords(c.givenName)[0]?.[0]
+      return !initial || !theirs || theirs === initial
+    }
+    const fits = (c: Json) => sameFamily(c) && sameInitial(c)
+    const match = people.filter(fits)
     let target = match.length === 1 ? match[0] : undefined
-    if (!target && people.length === authors.length && sameFamily(people[i]!)) target = people[i]
+    if (!target && people.length === authors.length && fits(people[i]!)) target = people[i]
     if (!target) {
       flags.add('orcid_unmatched')
       return
