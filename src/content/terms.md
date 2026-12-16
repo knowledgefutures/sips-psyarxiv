@@ -1,6 +1,6 @@
 ---
 title: Terms of Service
-updated: 2026-12-15
+updated: 2026-12-03
 ---
 
 The Society for the Improvement of Psychological Science (“SIPS,” “we,” “us,” or “our”) is a Virginia nonprofit organization that operates PsyArXiv, a community-led preprint server for psychological science. These Terms of Service (“Terms”) are a legal agreement between SIPS and you.
