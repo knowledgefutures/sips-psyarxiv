@@ -11,17 +11,6 @@ export interface FileRevision {
   size: number | null
   /** OSF's download link for this revision. */
   url: string | null
-  /** OSF's viewer host when the file is stored outside the US region. */
-  mfr?: string
-}
-
-/**
- * OSF's embeddable viewer (MFR) for a download link: the region's MFR host and the link with
- * `direct&mode=render`. This is the link OSF's own API gives as `links.render`.
- */
-export function osfViewUrl(download: string, mfr = 'https://mfr.osf.io'): string {
-  const sep = download.includes('?') ? '&' : '?'
-  return `${mfr}/render?url=${encodeURIComponent(`${download}${sep}direct&mode=render`)}`
 }
 
 export function parseFileHistory(raw: string | null): FileRevision[] {

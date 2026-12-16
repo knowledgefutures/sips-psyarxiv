@@ -481,8 +481,8 @@ df <- jsonlite::stream_in(gzfile(tmp))`
           <p>
             <code>fileUrl</code> is PsyArXiv&apos;s copy of the file, relative to this site;{' '}
             <code>osfFileUrl</code> is the OSF link it was copied from. A few files OSF would not
-            release have only the OSF link. <code>viewUrl</code> is set for files a browser shows
-            directly (PDF and plain text). A withdrawn version has no file links.{' '}
+            release have no <code>fileUrl</code>. <code>viewUrl</code> is set for files a browser
+            shows directly (PDF and plain text). A withdrawn version has no file links.{' '}
             <code>fileRevisions</code> counts the revisions OSF kept of that version&apos;s file
             (pre-2025 preprints kept earlier manuscripts this way). When there is more than one,{' '}
             <code>subVersions</code> lists them oldest first as 1.1, 1.2, and so on, each with its

@@ -4,6 +4,7 @@ import { HttpError } from '../http'
 import {
   authorFilter,
   build,
+  fileLinks,
   publicRecord,
   type PreprintRecord,
   type PreprintVersion,
@@ -116,5 +117,27 @@ describe('authorFilter', () => {
     expect(authorFilter('osf:ph9rr')).toEqual({ personId: 'osf:ph9rr' })
     const uuid = '3f2b8c1e-9a4d-4e2f-8b1a-2c3d4e5f6a7b'
     expect(authorFilter(uuid)).toEqual({ personId: uuid })
+  })
+})
+
+describe('fileLinks', () => {
+  it('links and shows our copy of an OSF file', () => {
+    expect(
+      fileLinks({ file_name: 'm.pdf', content_type: 'application/pdf' }, 'abc12_v1', 2),
+    ).toEqual({
+      fileUrl: '/files/osf/abc12_v1/2/m.pdf',
+      fileName: 'm.pdf',
+      contentType: 'application/pdf',
+      viewUrl: '/files/osf/abc12_v1/2/m.pdf',
+    })
+  })
+
+  it('gives no link to a file never copied: nothing is served from OSF', () => {
+    expect(fileLinks(undefined, 'abc12_v1', 2)).toEqual({
+      fileUrl: null,
+      fileName: null,
+      contentType: null,
+      viewUrl: null,
+    })
   })
 })

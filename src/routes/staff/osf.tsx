@@ -1,10 +1,8 @@
 /**
- * The OSF import: what came over from OSF (tools/osf/build.mjs), PsyArXiv's moderation history
- * as monthly statistics, the moderator roster to invite, and the provider settings. Two parts of
- * the import are still arriving: file revision history (the scrape finishes Monday morning) and
- * view/download counts (scraped per version, `tools/osf/scrape.mjs metrics`).
+ * The OSF import: what came over from OSF (tools/osf/build.mjs), the manuscript copies, OSF's view
+ * and download counts, PsyArXiv's moderation history as monthly statistics, the moderator roster
+ * to invite, and the provider settings.
  */
-import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import {
@@ -42,66 +40,10 @@ import { OsfClaims } from '~/components/admin/OsfClaims'
 import { GRID } from '~/components/charts'
 import { Badge } from '~/components/moderation/frame'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
-import { apiPost } from '~/lib/api-client'
 import { formatNumber, useStats } from '~/lib/catalog'
 import { formatBytes } from '~/lib/catalog'
 
 const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en')
-
-/** The rolling sync from OSF (src/worker/osf-sync.ts): how far it has got and what it brought. */
-function SyncCard({ sync: s }: { sync: NonNullable<OsfImport['sync']> }) {
-  const since = formatDate(s.since.slice(0, 19).replace('T', ' '), true)
-  return (
-    <div className={`card p-5 ${s.caughtUpAt ? '' : 'border-dashed'}`}>
-      <div className="text-muted text-xs font-semibold tracking-wide uppercase">
-        {s.caughtUpAt ? 'Up to date' : 'Catching up'}
-      </div>
-      <h3 className="mt-1 text-lg">Changes on OSF</h3>
-      <p className="text-ink-soft mt-1 text-sm">
-        {!s.enabled
-          ? 'The sync is switched off (OSF_SYNC).'
-          : s.pausedUntil
-            ? `Paused by OSF's rate limit until ${new Date(s.pausedUntil).toLocaleTimeString()}.`
-            : s.caughtUpAt
-              ? `Everything OSF changed up to ${since} is here; checked ${timeAgo(s.lastRunAt)}.`
-              : `In up to ${since}; a batch each minute.`}{' '}
-        Since the import: {n(s.totals.newWorks)} new preprints, {n(s.totals.newVersions)} new
-        versions, {n(s.totals.withdrawn)} withdrawn, {n(s.totals.works)} updated in all.
-      </p>
-      {s.lastError ? <p className="text-accent-700 mt-2 text-sm">{s.lastError}</p> : null}
-      {s.failed.length ? (
-        <details className="mt-2 text-sm">
-          <summary className="text-accent-700 cursor-pointer">
-            {n(s.failed.length)} passed over; they come in again when they next change on OSF
-          </summary>
-          <ul className="text-ink-soft mt-1 space-y-0.5 text-xs">
-            {s.failed.map((f) => (
-              <li key={`${f.id}-${f.at}`}>
-                {f.id}: {f.error}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {s.recent.length ? (
-        <p className="text-muted mt-2 text-xs">
-          Latest:{' '}
-          {[...s.recent]
-            .reverse()
-            .slice(0, 6)
-            .map((id, i) => (
-              <span key={id}>
-                {i ? ', ' : ''}
-                <Link className="link" to={`/preprint/${id}`}>
-                  {id}
-                </Link>
-              </span>
-            ))}
-        </p>
-      ) : null}
-    </div>
-  )
-}
 
 /**
  * OSF's view and download counts: how many imported versions have them so far, and when they
@@ -282,7 +224,6 @@ export default function OsfImportPage() {
 
 function OsfBody({ data }: { data: OsfImport }) {
   const s = data.summary!
-  const qc = useQueryClient()
   const [range, setRange] = useState('2y')
   const [today] = useState(() => isoDay(new Date()))
   const [from, setFrom] = useState(() => daysAgo(365))
@@ -297,15 +238,6 @@ function OsfBody({ data }: { data: OsfImport }) {
     gone: data.copies?.gone ?? 0,
     failed: data.copies?.failed ?? 0,
     bytes: data.copies?.bytes ?? 0,
-    enabled: data.copies?.enabled ?? false,
-    manualPause: data.copies?.manualPause ?? false,
-    pausedUntil: data.copies?.pausedUntil ?? null,
-    runs: data.copies?.runs ?? [],
-    errors: data.copies?.errors ?? [],
-  }
-  const copyAction = async (path: string, body: Record<string, unknown>) => {
-    await apiPost(`/api/admin/osf/copies/${path}`, body)
-    void qc.invalidateQueries({ queryKey: ['admin-osf'] })
   }
   const p = data.provider ?? {}
 
@@ -374,119 +306,21 @@ function OsfBody({ data }: { data: OsfImport }) {
         />
       </StatGrid>
 
-      <section aria-labelledby="pending-h" className="grid gap-4 md:grid-cols-2">
-        <h2 id="pending-h" className="sr-only">
-          Still arriving
+      <section aria-labelledby="copies-h" className="grid gap-4 md:grid-cols-2">
+        <h2 id="copies-h" className="sr-only">
+          Files and counts
         </h2>
-        <div className="card border-dashed p-5">
-          <div className="text-muted text-xs font-semibold tracking-wide uppercase">
-            Still arriving
-          </div>
-          <h3 className="mt-1 text-lg">Manuscript copies</h3>
+        <div className="card p-5">
+          <h3 className="text-lg">Manuscript copies</h3>
           <p className="text-ink-soft mt-1 text-sm">
             {n(cp.done)} of {n(cp.total)} files copied from OSF to PsyArXiv storage
-            {cp.bytes ? ` (${formatBytes(cp.bytes)})` : ''}, current files first:{' '}
-            {n(cp.currentDone)} of {n(cp.currentTotal)}.{' '}
-            {!cp.enabled
-              ? 'Copying is switched off (MIRROR_FILES).'
-              : cp.manualPause
-                ? 'Paused by an admin.'
-                : cp.pausedUntil
-                  ? `Paused by OSF's rate limit until ${new Date(cp.pausedUntil).toLocaleTimeString()}.`
-                  : 'A batch is copied each minute.'}
-            {cp.gone || cp.failed ? ` ${n(cp.gone)} no longer on OSF, ${n(cp.failed)} failed.` : ''}
+            {cp.bytes ? ` (${formatBytes(cp.bytes)})` : ''}, current files: {n(cp.currentDone)} of{' '}
+            {n(cp.currentTotal)}.
+            {cp.gone || cp.failed
+              ? ` ${n(cp.gone + cp.failed)} could not be copied; their versions show no file.`
+              : ''}
           </p>
-          <div
-            className="bg-brand-50 mt-3 h-2 overflow-hidden rounded-full"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={cp.total}
-            aria-valuenow={cp.done}
-            aria-label="Manuscript files copied"
-          >
-            <div
-              className="bg-brand-500 h-full"
-              style={{ width: `${cp.total ? Math.min(100, (cp.done / cp.total) * 100) : 0}%` }}
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => copyAction('pause', { paused: !cp.manualPause })}
-            >
-              {cp.manualPause ? 'Resume copying' : 'Pause copying'}
-            </button>
-            {cp.failed ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => copyAction('retry', { status: 'failed' })}
-              >
-                Retry {n(cp.failed)} failed
-              </button>
-            ) : null}
-            {cp.gone ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => copyAction('retry', { status: 'gone' })}
-              >
-                Retry {n(cp.gone)} not found
-              </button>
-            ) : null}
-          </div>
-          {cp.runs.length ? (
-            <details className="mt-3 text-sm">
-              <summary className="btn-link cursor-pointer">Recent runs and errors</summary>
-              <table className="mt-2 w-full text-left text-xs tabular-nums">
-                <caption className="sr-only">Recent copy runs</caption>
-                <thead>
-                  <tr className="border-line text-muted border-b">
-                    <th scope="col" className="py-1 pr-2 font-medium">
-                      Started
-                    </th>
-                    <th scope="col" className="py-1 pr-2 font-medium">
-                      Copied
-                    </th>
-                    <th scope="col" className="py-1 pr-2 font-medium">
-                      Size
-                    </th>
-                    <th scope="col" className="py-1 pr-2 font-medium">
-                      Retry, not found
-                    </th>
-                    <th scope="col" className="py-1 font-medium">
-                      Note
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cp.runs.map((r) => (
-                    <tr key={r.startedAt} className="border-line border-b">
-                      <td className="py-1 pr-2">{timeAgo(r.startedAt)}</td>
-                      <td className="py-1 pr-2">{r.copied}</td>
-                      <td className="py-1 pr-2">{r.bytes ? formatBytes(r.bytes) : '–'}</td>
-                      <td className="py-1 pr-2">
-                        {r.retried}, {r.gone}
-                      </td>
-                      <td className="py-1">{r.throttled ? `Throttled; ${r.note ?? ''}` : ''}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {cp.errors.length ? (
-                <ul className="text-ink-soft mt-2 space-y-0.5 text-xs">
-                  {cp.errors.map((e) => (
-                    <li key={`${e.status}-${e.error}`}>
-                      {n(e.n)} {e.status}: {e.error}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </details>
-          ) : null}
         </div>
-        {data.sync ? <SyncCard sync={data.sync} /> : null}
         <OsfUsageCard />
       </section>
 

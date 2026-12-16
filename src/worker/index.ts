@@ -35,8 +35,6 @@ import { MAX_UPLOAD_BYTES, serveFile, serveOsfCopy } from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
 import { HttpError } from './http'
 import { d1Session, loadUser } from './middleware'
-import { mirrorBatch } from './mirror'
-import { syncFromOsf } from './osf-sync'
 import { siteImageTags } from './page-head'
 import { robots, robotsHeader } from './robots'
 import { adminRoutes } from './routes/admin'
@@ -395,15 +393,11 @@ function technicalDetail(err: Error): string {
 
 export default {
   fetch: app.fetch,
-  // Each minute: copy a batch of OSF manuscripts into the file store (mirror.ts), bring in what
-  // changed on OSF (osf-sync.ts), recompute
-  // the stored catalog counts that are due (catalog/aggregates.ts), and ask Doily about
-  // queued version DOIs (dois/sync.ts). Every ten: roll up views and downloads (usage.ts),
+  // Each minute: recompute the stored catalog counts that are due (catalog/aggregates.ts), and
+  // ask Doily about queued version DOIs (dois/sync.ts). Every ten: roll up views and downloads (usage.ts),
   // and send version DOIs that never reached Doily. Nothing while the site is read-only.
   scheduled: (event, env, ctx) => {
     if (isReadOnly(env)) return
-    ctx.waitUntil(mirrorBatch(env))
-    ctx.waitUntil(syncFromOsf(env))
     ctx.waitUntil(refreshCatalogAggregates(env))
     ctx.waitUntil(refreshUsage(env, new Date(event.scheduledTime)))
     ctx.waitUntil(sweepDois(env, new Date(event.scheduledTime)))

@@ -18,8 +18,8 @@ builds and with which values. Nothing here runs `wrangler deploy`.
 - **Databases and bucket:** the console's own, per environment: D1 `kf-sips-psyarxiv--db` and
   `kf-sips-psyarxiv--staging--db`, bucket `kf-sips-psyarxiv` and `kf-sips-psyarxiv--staging`.
   The tools that reach them from a terminal (`tools/import/load.mjs --remote`,
-  `tools/osf/mirror-status.mjs`, `tools/import/dumps.mjs`) default to production's; set
-  `PSYARXIV_D1` or `PSYARXIV_BUCKET` for staging's.
+  `tools/osf/history-files.mjs`, `tools/import/dumps.mjs`) name no default: pass `--production`,
+  or `PSYARXIV_D1` or `PSYARXIV_BUCKET` for staging's.
 - **After loading a database from elsewhere:** Staff → Bulk data → Rebuild search index, then
   Rebuild all.
 - **Staging's data:** `tools/staging/sample.mjs prod.db` cuts about a thousand preprints from a

@@ -284,8 +284,8 @@ while url:
               history is still being imported from OSF.
             </li>
             <li>
-              Copies of a few files OSF would not release. Those versions have only{' '}
-              <code>osfFileUrl</code>, the link to the file on OSF.
+              Copies of a few files OSF would not release. Those versions have no{' '}
+              <code>fileUrl</code>; <code>osfFileUrl</code> still names the OSF link.
             </li>
             <li>
               Write access. Submissions are made through the site; an authoring API may be added if

@@ -1,6 +1,6 @@
 # Moving off OSF
 
-Two long-running jobs bring PsyArXiv's history over from OSF. Both are safe to stop and restart; each picks up where it stopped.
+PsyArXiv's history came over from OSF through a scrape and an import, kept current by a sync until the switchover. The move ended on 2026-12-04; the Worker no longer talks to OSF.
 
 **OSF scrape** (`tools/osf/scrape.mjs`, run locally, raw pages in `~/psyarxiv-osf`). Every phase
 skips what is already on disk; `version_actions` also refetches versions whose saved file
@@ -20,21 +20,12 @@ transformation of one record (`tools/osf/model.mjs`) on small fixtures shaped li
 Each import file is one transaction, and the first ones only delete OSF rows, a table at a time
 and in pieces: D1 gives up on a transaction that rewrites most of the database. A load that
 fails partway is fixed by running it again from the start: what the first run kept of this
-site's changes stays until a load finishes. A production load pauses the copy
-job below while it runs (D1's file import fails alongside its writes) and resumes it after.
+site's changes stays until a load finishes.
 
-**Rolling sync** (`src/worker/osf-sync.ts`, the Worker's per-minute cron, on with `OSF_SYNC=1`).
-Between imports, what is posted, versioned, edited or withdrawn on OSF comes in by itself. Each
-minute the job asks OSF's public API for PsyArXiv versions changed since its watermark, reads each
-of those works whole (every public version, its contributors, its file history) and writes that
-work's rows in one batch: the rows `build.mjs` writes for it, from the same functions in
-`model.mjs`, and the same things this site changed are kept (a claim, a journal article named
-here, a withdrawal or removal made here, a version accepted here). New files join the copy queue
-below. It stops after about 40 seconds a run; once caught up it looks every fifteen minutes. It sees
-only what OSF shows anyone, so pending and rejected submissions, moderators' actions and
-withdrawal requests still need a scrape with a provider token. Its watermark and counts are in
-`osf_records` (`osf_sync`) and on Staff → OSF migration. A full import after it is still safe: it
-replaces these rows like any other OSF rows.
+**Rolling sync** (a per-minute Worker job, `osf-sync.ts`, from 2026-11 until the switchover).
+Between imports it brought in what was posted, versioned, edited or withdrawn on OSF. It was
+switched off on 2026-12-04 and removed on 2026-12-16 (audit-2026-12-16): turned back on, it would
+have rewritten OSF-era versions with OSF's DOIs and titles.
 
 OSF's view and download counts are not part of the sync: OSF gives them one version at a time,
 and they keep changing until the switchover. They come in once, from a snapshot taken after OSF
@@ -54,14 +45,12 @@ the database while it runs, and readers fail with "Currently processing an impor
 (2026-12-06, 37 failed requests for one short SELECT). Send each statement with `--command`
 instead, in chunks under D1's statement size limit, one at a time.
 
-**Manuscript copies** (`src/worker/mirror.ts`, the Worker's per-minute cron). The queue is
-`osf_files` (one row per file revision, `pending` until the store holds it at the length OSF sent),
-re-seeded hourly from the import; each run that does anything writes a `mirror_runs` row.
-Pages, the API and `citation_pdf_url` serve the copies from `/files/osf/<version>/<n>/<name>`;
-the few files OSF refused keep OSF's link. `node tools/osf/mirror-status.mjs` prints the queue, the job's state, recent runs, throughput
-and errors. Pause, resume and retry failures from Staff → OSF migration; `MIRROR_FILES`,
-`MIRROR_BATCH` and `MIRROR_CONCURRENCY` (production's in `kf.project.jsonc`, defaults in
-`wrangler.jsonc`) switch it off or set its pace.
+**Manuscript copies.** A per-minute Worker job (`mirror.ts`, removed 2026-12-16) copied every
+posted version's file revisions from OSF into the store: 107,763 of 107,769 by 2026-10-21. The
+copies are listed in `osf_files` and served from `/files/osf/<version>/<n>/<name>` to pages, the
+API and `citation_pdf_url`. The few OSF refused have no file here: their versions say the file is
+not available. Files are never served from, or linked to, OSF. Staff → OSF migration shows the
+counts.
 
 **History manuscripts** (rejected and canceled OSF versions, never posted, so not in that queue).
 OSF serves them only to a provider moderator's token, and only through WaterButler

@@ -94,18 +94,6 @@
     // cron does nothing, and the pages say so (src/worker/hosting.ts).
     "READ_ONLY": "0",
 
-    // The rolling OSF sync (src/worker/osf-sync.ts): "1" brings what is posted, versioned, edited
-    // or withdrawn on OSF into the catalog each minute until it is caught up, then every fifteen.
-    // Anything else stops it. Until PsyArXiv stops taking submissions on OSF.
-    "OSF_SYNC": "0",
-
-    // Copying OSF manuscripts into R2 (src/worker/mirror.ts): "1" runs a batch each minute from
-    // the cron trigger below; anything else stops it. MIRROR_BATCH caps the files a run takes
-    // (a run also stops after 45 s); MIRROR_CONCURRENCY is how many copy at once.
-    "MIRROR_FILES": "1",
-    "MIRROR_BATCH": "90",
-    "MIRROR_CONCURRENCY": "3",
-
     // DOIs (src/worker/dois/scheme.ts, docs/dois.md): a base DOI per preprint, `<prefix>/<id>`,
     // and `<base>_v<n>` per version, named by PsyArXiv as OSF does. DOI_PREFIX is the prefix they
     // are under: 10.21428, KF's, is the only one the test Doily project is approved for.

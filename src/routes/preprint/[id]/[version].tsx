@@ -317,8 +317,8 @@ function Abstract({ text }: { text: string }) {
 /**
  * The manuscript, embedded from our own copy: PDFs and text in the browser's viewer, Word and
  * Markdown converted for reading (DocumentPreview), anything else as a download. The few
- * imported files that could not be copied still open in OSF's viewer. The main column is
- * reserved for this, so HTML renderings can take its place later.
+ * imported files that could not be copied are said to be unavailable: files are never served
+ * from OSF. The main column is reserved for this, so HTML renderings can take its place later.
  */
 function Manuscript({
   p,
@@ -392,7 +392,11 @@ function Manuscript({
         />
       ) : (
         <div className="card text-ink-soft flex flex-col items-center gap-3 p-8 text-center text-sm">
-          <p>This file cannot be displayed in the browser.</p>
+          <p>
+            {viewing.fileUrl
+              ? 'This file cannot be displayed in the browser.'
+              : 'The file for this version is not available.'}
+          </p>
           {viewing.fileUrl ? (
             <a href={viewing.fileUrl} className="btn btn-secondary btn-sm">
               <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download the manuscript

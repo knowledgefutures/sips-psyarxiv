@@ -83,5 +83,5 @@ anywhere else.
 ## Commands
 
 `pnpm dev` (build SPA + `wrangler dev` on :4770), `pnpm check` (types, format, lint, tests, build),
-`pnpm db:generate`, `pnpm db:migrate:local`, `pnpm import:build`, `pnpm import:local`.
+`pnpm db:generate`, `pnpm db:migrate:local`, `pnpm import:local`.
 Commits: plain messages, no co-author trailers.

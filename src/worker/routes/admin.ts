@@ -29,9 +29,7 @@ import {
 } from '../invitations'
 import { containsPattern } from '../like'
 import { requireRole } from '../middleware'
-import { readMirrorState, writeMirrorState } from '../mirror'
 import { claimOsfRecords } from '../osf-claim'
-import { readSyncState } from '../osf-sync'
 import { listPeople, peopleCsv } from '../people'
 import { files } from '../storage'
 import { allDeclarations, saveDeclarations } from '../submissions/declarations'
@@ -354,30 +352,6 @@ export const adminRoutes = new Hono<AppEnv>()
     if (body.betaTester === false && before.betaTester)
       await revokeInvitation(c, d, before.id, 'sys-beta-tester-added')
     return c.json({ ...res[0], ...inviteOutcome(results) })
-  })
-
-  // --- Manuscript copies (mirror.ts) -------------------------------------------
-
-  /** Pause or resume the copy job; it stays where it is in the queue either way. */
-  .post('/osf/copies/pause', async (c) => {
-    const { paused } = await readBody(c, z.object({ paused: z.boolean() }))
-    const state = await readMirrorState(c.env.DB)
-    state.manualPause = paused
-    if (!paused) delete state.pausedUntil
-    await writeMirrorState(c.env.DB, state)
-    return c.json({ paused })
-  })
-
-  /** Put failed (or gone) files back in the queue with a fresh count of attempts. */
-  .post('/osf/copies/retry', async (c) => {
-    const { status } = await readBody(c, z.object({ status: z.enum(['failed', 'gone']) }))
-    const r = await c.env.DB.prepare(
-      `UPDATE osf_files SET status = 'pending', attempts = 0, updated_at = datetime('now')
-       WHERE status = ?`,
-    )
-      .bind(status)
-      .run()
-    return c.json({ requeued: r.meta.changes })
   })
 
   // --- OSF claims (osf-claim.ts) ---------------------------------------------
@@ -1092,49 +1066,17 @@ export const adminRoutes = new Hono<AppEnv>()
       `SELECT count(*) AS n, sum(file_revisions IS NOT NULL) AS withRevisions
        FROM preprint_versions WHERE osf_id IS NOT NULL`,
     ).first<{ n: number; withRevisions: number | null }>()
+    // The copies of OSF's manuscripts made in 2026 (`osf_files`), as they ended.
     const [copies] = (
       await c.env.DB.prepare(
-        `SELECT count(*) AS total, sum(status = 'done') AS done, sum(status = 'pending') AS pending,
-           sum(status = 'failed') AS failed, sum(status = 'gone') AS gone,
-           sum(CASE WHEN status = 'done' THEN size END) AS bytes,
+        `SELECT count(*) AS total, sum(status = 'done') AS done, sum(status = 'failed') AS failed,
+           sum(status = 'gone') AS gone, sum(CASE WHEN status = 'done' THEN size END) AS bytes,
            sum(latest) AS currentTotal, sum(latest AND status = 'done') AS currentDone
          FROM osf_files`,
       ).all<Record<string, number | null>>()
     ).results
-    const mirror = await readMirrorState(c.env.DB)
-    const [runs, errors] = await c.env.DB.batch([
-      c.env.DB.prepare(
-        `SELECT started_at AS startedAt, copied, bytes, retried, gone, throttled, note
-         FROM mirror_runs ORDER BY id DESC LIMIT 12`,
-      ),
-      c.env.DB.prepare(
-        `SELECT status, error, count(*) AS n FROM osf_files WHERE error IS NOT NULL
-         GROUP BY status, error ORDER BY n DESC LIMIT 10`,
-      ),
-    ])
-    const sync = await readSyncState(c.env.DB)
     return c.json({
-      sync: {
-        enabled: c.env.OSF_SYNC === '1',
-        since: sync.since,
-        lastRunAt: sync.lastRunAt ?? null,
-        caughtUpAt: sync.caughtUpAt ?? null,
-        pausedUntil: sync.pausedUntil && sync.pausedUntil > Date.now() ? sync.pausedUntil : null,
-        lastError: sync.lastError ?? null,
-        totals: sync.totals ?? { works: 0, newWorks: 0, newVersions: 0, withdrawn: 0 },
-        recent: sync.recent ?? [],
-        failed: sync.failed ?? [],
-      },
-      copies: {
-        ...copies,
-        enabled: c.env.MIRROR_FILES === '1',
-        manualPause: !!mirror.manualPause,
-        pausedUntil:
-          mirror.pausedUntil && mirror.pausedUntil > Date.now() ? mirror.pausedUntil : null,
-        lastRunAt: mirror.lastRunAt ?? null,
-        runs: runs!.results,
-        errors: errors!.results,
-      },
+      copies,
       importedAt: importedAt || null,
       summary: records['import_summary'] ?? null,
       monthly: records['moderation_stats'] ?? [],

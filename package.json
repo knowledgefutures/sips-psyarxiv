@@ -17,7 +17,6 @@
     "cf-typegen": "wrangler types",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply sips-psyarxiv --local",
-    "import:build": "node tools/import/build.mjs",
     "import:local": "node tools/import/load.mjs --local",
     "import:remote": "node tools/import/load.mjs --remote",
     "redeposit": "node --import ./tools/redeposit/register.mjs tools/redeposit/cli.ts",

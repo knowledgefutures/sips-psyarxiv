@@ -9,7 +9,7 @@ import type { PreprintState } from '~/db/schema'
  */
 import { documentKind } from '~/shared/documents'
 import { normalizeOrcid } from '~/shared/orcid'
-import { osfViewUrl, parseFileHistory } from '~/shared/osf-files'
+import { parseFileHistory } from '~/shared/osf-files'
 import { readSupplements, type SupplementLink } from '~/shared/supplements'
 import { displayTitle } from '~/shared/withdrawal'
 
@@ -717,7 +717,8 @@ export interface PreprintVersion {
   withdrawnAt: string | null
   /**
    * `/files/<hash>/<name>` for native versions; `/files/osf/<version>/<revision>/<name>` for
-   * imported ones, our copy of the version's current file; OSF's link for the few not copied.
+   * imported ones, our copy of the version's current file. Null for the few OSF files never
+   * copied: files are only ever served from here, never from OSF.
    */
   fileUrl: string | null
   fileName: string | null
@@ -732,9 +733,9 @@ export interface PreprintVersion {
    */
   fileRevisions: number | null
   /**
-   * A view of this version's file the browser shows itself: our PDF or text file, or OSF's
-   * viewer for a file not copied. Null for Word and Markdown, which the site converts from
-   * `fileUrl`, and for files that can only be downloaded.
+   * A view of this version's file the browser shows itself: our PDF or text file. Null for Word
+   * and Markdown, which the site converts from `fileUrl`, for files that can only be downloaded,
+   * and when there is no file.
    */
   viewUrl: string | null
   /**
@@ -758,13 +759,11 @@ export interface SubVersion {
   viewUrl: string | null
 }
 
-/** Our copy of a revision, or OSF's link and viewer when it wasn't copied. */
-function fileLinks(
+/** Our copy of a revision; nothing when it wasn't copied (never OSF's link or viewer). */
+export function fileLinks(
   copy: { file_name: string | null; content_type: string | null } | undefined,
-  url: string | null,
   versionId: string | null,
   revision: number,
-  mfr: string | undefined,
 ): Pick<SubVersion, 'fileUrl' | 'fileName' | 'contentType' | 'viewUrl'> {
   if (copy && versionId) {
     const own = osfCopyUrl(versionId, revision, copy.file_name)
@@ -776,12 +775,7 @@ function fileLinks(
       viewUrl: kind === 'pdf' || kind === 'text' ? own : null,
     }
   }
-  return {
-    fileUrl: url,
-    fileName: null,
-    contentType: null,
-    viewUrl: url ? osfViewUrl(url, mfr) : null,
-  }
+  return { fileUrl: null, fileName: null, contentType: null, viewUrl: null }
 }
 
 interface VersionMetaRow {
@@ -1057,7 +1051,7 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       postedAt: r.at,
       size: r.size,
       osfFileUrl: r.url,
-      ...fileLinks(copyById.get(`${v.osf_id}/${r.n}`), r.url, v.osf_id, r.n, r.mfr),
+      ...fileLinks(copyById.get(`${v.osf_id}/${r.n}`), v.osf_id, r.n),
     }))
     const base = {
       version: v.version,
@@ -1089,12 +1083,12 @@ export async function getPreprint(env: WorkerEnv, id: string): Promise<PreprintR
       }
     }
     const osfFileUrl = row.source === 'osf' ? (v.osf_download_url ?? row.osf_download_url) : null
-    // The version's file is its last revision: our copy of it when there is one.
+    // The version's file is its last revision: our copy of it, or none.
     const last = revisions.at(-1)
     const copied = last && last.fileUrl?.startsWith('/files/')
     return {
       ...base,
-      fileUrl: copied ? last.fileUrl : osfFileUrl,
+      fileUrl: copied ? last.fileUrl : null,
       fileName: copied ? last.fileName : v.file_name,
       contentType: copied ? last.contentType : null,
       osfFileUrl,
