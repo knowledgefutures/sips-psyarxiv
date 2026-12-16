@@ -108,7 +108,9 @@ async function runPlan() {
     prefix: values.prefix!,
     missing,
   })
-  const fresh = result.items.filter((i) => i.changes.includes('new_doi'))
+  // A DOI this tool sent is ours at doi.org, not someone else's.
+  const ours = new Set(readSent().map((e) => e.doi))
+  const fresh = result.items.filter((i) => i.changes.includes('new_doi') && !ours.has(i.doi))
   const checked = await checkRegistrations(fresh.map((i) => ({ doi: i.doi })))
   const known = new Set(checked.filter((c) => c.registration === 'registered').map((c) => c.doi))
   for (const i of fresh.filter((f) => known.has(f.doi))) {
