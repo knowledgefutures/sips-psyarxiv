@@ -50,7 +50,8 @@ export type Role = { kind: 'base' } | { kind: 'version'; version: number }
  * Why a DOI waits: `crossref_move` (filed under another owner, Crossref moves it first),
  * `never_send` (another service's work), `withdrawn`, `no_page`, `unknown_url` (its URL is not a
  * PsyArXiv or OSF page of its own preprint), `url_mismatch` (a `_v<n>` DOI pointing at another
- * version), `not_registered`, `lossy` (the import could not map all of COS's record).
+ * version), `not_registered`, `lossy` (the import could not map all of COS's record),
+ * `already_registered` (a DOI planned as new that doi.org already knows).
  */
 export type HoldReason =
   | 'crossref_move'
@@ -61,11 +62,13 @@ export type HoldReason =
   | 'url_mismatch'
   | 'not_registered'
   | 'lossy'
+  | 'already_registered'
 
 /** Not this job's: a DOI not shaped like an OSF-era one, or one PsyArXiv's own sweep sends. */
 export type SkipReason = 'not_osf_era' | 'psyarxiv_sends_it'
 
 export type Change =
+  | 'new_doi'
   | 'full_record'
   | 'url'
   | 'version'
@@ -89,7 +92,8 @@ export type Flag =
 
 export interface PlanItem {
   doi: string
-  depositId: string
+  /** Doily's deposit; none for a DOI registered for the first time. */
+  depositId?: string
   outcome: 'send' | 'hold' | 'skip'
   reason?: HoldReason | SkipReason
   detail?: string
@@ -124,6 +128,8 @@ interface Catalog {
   /** DOIs PsyArXiv's own sweep has a row for (sent, or named in a first create), lowercased. */
   pipelineDois: Set<string>
   pipelineVersions: Set<string>
+  /** Versions with metadata of their own (`HAS_OWN_RECORD`). */
+  ownRecord: Set<string>
 }
 
 const OSF_DOI = /^10\.\d{4,9}\/osf\.io\/([a-z0-9]+)(?:_v(\d+))?$/
@@ -195,7 +201,14 @@ async function loadCatalog(db: D1Database): Promise<Catalog> {
       // A request kept in an older shape names no DOI.
     }
   }
-  return { preprints, versions, pipelineDois, pipelineVersions }
+  const ownRecord = new Set(
+    (
+      await db
+        .prepare('SELECT DISTINCT version_id FROM version_authors')
+        .all<{ version_id: string }>()
+    ).results.map((r) => r.version_id),
+  )
+  return { preprints, versions, pipelineDois, pipelineVersions, ownRecord }
 }
 
 /** Each preprint's registered DOIs by the role their URLs give them. */
@@ -268,7 +281,43 @@ export async function plan(o: {
     }
   }
 
+  // OSF-era versions showing their own `_v<n>` that OSF never registered and nothing sends.
+  const inDoily = new Set(o.deposits.map((d) => d.doi))
+  const fresh: { preprintId: string; versionId: string; version: number; doi: string }[] = []
+  for (const [preprintId, list] of catalog.versions) {
+    const p = catalog.preprints.get(preprintId)
+    if (p?.source !== 'osf' || p.state !== 'published' || p.purged) continue
+    for (const v of list) {
+      const own = `${prefix}/osf.io/${preprintId}_v${v.version}`
+      if (v.state !== 'published' || v.doi?.toLowerCase() !== own) continue
+      if (catalog.pipelineVersions.has(v.id) || !catalog.ownRecord.has(v.id)) continue
+      if (inDoily.has(own) || o.holds.has(own)) continue
+      // Another DOI already is this version at Crossref: registering this one would be a new `_v<n>`.
+      if (roles.version(prefix, preprintId, v.version)) continue
+      fresh.push({ preprintId, versionId: v.id, version: v.version, doi: own })
+      registered.add(own)
+      roles.add(preprintId, own, { kind: 'version', version: v.version })
+    }
+  }
+  fresh.sort((a, b) => (a.doi < b.doi ? -1 : 1))
+
   const items: PlanItem[] = []
+  for (const f of fresh) {
+    const record = await loadVersionRecord(o.db, f.versionId, 'live')
+    if (!record) continue
+    const role: Role = { kind: 'version', version: f.version }
+    const built = fullRecord(f.doi, null, record, role, versionLinks(f.preprintId, role, f.doi))
+    items.push({
+      doi: f.doi,
+      outcome: 'send',
+      preprintId: f.preprintId,
+      role: `v${f.version}`,
+      changes: ['new_doi'],
+      flags: [],
+      diff: built.diff,
+      input: built.input,
+    })
+  }
   const sorted = [...o.deposits].sort((a, b) => (a.doi < b.doi ? -1 : 1))
   for (const d of sorted) {
     const item = await planOne(d)
@@ -343,7 +392,7 @@ export async function plan(o: {
 
     const links = versionLinks(preprintId, role, d.doi)
     const built = isStripped(d.input)
-      ? fullRecord(d, record, role, links)
+      ? fullRecord(d.doi, d.input, record, role, links)
       : patch(d, record, role, links)
     if (role.kind === 'base' && !roles.versionNumbers(preprintId).length) {
       built.flags.push('base_without_versions')
@@ -465,7 +514,13 @@ export async function plan(o: {
     return { input: { ...after, doi: d.doi }, changes, flags, diff }
   }
 
-  function fullRecord(d: DoilyRecord, record: VersionRecord, role: Role, links: Json[]): Built {
+  function fullRecord(
+    doi: string,
+    before: Json | null,
+    record: VersionRecord,
+    role: Role,
+    links: Json[],
+  ): Built {
     const own = depositInput(
       role.kind === 'base' ? { ...record, kind: 'base', versionDois: [] } : record,
       app,
@@ -475,7 +530,7 @@ export async function plan(o: {
     )
     const input: Json = {
       ...own,
-      doi: d.doi,
+      doi,
       url: pageUrl(app, record.preprintId, role),
       itemNumber: osfItemNumber(record.preprintId, role),
       ...(links.length || journal.length ? { relations: [...links, ...journal] } : {}),
@@ -483,9 +538,9 @@ export async function plan(o: {
     if (!links.length && !journal.length) delete input.relations
     return {
       input,
-      changes: ['full_record'],
+      changes: before ? ['full_record'] : ['new_doi'],
       flags: [],
-      diff: { record: { before: d.input, after: input } },
+      diff: { record: { before, after: input } },
     }
   }
 }

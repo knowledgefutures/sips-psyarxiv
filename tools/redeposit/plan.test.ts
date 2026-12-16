@@ -448,3 +448,28 @@ describe('version pages', () => {
     ])
   })
 })
+
+describe('a version OSF never registered', () => {
+  it("is registered with PsyArXiv's full record, and the other versions link to it", async () => {
+    preprint('nnnnn', { versions: [1, 2] })
+    preprint('wwwww', { versions: [1], state: 'withdrawn' })
+    version('nnnnn', 3, { doi: `${P}/osf.io/nnnnn` })
+    const v2 = deposit(`${P}/osf.io/nnnnn_v2`, 'https://osf.io/nnnnn_v2')
+    const { items } = await run()
+    const v1 = item(items, `${P}/osf.io/nnnnn_v1`)
+    expect(v1).toMatchObject({ outcome: 'send', changes: ['new_doi'], role: 'v1' })
+    expect(v1.depositId).toBeUndefined()
+    expect(v1.input).toMatchObject({
+      url: `${APP}/preprint/nnnnn/v1`,
+      itemNumber: 'osf.io/nnnnn_v1',
+      title: 'Clean title of nnnnn v1',
+    })
+    expect(item(items, v2.doi).input!.relations).toContainEqual({
+      relationshipType: 'isVersionOf',
+      identifierType: 'doi',
+      identifier: v1.doi,
+    })
+    expect(items.map((i) => i.doi)).not.toContain(`${P}/osf.io/wwwww_v1`)
+    expect(items.map((i) => i.doi)).not.toContain(`${P}/osf.io/nnnnn_v3`)
+  })
+})

@@ -10,11 +10,13 @@ const HOLD_LABELS: Record<string, string> = {
   url_mismatch: 'a `_v<n>` DOI pointing at another version',
   not_registered: 'never registered at Crossref',
   lossy: "the import couldn't map all of COS's record",
+  already_registered: 'planned as new, but doi.org already knows it',
   not_osf_era: 'not an OSF-era DOI',
   psyarxiv_sends_it: "PsyArXiv's own sweep sends it",
 }
 
 const CHANGE_LABELS: Record<string, string> = {
+  new_doi: "never registered: PsyArXiv's full record, registered now",
   url: 'URL to psyarxiv.org',
   version: 'version number',
   item_number: "COS's item number (missing from Crossref's JSON)",
@@ -71,9 +73,9 @@ export function summarize(r: PlanResult): string {
   const fixStates = new Map<string, number>()
   for (const f of r.versionDoiFixes) fixStates.set(f.state, (fixStates.get(f.state) ?? 0) + 1)
   return [
-    `**${n(send.length)}** to send, **${n(hold.length)}** held, ${n(skip.length)} skipped, of ${n(r.items.length)} live DOIs under the prefix in Doily.`,
+    `**${n(send.length)}** to send, **${n(hold.length)}** held, ${n(skip.length)} skipped, of ${n(r.items.length)}.`,
     '',
-    `Sent as: ${roles.map(([k, v]) => `${k} ${n(v.n)}`).join(', ')}. Nothing new is minted.`,
+    `Sent as: ${roles.map(([k, v]) => `${k} ${n(v.n)}`).join(', ')}. No new bases or \`_v1\`s are minted.`,
     '',
     ...table(
       'What changes',

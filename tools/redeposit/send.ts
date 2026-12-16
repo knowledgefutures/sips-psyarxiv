@@ -61,7 +61,7 @@ export function latest(entries: SentEntry[]): Map<string, SentEntry> {
 /**
  * The plan's records still to send, in plan order: not sent yet, and not failed unless `retry`
  * names them. `only` limits them to those DOIs; `ordinary` to records with nothing to look at
- * (no flags, not a full record), for the first test batch.
+ * (no flags, not a full record or a new DOI), for the first test batch.
  */
 export function toSend(
   items: PlanItem[],
@@ -71,7 +71,8 @@ export function toSend(
   return items.filter((i) => {
     if (i.outcome !== 'send' || !i.input) return false
     if (o.only && !o.only.has(i.doi)) return false
-    if (o.ordinary && (i.flags.length || i.changes.includes('full_record'))) return false
+    if (o.ordinary && (i.flags.length || !i.depositId || i.changes.includes('full_record')))
+      return false
     const last = sent.get(i.doi)
     if (!last) return true
     return last.status === 'failed' && !!o.retry?.has(i.doi)

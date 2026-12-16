@@ -47,6 +47,7 @@ import { createGunzip, createGzip } from 'node:zlib'
 import { doily } from '@knowledgefutures/sdk/doily'
 
 import { d1FromSqlite } from '~/test/d1-sqlite'
+import { checkRegistrations } from '~/worker/dois/osf-unregistered'
 
 import { plan, type DoilyRecord, type HoldReason, type PlanItem, type PlanResult } from './plan'
 import { checkSent, latest, sendItems, toSend, type DoilyApi, type SentEntry } from './send'
@@ -98,6 +99,14 @@ async function runPlan() {
     appUrl: values['app-url']!,
     prefix: values.prefix!,
   })
+  const fresh = result.items.filter((i) => i.changes.includes('new_doi'))
+  const checked = await checkRegistrations(fresh.map((i) => ({ doi: i.doi })))
+  const known = new Set(checked.filter((c) => c.registration === 'registered').map((c) => c.doi))
+  for (const i of fresh.filter((f) => known.has(f.doi))) {
+    Object.assign(i, { outcome: 'hold', reason: 'already_registered', changes: [] })
+    delete i.input
+    delete i.diff
+  }
   await writeJsonlGz(join(out!, 'plan.jsonl.gz'), result.items)
   writeFileSync(
     join(out!, 'plan.json'),
