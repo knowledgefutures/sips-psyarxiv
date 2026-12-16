@@ -215,3 +215,57 @@ describe('sendItems against a plan made before PsyArXiv sent something', () => {
     expect(r.changed).toEqual([])
   })
 })
+
+describe('sendItems: retries, lookups and the limit', () => {
+  it("holds a retry once the deposit moved on from this tool's failed send", async () => {
+    const { api, sent } = fakeApi(undefined, (doi) => ({
+      ...view(doi, 'queued'),
+      updatedAt: '2026-12-13T00:00:00Z',
+    }))
+    const before = latest([{ doi: 'a', at: '2026-12-12T10:00:00Z', status: 'failed' }])
+    const r = await sendItems(api, [item('a')], {
+      exportedAt: EXPORTED,
+      sent: before,
+      limit: 10,
+      record: () => {},
+    })
+    expect(sent).toEqual([])
+    expect(r.changed).toEqual(['a'])
+  })
+
+  it('stops, marking nothing, when a lookup fails', async () => {
+    const { api, sent } = fakeApi()
+    api.findDeposit = async () => {
+      throw new DoilyError('invalid', 'Too Many Requests', 429)
+    }
+    const lines: SentEntry[] = []
+    const r = await sendItems(api, [item('a'), item('b')], {
+      ...fresh,
+      limit: 10,
+      record: (e) => lines.push(e),
+    })
+    expect(r.stopped).toMatch(/^looking up a failed/)
+    expect(sent).toEqual([])
+    expect(lines).toEqual([])
+  })
+
+  it('fills the limit with records it can send', async () => {
+    const { api, sent } = fakeApi(undefined, (doi) =>
+      doi.startsWith('moved')
+        ? { ...view(doi, 'queued'), updatedAt: '2026-12-13T00:00:00Z' }
+        : view(doi, 'registered'),
+    )
+    const r = await sendItems(
+      api,
+      [item('moved1'), item('moved2'), item('a'), item('b'), item('c')],
+      {
+        ...fresh,
+        limit: 2,
+        concurrency: 3,
+        record: () => {},
+      },
+    )
+    expect(sent.sort()).toEqual(['a', 'b'])
+    expect(r.changed.sort()).toEqual(['moved1', 'moved2'])
+  })
+})

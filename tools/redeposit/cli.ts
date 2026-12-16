@@ -95,8 +95,14 @@ else await runStatus()
 
 async function runPlan() {
   if (!values.psyarxiv || !values.doily) throw new Error('plan needs --psyarxiv and --doily')
+  // The copies' times before this run writes indexes into one (which moves its mtime).
+  const copied = {
+    psyarxiv: statSync(values.psyarxiv).mtime,
+    doily: statSync(values.doily).mtime,
+  }
   addIndexes(values.psyarxiv)
   const px = new DatabaseSync(values.psyarxiv, { readOnly: true })
+  const exportedAt = newestIn(px)
   const deposits = readDoily(values.doily, values.prefix!)
   const holds = new Map<string, HoldReason>()
   for (const doi of listFile(new URL('crossref-move.txt', HOLDS))) holds.set(doi, 'crossref_move')
@@ -126,8 +132,12 @@ async function runPlan() {
     JSON.stringify(
       {
         createdAt: new Date().toISOString(),
-        psyarxiv: { file: values.psyarxiv, modified: statSync(values.psyarxiv).mtime },
-        doily: { file: values.doily, modified: statSync(values.doily).mtime },
+        psyarxiv: {
+          file: values.psyarxiv,
+          modified: copied.psyarxiv,
+          exportedAt: new Date(exportedAt).toISOString(),
+        },
+        doily: { file: values.doily, modified: copied.doily },
         appUrl: values['app-url'],
         prefix: values.prefix,
       },
@@ -144,9 +154,10 @@ async function runSend() {
   if (!Number.isInteger(limit) || limit < 1) throw new Error('send needs --limit, a whole number')
   const meta = JSON.parse(readFileSync(join(out!, 'plan.json'), 'utf8')) as {
     createdAt: string
-    psyarxiv: { modified: string }
+    psyarxiv: { modified: string; exportedAt?: string }
     doily: { modified: string }
   }
+  if (!meta.psyarxiv.exportedAt) throw new Error("This plan predates send's checks: plan again.")
   // As old as the older of the two exports it was made from.
   const made = Math.min(
     Date.parse(meta.createdAt),
@@ -177,14 +188,14 @@ async function runSend() {
       limit,
       concurrency: Number(values.concurrency),
       record: appendSent,
-      // The copy's time is when it was loaded, after the export: an hour's margin.
-      exportedAt: Date.parse(meta.psyarxiv.modified) - 3_600_000,
+      exportedAt: Date.parse(meta.psyarxiv.exportedAt),
       sent,
     })
     console.log(`Sent ${r.sent}, refused ${r.failed}.${r.stopped ? ` Stopped: ${r.stopped}` : ''}`)
+    // This run's, rewritten every run, empty when nothing was held.
+    const file = join(out!, 'changed-since-export.txt')
+    writeFileSync(file, r.changed.length ? r.changed.join('\n') + '\n' : '')
     if (r.changed.length) {
-      const file = join(out!, 'changed-since-export.txt')
-      writeFileSync(file, r.changed.join('\n') + '\n')
       console.log(
         `${r.changed.length} not sent: changed in Doily since the export (${file}). Export and plan again for them.`,
       )
@@ -225,6 +236,28 @@ function api(): DoilyApi {
     getDeposit: (id) => client.getDeposit(id) as never,
     findDeposit: (doi) => client.findDeposit(doi as never) as never,
   }
+}
+
+/**
+ * The newest moment the PsyArXiv copy records (a sign-in, a preprint changed, a DOI step), in ms:
+ * no later than its export, whatever the file's dates say, so a deposit changed after it may be
+ * PsyArXiv's own and is held (send.ts).
+ */
+function newestIn(px: DatabaseSync): number {
+  const row = px
+    .prepare(
+      `SELECT max(t) AS t FROM (
+         SELECT max(last_seen_at) AS t FROM users
+         UNION ALL SELECT max(modified_at) FROM preprints
+         UNION ALL SELECT max(changed_at) FROM version_dois
+         UNION ALL SELECT max(sent_at) FROM version_dois
+         UNION ALL SELECT max(registered_at) FROM version_dois)`,
+    )
+    .get() as { t: string | null }
+  if (!row.t) throw new Error('The PsyArXiv copy has no timestamps to date its export by.')
+  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(row.t) ? row.t : `${row.t.replace(' ', 'T')}Z`)
+  if (Number.isNaN(t)) throw new Error(`Cannot read the copy's newest time: ${row.t}`)
+  return t
 }
 
 /** Doily's live deposits under the prefix, from a local copy of its `deposit` table. */

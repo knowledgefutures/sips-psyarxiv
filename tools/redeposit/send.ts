@@ -11,7 +11,9 @@
  * version, a journal article named). So each DOI is looked up just before it is sent: one whose
  * deposit changed after the PsyArXiv export, or that has a deposit the plan didn't know of, is not
  * sent but listed (`changed`), for a plan from fresh exports. Sending it would put the plan's older
- * record over PsyArXiv's newer one. A DOI this tool sent before (a retry) is its own change.
+ * record over PsyArXiv's newer one. A retry of a DOI this tool sent goes again only while Doily
+ * shows the deposit as it left it (failed, or unchanged since). A lookup that fails stops the run,
+ * marking nothing: a DOI is never sent unchecked.
  */
 import { isDoilyError } from '@knowledgefutures/sdk/doily'
 
@@ -100,7 +102,29 @@ export interface SendResult {
   changed: string[]
 }
 
-/** Send up to `limit` records, a few at a time, writing each outcome as it comes. */
+/**
+ * Whether Doily's deposit for `item` (`now`, null when there is none) has moved since the plan's
+ * exports, or since this tool last sent it (`last`): if so, the plan's record is out of date.
+ */
+export function changedSince(
+  item: Pick<PlanItem, 'depositId'>,
+  now: DepositView | null,
+  exportedAt: number,
+  last?: SentEntry,
+): boolean {
+  if (last) {
+    if (!now) return !!item.depositId || !!last.depositId
+    if (last.depositId && now.id !== last.depositId) return true
+    return now.status !== 'failed' && Date.parse(now.updatedAt) > Date.parse(last.at)
+  }
+  if (!now) return !!item.depositId
+  return !item.depositId || now.id !== item.depositId || Date.parse(now.updatedAt) > exportedAt
+}
+
+/**
+ * Send up to `limit` records, a few at a time, writing each outcome as it comes. Records held as
+ * changed don't count towards `limit`.
+ */
 export async function sendItems(
   api: DoilyApi,
   items: PlanItem[],
@@ -108,36 +132,40 @@ export async function sendItems(
     limit: number
     concurrency?: number
     record(e: SentEntry): void
-    /** When the PsyArXiv export the plan read was made (ms). A deposit changed later is held. */
+    /**
+     * No later than the PsyArXiv export the plan read (ms). A deposit changed after it is held.
+     */
     exportedAt: number
-    /** What this tool sent before: those DOIs' deposits changed by its own hand. */
+    /** The newest line per DOI of what this tool sent before. */
     sent: Map<string, SentEntry>
   },
 ): Promise<SendResult> {
-  const queue = items.slice(0, o.limit)
+  const queue = items
   const result: SendResult = { sent: 0, failed: 0, stopped: null, changed: [] }
   let next = 0
+  let started = 0
   let streak = 0
   const failed = (why: string) => {
     result.failed++
     if (++streak >= FAILURE_STREAK) result.stopped ??= `${streak} failures in a row, last: ${why}`
   }
   const worker = async () => {
-    while (!result.stopped && next < queue.length) {
+    while (!result.stopped && next < queue.length && started < o.limit) {
       const item = queue[next++]!
+      let now: DepositView | null
       try {
-        if (!o.sent.has(item.doi)) {
-          const now = await api.findDeposit(item.doi)
-          const changed = now
-            ? !item.depositId ||
-              now.id !== item.depositId ||
-              Date.parse(now.updatedAt) > o.exportedAt
-            : !!item.depositId
-          if (changed) {
-            result.changed.push(item.doi)
-            continue
-          }
-        }
+        now = await api.findDeposit(item.doi)
+      } catch (err) {
+        result.stopped ??= `looking up ${item.doi} failed: ${(err as Error).message}`
+        return
+      }
+      if (changedSince(item, now, o.exportedAt, o.sent.get(item.doi))) {
+        result.changed.push(item.doi)
+        continue
+      }
+      if (result.stopped || started >= o.limit) return
+      started++
+      try {
         let d = await api.createDeposit('preprints', item.input!)
         if (d.status === 'draft') d = await api.submitDeposit(d.id)
         const entry: SentEntry = {
