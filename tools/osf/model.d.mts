@@ -1,6 +1,6 @@
 /**
- * Types for the parts of model.mjs the Worker's rolling sync uses (src/worker/osf-sync.ts). The
- * records are OSF's JSON:API resources, loosely typed: the functions read what they need.
+ * Types for the parts of model.mjs that TypeScript reads (tests, and once the Worker's rolling
+ * sync, removed 2026-12-16). The records are OSF's JSON:API resources, loosely typed: the functions read what they need.
  */
 
 /** An OSF JSON:API resource. */

@@ -951,8 +951,8 @@ export type OsfFileStatus = (typeof OSF_FILE_STATUSES)[number]
 
 /**
  * The queue for copying imported manuscripts off OSF into R2 (`osf/<version id>/r<n>`): one row
- * per file revision of a public version, filled from `preprint_versions.file_history` and worked
- * through by the Worker's scheduled job (src/worker/mirror.ts).
+ * per file revision of a public version, filled from `preprint_versions.file_history`. The copy
+ * job that worked through it ended in 2026 (docs/osf-migration.md); the rows now list the copies.
  */
 export const osfFiles = sqliteTable(
   'osf_files',
@@ -980,8 +980,8 @@ export const osfFiles = sqliteTable(
 )
 
 /**
- * One row per run of the copy job that did anything: what it copied, what failed, and whether
- * OSF throttled it. The record of where the job got to; the queue itself is `osf_files`.
+ * One row per run of the copy job (removed 2026-12-16) that did anything: what it copied, what
+ * failed, and whether OSF throttled it. Kept as its record; the copies are `osf_files`.
  */
 export const mirrorRuns = sqliteTable(
   'mirror_runs',

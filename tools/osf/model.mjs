@@ -34,7 +34,7 @@ export function unescapeHtml(s) {
  * OSF's API hands back every string its users typed HTML-escaped: titles, abstracts, statements,
  * keywords, links (`?a=1&amp;b=2`), names and profiles. The catalog keeps plain text and escapes
  * on output, so each OSF response is unescaped once, whole, where it comes in (build.mjs's
- * `read`, osf-sync.ts's `page`), before anything here reads it.
+ * `read`), before anything here reads it.
  */
 export function unescapeOsf(v) {
   if (typeof v === 'string') return v.includes('&') ? unescapeHtml(v) : v

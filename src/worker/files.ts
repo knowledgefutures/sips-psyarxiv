@@ -1,7 +1,7 @@
 /**
  * Uploaded files: manuscripts, in the file store (`storage.ts`) at `files/<sha256>`, served at
  * `/files/<hash>/<name>`.
- * Imported OSF manuscripts, copied by `mirror.ts` to `osf/<OSF version id>/r<revision>`, are
+ * Imported OSF manuscripts, copied in 2026 to `osf/<OSF version id>/r<revision>`, are
  * served at `/files/osf/<version id>/<revision>/<name>` under the same rules.
  *
  * Who may read one:

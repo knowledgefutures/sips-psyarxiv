@@ -175,7 +175,7 @@ export async function claimOsfRecords(
 /**
  * The sign-in claim again, from the OSF GUID and verified ORCID the account already holds
  * (`recordIdentities` stored them at sign-in): an OSF person imported after that sign-in, by a
- * later import or the rolling sync, becomes theirs without signing in again. Only one indexed
+ * later import, becomes theirs without signing in again. Only one indexed
  * read when there is nothing new to claim; null then.
  */
 export async function claimFromAccount(
