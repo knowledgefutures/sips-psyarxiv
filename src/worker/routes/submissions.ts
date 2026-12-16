@@ -69,6 +69,7 @@ import {
   setPreprintAccess,
 } from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
+import { editable, editBatch, NOT_EDITABLE } from '../submissions/editable'
 import { checkDailyLimit, checkDraftLimit, verifyTurnstile } from '../submissions/limits'
 import {
   detail,
@@ -219,9 +220,7 @@ async function lastOsfClaim(db: D1Database, userId: string): Promise<OsfClaimNot
 }
 
 function requireEditable(row: SubmissionRow) {
-  if (!canTake('edit', row.state)) {
-    throw new HttpError(409, 'This submission can no longer be edited.')
-  }
+  if (!canTake('edit', row.state)) throw new HttpError(409, NOT_EDITABLE)
 }
 
 /**
@@ -1042,7 +1041,12 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (body.publicationDoi !== undefined) patch.publicationDoi = normalizeDoi(body.publicationDoi)
     if (body.changeNote !== undefined) patch.changeNote = body.changeNote?.trim() || null
 
-    await d.update(schema.submissions).set(patch).where(eq(schema.submissions.id, row.id))
+    const saved = await d
+      .update(schema.submissions)
+      .set(patch)
+      .where(editable(row.id))
+      .returning({ id: schema.submissions.id })
+    if (!saved.length) throw new HttpError(409, NOT_EDITABLE)
     return respond(c, d, row.id)
   })
 
@@ -1100,7 +1104,7 @@ export const submissionRoutes = new Hono<AppEnv>()
 
     // One batch, so the list is replaced in a single transaction: a long list saved row by row
     // could fail partway and leave the submission with only some of its authors.
-    await d.batch([
+    await editBatch(d, row.id, [
       d.delete(schema.submissionAuthors).where(eq(schema.submissionAuthors.submissionId, row.id)),
       ...rows.map((r) => {
         const orcid = (r.userId && orcids.get(r.userId)) || null
@@ -1108,10 +1112,6 @@ export const submissionRoutes = new Hono<AppEnv>()
           .insert(schema.submissionAuthors)
           .values({ ...r, orcid, personId: personFor(r.name, orcid) })
       }),
-      d
-        .update(schema.submissions)
-        .set({ updatedAt: now() })
-        .where(eq(schema.submissions.id, row.id)),
     ])
     return respond(c, d, row.id)
   })
@@ -1140,7 +1140,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (problem) throw new HttpError(422, problem)
     // One batch, so the list is replaced in a single transaction: two quick saves used to
     // interleave their deletes and inserts and fail on a duplicate row.
-    await d.batch([
+    await editBatch(d, row.id, [
       d.delete(schema.submissionSubjects).where(eq(schema.submissionSubjects.submissionId, row.id)),
       ...ids.map((subjectId) =>
         d
@@ -1148,10 +1148,6 @@ export const submissionRoutes = new Hono<AppEnv>()
           .values({ submissionId: row.id, subjectId })
           .onConflictDoNothing(),
       ),
-      d
-        .update(schema.submissions)
-        .set({ updatedAt: now() })
-        .where(eq(schema.submissions.id, row.id)),
     ])
     return respond(c, d, row.id)
   })
@@ -1179,10 +1175,12 @@ export const submissionRoutes = new Hono<AppEnv>()
     const name =
       file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${UPLOAD_TYPES[mime]}`
     const replaced = !!row.fileHash
-    await d
+    const saved = await d
       .update(schema.submissions)
       .set({ fileHash: hash, fileName: name, fileSize: size, fileMime: mime, updatedAt: now() })
-      .where(eq(schema.submissions.id, row.id))
+      .where(editable(row.id))
+      .returning({ id: schema.submissions.id })
+    if (!saved.length) throw new HttpError(409, NOT_EDITABLE)
     await logEvent(d, {
       entityType: 'submission',
       entityId: row.id,
