@@ -1,5 +1,5 @@
 /**
- * The deployed database or bucket a terminal tool writes to. There is no default: production's
+ * The deployed database or bucket a terminal tool writes to: production's or staging's, by name. There is no default: production's
  * only with `--production`, any other (staging's) by `PSYARXIV_D1` or `PSYARXIV_BUCKET`. A tool
  * that once fell back to production when the variable was forgotten could rewrite the live site.
  */
@@ -15,7 +15,13 @@ export function remoteTarget(kind, argv = process.argv, env = process.env) {
   if (named && production) {
     fail(`Pass --production or set ${VARIABLE[kind]}, not both.`)
   }
-  if (named) return { name: named, production: named === PRODUCTION[kind] }
+  if (named === PRODUCTION[kind]) return { name: named, production: true }
+  // Only staging's by name: a binding name or another alias could be production's under a
+  // name this check doesn't know.
+  if (named && named !== STAGING[kind]) {
+    fail(`${VARIABLE[kind]}=${named} is not staging's (${STAGING[kind]}) or production's.`)
+  }
+  if (named) return { name: named, production: false }
   if (production) return { name: PRODUCTION[kind], production: true }
   fail(
     `Say which ${kind === 'd1' ? 'database' : 'bucket'}: --production for production's, ` +

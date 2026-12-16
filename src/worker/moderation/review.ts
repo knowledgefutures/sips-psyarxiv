@@ -481,14 +481,9 @@ export async function reviewPayload(
           size: sub.file_size,
           mime: sub.file_mime,
         }
-      : sub.osf_id
-        ? {
-            url: `https://osf.io/preprints/psyarxiv/${sub.osf_id}/download`,
-            name: 'Manuscript on OSF',
-            size: null,
-            mime: null,
-          }
-        : null,
+      : // An OSF history submission whose file was never copied has none: files are only ever
+        // served from here (tools/osf/history-files.mjs copied what OSF would give).
+        null,
     license: license ?? null,
     authors,
     subjects: subjectsR!.results as {

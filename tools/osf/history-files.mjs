@@ -43,15 +43,24 @@ const arg = (name, dflt) => {
 const STATES = arg('states', 'rejected').split(',')
 const LIMIT = Number(arg('limit', '0'))
 const CONCURRENCY = Number(arg('concurrency', '4'))
-const DB = remoteTarget('d1').name
-const BUCKET = remoteTarget('bucket').name
+const db = remoteTarget('d1')
+const bucket = remoteTarget('bucket')
+// Rows and the objects they name go to one environment, never staging's rows over production's
+// objects.
+if (db.production !== bucket.production) {
+  console.error('The database and the bucket must both be production’s or both staging’s.')
+  process.exit(1)
+}
+const DB = db.name
+const BUCKET = bucket.name
 const TOKEN = process.env.OSF_API_TOKEN
 if (!TOKEN) throw new Error('OSF_API_TOKEN is required (a PsyArXiv moderator’s token)')
 const REPO = process.env.PSYARXIV_REPO ?? resolve(import.meta.dirname, '../..')
 const WRANGLER = join(REPO, 'node_modules/.bin/wrangler')
 const OUT = join(homedir(), 'psyarxiv-osf-history-files')
 const TMP = join(OUT, 'tmp')
-const PROGRESS = join(OUT, 'progress.jsonl')
+// Per environment: production's keeps the name of the 2026-12-11/12 run's.
+const PROGRESS = join(OUT, db.production ? 'progress.jsonl' : 'progress-staging.jsonl')
 const SCRAPES = ['psyarxiv-osf', 'psyarxiv-osf-delta'].map((d) => join(homedir(), d, 'preprints'))
 const UA =
   'psyarxiv-migration/1 (Knowledge Futures; +https://github.com/knowledgefutures/sips-psyarxiv)'

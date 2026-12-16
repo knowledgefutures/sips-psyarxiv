@@ -2,7 +2,7 @@
 /**
  * Apply the catalog import to D1, file by file, in order.
  *
- *   node tools/import/load.mjs --local --dir data/import-osf         # .wrangler/state
+ *   node tools/import/load.mjs --local                     # data/import-osf into .wrangler/state
  *   PSYARXIV_D1=kf-sips-psyarxiv--staging--db node tools/import/load.mjs --remote --dir …
  *
  * Run `tools/osf/build.mjs` first. Then rebuild the bulk dumps from the site (Admin → Data).
@@ -32,10 +32,10 @@ if (target === '--remote') {
   }
   DB = remote.name
 }
-// --dir data/import-osf for the OSF import (tools/osf/build.mjs); data/import by default.
+// The OSF import's files (tools/osf/build.mjs); --dir for others.
 const dirArg = process.argv.indexOf('--dir')
 const DIR = resolve(
-  dirArg > -1 ? process.argv[dirArg + 1] : join(import.meta.dirname, '../../data/import'),
+  dirArg > -1 ? process.argv[dirArg + 1] : join(import.meta.dirname, '../../data/import-osf'),
 )
 const files = readdirSync(DIR)
   .filter((f) => f.endsWith('.sql'))

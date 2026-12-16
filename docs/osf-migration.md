@@ -5,7 +5,8 @@ PsyArXiv's history came over from OSF through a scrape and an import, kept curre
 **OSF scrape** (`tools/osf/scrape.mjs`, run locally, raw pages in `~/psyarxiv-osf`). Every phase
 skips what is already on disk; `version_actions` also refetches versions whose saved file
 records an error. `scrape.log` there records every request. After a scrape:
-`node tools/osf/build.mjs`, then `node tools/import/load.mjs --remote --dir data/import-osf`, then
+`node tools/osf/build.mjs`, then load `data/import-osf` (`tools/import/load.mjs`, which loads
+staging and local but refuses production: see "Loading into production" below), then
 rebuild the search index from Staff → Bulk data if the load replaced it, and rebuild the bulk files.
 Re-run the build after any change to it, too: it writes each public version's own record
 (`version_authors`, `version_subjects` and the version row), which pages and DOI records read.
