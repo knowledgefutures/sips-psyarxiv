@@ -16,7 +16,7 @@ import {
   adoptPeople,
   claimAuthorRows,
   preprintPeople,
-  samePerson,
+  sameName,
   setPreprintAccess,
 } from './coauthors'
 
@@ -147,7 +147,7 @@ describe("co-authors' accounts", () => {
         INSERT INTO preprints (id, seq, title, source, submitter_id) VALUES ('pp002', 2, 'Q', 'native', 'eve');
         INSERT INTO submissions (id, submitter_id, state, preprint_id, version)
           VALUES ('s5', 'eve', 'accepted', 'pp002', 1);
-        INSERT INTO people (id, name) VALUES ('pb2', 'B. Bea');
+        INSERT INTO people (id, name) VALUES ('pb2', 'Bea');
         INSERT INTO submission_authors (id, submission_id, position, name, email, person_id, access)
           VALUES ('e2', 's5', 1, 'B. Bea', 'bea@x.org', 'pb2', 'view');
         INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('pp002', 'pb2', 1);
@@ -202,7 +202,7 @@ describe("co-authors' accounts", () => {
       // A row of their own already (an OSF identity they claimed): that one is kept.
       sqlite.exec(`
         UPDATE people SET user_id = NULL WHERE id = 'pb';
-        UPDATE people SET user_id = 'bea', name = 'Bea Osf' WHERE id = 'osf:x';
+        UPDATE people SET user_id = 'bea', name = 'Bea' WHERE id = 'osf:x';
       `)
       expect(await adoptPeople(db, user('bea'))).toEqual({ person: 'osf:x', merged: ['pb'] })
       expect(pointsAt('osf:x')).toEqual([1, 1, 3])
@@ -221,8 +221,12 @@ describe("co-authors' accounts", () => {
         sqlite.prepare(`SELECT count(*) n FROM events WHERE kind = 'people_merged'`).get(),
       ).toEqual({ n: 0 })
 
-      // Spelled as hers, it merges, and the event says what moved.
+      // A variant of her name ("B. Bea") stays apart too, for an admin.
       sqlite.exec(`UPDATE people SET name = 'B. Bea', family_name = NULL WHERE id = 'pb2'`)
+      expect(await adoptPeople(db, user('bea', ORCID2))).toBeNull()
+
+      // Her name exactly, accents and case aside: it merges, and the event says what moved.
+      sqlite.exec(`UPDATE people SET name = 'BÉA', family_name = NULL WHERE id = 'pb2'`)
       expect(await adoptPeople(db, user('bea', ORCID2))).toEqual({ person: 'pb', merged: ['pb2'] })
       const e = sqlite
         .prepare(`SELECT entity_id, data FROM events WHERE kind = 'people_merged'`)
@@ -230,7 +234,7 @@ describe("co-authors' accounts", () => {
       expect(e.entity_id).toBe('bea')
       expect(JSON.parse(e.data)).toMatchObject({
         into: 'pb',
-        people: [{ id: 'pb2', name: 'B. Bea' }],
+        people: [{ id: 'pb2', name: 'BÉA' }],
         preprintAuthors: [{ preprint_id: 'pp002', person_id: 'pb2' }],
         versionAuthors: [{ version_id: 'v2', position: 1, person_id: 'pb2' }],
         submissionAuthors: [{ id: 'e2', person_id: 'pb2' }],
@@ -327,33 +331,23 @@ describe("co-authors' accounts", () => {
   })
 })
 
-describe('samePerson', () => {
-  const n = (name: string, given: string | null = null, family: string | null = null) => ({
-    name,
-    given_name: given,
-    family_name: family,
+describe('sameName', () => {
+  const n = (name: string | null) => ({ name })
+  it('the whole name, case, accents and punctuation aside', () => {
+    expect(sameName(n('Adéla Sodoma'), n('adela sodoma'))).toBe(true)
+    expect(sameName(n('Jean-Luc Picard'), n('Jean Luc Picard'))).toBe(true)
+    expect(sameName(n('Hanna Falbén'), n('Hanna Falben'))).toBe(true)
   })
-  it('matches a surname as a whole name, accents and case aside', () => {
-    expect(samePerson(n('Adéla Sodoma'), n('Adela Sodoma'))).toBe(true)
-    expect(samePerson(n('H. Falben', 'H.', 'Falben'), n('Hanna Falbén'))).toBe(true)
-    expect(samePerson(n('Bea'), n('B. Bea'))).toBe(true)
-    expect(samePerson(n('Jean-Luc Picard-Smith', 'Jean-Luc', 'Picard-Smith'), n('J. Smith'))).toBe(
-      true,
-    )
-  })
-  it('never inside another name', () => {
-    expect(samePerson(n('Al Lee', 'Al', 'Lee'), n('Kathleen Smith'))).toBe(false)
-    expect(samePerson(n('Yu Li', 'Yu', 'Li'), n('Alice Wang'))).toBe(false)
-    expect(samePerson(n('Kim J'), n('Jane Doe'))).toBe(false)
-  })
-  it('not when the given names start differently', () => {
-    expect(samePerson(n('Wei Wang', 'Wei', 'Wang'), n('Min Wang', 'Min', 'Wang'))).toBe(false)
-    expect(samePerson(n('K. Smith'), n('Kathleen Smith'))).toBe(true)
-    expect(samePerson(n('Smith', null, 'Smith'), n('Kathleen Smith'))).toBe(true)
+  it('nothing less: no variants, no parts', () => {
+    expect(sameName(n('K. Smith'), n('Kathleen Smith'))).toBe(false)
+    expect(sameName(n('Ada M. Byron'), n('Ada Byron'))).toBe(false)
+    expect(sameName(n('Al Lee'), n('Kathleen Smith'))).toBe(false)
+    expect(sameName(n('Wei Wang'), n('Min Wang'))).toBe(false)
+    expect(sameName(n('Smith, Kathleen'), n('Kathleen Smith'))).toBe(false)
   })
   it('not without a name', () => {
-    expect(samePerson(n(''), n('Kathleen Smith'))).toBe(false)
-    expect(samePerson(n('Lee', null, 'Lee'), { name: null })).toBe(false)
+    expect(sameName(n(''), n(''))).toBe(false)
+    expect(sameName(n(null), n('Lee'))).toBe(false)
   })
 })
 

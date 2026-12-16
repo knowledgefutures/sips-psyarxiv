@@ -15,7 +15,7 @@ export interface Claimant {
   email: string
   orcid: string | null
   orcidVerified: boolean
-  /** The account's name, to tell which waiting rows are this person (`samePerson`). */
+  /** The account's name, to tell which waiting rows are this person (`sameName`). */
   name?: string | null
 }
 
@@ -25,39 +25,16 @@ const words = (s: string | null | undefined) =>
     .split(/[\s\-.,'’]+/)
     .filter(Boolean)
 
-interface Names {
-  name?: string | null
-  given_name?: string | null
-  family_name?: string | null
-}
-
-/** A row's surname and the first letter of its given name, as far as it says. */
-function partsOf(n: Names): { surname: string | null; initial: string | null } {
-  const all = words(n.name)
-  const family = words(n.family_name)
-  const surname = family.at(-1) ?? (all.length ? all.at(-1)! : null)
-  const given = words(n.given_name)[0] ?? (family.length ? null : all.length > 1 ? all[0]! : null)
-  return { surname, initial: given ? given[0]! : null }
-}
-
 /**
- * Whether `row` names the same person as `other`, as far as names can say: its surname is one of
- * `other`'s names, whole ("Sodoma" in "Adéla Sodoma", "Falben" in "Hanna Falbén", never "Lee" in
- * "Kathleen"), at least two letters, and the first letters of their given names agree when both
- * give one ("Wei Wang" is not "Min Wang"). One address can reach rows of different people (a
- * shared lab inbox, a mistyped address): rows that disagree are not one person.
+ * Whether two rows carry the same name, whole: case, accents and punctuation aside ("Adéla
+ * Sodoma" is "Adela Sodoma", "Jean-Luc" is "Jean Luc"), nothing else. Matching here is automatic,
+ * at sign-in, with nobody to check it: two pages left for one person can be joined later, but two
+ * people made one (a shared lab inbox, a mistyped address) lose a page. So "K. Smith" and
+ * "Kathleen Smith" stay apart.
  */
-export function samePerson(row: Names, other: Names): boolean {
-  const a = partsOf(row)
-  if (!a.surname || a.surname.length < 2) return false
-  const theirs = new Set([
-    ...words(other.name),
-    ...words(other.given_name),
-    ...words(other.family_name),
-  ])
-  if (!theirs.has(a.surname)) return false
-  const b = partsOf(other)
-  return !a.initial || !b.initial || a.initial === b.initial
+export function sameName(a: { name?: string | null }, b: { name?: string | null }): boolean {
+  const x = words(a.name).join(' ')
+  return x !== '' && x === words(b.name).join(' ')
 }
 
 /** Rows waiting for this account: a cheap read, so the write runs only when there are some. */
@@ -114,17 +91,17 @@ export async function claimAuthorRows(
  * - every author entry pointing at it is theirs (no other submitter listed someone else on it),
  * - none of those submissions lists them twice.
  *
- * The account keeps one row: the row it already has, or else one of these, preferring one whose
- * surname is in the account's name. That row takes the others whose surname agrees with its own:
- * their preprints' and versions' author rows and entries point at it, they are deleted, and an
- * event on the account records what moved, so a wrong merge can be undone. Only `person_id`
- * moves; what each version printed stays as accepted. A row with another surname is left for an
- * admin: one address can reach two people (a shared lab inbox, a mistyped address), and merging
- * deleted one of them. A row whose preprint has a version whose accept can still be undone (its
- * DOI not yet sent) is not merged yet, since undoing restores the author list by person id
- * (unpublish.ts); a later sign-in does it. A row it takes on gets the account's verified ORCID
- * iD only when its surname is in the account's name, and unless another row has it. An account
- * with several rows already (more than one OSF identity) is left to an admin.
+ * The account keeps one row: the row it already has, or else one of these, preferring one with
+ * the account's name (`sameName`). That row takes the others with exactly its name: their
+ * preprints' and versions' author rows and entries point at it, they are deleted, and an event on
+ * the account records what moved, so a wrong merge can be undone. Only `person_id` moves; what
+ * each version printed stays as accepted. A row under any other name, a variant of theirs
+ * included, is left for an admin: one address can reach two people (a shared lab inbox, a
+ * mistyped address), and merging deleted one of them. A row whose preprint has a version whose
+ * accept can still be undone (its DOI not yet sent) is not merged yet, since undoing restores the
+ * author list by person id (unpublish.ts); a later sign-in does it. A row it takes on gets the
+ * account's verified ORCID iD only when it has the account's name, and unless another row has it.
+ * An account with several rows already (more than one OSF identity) is left to an admin.
  */
 export async function adoptPeople(
   db: D1Database,
@@ -164,8 +141,8 @@ export async function adoptPeople(
   const stmts: D1PreparedStatement[] = []
   let keep = owned[0]
   if (!keep) {
-    keep = orphans.find((o) => samePerson(o, account)) ?? orphans[0]!
-    const orcid = user.orcidVerified && samePerson(keep, account) ? user.orcid : null
+    keep = orphans.find((o) => sameName(o, account)) ?? orphans[0]!
+    const orcid = user.orcidVerified && sameName(keep, account) ? user.orcid : null
     const takesOrcid = `orcid IS NULL AND ?2 IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2)`
     stmts.push(
@@ -181,7 +158,7 @@ export async function adoptPeople(
   }
   const person = keep.id
   const into = keep
-  const mergeable = orphans.filter((o) => o.id !== person && !o.undoable && samePerson(o, into))
+  const mergeable = orphans.filter((o) => o.id !== person && !o.undoable && sameName(o, into))
   const merged = mergeable.map((o) => o.id)
   if (merged.length) {
     // What moves, read by the same batch that moves it, so the record is exactly what changed.
