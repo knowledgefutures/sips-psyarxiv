@@ -158,10 +158,15 @@ async function snapshot(
  *
  * An account on the submission twice (a submitter who typed their own address for a co-author)
  * is the person of neither entry but its own, so two authors never become one.
+ *
+ * Only the submitter's own person takes the name on the submission. A co-author's entry, even
+ * one tied to their account, carries a name the submitter can still change: taken as given, it
+ * renamed the co-author's page, OSF-era preprints and all. Theirs fills in identifiers only.
  */
 async function resolvePeople(
   env: WorkerEnv,
   authors: AuthorRow[],
+  submitterId: string,
 ): Promise<{ ids: string[]; inserts: D1PreparedStatement[]; created: string[] }> {
   const ids: string[] = []
   const inserts: D1PreparedStatement[] = []
@@ -239,8 +244,8 @@ async function resolvePeople(
           theirs ? a.user_id : null,
         ),
       )
-    } else if (own && byEmail) {
-      // Matched by address only: fill in what we didn't have, keep their name.
+    } else if (own && (byEmail || a.user_id !== submitterId)) {
+      // A co-author's, or matched by address only: fill in what we didn't have, keep their name.
       inserts.push(
         env.DB.prepare(
           `UPDATE people SET user_id = coalesce(user_id, ?1), orcid = coalesce(orcid, ?2),
@@ -346,7 +351,7 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
     ids: personIds,
     inserts: personStmts,
     created: newPeople,
-  } = await resolvePeople(env, authors)
+  } = await resolvePeople(env, authors, sub.submitter_id)
   const stmts: D1PreparedStatement[] = [...personStmts]
   if (!isNew) {
     // The version this one follows keeps its own abstract: an imported version that was current

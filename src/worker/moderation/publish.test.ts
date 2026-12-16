@@ -80,4 +80,33 @@ describe('publishing', () => {
       name: 'Bea Smith',
     })
   })
+
+  it("does not rename a co-author's person from the name the submitter typed", async () => {
+    // Bea opened the submission (her entry is tied to her account); Ada then retyped her name.
+    sqlite.exec(`
+      INSERT INTO people (id, name, given_name, family_name, user_id)
+        VALUES ('pbea', 'Bea Smith', 'Bea', 'Smith', 'u-bea');
+      UPDATE submission_authors SET user_id = 'u-bea', name = 'X. Fraud', family_name = 'Fraud'
+        WHERE id = 'b';
+    `)
+    await publishSubmission(env, 's1')
+    expect(sqlite.prepare("SELECT person_id FROM submission_authors WHERE id = 'b'").get()).toEqual(
+      { person_id: 'pbea' },
+    )
+    expect(
+      sqlite.prepare("SELECT name, given_name, family_name FROM people WHERE id = 'pbea'").get(),
+    ).toEqual({ name: 'Bea Smith', given_name: 'Bea', family_name: 'Smith' })
+  })
+
+  it("renames the submitter's own person from the submission", async () => {
+    sqlite.exec(`
+      INSERT INTO people (id, name, user_id) VALUES ('pada', 'A. Lovelace', 'u-ada');
+      UPDATE submission_authors SET name = 'Ada Lovelace', given_name = 'Ada',
+        family_name = 'Lovelace' WHERE id = 'a';
+    `)
+    await publishSubmission(env, 's1')
+    expect(sqlite.prepare("SELECT name FROM people WHERE id = 'pada'").get()).toEqual({
+      name: 'Ada Lovelace',
+    })
+  })
 })
