@@ -494,8 +494,9 @@ export async function plan(o: {
     let journalAdded = false
     if (journal === d.doi) {
       // PsyArXiv's journal field holding the preprint's own DOI: not a journal article.
-    } else if (journal && missing.has(journal)) flags.push('journal_missing')
-    else if (journal && !journals.includes(journal)) {
+    } else if (journal && missing.has(journal)) {
+      if (!flags.includes('journal_missing')) flags.push('journal_missing')
+    } else if (journal && !journals.includes(journal)) {
       if (journals.length) flags.push('journal_conflict')
       else {
         relations.push({
@@ -506,7 +507,7 @@ export async function plan(o: {
         journalAdded = true
       }
     }
-    if (added || dropped || journalAdded) {
+    if (added || dropped || unknown || journalAdded) {
       after.relations = relations
       diff.relations = { before: before.relations, after: relations }
       if (added) changes.push('links_added')
