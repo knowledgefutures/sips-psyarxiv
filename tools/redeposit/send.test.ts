@@ -1,0 +1,133 @@
+// @vitest-environment node
+import { DoilyError } from '@knowledgefutures/sdk/doily'
+import { describe, expect, it } from 'vitest'
+
+import type { PlanItem } from './plan'
+import {
+  checkSent,
+  latest,
+  sendItems,
+  toSend,
+  type DepositView,
+  type DoilyApi,
+  type SentEntry,
+} from './send'
+
+const item = (doi: string, o: Partial<PlanItem> = {}): PlanItem => ({
+  doi,
+  depositId: `dep_${doi}`,
+  outcome: 'send',
+  changes: ['url'],
+  flags: [],
+  input: { doi },
+  ...o,
+})
+
+const view = (
+  doi: string,
+  status: DepositView['status'],
+  error: string | null = null,
+): DepositView => ({
+  id: `dep_${doi}`,
+  doi,
+  status,
+  error,
+  updatedAt: '2026-12-11T00:00:00Z',
+})
+
+function fakeApi(refuse: (doi: string) => DoilyError | null = () => null) {
+  const sent: string[] = []
+  const api: DoilyApi = {
+    createDeposit: async (_kind, input) => {
+      const doi = String(input.doi)
+      const err = refuse(doi)
+      if (err) throw err
+      sent.push(doi)
+      return view(doi, 'draft')
+    },
+    submitDeposit: async (id) => view(id.replace(/^dep_/, ''), 'queued'),
+    getDeposit: async (id) => view(id.replace(/^dep_/, ''), 'registered'),
+  }
+  return { api, sent }
+}
+
+describe('toSend', () => {
+  it('leaves out what was sent, failures unless retried, and held ones', () => {
+    const items = [
+      item('a'),
+      item('b'),
+      item('c'),
+      item('d', { outcome: 'hold' }),
+      item('e', { flags: ['orcid_conflict'] }),
+    ]
+    const sent = latest([
+      { doi: 'a', at: '', status: 'queued' },
+      { doi: 'b', at: '', status: 'failed' },
+    ])
+    expect(toSend(items, sent).map((i) => i.doi)).toEqual(['c', 'e'])
+    expect(toSend(items, sent, { ordinary: true }).map((i) => i.doi)).toEqual(['c'])
+    expect(toSend(items, sent, { retry: new Set(['b']) }).map((i) => i.doi)).toEqual([
+      'b',
+      'c',
+      'e',
+    ])
+  })
+})
+
+describe('sendItems', () => {
+  it('submits each record and writes what happened, a refusal as a failure', async () => {
+    const { api, sent } = fakeApi((doi) =>
+      doi === 'b' ? new DoilyError('invalid_input', 'no title', 422) : null,
+    )
+    const lines: SentEntry[] = []
+    const r = await sendItems(api, [item('a'), item('b'), item('c')], {
+      limit: 10,
+      concurrency: 1,
+      record: (e) => lines.push(e),
+    })
+    expect(r).toEqual({ sent: 2, failed: 1, stopped: null })
+    expect(sent).toEqual(['a', 'c'])
+    expect(lines.map((l) => [l.doi, l.status, l.code])).toEqual([
+      ['a', 'queued', undefined],
+      ['b', 'failed', 'invalid_input'],
+      ['c', 'queued', undefined],
+    ])
+  })
+
+  it("stops at Doily's daily cap without marking anything", async () => {
+    const { api } = fakeApi((doi) =>
+      doi === 'b' ? new DoilyError('daily_cap', 'cap reached', 429) : null,
+    )
+    const lines: SentEntry[] = []
+    const r = await sendItems(api, [item('a'), item('b'), item('c')], {
+      limit: 10,
+      concurrency: 1,
+      record: (e) => lines.push(e),
+    })
+    expect(r.stopped).toMatch(/^daily_cap/)
+    expect(lines.map((l) => l.doi)).toEqual(['a'])
+  })
+
+  it('sends no more than the limit', async () => {
+    const { api, sent } = fakeApi()
+    await sendItems(api, [item('a'), item('b'), item('c')], { limit: 2, record: () => {} })
+    expect(sent.sort()).toEqual(['a', 'b'])
+  })
+})
+
+describe('checkSent', () => {
+  it('asks about queued ones only, and records where they ended', async () => {
+    const { api } = fakeApi()
+    const lines: SentEntry[] = []
+    const r = await checkSent(
+      api,
+      latest([
+        { doi: 'a', at: '', status: 'queued', depositId: 'dep_a' },
+        { doi: 'b', at: '', status: 'registered', depositId: 'dep_b' },
+      ]),
+      { record: (e) => lines.push(e) },
+    )
+    expect(r).toEqual({ asked: 1, registered: 1, failed: 0, queued: 0 })
+    expect(lines.map((l) => [l.doi, l.status])).toEqual([['a', 'registered']])
+  })
+})

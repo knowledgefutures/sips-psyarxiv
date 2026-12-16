@@ -19,7 +19,14 @@ export function createTestD1(): { d1: D1Database; sqlite: DatabaseSync } {
       if (stmt.trim()) sqlite.exec(stmt)
     }
   }
+  return { d1: d1FromSqlite(sqlite), sqlite }
+}
 
+/**
+ * The same binding over any node:sqlite database, such as a local copy of an export
+ * (tools/redeposit). Plain TypeScript, so Node runs it without a build.
+ */
+export function d1FromSqlite(sqlite: DatabaseSync): D1Database {
   const toParams = (params: unknown[]): SQLInputValue[] =>
     params.map((p) =>
       p === undefined ? null : typeof p === 'boolean' ? Number(p) : (p as SQLInputValue),
@@ -29,10 +36,13 @@ export function createTestD1(): { d1: D1Database; sqlite: DatabaseSync } {
     /^\s*(select|with)\b/i.test(sql) || /\breturning\b/i.test(sql)
 
   class Statement {
-    constructor(
-      readonly sql: string,
-      readonly params: unknown[] = [],
-    ) {}
+    readonly sql: string
+    readonly params: unknown[]
+
+    constructor(sql: string, params: unknown[] = []) {
+      this.sql = sql
+      this.params = params
+    }
 
     bind(...params: unknown[]): Statement {
       return new Statement(this.sql, params)
@@ -93,5 +103,5 @@ export function createTestD1(): { d1: D1Database; sqlite: DatabaseSync } {
     },
   }
 
-  return { d1: d1 as unknown as D1Database, sqlite }
+  return d1 as unknown as D1Database
 }
