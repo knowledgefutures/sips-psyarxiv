@@ -99,7 +99,7 @@ async function runPlan() {
   const holds = new Map<string, HoldReason>()
   for (const doi of listFile(new URL('crossref-move.txt', HOLDS))) holds.set(doi, 'crossref_move')
   for (const doi of listFile(new URL('never-send.txt', HOLDS))) holds.set(doi, 'never_send')
-  const missing = await missingJournals(px)
+  const missing = await missingJournals(px, deposits)
   const result = await plan({
     db: d1FromSqlite(px),
     deposits,
@@ -140,8 +140,13 @@ async function runPlan() {
 async function runSend() {
   const limit = Number(values.limit)
   if (!Number.isInteger(limit) || limit < 1) throw new Error('send needs --limit, a whole number')
-  const meta = JSON.parse(readFileSync(join(out!, 'plan.json'), 'utf8')) as { createdAt: string }
-  const age = (Date.now() - Date.parse(meta.createdAt)) / 3_600_000
+  const meta = JSON.parse(readFileSync(join(out!, 'plan.json'), 'utf8')) as {
+    createdAt: string
+    psyarxiv: { modified: string }
+  }
+  // As old as the PsyArXiv export it was made from.
+  const made = Math.min(Date.parse(meta.createdAt), Date.parse(meta.psyarxiv.modified))
+  const age = (Date.now() - made) / 3_600_000
   if (age > Number(values['max-age-hours'])) {
     throw new Error(
       `The plan is ${Math.round(age)} hours old: export both databases and plan again.`,
@@ -359,7 +364,7 @@ function addIndexes(file: string) {
  * Journal DOIs on OSF-era preprints that doi.org doesn't know, which Crossref refuses as a link.
  * doi.org's answers are kept in <out>/doi-org.json, so a later plan asks only about the rest.
  */
-async function missingJournals(px: DatabaseSync): Promise<Set<string>> {
+async function missingJournals(px: DatabaseSync, deposits: DoilyRecord[]): Promise<Set<string>> {
   const cacheFile = join(out!, 'doi-org.json')
   const cache: Record<string, string> = existsSync(cacheFile)
     ? (JSON.parse(readFileSync(cacheFile, 'utf8')) as Record<string, string>)
@@ -374,6 +379,15 @@ async function missingJournals(px: DatabaseSync): Promise<Set<string>> {
   for (const r of rows) {
     const doi = journalDoi(r.doi)
     if (doi) byDoi.set(doi, [...(byDoi.get(doi) ?? []), r.id])
+  }
+  // Links Crossref's records already carry, other than between versions, too.
+  for (const d of deposits) {
+    for (const r of (d.input.relations as { relationshipType?: string; identifier?: string }[]) ??
+      []) {
+      if (r.relationshipType === 'isVersionOf' || r.relationshipType === 'hasVersion') continue
+      const doi = journalDoi(r.identifier ?? null)
+      if (doi && !byDoi.has(doi)) byDoi.set(doi, [`(kept on ${d.doi})`])
+    }
   }
   const ask = [...byDoi.keys()].filter((d) => cache[d] !== 'registered')
   for (const c of await checkRegistrations(ask.map((doi) => ({ doi }))))

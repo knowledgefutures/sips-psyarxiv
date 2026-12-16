@@ -327,6 +327,32 @@ describe('held and skipped', () => {
 })
 
 describe('a record stripped by mistake', () => {
+  it("keeps Crossref's posted date and COS's version links that still hold", async () => {
+    preprint('ppppp', { versions: [1, 2, 3] })
+    deposit(`${P}/osf.io/ppppp_v1`, 'https://osf.io/ppppp_v1')
+    const d = deposit(`${P}/osf.io/ppppp_v3`, 'https://osf.io/ppppp_v3', {
+      title: 'WITHDRAWN',
+      contributors: [],
+      postedDate: '2023-05-06',
+      relations: [
+        {
+          relationshipType: 'isVersionOf',
+          identifierType: 'doi',
+          identifier: `${P}/osf.io/ppppp_v1`,
+        },
+      ],
+    })
+    const i = item((await run()).items, d.doi)
+    expect(i.changes).toEqual(['full_record'])
+    expect(i.input!.postedDate).toBe('2023-05-06')
+    expect(i.input!.license).toMatchObject({ startDate: '2023-05-06' })
+    expect(i.input!.relations).toContainEqual({
+      relationshipType: 'isVersionOf',
+      identifierType: 'doi',
+      identifier: `${P}/osf.io/ppppp_v1`,
+    })
+  })
+
   it("gets PsyArXiv's full record, authors included", async () => {
     preprint('sssss')
     const d = deposit(`${P}/osf.io/sssss_v1`, 'https://osf.io/sssss_v1', {
@@ -369,6 +395,13 @@ describe('the journal article', () => {
       { relationshipType: 'isPreprintOf', identifierType: 'doi', identifier: '10.1000/other' },
     ])
     expect(item(items, k.doi).flags).toContain('journal_conflict')
+  })
+
+  it("is never the preprint's own DOI", async () => {
+    preprint('sssss', { publicationDoi: `${P}/osf.io/sssss` })
+    const d = deposit(`${P}/osf.io/sssss`, 'https://osf.io/sssss')
+    const i = item((await run()).items, d.doi)
+    expect(JSON.stringify(i.input!.relations ?? [])).not.toContain('isPreprintOf')
   })
 
   it("is left out and flagged when doi.org doesn't know it, in a patch and a new record", async () => {
@@ -444,6 +477,21 @@ describe('mergeOrcids', () => {
     )
     expect(r.contributors[1]!.orcid).toBe('https://orcid.org/0000-0001-2345-6789')
     expect(r.contributors[0]).not.toHaveProperty('orcid')
+  })
+
+  it('gives nobody an ORCID whose given initial or family name is another person’s', () => {
+    const r = mergeOrcids(
+      [
+        { kind: 'person', givenName: 'Laura Marika', familyName: 'Vowels', role: 'author' },
+        { kind: 'person', givenName: 'Igor', familyName: 'de Almeida', role: 'author' },
+      ],
+      [
+        author('Matthew J Vowels', 'Matthew J', 'Vowels', '0000-0002-8811-1156'),
+        author('Mallika De', 'Mallika', 'De', '0000-0002-5402-3385'),
+      ],
+    )
+    expect(r.added).toEqual([])
+    expect(r.flags).toEqual(['orcid_unmatched'])
   })
 })
 

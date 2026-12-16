@@ -49,7 +49,12 @@ const STOP = new Set([
   'mode_not_approved',
   'no_credential',
   'ambiguous_credential',
+  'unauthenticated',
+  'internal',
 ])
+
+/** Failures in a row that stop a run: past this, it's an outage, not the records. */
+export const FAILURE_STREAK = 5
 
 /** The newest line per DOI. */
 export function latest(entries: SentEntry[]): Map<string, SentEntry> {
@@ -95,6 +100,11 @@ export async function sendItems(
   const queue = items.slice(0, o.limit)
   const result: SendResult = { sent: 0, failed: 0, stopped: null }
   let next = 0
+  let streak = 0
+  const failed = (why: string) => {
+    result.failed++
+    if (++streak >= FAILURE_STREAK) result.stopped ??= `${streak} failures in a row, last: ${why}`
+  }
   const worker = async () => {
     while (!result.stopped && next < queue.length) {
       const item = queue[next++]!
@@ -110,8 +120,11 @@ export async function sendItems(
           ...(d.error ? { error: d.error } : {}),
         }
         o.record(entry)
-        if (entry.status === 'failed') result.failed++
-        else result.sent++
+        if (entry.status === 'failed') failed(entry.error ?? 'failed')
+        else {
+          result.sent++
+          streak = 0
+        }
       } catch (err) {
         const code = isDoilyError(err) ? String(err.code) : null
         const message = (err as Error).message
@@ -127,7 +140,7 @@ export async function sendItems(
           error: message,
           code,
         })
-        result.failed++
+        failed(message)
       }
     }
   }

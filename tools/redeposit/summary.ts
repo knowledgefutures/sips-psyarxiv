@@ -77,7 +77,7 @@ export function summarize(r: PlanResult): string {
   return [
     `**${n(send.length)}** to send, **${n(hold.length)}** held, ${n(skip.length)} skipped, of ${n(r.items.length)}.`,
     '',
-    `Sent as: ${roles.map(([k, v]) => `${k} ${n(v.n)}`).join(', ')}. No new bases or \`_v1\`s are minted.`,
+    `Sent as: ${roles.map(([k, v]) => `${k} ${n(v.n)}`).join(', ')}. No new bases are minted.`,
     '',
     ...table(
       'What changes',

@@ -94,6 +94,22 @@ describe('sendItems', () => {
     ])
   })
 
+  it('stops after five failures in a row', async () => {
+    const { api } = fakeApi(() => new DoilyError('invalid_input', 'bad', 422))
+    const lines: SentEntry[] = []
+    const r = await sendItems(
+      api,
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((d) => item(d)),
+      {
+        limit: 10,
+        concurrency: 1,
+        record: (e) => lines.push(e),
+      },
+    )
+    expect(r.stopped).toMatch(/^5 failures in a row/)
+    expect(lines).toHaveLength(5)
+  })
+
   it("stops at Doily's daily cap without marking anything", async () => {
     const { api } = fakeApi((doi) =>
       doi === 'b' ? new DoilyError('daily_cap', 'cap reached', 429) : null,
