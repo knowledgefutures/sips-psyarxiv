@@ -12,7 +12,13 @@ import {
   preprintRole,
   submissionRole,
 } from './access'
-import { adoptPeople, claimAuthorRows, preprintPeople, setPreprintAccess } from './coauthors'
+import {
+  adoptPeople,
+  claimAuthorRows,
+  preprintPeople,
+  samePerson,
+  setPreprintAccess,
+} from './coauthors'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -318,5 +324,67 @@ describe("co-authors' accounts", () => {
         }
       ).user_id
     expect(['d1', 'd2', 'd3', 'd4'].map(owner)).toEqual(['ada', null, null, null])
+  })
+})
+
+describe('samePerson', () => {
+  const n = (name: string, given: string | null = null, family: string | null = null) => ({
+    name,
+    given_name: given,
+    family_name: family,
+  })
+  it('matches a surname as a whole name, accents and case aside', () => {
+    expect(samePerson(n('Adéla Sodoma'), n('Adela Sodoma'))).toBe(true)
+    expect(samePerson(n('H. Falben', 'H.', 'Falben'), n('Hanna Falbén'))).toBe(true)
+    expect(samePerson(n('Bea'), n('B. Bea'))).toBe(true)
+    expect(samePerson(n('Jean-Luc Picard-Smith', 'Jean-Luc', 'Picard-Smith'), n('J. Smith'))).toBe(
+      true,
+    )
+  })
+  it('never inside another name', () => {
+    expect(samePerson(n('Al Lee', 'Al', 'Lee'), n('Kathleen Smith'))).toBe(false)
+    expect(samePerson(n('Yu Li', 'Yu', 'Li'), n('Alice Wang'))).toBe(false)
+    expect(samePerson(n('Kim J'), n('Jane Doe'))).toBe(false)
+  })
+  it('not when the given names start differently', () => {
+    expect(samePerson(n('Wei Wang', 'Wei', 'Wang'), n('Min Wang', 'Min', 'Wang'))).toBe(false)
+    expect(samePerson(n('K. Smith'), n('Kathleen Smith'))).toBe(true)
+    expect(samePerson(n('Smith', null, 'Smith'), n('Kathleen Smith'))).toBe(true)
+  })
+  it('not without a name', () => {
+    expect(samePerson(n(''), n('Kathleen Smith'))).toBe(false)
+    expect(samePerson(n('Lee', null, 'Lee'), { name: null })).toBe(false)
+  })
+})
+
+describe('a shared address', () => {
+  it("adopts a row without the account's iD and merges no other person's", async () => {
+    sqlite.exec(`
+      INSERT INTO users (id, email, name) VALUES ('kat', 'lab@x.org', 'Kathleen Smith');
+      INSERT INTO preprints (id, seq, title, source, submitter_id) VALUES ('pp009', 9, 'R', 'native', 'ada');
+      INSERT INTO submissions (id, submitter_id, state, preprint_id, version)
+        VALUES ('s9', 'ada', 'accepted', 'pp009', 1);
+      INSERT INTO people (id, name, given_name, family_name) VALUES
+        ('pl1', 'Al Lee', 'Al', 'Lee'), ('pl2', 'Bo Lee', 'Bo', 'Lee');
+      INSERT INTO submission_authors (id, submission_id, position, name, email, person_id) VALUES
+        ('l1', 's9', 0, 'Al Lee', 'lab@x.org', 'pl1');
+      INSERT INTO submission_authors (id, submission_id, position, name, email, person_id) VALUES
+        ('l2', 's1', 5, 'Bo Lee', 'lab@x.org', 'pl2');`)
+    const kat = {
+      id: 'kat',
+      email: 'lab@x.org',
+      orcid: ORCID,
+      orcidVerified: true,
+      name: 'Kathleen Smith',
+    }
+    await claimAuthorRows(db, kat, true)
+    const r = await adoptPeople(db, kat)
+    expect(r?.merged).toEqual([])
+    expect(
+      sqlite.prepare(`SELECT id, orcid FROM people WHERE id IN ('pl1', 'pl2') ORDER BY id`).all(),
+    ).toEqual([
+      { id: 'pl1', orcid: null },
+      { id: 'pl2', orcid: null },
+    ])
   })
 })

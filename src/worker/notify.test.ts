@@ -168,6 +168,11 @@ describe('who gets a receipt', () => {
     const again = await receipt('big')
     expect(again.to).toEqual(['ada@x.org'])
     expect(again.held).toHaveLength(10)
+
+    // A co-author with edit access who already had one, submitting, frees no place.
+    const byCoauthor = await receipt('big', 'submit', 'c0@x.org')
+    expect(byCoauthor.to).toEqual(['c0@x.org', 'ada@x.org'])
+    expect(byCoauthor.held).toHaveLength(10)
   })
 })
 

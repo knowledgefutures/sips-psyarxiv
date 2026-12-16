@@ -159,7 +159,8 @@ export async function receiptAddresses(
     )
     .bind(submissionId)
     .first<{ email: string }>()
-  if (submitter?.email) to.add(submitter.email.trim().toLowerCase())
+  const submitterEmail = submitter?.email?.trim().toLowerCase()
+  if (submitterEmail) to.add(submitterEmail)
   if (action === 'resubmit') return { to: [...to], held: [] }
 
   const { results } = await db
@@ -194,7 +195,9 @@ export async function receiptAddresses(
     )
     .bind(submissionId, ...RECEIPT_TEMPLATES)
     .all<{ addr: string }>()
-  const used = sent.filter((r) => !to.has(r.addr)).length
+  // Every address sent a receipt but the submitter's: a co-author with edit access who presses
+  // Submit is still one of the 50, or each such co-author would free a place.
+  const used = sent.filter((r) => r.addr !== submitterEmail).length
   const room = Math.max(0, MAX_COAUTHOR_RECEIPTS - used)
   for (const a of coauthors.slice(0, room)) to.add(a)
   return { to: [...to], held: coauthors.slice(room) }

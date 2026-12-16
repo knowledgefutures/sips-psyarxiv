@@ -15,24 +15,49 @@ export interface Claimant {
   email: string
   orcid: string | null
   orcidVerified: boolean
-  /** The account's name, to tell which waiting rows are this person (`sameSurname`). */
+  /** The account's name, to tell which waiting rows are this person (`samePerson`). */
   name?: string | null
 }
 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const words = (s: string | null | undefined) =>
+  fold(s ?? '')
+    .split(/[\s\-.,'’]+/)
+    .filter(Boolean)
+
+interface Names {
+  name?: string | null
+  given_name?: string | null
+  family_name?: string | null
+}
+
+/** A row's surname and the first letter of its given name, as far as it says. */
+function partsOf(n: Names): { surname: string | null; initial: string | null } {
+  const all = words(n.name)
+  const family = words(n.family_name)
+  const surname = family.at(-1) ?? (all.length ? all.at(-1)! : null)
+  const given = words(n.given_name)[0] ?? (family.length ? null : all.length > 1 ? all[0]! : null)
+  return { surname, initial: given ? given[0]! : null }
+}
 
 /**
- * Whether the surname of `row` appears in `other`'s names, accents and case aside ("Sodoma" in
- * "Adéla Sodoma", "Falben" in "Hanna Falbén"). One address can reach rows of different people
- * (a shared lab inbox, a mistyped address): rows that disagree are not one person.
+ * Whether `row` names the same person as `other`, as far as names can say: its surname is one of
+ * `other`'s names, whole ("Sodoma" in "Adéla Sodoma", "Falben" in "Hanna Falbén", never "Lee" in
+ * "Kathleen"), at least two letters, and the first letters of their given names agree when both
+ * give one ("Wei Wang" is not "Min Wang"). One address can reach rows of different people (a
+ * shared lab inbox, a mistyped address): rows that disagree are not one person.
  */
-export function sameSurname(
-  row: { name: string; family_name?: string | null },
-  other: { name?: string | null; given_name?: string | null; family_name?: string | null },
-): boolean {
-  const surname = fold(row.family_name?.trim() || row.name.trim().split(/\s+/).pop() || '')
-  if (!surname) return false
-  return fold([other.name, other.given_name, other.family_name].join(' ')).includes(surname)
+export function samePerson(row: Names, other: Names): boolean {
+  const a = partsOf(row)
+  if (!a.surname || a.surname.length < 2) return false
+  const theirs = new Set([
+    ...words(other.name),
+    ...words(other.given_name),
+    ...words(other.family_name),
+  ])
+  if (!theirs.has(a.surname)) return false
+  const b = partsOf(other)
+  return !a.initial || !b.initial || a.initial === b.initial
 }
 
 /** Rows waiting for this account: a cheap read, so the write runs only when there are some. */
@@ -139,8 +164,8 @@ export async function adoptPeople(
   const stmts: D1PreparedStatement[] = []
   let keep = owned[0]
   if (!keep) {
-    keep = orphans.find((o) => sameSurname(o, account)) ?? orphans[0]!
-    const orcid = user.orcidVerified && sameSurname(keep, account) ? user.orcid : null
+    keep = orphans.find((o) => samePerson(o, account)) ?? orphans[0]!
+    const orcid = user.orcidVerified && samePerson(keep, account) ? user.orcid : null
     const takesOrcid = `orcid IS NULL AND ?2 IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2)`
     stmts.push(
@@ -156,53 +181,32 @@ export async function adoptPeople(
   }
   const person = keep.id
   const into = keep
-  const mergeable = orphans.filter((o) => o.id !== person && !o.undoable && sameSurname(o, into))
+  const mergeable = orphans.filter((o) => o.id !== person && !o.undoable && samePerson(o, into))
   const merged = mergeable.map((o) => o.id)
   if (merged.length) {
+    // What moves, read by the same batch that moves it, so the record is exactly what changed.
     const ids = JSON.stringify(merged)
-    const [pa, va, sa] = await db.batch([
-      db
-        .prepare(
-          `SELECT preprint_id, person_id FROM preprint_authors
-         WHERE person_id IN (SELECT value FROM json_each(?))`,
-        )
-        .bind(ids),
-      db
-        .prepare(
-          `SELECT version_id, position, person_id FROM version_authors
-         WHERE person_id IN (SELECT value FROM json_each(?))`,
-        )
-        .bind(ids),
-      db
-        .prepare(
-          `SELECT id, person_id FROM submission_authors
-         WHERE person_id IN (SELECT value FROM json_each(?))`,
-        )
-        .bind(ids),
-    ])
+    const inMerged = 'IN (SELECT value FROM json_each(?2))'
     stmts.push(
       db
         .prepare(
           `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
-           VALUES (?, 'user', ?, ?, 'people_merged', ?)`,
+           SELECT ?1, 'user', ?3, ?3, 'people_merged', json_object(
+             'into', ?4,
+             'people', (SELECT json_group_array(json_object('id', id, 'name', name,
+                 'given_name', given_name, 'family_name', family_name, 'orcid', orcid,
+                 'orcid_verified', orcid_verified, 'affiliation', affiliation,
+                 'osf_created_at', osf_created_at, 'profile', profile))
+               FROM people WHERE id ${inMerged}),
+             'preprintAuthors', (SELECT json_group_array(json_object('preprint_id', preprint_id,
+                 'person_id', person_id)) FROM preprint_authors WHERE person_id ${inMerged}),
+             'versionAuthors', (SELECT json_group_array(json_object('version_id', version_id,
+                 'position', position, 'person_id', person_id))
+               FROM version_authors WHERE person_id ${inMerged}),
+             'submissionAuthors', (SELECT json_group_array(json_object('id', id,
+                 'person_id', person_id)) FROM submission_authors WHERE person_id ${inMerged}))`,
         )
-        .bind(
-          crypto.randomUUID(),
-          user.id,
-          user.id,
-          JSON.stringify({
-            into: person,
-            people: mergeable.map((p) => ({
-              id: p.id,
-              name: p.name,
-              given_name: p.given_name,
-              family_name: p.family_name,
-            })),
-            preprintAuthors: pa!.results,
-            versionAuthors: va!.results,
-            submissionAuthors: sa!.results,
-          }),
-        ),
+        .bind(crypto.randomUUID(), ids, user.id, person),
     )
   }
   for (const id of merged) {

@@ -910,7 +910,10 @@ export const emailLog = sqliteTable(
     error: text('error'),
     sentAt: text('sent_at').notNull(),
   },
-  (t) => [index('email_log_sent_idx').on(t.sentAt)],
+  (t) => [
+    index('email_log_sent_idx').on(t.sentAt),
+    index('email_log_entity_idx').on(t.entityType, t.entityId),
+  ],
 )
 
 // =====================================================================
