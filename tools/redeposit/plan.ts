@@ -86,6 +86,7 @@ export type Flag =
   | 'orcid_conflict'
   | 'orcid_unmatched'
   | 'journal_conflict'
+  | 'journal_missing'
   | 'abstract_kept'
   | 'base_without_versions'
   | 'author_count_differs'
@@ -261,8 +262,11 @@ export async function plan(o: {
   appUrl: string
   /** `DOI_PREFIX`: the OSF-era DOIs are `<prefix>/osf.io/<id>` and `…_v<n>`. */
   prefix: string
+  /** Journal DOIs doi.org doesn't know (lowercased): Crossref refuses a record linking to one. */
+  missing?: Set<string>
 }): Promise<PlanResult> {
   const app = o.appUrl.replace(/\/$/, '')
+  const missing = o.missing ?? new Set<string>()
   const prefix = o.prefix.toLowerCase()
   const osfDoi = (doi: string) => {
     const m = OSF_DOI.exec(doi)
@@ -313,7 +317,7 @@ export async function plan(o: {
       preprintId: f.preprintId,
       role: `v${f.version}`,
       changes: ['new_doi'],
-      flags: [],
+      flags: built.flags,
       diff: built.diff,
       input: built.input,
     })
@@ -481,7 +485,8 @@ export async function plan(o: {
       .map((r) => String(r.identifier).toLowerCase())
     const journal = journalDoi(record.publicationDoi)
     let journalAdded = false
-    if (journal && !journals.includes(journal)) {
+    if (journal && missing.has(journal)) flags.push('journal_missing')
+    else if (journal && !journals.includes(journal)) {
       if (journals.length) flags.push('journal_conflict')
       else {
         relations.push({
@@ -525,9 +530,10 @@ export async function plan(o: {
       role.kind === 'base' ? { ...record, kind: 'base', versionDois: [] } : record,
       app,
     ) as unknown as Json
-    const journal = ((own.relations as Json[] | undefined) ?? []).filter(
+    const others = ((own.relations as Json[] | undefined) ?? []).filter(
       (r) => !VERSION_LINKS.has(String(r.relationshipType)),
     )
+    const journal = others.filter((r) => !missing.has(String(r.identifier).toLowerCase()))
     const input: Json = {
       ...own,
       doi,
@@ -539,7 +545,7 @@ export async function plan(o: {
     return {
       input,
       changes: before ? ['full_record'] : ['new_doi'],
-      flags: [],
+      flags: journal.length < others.length ? ['journal_missing'] : [],
       diff: { record: { before, after: input } },
     }
   }

@@ -49,7 +49,14 @@ import { doily } from '@knowledgefutures/sdk/doily'
 import { d1FromSqlite } from '~/test/d1-sqlite'
 import { checkRegistrations } from '~/worker/dois/osf-unregistered'
 
-import { plan, type DoilyRecord, type HoldReason, type PlanItem, type PlanResult } from './plan'
+import {
+  journalDoi,
+  plan,
+  type DoilyRecord,
+  type HoldReason,
+  type PlanItem,
+  type PlanResult,
+} from './plan'
 import { checkSent, latest, sendItems, toSend, type DoilyApi, type SentEntry } from './send'
 import { summarize } from './summary'
 
@@ -92,12 +99,14 @@ async function runPlan() {
   const holds = new Map<string, HoldReason>()
   for (const doi of listFile(new URL('crossref-move.txt', HOLDS))) holds.set(doi, 'crossref_move')
   for (const doi of listFile(new URL('never-send.txt', HOLDS))) holds.set(doi, 'never_send')
+  const missing = await missingJournals(px)
   const result = await plan({
     db: d1FromSqlite(px),
     deposits,
     holds,
     appUrl: values['app-url']!,
     prefix: values.prefix!,
+    missing,
   })
   const fresh = result.items.filter((i) => i.changes.includes('new_doi'))
   const checked = await checkRegistrations(fresh.map((i) => ({ doi: i.doi })))
@@ -342,4 +351,39 @@ function addIndexes(file: string) {
     }
   }
   db.close()
+}
+
+/**
+ * Journal DOIs on OSF-era preprints that doi.org doesn't know, which Crossref refuses as a link.
+ * doi.org's answers are kept in <out>/doi-org.json, so a later plan asks only about the rest.
+ */
+async function missingJournals(px: DatabaseSync): Promise<Set<string>> {
+  const cacheFile = join(out!, 'doi-org.json')
+  const cache: Record<string, string> = existsSync(cacheFile)
+    ? (JSON.parse(readFileSync(cacheFile, 'utf8')) as Record<string, string>)
+    : {}
+  const rows = px
+    .prepare(
+      `SELECT id, publication_doi AS doi FROM preprints
+       WHERE source = 'osf' AND publication_doi IS NOT NULL AND publication_doi != ''`,
+    )
+    .all() as { id: string; doi: string }[]
+  const byDoi = new Map<string, string[]>()
+  for (const r of rows) {
+    const doi = journalDoi(r.doi)
+    if (doi) byDoi.set(doi, [...(byDoi.get(doi) ?? []), r.id])
+  }
+  const ask = [...byDoi.keys()].filter((d) => cache[d] !== 'registered')
+  for (const c of await checkRegistrations(ask.map((doi) => ({ doi }))))
+    cache[c.doi] = c.registration
+  writeFileSync(cacheFile, JSON.stringify(cache))
+  const missing = new Set([...byDoi.keys()].filter((d) => cache[d] === 'unregistered'))
+  writeFileSync(
+    join(out!, 'journal-missing.csv'),
+    [
+      'preprint,publication_doi',
+      ...[...missing].flatMap((d) => byDoi.get(d)!.map((id) => `${id},${d}`)),
+    ].join('\n') + '\n',
+  )
+  return missing
 }

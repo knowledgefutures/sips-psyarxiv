@@ -370,6 +370,26 @@ describe('the journal article', () => {
     ])
     expect(item(items, k.doi).flags).toContain('journal_conflict')
   })
+
+  it("is left out and flagged when doi.org doesn't know it, in a patch and a new record", async () => {
+    preprint('mmmmm', { publicationDoi: '10.7777/77777', versions: [1, 2] })
+    const m = deposit(`${P}/osf.io/mmmmm_v1`, 'https://osf.io/mmmmm_v1')
+    const { items } = await plan({
+      db,
+      deposits,
+      holds,
+      appUrl: APP,
+      prefix: P,
+      missing: new Set(['10.7777/77777']),
+    })
+    const patched = item(items, m.doi)
+    expect(patched.flags).toContain('journal_missing')
+    expect(JSON.stringify(patched.input)).not.toContain('10.7777/77777')
+    const fresh = item(items, `${P}/osf.io/mmmmm_v2`)
+    expect(fresh.changes).toEqual(['new_doi'])
+    expect(fresh.flags).toEqual(['journal_missing'])
+    expect(JSON.stringify(fresh.input)).not.toContain('10.7777/77777')
+  })
 })
 
 describe('mergeOrcids', () => {

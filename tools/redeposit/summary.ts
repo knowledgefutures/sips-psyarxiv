@@ -31,6 +31,8 @@ const CHANGE_LABELS: Record<string, string> = {
 }
 
 const FLAG_LABELS: Record<string, string> = {
+  journal_missing:
+    "journal article DOI doesn't exist at Crossref (link left out; fix it on PsyArXiv)",
   orcid_conflict: 'an author has a different ORCID at Crossref (Crossref kept)',
   orcid_unmatched: "a verified ORCID matched no author in Crossref's list (left out)",
   journal_conflict: 'journal article differs (Crossref kept)',
