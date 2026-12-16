@@ -397,6 +397,30 @@ describe('the journal article', () => {
     expect(item(items, k.doi).flags).toContain('journal_conflict')
   })
 
+  it("is left out when Crossref's record already links to a DOI doi.org doesn't know", async () => {
+    preprint('qqqqq')
+    const d = deposit(`${P}/osf.io/qqqqq_v1`, 'https://osf.io/qqqqq_v1', {
+      relations: [
+        {
+          relationshipType: 'isPreprintOf',
+          identifierType: 'doi',
+          identifier: '10.1/x?scroll=top',
+        },
+      ],
+    })
+    const { items } = await plan({
+      db,
+      deposits,
+      holds,
+      appUrl: APP,
+      prefix: P,
+      missing: new Set(['10.1/x?scroll=top']),
+    })
+    const i = item(items, d.doi)
+    expect(i.flags).toEqual(['journal_missing'])
+    expect(JSON.stringify(i.input!.relations ?? [])).not.toContain('scroll')
+  })
+
   it("is never the preprint's own DOI", async () => {
     preprint('sssss', { publicationDoi: `${P}/osf.io/sssss` })
     const d = deposit(`${P}/osf.io/sssss`, 'https://osf.io/sssss')
