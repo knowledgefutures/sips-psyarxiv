@@ -12,7 +12,9 @@
  *       Sends up to --limit records from the plan that have not been sent, writing each outcome
  *       to <dir>/sent.jsonl. --ordinary sends only records with nothing to look at (the test
  *       batch); --dois only those listed; --retry a list of failed ones to send again. Refuses a
- *       plan older than --max-age-hours (36): export and plan again first.
+ *       plan older than --max-age-hours (36): export and plan again first. Each DOI is looked
+ *       up first; one PsyArXiv sent through Doily since the export is listed in
+ *       <dir>/changed-since-export.txt, not sent (send.ts).
  *
  *   KF_DOILY_URL=… pnpm redeposit status --out <dir>
  *       Asks Doily about what is still queued; writes <dir>/failures.csv.
@@ -143,9 +145,14 @@ async function runSend() {
   const meta = JSON.parse(readFileSync(join(out!, 'plan.json'), 'utf8')) as {
     createdAt: string
     psyarxiv: { modified: string }
+    doily: { modified: string }
   }
-  // As old as the PsyArXiv export it was made from.
-  const made = Math.min(Date.parse(meta.createdAt), Date.parse(meta.psyarxiv.modified))
+  // As old as the older of the two exports it was made from.
+  const made = Math.min(
+    Date.parse(meta.createdAt),
+    Date.parse(meta.psyarxiv.modified),
+    Date.parse(meta.doily.modified),
+  )
   const age = (Date.now() - made) / 3_600_000
   if (age > Number(values['max-age-hours'])) {
     throw new Error(
@@ -170,8 +177,18 @@ async function runSend() {
       limit,
       concurrency: Number(values.concurrency),
       record: appendSent,
+      // The copy's time is when it was loaded, after the export: an hour's margin.
+      exportedAt: Date.parse(meta.psyarxiv.modified) - 3_600_000,
+      sent,
     })
     console.log(`Sent ${r.sent}, refused ${r.failed}.${r.stopped ? ` Stopped: ${r.stopped}` : ''}`)
+    if (r.changed.length) {
+      const file = join(out!, 'changed-since-export.txt')
+      writeFileSync(file, r.changed.join('\n') + '\n')
+      console.log(
+        `${r.changed.length} not sent: changed in Doily since the export (${file}). Export and plan again for them.`,
+      )
+    }
     if (r.stopped) process.exitCode = 1
   } finally {
     rmSync(lock, { force: true })
@@ -206,6 +223,7 @@ function api(): DoilyApi {
     createDeposit: (kind, input) => client.createDeposit(kind, input as never) as never,
     submitDeposit: (id) => client.submitDeposit(id) as never,
     getDeposit: (id) => client.getDeposit(id) as never,
+    findDeposit: (doi) => client.findDeposit(doi as never) as never,
   }
 }
 

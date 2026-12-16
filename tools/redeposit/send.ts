@@ -6,6 +6,12 @@
  *
  * A refusal of the record itself is a failure, listed and not sent again unless asked. Doily's
  * daily cap, or Doily not answering, stops the run: nothing is marked, and the next run carries on.
+ *
+ * The plan is as of its exports, and PsyArXiv keeps sending records through Doily meanwhile (a new
+ * version, a journal article named). So each DOI is looked up just before it is sent: one whose
+ * deposit changed after the PsyArXiv export, or that has a deposit the plan didn't know of, is not
+ * sent but listed (`changed`), for a plan from fresh exports. Sending it would put the plan's older
+ * record over PsyArXiv's newer one. A DOI this tool sent before (a retry) is its own change.
  */
 import { isDoilyError } from '@knowledgefutures/sdk/doily'
 
@@ -16,6 +22,7 @@ export interface DoilyApi {
   createDeposit(kind: 'preprints', input: Json): Promise<DepositView>
   submitDeposit(id: string): Promise<DepositView>
   getDeposit(id: string): Promise<DepositView | null>
+  findDeposit(doi: string): Promise<DepositView | null>
 }
 
 export interface DepositView {
@@ -89,16 +96,26 @@ export interface SendResult {
   failed: number
   /** Why the run stopped early, if it did. */
   stopped: string | null
+  /** DOIs not sent because Doily's deposit changed since the export: plan them again. */
+  changed: string[]
 }
 
 /** Send up to `limit` records, a few at a time, writing each outcome as it comes. */
 export async function sendItems(
   api: DoilyApi,
   items: PlanItem[],
-  o: { limit: number; concurrency?: number; record(e: SentEntry): void },
+  o: {
+    limit: number
+    concurrency?: number
+    record(e: SentEntry): void
+    /** When the PsyArXiv export the plan read was made (ms). A deposit changed later is held. */
+    exportedAt: number
+    /** What this tool sent before: those DOIs' deposits changed by its own hand. */
+    sent: Map<string, SentEntry>
+  },
 ): Promise<SendResult> {
   const queue = items.slice(0, o.limit)
-  const result: SendResult = { sent: 0, failed: 0, stopped: null }
+  const result: SendResult = { sent: 0, failed: 0, stopped: null, changed: [] }
   let next = 0
   let streak = 0
   const failed = (why: string) => {
@@ -109,6 +126,18 @@ export async function sendItems(
     while (!result.stopped && next < queue.length) {
       const item = queue[next++]!
       try {
+        if (!o.sent.has(item.doi)) {
+          const now = await api.findDeposit(item.doi)
+          const changed = now
+            ? !item.depositId ||
+              now.id !== item.depositId ||
+              Date.parse(now.updatedAt) > o.exportedAt
+            : !!item.depositId
+          if (changed) {
+            result.changed.push(item.doi)
+            continue
+          }
+        }
         let d = await api.createDeposit('preprints', item.input!)
         if (d.status === 'draft') d = await api.submitDeposit(d.id)
         const entry: SentEntry = {

@@ -35,7 +35,20 @@ const view = (
   updatedAt: '2026-12-11T00:00:00Z',
 })
 
-function fakeApi(refuse: (doi: string) => DoilyError | null = () => null) {
+/** A DOI the plan registers for the first time: no deposit yet. */
+const newDoi = (doi: string): PlanItem => {
+  const { depositId: _, ...rest } = item(doi)
+  return rest
+}
+
+/** The plan's PsyArXiv export: Doily's deposits in `view` were last changed before it. */
+const EXPORTED = Date.parse('2026-12-12T00:00:00Z')
+const fresh = { exportedAt: EXPORTED, sent: new Map<string, SentEntry>() }
+
+function fakeApi(
+  refuse: (doi: string) => DoilyError | null = () => null,
+  found: (doi: string) => DepositView | null = (doi) => view(doi, 'registered'),
+) {
   const sent: string[] = []
   const api: DoilyApi = {
     createDeposit: async (_kind, input) => {
@@ -47,6 +60,7 @@ function fakeApi(refuse: (doi: string) => DoilyError | null = () => null) {
     },
     submitDeposit: async (id) => view(id.replace(/^dep_/, ''), 'queued'),
     getDeposit: async (id) => view(id.replace(/^dep_/, ''), 'registered'),
+    findDeposit: async (doi) => found(doi),
   }
   return { api, sent }
 }
@@ -81,11 +95,12 @@ describe('sendItems', () => {
     )
     const lines: SentEntry[] = []
     const r = await sendItems(api, [item('a'), item('b'), item('c')], {
+      ...fresh,
       limit: 10,
       concurrency: 1,
       record: (e) => lines.push(e),
     })
-    expect(r).toEqual({ sent: 2, failed: 1, stopped: null })
+    expect(r).toEqual({ sent: 2, failed: 1, stopped: null, changed: [] })
     expect(sent).toEqual(['a', 'c'])
     expect(lines.map((l) => [l.doi, l.status, l.code])).toEqual([
       ['a', 'queued', undefined],
@@ -101,6 +116,7 @@ describe('sendItems', () => {
       api,
       ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((d) => item(d)),
       {
+        ...fresh,
         limit: 10,
         concurrency: 1,
         record: (e) => lines.push(e),
@@ -116,6 +132,7 @@ describe('sendItems', () => {
     )
     const lines: SentEntry[] = []
     const r = await sendItems(api, [item('a'), item('b'), item('c')], {
+      ...fresh,
       limit: 10,
       concurrency: 1,
       record: (e) => lines.push(e),
@@ -126,7 +143,11 @@ describe('sendItems', () => {
 
   it('sends no more than the limit', async () => {
     const { api, sent } = fakeApi()
-    await sendItems(api, [item('a'), item('b'), item('c')], { limit: 2, record: () => {} })
+    await sendItems(api, [item('a'), item('b'), item('c')], {
+      ...fresh,
+      limit: 2,
+      record: () => {},
+    })
     expect(sent.sort()).toEqual(['a', 'b'])
   })
 })
@@ -145,5 +166,52 @@ describe('checkSent', () => {
     )
     expect(r).toEqual({ asked: 1, registered: 1, failed: 0, queued: 0 })
     expect(lines.map((l) => [l.doi, l.status])).toEqual([['a', 'registered']])
+  })
+})
+
+describe('sendItems against a plan made before PsyArXiv sent something', () => {
+  it('holds a DOI whose deposit changed since the export, and one the plan thought new', async () => {
+    const { api, sent } = fakeApi(undefined, (doi) =>
+      doi === 'moved'
+        ? { ...view(doi, 'queued'), updatedAt: '2026-12-13T00:00:00Z' }
+        : doi === 'minted'
+          ? view(doi, 'queued')
+          : view(doi, 'registered'),
+    )
+    const r = await sendItems(api, [item('a'), item('moved'), newDoi('minted'), item('b')], {
+      ...fresh,
+      limit: 10,
+      record: () => {},
+    })
+    expect(sent).toEqual(['a', 'b'])
+    expect(r.changed).toEqual(['moved', 'minted'])
+    expect(r.sent).toBe(2)
+  })
+
+  it('holds a DOI whose deposit went missing, and sends a new one still unknown', async () => {
+    const { api, sent } = fakeApi(undefined, () => null)
+    const r = await sendItems(api, [item('gone'), newDoi('new')], {
+      ...fresh,
+      limit: 10,
+      record: () => {},
+    })
+    expect(sent).toEqual(['new'])
+    expect(r.changed).toEqual(['gone'])
+  })
+
+  it("sends a retry: the deposit changed by this tool's own send", async () => {
+    const { api, sent } = fakeApi(undefined, (doi) => ({
+      ...view(doi, 'failed'),
+      updatedAt: '2026-12-13T00:00:00Z',
+    }))
+    const before = latest([{ doi: 'a', at: '2026-12-12T10:00:00Z', status: 'failed' }])
+    const r = await sendItems(api, [item('a')], {
+      exportedAt: EXPORTED,
+      sent: before,
+      limit: 10,
+      record: () => {},
+    })
+    expect(sent).toEqual(['a'])
+    expect(r.changed).toEqual([])
   })
 })
