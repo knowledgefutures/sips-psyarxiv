@@ -303,7 +303,7 @@ async function transition(
         throw new HttpError(422, UPLOAD_REFUSED)
       }
       // Bot deterrents: a daily cap per account, and Turnstile when it is set up.
-      await checkDailyLimit(c.env, user)
+      await checkDailyLimit(c.env, user, row.submitterId)
       await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
     if (row.preprintId) {

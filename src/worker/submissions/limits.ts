@@ -23,20 +23,33 @@ export function dailyLimitFor(createdAt: string, at = Date.now()): number {
     : DAILY_SUBMISSIONS
 }
 
-/** Refuse a submit past the account's daily cap. Moderators and admins are exempt. */
-export async function checkDailyLimit(env: WorkerEnv, user: UserRow): Promise<void> {
+/**
+ * Refuse a submit past the daily cap of the submission's submitter, whoever presses the button.
+ * It counts submits, not submissions: take back to edit keeps the row, so counting rows let one
+ * draft be submitted, taken back and submitted again without limit, mailing its authors each
+ * time. Moderators and admins are exempt.
+ */
+export async function checkDailyLimit(
+  env: WorkerEnv,
+  user: UserRow,
+  submitterId: string = user.id,
+): Promise<void> {
   if (user.role !== 'author') return
-  const limit = dailyLimitFor(user.createdAt)
   const row = await env.DB.prepare(
-    `SELECT count(*) AS n FROM submissions WHERE submitter_id = ?
-       AND submitted_at >= datetime('now', '-1 day') AND source = 'native'`,
+    `SELECT
+       (SELECT count(*) FROM events e
+        WHERE e.entity_type = 'submission' AND e.kind = 'submitted'
+          AND e.entity_id IN (SELECT id FROM submissions WHERE submitter_id = ?1 AND source = 'native')
+          AND e.created_at >= datetime('now', '-1 day')) AS n,
+       (SELECT created_at FROM users WHERE id = ?1) AS createdAt`,
   )
-    .bind(user.id)
-    .first<{ n: number }>()
+    .bind(submitterId)
+    .first<{ n: number; createdAt: string | null }>()
+  const limit = dailyLimitFor(row?.createdAt ?? user.createdAt)
   if ((row?.n ?? 0) >= limit) {
     throw new HttpError(
       429,
-      `You have submitted ${limit} preprints in the last 24 hours, the most one account can send in a day. Your submission is saved; please submit it tomorrow, or write to psyarxiv@improvingpsych.org if you need more.`,
+      `Submissions from this account have been sent ${limit} times in the last 24 hours, the most allowed in a day. This one is saved; please submit it tomorrow, or write to psyarxiv@improvingpsych.org if you need more.`,
     )
   }
 }

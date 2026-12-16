@@ -43,14 +43,14 @@ function authors(sub: string, rows: [string | null, string | null][]) {
   )
 }
 
-function mailed(sub: string, to: string, status = 'sent') {
+function mailed(sub: string, to: string, status = 'sent', template = 'sys-submission-received') {
   sqlite
     .prepare(
       `INSERT INTO email_log (id, to_address, from_address, subject, body, status, entity_type,
-         entity_id, sent_at)
-       VALUES (?, ?, 'f', 's', 'b', ?, 'submission', ?, '2026-12-03')`,
+         entity_id, sent_at, template_name)
+       VALUES (?, ?, 'f', 's', 'b', ?, 'submission', ?, '2026-12-03', ?)`,
     )
-    .run(`m${++n}`, to, status, sub)
+    .run(`m${++n}`, to, status, sub, template)
 }
 
 const receipt = (sub: string, action: 'submit' | 'resubmit' = 'submit', actor = 'ada@x.org') =>
@@ -152,6 +152,22 @@ describe('who gets a receipt', () => {
     expect(to).toHaveLength(MAX_COAUTHOR_RECEIPTS + 1)
     expect(to[0]).toBe('ada@x.org')
     expect(held).toEqual(Array.from({ length: 10 }, (_, i) => `c${i + 50}@x.org`))
+  })
+
+  it(`${MAX_COAUTHOR_RECEIPTS} over a submission's life: taking it back and submitting again mails no more`, async () => {
+    sqlite.exec(
+      `INSERT INTO submissions (id, submitter_id, state) VALUES ('big', 'ada', 'pending')`,
+    )
+    authors(
+      'big',
+      Array.from({ length: 60 }, (_, i): [string, null] => [`c${i}@x.org`, null]),
+    )
+    const first = await receipt('big')
+    for (const a of first.to) mailed('big', a)
+    for (const a of first.held) mailed('big', a, 'skipped')
+    const again = await receipt('big')
+    expect(again.to).toEqual(['ada@x.org'])
+    expect(again.held).toHaveLength(10)
   })
 })
 

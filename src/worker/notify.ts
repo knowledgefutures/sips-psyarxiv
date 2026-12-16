@@ -113,6 +113,9 @@ export async function decisionAddresses(db: D1Database, submissionId: string): P
 /** The most co-authors one submit mails; the rest are logged as held. */
 export const MAX_COAUTHOR_RECEIPTS = 50
 
+/** The receipts a submit sends co-authors (`systemNotice` ids, logged as `template_name`). */
+const RECEIPT_TEMPLATES = ['sys-submission-received', 'sys-version-received']
+
 /**
  * Submissions whose mail counts as already telling someone about this one: those it was copied
  * from (Submit again, a granted appeal; `created` events), and every submission of the same
@@ -139,8 +142,9 @@ const FAMILY = `
  * submitted always. On a submit, also each co-author not yet told: no mail sent to them about
  * this submission or its family (FAMILY), and, on a new version, not already an author of the
  * preprint (its people, by catalog person), so a version reaches only the authors added since.
- * A resubmit after revisions reaches no co-author. At most MAX_COAUTHOR_RECEIPTS co-authors;
- * the rest come back as `held`.
+ * A resubmit after revisions reaches no co-author. At most MAX_COAUTHOR_RECEIPTS co-authors
+ * over the submission's life, counting those already sent one about it: the rest come back as
+ * `held`. Without that, taking it back and submitting again reached the next 50 each time.
  */
 export async function receiptAddresses(
   db: D1Database,
@@ -182,8 +186,18 @@ export async function receiptAddresses(
     .bind(submissionId)
     .all<{ email: string }>()
   const coauthors = [...new Set(results.map((r) => r.email))].filter((a) => !to.has(a))
-  for (const a of coauthors.slice(0, MAX_COAUTHOR_RECEIPTS)) to.add(a)
-  return { to: [...to], held: coauthors.slice(MAX_COAUTHOR_RECEIPTS) }
+  const { results: sent } = await db
+    .prepare(
+      `SELECT DISTINCT lower(trim(to_address)) AS addr FROM email_log
+       WHERE entity_type = 'submission' AND entity_id = ? AND status = 'sent'
+         AND template_name IN (${RECEIPT_TEMPLATES.map(() => '?').join(', ')})`,
+    )
+    .bind(submissionId, ...RECEIPT_TEMPLATES)
+    .all<{ addr: string }>()
+  const used = sent.filter((r) => !to.has(r.addr)).length
+  const room = Math.max(0, MAX_COAUTHOR_RECEIPTS - used)
+  for (const a of coauthors.slice(0, room)) to.add(a)
+  return { to: [...to], held: coauthors.slice(room) }
 }
 
 /** `n` to each of `to`, about a submission. `held` addresses are logged, not sent. */
