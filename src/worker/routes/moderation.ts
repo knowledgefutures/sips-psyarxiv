@@ -635,6 +635,8 @@ export const moderationRoutes = new Hono<AppEnv>()
            coalesce(u.name, sp.name) AS submitterName, u.created_at AS submitterSince, u.orcid AS submitterOrcid,
            cu.name AS claimedByName, s.claimed_by AS claimedBy,
            (SELECT count(*) FROM submission_authors a WHERE a.submission_id = s.id) AS author_count,
+           NOT EXISTS (SELECT 1 FROM submission_authors a WHERE a.submission_id = s.id
+              AND a.user_id = s.submitter_id) AS notAuthor,
            (SELECT json_group_array(name) FROM (SELECT name FROM submission_authors a
               WHERE a.submission_id = s.id ORDER BY position LIMIT 5)) AS authorNames,
            (SELECT count(*) FROM submissions o WHERE o.submitter_id = s.submitter_id
@@ -674,6 +676,8 @@ export const moderationRoutes = new Hono<AppEnv>()
         authorCount: r['author_count'],
         author_count: undefined,
         authorNames: JSON.parse((r['authorNames'] as string) ?? '[]'),
+        submitterNotAuthor: r['source'] === 'native' && !!r['notAuthor'],
+        notAuthor: undefined,
         flags: JSON.parse((r['flags'] as string) ?? '[]'),
         claimLive: claimIsLive(r['claimedAt'] as string | null),
       })),

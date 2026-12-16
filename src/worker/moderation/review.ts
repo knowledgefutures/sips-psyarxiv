@@ -503,6 +503,10 @@ export async function reviewPayload(
       submitterOrcid,
       orcid,
       soloAuthor: authors.length === 1,
+      // Submitting for the authors is allowed; moderators see it, since the relationship is
+      // theirs to judge. OSF history has no accounts to compare.
+      submitterNotAuthor:
+        sub.source === 'native' && !authorRows.some((a) => a.user_id === sub.submitter_id),
       authorsWithOrcid: authors.filter((a) => a.orcid).length,
       history,
       priorWithdrawals: (withdrawnR!.results[0] as { n: number } | undefined)?.n ?? 0,

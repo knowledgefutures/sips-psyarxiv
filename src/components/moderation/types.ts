@@ -32,6 +32,8 @@ export interface QueueRow {
   changeNote: string | null
   authorCount: number
   authorNames: string[]
+  /** No author entry is the submitter's account: they submitted for the authors. */
+  submitterNotAuthor?: boolean
   otherPending: number
   /** The submitter's earlier submissions declined with no resubmission. */
   priorDeclines: number
@@ -176,6 +178,8 @@ export interface Review {
     submitterOrcid: string | null
     orcid: OrcidRecord | null
     soloAuthor: boolean
+    /** No author entry is the submitter's account: they submitted for the authors. */
+    submitterNotAuthor?: boolean
     authorsWithOrcid: number
     history: Record<string, number>
     priorWithdrawals: number

@@ -45,6 +45,21 @@ export async function fillOwnOrcid(
     .run()
 }
 
+/** Each of these accounts' email address, which KF verified. */
+export async function accountEmailsOf(
+  db: D1Database,
+  userIds: string[],
+): Promise<Map<string, string>> {
+  if (!userIds.length) return new Map()
+  const { results } = await db
+    .prepare(
+      `SELECT id, lower(email) AS email FROM users WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(JSON.stringify([...new Set(userIds)]))
+    .all<{ id: string; email: string }>()
+  return new Map(results.map((r) => [r.id, r.email]))
+}
+
 /** The verified ORCID iD of each of these accounts that has one. */
 export async function accountOrcids(
   db: D1Database,

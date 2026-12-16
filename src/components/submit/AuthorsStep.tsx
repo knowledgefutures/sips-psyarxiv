@@ -209,7 +209,8 @@ export function AuthorsStep({
       )
   }
 
-  const me = useAppContext().data?.user?.id ?? null
+  const ctx = useAppContext().data
+  const me = ctx?.user?.id ?? null
   const list = rows.map((r) => r.a)
   const problems = authorProblems(list)
   const corresponding = correspondingIndex(list)
@@ -639,8 +640,13 @@ export function AuthorsStep({
                 ).map(([field, label, ph]) => {
                   const id = `author-${r.k}-${field}`
                   const started = !isBlankAuthor(a)
-                  const message =
-                    field === 'email' && emailBad(a.email)
+                  // An entry tied to an account lists the account's address, which KF verified.
+                  const accountEmail = field === 'email' && !!a.userId
+                  const message = accountEmail
+                    ? a.userId === me
+                      ? 'Your account’s address. To list another, change your account’s email.'
+                      : 'Their account’s address.'
+                    : field === 'email' && emailBad(a.email)
                       ? 'This email address is not valid.'
                       : field === 'email' && started && !filled(a.email)
                         ? 'An email address is needed before you submit.'
@@ -652,7 +658,10 @@ export function AuthorsStep({
                               ? r.note
                               : null
                   const bad =
-                    !!message && message !== r.note && !(r.split && message === splitNote(r.split))
+                    !!message &&
+                    !accountEmail &&
+                    message !== r.note &&
+                    !(r.split && message === splitNote(r.split))
                   return (
                     <div key={field}>
                       <label htmlFor={id} className="label text-xs">
@@ -674,11 +683,12 @@ export function AuthorsStep({
                       ) : (
                         <input
                           id={id}
-                          className="input"
+                          className={`input ${accountEmail ? 'bg-paper text-ink-soft' : ''}`}
                           type={field === 'email' ? 'email' : 'text'}
                           value={a[field] ?? ''}
                           placeholder={ph}
                           disabled={!editable}
+                          readOnly={accountEmail}
                           required={field === 'familyName' || field === 'email'}
                           aria-invalid={bad}
                           aria-describedby={message ? `${id}-hint` : undefined}
@@ -691,6 +701,19 @@ export function AuthorsStep({
                           className={`hint ${bad ? 'text-accent-700' : 'text-muted'}`}
                         >
                           {message}
+                          {accountEmail && a.userId === me && ctx?.accountUrl ? (
+                            <>
+                              {' '}
+                              <a
+                                href={ctx.accountUrl}
+                                className="link"
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Account settings
+                              </a>
+                            </>
+                          ) : null}
                         </p>
                       ) : null}
                     </div>

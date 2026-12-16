@@ -60,6 +60,7 @@ import {
   requestAppeal,
   ruleFor,
 } from '../submissions/appeal'
+import { authorLinks } from '../submissions/author-links'
 import {
   claimAuthorRows,
   osfPreprintPeople,
@@ -79,7 +80,7 @@ import {
   type SubmissionRow,
 } from '../submissions/load'
 import { carryCurrentFile, startNewVersion } from '../submissions/new-version'
-import { accountOrcids, fillOwnOrcid } from '../submissions/orcid'
+import { accountEmailsOf, accountOrcids, fillOwnOrcid } from '../submissions/orcid'
 import { searchOrcid } from '../submissions/orcid-search'
 import { orcidAuthor, searchPeople } from '../submissions/people'
 import { matchRor, ROR_ID, searchRor } from '../submissions/ror'
@@ -144,6 +145,8 @@ const AuthorsBody = z.object({
         corresponding: z.boolean().optional(),
         // What a co-author may do; the submitter's row ignores it.
         access: z.enum(schema.AUTHOR_ACCESS).optional(),
+        // The account an entry was tied to, sent back so it stays tied; only one the list had.
+        userId: z.string().max(64).nullable().optional(),
         affiliationRor: z
           .string()
           .regex(ROR_ID, 'Unknown ROR id')
@@ -1053,17 +1056,23 @@ export const submissionRoutes = new Hono<AppEnv>()
     const corresponding = correspondingIndex(body.authors)
 
     // The rows as saved before: their account links (made when that author signed in with the
-    // address, submissions/coauthors.ts) and catalog people carry over by email.
+    // address, submissions/coauthors.ts) and catalog people carry over.
     const previous = await d
       .select()
       .from(schema.submissionAuthors)
       .where(eq(schema.submissionAuthors.submissionId, row.id))
+    // Entries tied to an account keep it and the account's address (submissions/author-links.ts).
+    const accountEmails = await accountEmailsOf(
+      c.env.DB,
+      previous.map((p) => p.userId).filter((u): u is string => !!u),
+    )
+    const links = authorLinks(body.authors, previous, user, accountEmails)
     const rows = body.authors.map((a, i) => {
       const familyName = a.familyName || null
       const givenName = familyName ? a.givenName || null : null
       const name = familyName ? joinName(givenName, familyName) : a.name || ''
       if (!name) throw new HttpError(422, 'Each author needs a family name.')
-      const email = a.email ? a.email.trim().toLowerCase() : null
+      const { userId, email } = links[i]!
       return {
         submissionId: row.id,
         position: i,
@@ -1076,10 +1085,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         affiliationRor: a.affiliation?.trim() ? a.affiliationRor || null : null,
         corresponding: i === corresponding,
         access: a.access ?? 'view',
-        userId:
-          email === user.email.toLowerCase()
-            ? user.id
-            : ((email && previous.find((p) => p.email === email && p.userId)?.userId) ?? null),
+        userId,
       }
     })
     // ORCID iDs come only from authors' own accounts, verified by signing in to ORCID:

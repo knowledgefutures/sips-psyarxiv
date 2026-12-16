@@ -128,6 +128,13 @@ export function TrustPanel({ r }: { r: Review }) {
             : `${t.authorsWithOrcid} with an ORCID.`}
         </Signal>
 
+        {t.submitterNotAuthor ? (
+          <Signal tone="warn" label="Submitter not an author.">
+            {r.submitter?.name ?? 'The submitter'} isn’t on the author list, so is submitting for
+            the authors.
+          </Signal>
+        ) : null}
+
         <Signal tone={catalogHits.length ? 'ok' : 'neutral'} label="On PsyArXiv:">
           {catalogHits.length
             ? catalogHits.map((a) => `${a.name} (${a.catalogPreprints})`).join(', ')

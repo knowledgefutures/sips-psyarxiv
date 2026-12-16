@@ -119,6 +119,9 @@ function Row({ r, list }: { r: QueueRow; list: string }) {
               {age.text}
             </span>
           </div>
+          {r.submitterNotAuthor ? (
+            <div className="mt-0.5 font-medium text-amber-800">Submitter not an author</div>
+          ) : null}
           {r.otherPending ? (
             <div className="mt-0.5 font-medium text-amber-800">
               +{r.otherPending} more from this submitter
@@ -183,6 +186,9 @@ function QueueTable({ rows, stale, list }: { rows: QueueRow[]; stale: boolean; l
                 {age.fresh ? 'new account, ' : 'account '}
                 {age.text}
               </div>
+              {r.submitterNotAuthor ? (
+                <div className="text-xs font-medium text-amber-800">Not an author</div>
+              ) : null}
             </Td>
             <Td nowrap className="text-ink-soft">
               {r.language === 'en' ? 'English' : languageName(r.language)}
