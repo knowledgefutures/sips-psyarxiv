@@ -41,7 +41,7 @@ export interface DoiRow {
   kind: 'base' | 'version'
   doi: string
   depositId: string
-  hold: 'crossref_move' | 'lossy' | null
+  hold: 'crossref_move' | 'lossy' | 'journal_doi' | null
 }
 
 export interface EntryUpdate {
@@ -86,7 +86,8 @@ function listFile(file: URL): Set<string> {
 export function planImport(
   px: DatabaseSync,
   deposits: Deposit[],
-  holds: { crossrefMove: Set<string>; neverSend: Set<string> },
+  /** `journal`: preprints whose journal DOI doi.org doesn't know (journals.ts), held until fixed. */
+  holds: { crossrefMove: Set<string>; neverSend: Set<string>; journal?: Set<string> },
   prefix = '10.31234',
 ): ImportPlan {
   const counts: Record<string, number> = {}
@@ -150,6 +151,11 @@ export function planImport(
       .replace(/\/$/, '')
       .replace(/^http:/, 'https:')
       .replace(/\/legalcode$/, '')
+  const noLicense = new Set(
+    (px.prepare(`SELECT id FROM licenses WHERE url IS NULL`).all() as { id: string }[]).map(
+      (l) => l.id,
+    ),
+  )
   const licenseByUrl = new Map(
     (
       px.prepare(`SELECT id, url FROM licenses WHERE url IS NOT NULL`).all() as {
@@ -207,7 +213,13 @@ export function planImport(
         kind,
         doi: d.doi,
         depositId: d.id,
-        hold: holds.crossrefMove.has(d.doi) ? 'crossref_move' : d.unmapped.length ? 'lossy' : null,
+        hold: holds.crossrefMove.has(d.doi)
+          ? 'crossref_move'
+          : d.unmapped.length
+            ? 'lossy'
+            : holds.journal?.has(id)
+              ? 'journal_doi'
+              : null,
       })
     }
     if (e.base) add(e.base, 'base', 0, `base:${id}`)
@@ -249,7 +261,8 @@ export function planImport(
         for (const a of mine) write(v.id, a, unguessed(a))
         continue
       }
-      if (!v.license_id) {
+      // "No license" (a row with no URL) or none: Crossref's, as published (Travis, 2026-12-17).
+      if (!v.license_id || noLicense.has(v.license_id)) {
         const lic = d.input.license
         const url = ((Array.isArray(lic) ? lic[0] : lic) as Json | undefined)?.url
         const licenseId = typeof url === 'string' ? licenseByUrl.get(norm(url)) : undefined
@@ -321,7 +334,7 @@ export function statements(plan: ImportPlan): {
   // Only where the version has none.
   const licenses = plan.licenses.map(
     (l) =>
-      `UPDATE preprint_versions SET license_id = ${q(l.licenseId)} WHERE id = ${q(l.versionId)} AND license_id IS NULL;`,
+      `UPDATE preprint_versions SET license_id = ${q(l.licenseId)} WHERE id = ${q(l.versionId)} AND (license_id IS NULL OR license_id IN (SELECT id FROM licenses WHERE url IS NULL));`,
   )
   return { dois, authors, licenses }
 }
@@ -357,6 +370,7 @@ if (import.meta.main) {
       doily: { type: 'string' },
       out: { type: 'string' },
       apply: { type: 'string' },
+      'journal-unfixed': { type: 'string' },
     },
   })
   if (!values.psyarxiv || !values.doily || !values.out) {
@@ -370,6 +384,15 @@ if (import.meta.main) {
   const plan = planImport(px, readDeposits(new DatabaseSync(values.doily, { readOnly: true })), {
     crossrefMove: listFile(new URL('crossref-move.txt', HOLDS)),
     neverSend: listFile(new URL('never-send.txt', HOLDS)),
+    journal: values['journal-unfixed']
+      ? new Set(
+          readFileSync(values['journal-unfixed'], 'utf8')
+            .split('\n')
+            .slice(1)
+            .map((l) => l.split(',')[0]!.replace(/"/g, '').toLowerCase())
+            .filter(Boolean),
+        )
+      : undefined,
   })
   const { dois, authors, licenses } = statements(plan)
   writeFileSync(join(values.out, 'version_dois.sql'), dois.join('\n') + '\n')

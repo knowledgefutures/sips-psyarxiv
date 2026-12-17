@@ -147,8 +147,9 @@ function problemFor(code: string, message: string | null, at: string | null): Do
  * Who may be sent: every version of a preprint that is up or withdrawn. Of a purged preprint,
  * only a DOI Crossref has, or is about to have, and then only the reduced record a purge leaves
  * (input.ts): its old metadata never goes again, and a DOI it never registered is not made now.
- * Never a held row (`hold`: an OSF-era DOI Crossref has to move first, or one whose record Doily
- * could not import whole). `t`: an alias for `version_dois`.
+ * Never a held row (`hold`: an OSF-era DOI Crossref has to move first, one whose record Doily
+ * could not import whole, or one whose journal DOI doi.org doesn't know). `t`: an alias for
+ * `version_dois`.
  */
 export function sendable(t = 'version_dois'): string {
   return `(${t}.hold IS NULL

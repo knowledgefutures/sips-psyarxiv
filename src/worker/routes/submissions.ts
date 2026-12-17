@@ -598,6 +598,13 @@ export const submissionRoutes = new Hono<AppEnv>()
       const base = requestBaseDoi(c.env.DB, c.env, { preprintId: id, fromOsf: p.source === 'osf' })
       if (base.length) await c.env.DB.batch(base)
     }
+    // An OSF-era DOI held for a journal DOI doi.org didn't know (tools/single-flow/journals.ts)
+    // goes again with the corrected one.
+    await c.env.DB.prepare(
+      `UPDATE version_dois SET hold = NULL WHERE preprint_id = ? AND hold = 'journal_doi'`,
+    )
+      .bind(id)
+      .run()
     if (await markDoisStale(c.env.DB, id)) sendDoisSoon(c.env, c.executionCtx, id)
     return c.json({ publicationDoi: doi })
   })
