@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
-import { candidates } from './journals'
+import { candidates, placeholder } from './journals'
 
 describe('candidates', () => {
   it('tries the mechanical fixes of a stored journal DOI', () => {
@@ -17,5 +17,14 @@ describe('candidates', () => {
     expect(candidates('10.31234/osf/io/v8q6m')).toContain('10.31234/osf.io/v8q6m')
     expect(candidates('10.1093/cercor/bhac234/6611912')).toContain('10.1093/cercor/bhac234')
     expect(candidates('10.17632/dztwpcmvny.2)')).toContain('10.17632/dztwpcmvny.2')
+  })
+})
+
+describe('placeholder', () => {
+  it('is no journal article: a PsyArXiv DOI or a made-up one', () => {
+    expect(placeholder('10.31234/osf.io/xxxx')).toBe(true)
+    expect(placeholder('10.0000/placeholder')).toBe(true)
+    expect(placeholder('10.7777/77777')).toBe(true)
+    expect(placeholder('10.1037/amp0001722')).toBe(false)
   })
 })

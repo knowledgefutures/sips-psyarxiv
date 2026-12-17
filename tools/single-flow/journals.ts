@@ -34,7 +34,9 @@ const UA = { 'User-Agent': 'psyarxiv-journal-check (https://www.psyarxiv.org)' }
 export async function known(doi: string): Promise<boolean | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(`https://doi.org/api/handles/${encodeURI(doi)}`, { headers: UA })
+      // Every character escaped but the slashes: doi.org would read `?scroll=top` as a query.
+      const path = doi.split('/').map(encodeURIComponent).join('/')
+      const res = await fetch(`https://doi.org/api/handles/${path}`, { headers: UA })
       const body = (await res.json()) as { responseCode?: number }
       if (body.responseCode === 1) return true
       if (body.responseCode === 100) return false
@@ -44,6 +46,11 @@ export async function known(doi: string): Promise<boolean | null> {
     await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)))
   }
   return null
+}
+
+/** Not a journal article at all: a PsyArXiv DOI (the preprint's own) or a placeholder. */
+export function placeholder(doi: string): boolean {
+  return /^10\.31234\//.test(doi) || /^10\.0000\//.test(doi) || /^10\.7777\/7+$/.test(doi)
 }
 
 /** Mechanical corrections of a DOI, most likely first. */
@@ -114,6 +121,7 @@ if (import.meta.main) {
 
   const fixes: { id: string; from: string; to: string; how: string }[] = []
   const unfixed: { id: string; doi: string; title: string }[] = []
+  const cleared: { id: string; from: string }[] = []
   const counts: Record<string, number> = {}
   const bump = (k: string) => (counts[k] = (counts[k] ?? 0) + 1)
   for (const p of preprints) {
@@ -124,6 +132,12 @@ if (import.meta.main) {
     }
     if (doi && (await known(doi)) !== false) {
       bump('known')
+      continue
+    }
+    const stored = doi ?? p.publication_doi.trim().toLowerCase()
+    if (placeholder(stored.replace(/^10\.31234\/osf\/io\//, '10.31234/osf.io/'))) {
+      bump('cleared')
+      cleared.push({ id: p.id, from: p.publication_doi })
       continue
     }
     let to: string | null = null
@@ -155,13 +169,22 @@ if (import.meta.main) {
     `UPDATE preprints SET publication_doi = ${q(f.to)}, updated_at = datetime('now') WHERE id = ${q(f.id)} AND publication_doi = ${q(f.from)};`,
     `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(f.id)}, NULL, 'publication_doi_changed', ${q(JSON.stringify({ from: f.from, to: f.to, why: `fixed for Crossref (${f.how})` }))} WHERE EXISTS (SELECT 1 FROM preprints WHERE id = ${q(f.id)} AND publication_doi = ${q(f.to)});`,
   ])
+  // A placeholder or the preprint's own DOI: no journal article, so none.
+  for (const c of cleared) {
+    sql.push(
+      `UPDATE preprints SET publication_doi = NULL, updated_at = datetime('now') WHERE id = ${q(c.id)} AND publication_doi = ${q(c.from)};`,
+      `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(c.id)}, NULL, 'publication_doi_changed', ${q(JSON.stringify({ from: c.from, to: null, why: 'not a journal article (placeholder or the preprint itself)' }))} WHERE EXISTS (SELECT 1 FROM preprints WHERE id = ${q(c.id)} AND publication_doi IS NULL);`,
+    )
+  }
   writeFileSync(join(values.out, 'journal-fixes.sql'), sql.join('\n') + '\n')
   const cell = (v: string) => `"${v.replace(/"/g, '""')}"`
   writeFileSync(
     join(values.out, 'journal-fixes.csv'),
-    ['id,from,to,how', ...fixes.map((f) => [f.id, f.from, f.to, f.how].map(cell).join(','))].join(
-      '\n',
-    ) + '\n',
+    [
+      'id,from,to,how',
+      ...fixes.map((f) => [f.id, f.from, f.to, f.how].map(cell).join(',')),
+      ...cleared.map((c) => [c.id, c.from, '', 'cleared'].map(cell).join(',')),
+    ].join('\n') + '\n',
   )
   writeFileSync(
     join(values.out, 'journal-unfixed.csv'),
