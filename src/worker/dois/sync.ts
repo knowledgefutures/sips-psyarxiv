@@ -195,7 +195,18 @@ export function requestBaseDoi(
     return []
   }
   const id = baseRowId(p.preprintId)
+  const name = baseDoi(settings.prefix, p)
   return [
+    // An OSF-era preprint whose plain DOI is version 1's (imported as Crossref has it,
+    // tools/single-flow): that DOI becomes the base, its row moving over with its deposit, and
+    // version 1 gets its own `_v1` below, as designed for preprints posted before versioning.
+    db
+      .prepare(
+        `UPDATE version_dois SET version_id = ?1, kind = 'base', version = 0
+         WHERE preprint_id = ?2 AND kind = 'version' AND lower(doi) = lower(?3)
+           AND NOT EXISTS (SELECT 1 FROM version_dois b WHERE b.version_id = ?1)`,
+      )
+      .bind(id, p.preprintId, name),
     db
       .prepare(
         `INSERT OR IGNORE INTO version_dois (version_id, preprint_id, version, kind)
@@ -217,7 +228,7 @@ export function requestBaseDoi(
            AND (pv.doi IS NULL OR lower(pv.doi) != lower(? || '_v' || pv.version))
            AND ${HAS_OWN_RECORD()}`,
       )
-      .bind(p.preprintId, baseDoi(settings.prefix, p)),
+      .bind(p.preprintId, name),
   ]
 }
 

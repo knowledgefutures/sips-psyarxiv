@@ -28,6 +28,8 @@ export interface Ours {
   givenName: string | null
   familyName: string | null
   orcid: string | null
+  /** As stored: a few OSF imports hold the text "null", which a write clears. */
+  orcidStored: string | null
   affiliation: string | null
   affiliationRor: string | null
   suffix: string | null
@@ -62,6 +64,7 @@ export function ours(r: Record<string, unknown>): Ours {
     givenName: (r.given_name as string | null) ?? null,
     familyName: (r.family_name as string | null) ?? null,
     orcid: bareOrcid((r.orcid as string | null) ?? null),
+    orcidStored: (r.orcid as string | null) ?? null,
     affiliation: ((r.affiliation as string | null) ?? '').trim() || null,
     affiliationRor: (r.affiliation_ror as string | null) ?? null,
     suffix: (r.suffix as string | null) ?? null,
@@ -286,7 +289,7 @@ export function changed(a: Ours, e: Entry): boolean {
     e.givenName !== a.givenName ||
     e.familyName !== a.familyName ||
     e.suffix !== a.suffix ||
-    e.orcid !== a.orcid ||
+    e.orcid !== a.orcidStored ||
     e.orcidAuthenticated !== a.orcidAuthenticated ||
     e.affiliation !== a.affiliation ||
     e.affiliationRor !== a.affiliationRor ||
