@@ -136,6 +136,63 @@ describe('reading Crossref’s record', () => {
 })
 
 describe('pairing and classes', () => {
+  it('never swaps two people: unique matches first, the rest in order only with the same initial', () => {
+    const p = pair(
+      [
+        { given: 'Anna', family: 'Brown' },
+        { given: 'Carl', family: 'Davis' },
+      ],
+      [
+        { given: 'Carl', family: 'Davis' },
+        { given: 'Anna', family: 'Browne' },
+      ],
+    )
+    expect(p.pairs.map(([a, c]) => `${a.given}>${c.given}`).sort()).toEqual([
+      'Anna>Anna',
+      'Carl>Carl',
+    ])
+  })
+
+  it('reads past titles for the initial, and leaves unlike leftovers unpaired', () => {
+    const p = pair(
+      [
+        { given: 'Dr. John', family: 'Smith' },
+        { given: 'Mary', family: 'Jones' },
+      ],
+      [
+        { given: 'Mary', family: 'Jones' },
+        { given: 'John', family: 'Smith' },
+      ],
+    )
+    expect(p.pairs.map(([a, c]) => `${a.family}>${c.family}`).sort()).toEqual([
+      'Jones>Jones',
+      'Smith>Smith',
+    ])
+    const q = pair(
+      [{ given: 'Yeow Ai', family: 'Tong' }],
+      [{ given: 'Nur Hani', family: 'Zainal' }],
+    )
+    expect(q.pairs).toEqual([])
+  })
+
+  it('does not pair on a particle alone', () => {
+    const p = pair(
+      [
+        { given: 'Ana', family: 'de Souza' },
+        { given: 'Bo', family: 'Li' },
+      ],
+      [
+        { given: 'Ana', family: 'de Lima' },
+        { given: 'Bo', family: 'Li' },
+      ],
+    )
+    // Bo Li pairs by name; Ana is left over on both sides with the same initial: a name change.
+    expect(p.pairs).toHaveLength(2)
+    expect(
+      nameClass({ given: 'Ana', family: 'de Souza' }, { given: 'Ana', family: 'de Lima' }),
+    ).not.toBe('family_spelling')
+  })
+
   it('pairs by family name whatever the order', () => {
     const a = [
       { given: 'Ada', family: 'Lovelace' },

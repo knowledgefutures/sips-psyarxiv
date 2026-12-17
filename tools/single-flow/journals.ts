@@ -53,6 +53,54 @@ export function placeholder(doi: string): boolean {
   return /^10\.31234\//.test(doi) || /^10\.0000\//.test(doi) || /^10\.7777\/7+$/.test(doi)
 }
 
+/**
+ * The corrections that only remove what can't be part of a DOI (punctuation after it, a URL's
+ * query or `/full`, `osf/io`): taken on doi.org's word. Others (a number or letter cut off) need
+ * the article's title to agree too.
+ */
+export function safeCandidates(doi: string): Set<string> {
+  const bare = doi.replace(/[.,;:)\]]+$/, '').toLowerCase()
+  return new Set([
+    bare,
+    bare.split('?')[0]!,
+    bare.replace(/\/(full|abstract|pdf|epdf|html)$/i, ''),
+    bare.replace(/^10\.31234\/osf\/io\//, '10.31234/osf.io/'),
+  ])
+}
+
+/** Words two titles share, over the words of either (case, accents and punctuation aside). */
+export function titleOverlap(a: string, b: string): number {
+  const wa = new Set(
+    fold(a)
+      .split(' ')
+      .filter((w) => w.length > 2),
+  )
+  const wb = new Set(
+    fold(b)
+      .split(' ')
+      .filter((w) => w.length > 2),
+  )
+  const shared = [...wa].filter((w) => wb.has(w)).length
+  return shared / Math.max(1, new Set([...wa, ...wb]).size)
+}
+
+/** The title Crossref has for a DOI, if any. */
+async function titleOf(doi: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://api.crossref.org/works/${doi.split('/').map(encodeURIComponent).join('/')}`,
+      {
+        headers: UA,
+      },
+    )
+    if (!res.ok) return null
+    const t = ((await res.json()) as { message: { title?: string[] } }).message.title?.[0]
+    return t ?? null
+  } catch {
+    return null
+  }
+}
+
 /** Mechanical corrections of a DOI, most likely first. */
 export function candidates(doi: string): string[] {
   const out = new Set<string>()
@@ -130,8 +178,15 @@ if (import.meta.main) {
       bump('at_crossref')
       continue
     }
-    if (doi && (await known(doi)) !== false) {
+    const checked = doi ? await known(doi) : false
+    if (checked) {
       bump('known')
+      continue
+    }
+    if (checked === null) {
+      // doi.org didn't answer: held rather than assumed fine.
+      bump('unchecked')
+      unfixed.push({ id: p.id, doi: p.publication_doi, title: p.title })
       continue
     }
     const stored = doi ?? p.publication_doi.trim().toLowerCase()
@@ -142,12 +197,17 @@ if (import.meta.main) {
     }
     let to: string | null = null
     let how = ''
-    for (const c of candidates(doi ?? p.publication_doi.trim().toLowerCase())) {
-      if (await known(c)) {
-        to = c
-        how = 'mechanical'
-        break
+    const safe = safeCandidates(stored)
+    for (const c of candidates(stored)) {
+      if (!(await known(c))) continue
+      if (!safe.has(c)) {
+        // A cut-off number or letter: only when the article's title is close to the preprint's.
+        const t = await titleOf(c)
+        if (!t || titleOverlap(t, p.title) < 0.5) continue
       }
+      to = c
+      how = 'mechanical'
+      break
     }
     if (!to) {
       const prefix = /^(10\.\d{4,9})\//.exec(doi ?? p.publication_doi)?.[1]
@@ -165,15 +225,17 @@ if (import.meta.main) {
       unfixed.push({ id: p.id, doi: p.publication_doi, title: p.title })
     }
   }
+  // The event first, while the stored value is still the old one, then the change: run again (or
+  // after staff changed it), neither happens.
   const sql = fixes.flatMap((f) => [
+    `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(f.id)}, NULL, 'publication_doi_changed', ${q(JSON.stringify({ from: f.from, to: f.to, why: `fixed for Crossref (${f.how})` }))} WHERE EXISTS (SELECT 1 FROM preprints WHERE id = ${q(f.id)} AND publication_doi = ${q(f.from)});`,
     `UPDATE preprints SET publication_doi = ${q(f.to)}, updated_at = datetime('now') WHERE id = ${q(f.id)} AND publication_doi = ${q(f.from)};`,
-    `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(f.id)}, NULL, 'publication_doi_changed', ${q(JSON.stringify({ from: f.from, to: f.to, why: `fixed for Crossref (${f.how})` }))} WHERE EXISTS (SELECT 1 FROM preprints WHERE id = ${q(f.id)} AND publication_doi = ${q(f.to)});`,
   ])
   // A placeholder or the preprint's own DOI: no journal article, so none.
   for (const c of cleared) {
     sql.push(
+      `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(c.id)}, NULL, 'publication_doi_changed', ${q(JSON.stringify({ from: c.from, to: null, why: 'not a journal article (placeholder or the preprint itself)' }))} WHERE EXISTS (SELECT 1 FROM preprints WHERE id = ${q(c.id)} AND publication_doi = ${q(c.from)});`,
       `UPDATE preprints SET publication_doi = NULL, updated_at = datetime('now') WHERE id = ${q(c.id)} AND publication_doi = ${q(c.from)};`,
-      `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(c.id)}, NULL, 'publication_doi_changed', ${q(JSON.stringify({ from: c.from, to: null, why: 'not a journal article (placeholder or the preprint itself)' }))} WHERE EXISTS (SELECT 1 FROM preprints WHERE id = ${q(c.id)} AND publication_doi IS NULL);`,
     )
   }
   writeFileSync(join(values.out, 'journal-fixes.sql'), sql.join('\n') + '\n')

@@ -50,6 +50,8 @@ const LABELS: Record<string, string> = {
   publication_doi_changed: 'Changed the journal article DOI',
   // A verified ORCID iD linked after publication (src/worker/published-orcid.ts)
   author_orcid_added: "Added an author's verified ORCID iD",
+  // The OSF-era import (tools/single-flow): authors and license as Crossref has them
+  authors_as_published: 'Authors set as published',
   // Version DOIs (src/worker/dois/)
   doi_requested: 'Version DOI sent to Doily',
   doi_registered: 'Version DOI registered',

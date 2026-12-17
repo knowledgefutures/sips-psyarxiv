@@ -678,7 +678,7 @@ const NOT_A_NAME = new Set([
 ])
 
 /** Family-name particles: matched only as the whole family name, never as a shared word. */
-const PARTICLES = new Set([
+export const PARTICLES = new Set([
   'de',
   'da',
   'di',

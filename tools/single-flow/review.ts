@@ -119,6 +119,32 @@ export function compare(
   for (const x of br) if (!ar.has(x)) add('relations', 'removed', x, '')
   for (const x of ar) if (!br.has(x)) add('relations', 'added', '', x)
 
+  // Every other field the record has, so nothing changes unseen.
+  const handled = new Set([
+    'doi',
+    'url',
+    'title',
+    'abstract',
+    'postedDate',
+    'license',
+    'status',
+    'version',
+    'itemNumber',
+    'language',
+    'relations',
+    'contributors',
+  ])
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (handled.has(k)) continue
+    if (JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null))
+      add(
+        k,
+        before[k] === undefined ? 'added' : after[k] === undefined ? 'removed' : 'changed',
+        JSON.stringify(before[k] ?? ''),
+        JSON.stringify(after[k] ?? ''),
+      )
+  }
+
   // Authors, paired by name as the import pairs them, so a reordering is not read as changes.
   const raw = (x: Json) =>
     ((x.contributors as Json[] | undefined) ?? []).filter((c) => c.kind === 'person')
@@ -152,8 +178,17 @@ export function compare(
       { given: a.given, family: a.family },
     )
     if (cls !== 'identical') {
-      if (cls === 'case_accents_punctuation') trivial.push('name_case')
-      else add('author_name', cls, person(b.raw), person(a.raw))
+      // Trivial only when each part is the same, case and accents aside; a name split another
+      // way, or in another order, changes what Crossref holds as the family name.
+      const sameParts = fold(b.given) === fold(a.given) && fold(b.family) === fold(a.family)
+      if (cls === 'case_accents_punctuation' && sameParts) trivial.push('name_case')
+      else
+        add(
+          'author_name',
+          cls === 'case_accents_punctuation' ? 'split_or_order' : cls,
+          person(b.raw),
+          person(a.raw),
+        )
     }
     if ((b.suffix ?? '') !== (a.suffix ?? ''))
       add(
@@ -235,6 +270,7 @@ if (import.meta.main) {
     changed: 0,
     held: 0,
     not_in_doily: 0,
+    not_built: 0,
     withdrawn_changed: 0,
   }
   const recordsWith: Record<string, number> = {}
@@ -256,7 +292,10 @@ if (import.meta.main) {
       r.kind === 'base'
         ? await loadBaseRecord(db, r.preprint_id, 'live', r.doi)
         : await loadVersionRecord(db, r.version_id, 'live')
-    if (!record) continue
+    if (!record) {
+      records.not_built++
+      continue
+    }
     const after = { ...depositInput(record, APP), doi: r.doi } as unknown as Json
     const { changes, trivial } = compare(r.doi, d.input, after)
     // Which kind of record, for reading the changes: a withdrawn one (sent in the bulk withdrawal

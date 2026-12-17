@@ -16,7 +16,7 @@
 import { nameParts } from '~/shared/names'
 import { bareOrcid } from '~/worker/dois/input'
 
-import { nameWords, type Json } from '../redeposit/plan'
+import { nameWords, PARTICLES, type Json } from '../redeposit/plan'
 
 /** An author entry as PsyArXiv holds it (`version_authors`). */
 export interface Ours {
@@ -30,6 +30,8 @@ export interface Ours {
   orcid: string | null
   /** As stored: a few OSF imports hold the text "null", which a write clears. */
   orcidStored: string | null
+  /** As stored, untrimmed, for the write's guard. */
+  affiliationStored: string | null
   affiliation: string | null
   affiliationRor: string | null
   suffix: string | null
@@ -65,6 +67,7 @@ export function ours(r: Record<string, unknown>): Ours {
     familyName: (r.family_name as string | null) ?? null,
     orcid: bareOrcid((r.orcid as string | null) ?? null),
     orcidStored: (r.orcid as string | null) ?? null,
+    affiliationStored: (r.affiliation as string | null) ?? null,
     affiliation: ((r.affiliation as string | null) ?? '').trim() || null,
     affiliationRor: (r.affiliation_ror as string | null) ?? null,
     suffix: (r.suffix as string | null) ?? null,
@@ -171,7 +174,9 @@ export function nameClass(
     )
     return initials ? 'initials' : 'given_differs'
   }
-  return af.some((w) => cf.includes(w)) ? 'family_spelling' : 'different_person'
+  // A word in common, a particle ("de", "van") aside, is the same family name spelled another way.
+  const core = (ws: string[]) => ws.filter((w) => !PARTICLES.has(w))
+  return core(af).some((w) => core(cf).includes(w)) ? 'family_spelling' : 'different_person'
 }
 
 /** The redeposit's pairing (`mergeOrcids`): one family-name-and-initial match, else the same place. */
@@ -179,27 +184,56 @@ export function pair<
   A extends Pick<Ours, 'given' | 'family'>,
   C extends Pick<Theirs, 'given' | 'family'>,
 >(ours: A[], theirs: C[]): { pairs: [A, C][]; ours: A[]; theirs: C[] } {
-  const left = new Set(theirs.map((_, i) => i))
+  // First, each entry whose family name (a word of it, particles aside) and given initial match
+  // exactly one entry on the other side, and that one only it.
+  const core = (family: string) => {
+    const words = nameWords(family).filter((w) => w.length > 1)
+    const kept = words.filter((w) => !PARTICLES.has(w))
+    return kept.length ? kept : words.length ? [words.join(' ')] : []
+  }
+  const fits = (a: A, c: C) => {
+    const mine = core(a.family)
+    const theirsWords = core(c.family)
+    const ia = initial(a.given)
+    const ic = initial(c.given)
+    return mine.length > 0 && theirsWords.some((w) => mine.includes(w)) && (!ia || !ic || ia === ic)
+  }
   const pairs: [A, C][] = []
-  const unmatched: A[] = []
+  const takenA = new Set<number>()
+  const takenC = new Set<number>()
   ours.forEach((a, i) => {
-    const words = nameWords(a.family).filter((w) => w.length > 1)
-    const initial = nameWords(a.given)[0]?.[0]
-    const fits = (c: C) =>
-      words.length > 0 &&
-      nameWords(c.family).some((w) => words.includes(w)) &&
-      (!initial || !nameWords(c.given)[0] || nameWords(c.given)[0]![0] === initial)
-    const match = [...left].filter((j) => fits(theirs[j]!))
-    let j = match.length === 1 ? match[0] : undefined
-    if (j === undefined && ours.length === theirs.length && left.has(i)) j = i
-    if (j === undefined) {
-      unmatched.push(a)
-      return
-    }
-    left.delete(j)
+    const mine = theirs.map((c, j) => (fits(a, c) ? j : -1)).filter((j) => j >= 0)
+    if (mine.length !== 1) return
+    const j = mine[0]!
+    if (ours.filter((x) => fits(x, theirs[j]!)).length !== 1) return
     pairs.push([a, theirs[j]!])
+    takenA.add(i)
+    takenC.add(j)
   })
-  return { pairs, ours: unmatched, theirs: [...left].map((j) => theirs[j]!) }
+  // Then what is left on both sides, in order, when as many are left on each side and each pair's
+  // given initial agrees: a family name changed, or spelled another way. Anything else stays
+  // unmatched, so one person's name or iD never lands on another's entry.
+  const restA = ours.map((a, i) => [a, i] as const).filter(([, i]) => !takenA.has(i))
+  const restC = theirs.map((c, j) => [c, j] as const).filter(([, j]) => !takenC.has(j))
+  if (
+    restA.length === restC.length &&
+    restA.every(([a], k) => {
+      const ia = initial(a.given)
+      const ic = initial(restC[k]![0].given)
+      return !!ia && ia === ic
+    })
+  ) {
+    restA.forEach(([a, i], k) => {
+      pairs.push([a, restC[k]![0]])
+      takenA.add(i)
+      takenC.add(restC[k]![1])
+    })
+  }
+  return {
+    pairs,
+    ours: ours.filter((_, i) => !takenA.has(i)),
+    theirs: theirs.filter((_, j) => !takenC.has(j)),
+  }
 }
 
 /** Titles and list numbers some entries carry before the given name ("Dr.", "4."). */
@@ -291,7 +325,7 @@ export function changed(a: Ours, e: Entry): boolean {
     e.suffix !== a.suffix ||
     e.orcid !== a.orcidStored ||
     e.orcidAuthenticated !== a.orcidAuthenticated ||
-    e.affiliation !== a.affiliation ||
+    e.affiliation !== a.affiliationStored ||
     e.affiliationRor !== a.affiliationRor ||
     e.moreAffiliations !== a.moreAffiliations
   )

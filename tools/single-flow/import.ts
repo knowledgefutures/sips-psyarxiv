@@ -63,6 +63,10 @@ export interface ImportPlan {
   updates: EntryUpdate[]
   licenses: LicenseFill[]
   unmatched: { doi: string; versionId: string; side: 'ours' | 'crossref'; name: string }[]
+  /** Each version's preprint, for the history events. */
+  preprintOfVersion: Map<string, string>
+  /** Versions or bases with another DOI on its way: the import's DOI not added, for a look. */
+  conflicts: { versionId: string; doi: string }[]
   /** Entries taking a Crossref name with another family name: name changes, mostly; for a look. */
   otherFamily: { doi: string; versionId: string; ours: string; crossref: string }[]
   counts: Record<string, number>
@@ -107,8 +111,14 @@ export function planImport(
     `SELECT id FROM preprint_versions WHERE preprint_id = ? AND version = ?`,
   )
   const latest = px.prepare(`SELECT max(version) AS n FROM preprint_versions WHERE preprint_id = ?`)
+  // A DOI or deposit some row already holds is in the site's flow already. A row for the same
+  // version or base that is still empty (asked for, never created) takes the import's DOI.
   const taken = px.prepare(
-    `SELECT 1 FROM version_dois WHERE version_id = ? OR lower(doi) = ? OR deposit_id = ? LIMIT 1`,
+    `SELECT 1 FROM version_dois WHERE lower(doi) = ? OR deposit_id = ? LIMIT 1`,
+  )
+  const rowOf = px.prepare(
+    `SELECT doi IS NULL AND deposit_id IS NULL AND mint_request IS NULL AS empty
+     FROM version_dois WHERE version_id = ?`,
   )
 
   // Each DOI's role, the exact name first: `osf.io/<id>` for a base, `osf.io/<id>_v<n>` for v<n>.
@@ -142,6 +152,8 @@ export function planImport(
   }
 
   const rows: DoiRow[] = []
+  const conflicts: { versionId: string; doi: string }[] = []
+  const preprintOfVersion = new Map<string, string>()
   const updates: EntryUpdate[] = []
   const licenses: LicenseFill[] = []
   const unmatched: ImportPlan['unmatched'] = []
@@ -202,10 +214,18 @@ export function planImport(
       continue
     }
     const add = (d: Deposit, kind: 'base' | 'version', version: number, vid: string) => {
-      if (taken.get(vid, d.doi, d.id)) {
+      if (taken.get(d.doi, d.id)) {
         bump('skipped_already_in_flow')
         return
       }
+      const existing = rowOf.get(vid) as { empty: number } | undefined
+      if (existing && !existing.empty) {
+        // Another DOI is on its way for this version or base: left for staff, listed.
+        bump('skipped_row_with_other_doi')
+        conflicts.push({ versionId: vid, doi: d.doi })
+        return
+      }
+      if (existing) bump('rows_filling_empty')
       rows.push({
         versionId: vid,
         preprintId: id,
@@ -240,9 +260,14 @@ export function planImport(
     const e = roles.get(id)
     const n = (latest.get(id) as { n: number | null }).n
     const versions = px
-      .prepare(`SELECT id, version, license_id FROM preprint_versions WHERE preprint_id = ?`)
+      // Only versions imported from OSF: one accepted here keeps what its author gave.
+      .prepare(
+        `SELECT id, version, license_id FROM preprint_versions
+         WHERE preprint_id = ? AND submission_id IS NULL`,
+      )
       .all(id) as { id: string; version: number; license_id: string | null }[]
     for (const v of versions) {
+      preprintOfVersion.set(v.id, id)
       const mine = (authorsOf.all(v.id) as Record<string, unknown>[]).map(ours)
       if (!mine.length) {
         bump('versions_without_own_authors')
@@ -300,7 +325,7 @@ export function planImport(
   bump('entries_changed', updates.length)
   bump('licenses_filled', licenses.length)
   bump('authors_unmatched', unmatched.length)
-  return { rows, updates, licenses, unmatched, otherFamily, counts }
+  return { rows, updates, licenses, unmatched, otherFamily, conflicts, preprintOfVersion, counts }
 }
 
 const q = (v: string | number | boolean | null) =>
@@ -319,24 +344,50 @@ export function statements(plan: ImportPlan): {
   dois: string[]
   authors: string[]
   licenses: string[]
+  events: string[]
 } {
   const dois = plan.rows.map(
     (r) =>
-      `INSERT OR IGNORE INTO version_dois (version_id, preprint_id, version, kind, doi, deposit_id, status, stale, mode, deposit_status, hold, registered_at, created_at, updated_at) ` +
-      `VALUES (${q(r.versionId)}, ${q(r.preprintId)}, ${r.version}, ${q(r.kind)}, ${q(r.doi)}, ${q(r.depositId)}, 'registered', 0, 'live', 'registered', ${q(r.hold)}, datetime('now'), datetime('now'), datetime('now'));`,
+      // A new row, or an empty one (asked for, never created) taking the DOI. A clash on another
+      // DOI or deposit fails the statement, loudly.
+      `INSERT INTO version_dois (version_id, preprint_id, version, kind, doi, deposit_id, status, stale, mode, deposit_status, hold, registered_at, created_at, updated_at) ` +
+      `VALUES (${q(r.versionId)}, ${q(r.preprintId)}, ${r.version}, ${q(r.kind)}, ${q(r.doi)}, ${q(r.depositId)}, 'registered', 0, 'live', 'registered', ${q(r.hold)}, datetime('now'), datetime('now'), datetime('now')) ` +
+      `ON CONFLICT(version_id) DO UPDATE SET doi = excluded.doi, deposit_id = excluded.deposit_id, status = 'registered', stale = 0, mode = 'live', deposit_status = 'registered', hold = excluded.hold, registered_at = excluded.registered_at, updated_at = excluded.updated_at ` +
+      `WHERE version_dois.doi IS NULL AND version_dois.deposit_id IS NULL AND version_dois.mint_request IS NULL;`,
   )
   // Written only while the entry is still as read, so a change made since is never overwritten.
   const authors = plan.updates.map(
     ({ versionId, position, before: b, entry: e }) =>
       `UPDATE version_authors SET name = ${q(e.name)}, given_name = ${q(e.givenName)}, family_name = ${q(e.familyName)}, suffix = ${q(e.suffix)}, orcid = ${q(e.orcid)}, orcid_authenticated = ${q(e.orcidAuthenticated)}, affiliation = ${q(e.affiliation)}, affiliation_ror = ${q(e.affiliationRor)}, more_affiliations = ${q(e.moreAffiliations)} ` +
-      `WHERE version_id = ${q(versionId)} AND position = ${position} AND name IS ${q(b.name)} AND given_name IS ${q(b.givenName)} AND family_name IS ${q(b.familyName)} AND affiliation IS ${q(b.affiliation)};`,
+      `WHERE version_id = ${q(versionId)} AND position = ${position} AND name IS ${q(b.name)} AND given_name IS ${q(b.givenName)} AND family_name IS ${q(b.familyName)} AND suffix IS ${q(b.suffix)} AND orcid IS ${q(b.orcidStored)} AND orcid_authenticated = ${q(b.orcidAuthenticated)} AND affiliation IS ${q(b.affiliationStored)} AND affiliation_ror IS ${q(b.affiliationRor)} AND more_affiliations IS ${q(b.moreAffiliations)};`,
   )
   // Only where the version has none.
   const licenses = plan.licenses.map(
     (l) =>
       `UPDATE preprint_versions SET license_id = ${q(l.licenseId)} WHERE id = ${q(l.versionId)} AND (license_id IS NULL OR license_id IN (SELECT id FROM licenses WHERE url IS NULL));`,
   )
-  return { dois, authors, licenses }
+  // One event per preprint whose versions changed, for its history (staff timeline).
+  const perPreprint = new Map<string, { entries: number; licenses: number }>()
+  const preprintOf = (versionId: string) => plan.preprintOfVersion.get(versionId)
+  for (const u of plan.updates) {
+    const id = preprintOf(u.versionId)
+    if (!id) continue
+    const e = perPreprint.get(id) ?? { entries: 0, licenses: 0 }
+    e.entries++
+    perPreprint.set(id, e)
+  }
+  for (const l of plan.licenses) {
+    const id = preprintOf(l.versionId)
+    if (!id) continue
+    const e = perPreprint.get(id) ?? { entries: 0, licenses: 0 }
+    e.licenses++
+    perPreprint.set(id, e)
+  }
+  const events = [...perPreprint].map(
+    ([id, n]) =>
+      `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data) SELECT lower(hex(randomblob(16))), 'preprint', ${q(id)}, NULL, 'authors_as_published', ${q(JSON.stringify({ entries: n.entries, licenses: n.licenses }))} WHERE NOT EXISTS (SELECT 1 FROM events WHERE entity_type = 'preprint' AND entity_id = ${q(id)} AND kind = 'authors_as_published');`,
+  )
+  return { dois, authors, licenses, events }
 }
 
 export function readDeposits(doily: DatabaseSync, prefix = '10.31234'): Deposit[] {
@@ -394,7 +445,12 @@ if (import.meta.main) {
         )
       : undefined,
   })
-  const { dois, authors, licenses } = statements(plan)
+  const { dois, authors, licenses, events } = statements(plan)
+  writeFileSync(join(values.out, 'events.sql'), events.join('\n') + '\n')
+  writeFileSync(
+    join(values.out, 'conflicts.csv'),
+    ['version_id,doi', ...plan.conflicts.map((c) => `${c.versionId},${c.doi}`)].join('\n') + '\n',
+  )
   writeFileSync(join(values.out, 'version_dois.sql'), dois.join('\n') + '\n')
   writeFileSync(join(values.out, 'version_authors.sql'), authors.join('\n') + '\n')
   writeFileSync(join(values.out, 'version_licenses.sql'), licenses.join('\n') + '\n')
@@ -420,10 +476,10 @@ if (import.meta.main) {
   if (values.apply) {
     const copy = new DatabaseSync(values.apply)
     copy.exec('BEGIN')
-    for (const s of [...dois, ...authors, ...licenses]) copy.exec(s)
+    for (const s of [...dois, ...authors, ...licenses, ...events]) copy.exec(s)
     copy.exec('COMMIT')
     console.error(
-      `applied ${dois.length + authors.length + licenses.length} statements to ${values.apply}`,
+      `applied ${dois.length + authors.length + licenses.length + events.length} statements to ${values.apply}`,
     )
   }
   console.log(JSON.stringify(plan.counts, null, 2))
