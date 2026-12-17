@@ -3,13 +3,15 @@
  * sips/psyarxiv/doi-single-flow.md, decisions of 2026-12-17). Shared by the dry run
  * (measure.ts), the import (import.ts) and the review (review.ts).
  *
- * Names: Crossref's, except where the family name is another one (no word in common), where
- * Crossref's given name starts with another letter, or where Crossref has no family name or an
- * "Anonymous"; then ours stays. A difference of case, accents or punctuation alone keeps ours too,
- * so a page doesn't change for nothing (Crossref has "baruch eitam" where ours has "Baruch Eitam").
- * Affiliations: Crossref's where it has one, with its ROR id and any further ones; ours
- * otherwise. ORCID iDs: Crossref's where it has one, authenticated as Crossref has it; ours
- * otherwise.
+ * An OSF-era version's authors are frozen as published, which is what Crossref has (Travis,
+ * 2026-12-17): only a verified ORCID iD may be added later.
+ *
+ * Names: Crossref's, suffix included, except where Crossref has no family name or an
+ * "Anonymous", or differs only by case, accents or punctuation (Crossref has "baruch eitam"
+ * where ours has "Baruch Eitam"); then ours stays. Affiliations: Crossref's, with its ROR ids,
+ * or none: ours came from each author's OSF profile at the import, not from the paper. ORCID iDs:
+ * Crossref's, authenticated as Crossref has it; otherwise ours only if verified here (an account
+ * or OSF profile signed in with it).
  */
 import { nameParts } from '~/shared/names'
 import { bareOrcid } from '~/worker/dois/input'
@@ -30,6 +32,8 @@ export interface Ours {
   affiliationRor: string | null
   suffix: string | null
   orcidAuthenticated: boolean
+  /** Verified here: the entry's person, or the account it belongs to, signed in with that iD. */
+  orcidVerified: boolean
   moreAffiliations: string | null
 }
 
@@ -62,6 +66,7 @@ export function ours(r: Record<string, unknown>): Ours {
     affiliationRor: (r.affiliation_ror as string | null) ?? null,
     suffix: (r.suffix as string | null) ?? null,
     orcidAuthenticated: !!r.orcid_authenticated,
+    orcidVerified: !!r.orcid_verified,
     moreAffiliations: (r.more_affiliations as string | null) ?? null,
   }
 }
@@ -152,8 +157,9 @@ export function nameClass(
   const af = nameWords(a.family)
   const cf = nameWords(c.family)
   if (ag.join(' ') === cg.join(' ') && af.join(' ') === cf.join(' ')) return 'degree_or_suffix'
-  // The same words split another way between given and family name.
-  if ([...ag, ...af].join(' ') === [...cg, ...cf].join(' ')) return 'case_accents_punctuation'
+  // The same words split another way between given and family name, or in another order.
+  if ([...ag, ...af].sort().join(' ') === [...cg, ...cf].sort().join(' '))
+    return 'case_accents_punctuation'
   if (af.join(' ') === cf.join(' ')) {
     if (!ag.length || !cg.length) return 'initials'
     const [short, long] = ag.join('').length <= cg.join('').length ? [ag, cg] : [cg, ag]
@@ -220,13 +226,14 @@ export type Kept = 'name' | 'affiliation' | 'orcid'
 export function merge(
   a: Ours,
   c: Theirs,
-): {
-  entry: Entry
-  nameKept: null | 'trivial' | 'other_family' | 'other_given' | 'crossref_unusable'
-} {
+): { entry: Entry; nameKept: null | 'trivial' | 'crossref_unusable'; otherFamily: boolean } {
   const cls = nameClass(a, c)
-  const unusable = !c.family || /\banonymous\b/i.test(`${c.given} ${c.family}`)
-  const otherGiven = cls === 'given_differs' && initial(a.given) !== initial(c.given)
+  // Nothing to take: no family name, an "Anonymous" (or "Anonymousa"), or only one part of a name
+  // ours has in full ("Yinqing" for "Yinqing Zheng").
+  const unusable =
+    !c.family ||
+    /anonymous/i.test(`${c.given} ${c.family}`) ||
+    (!c.given && !!a.given && !!a.family)
   const nameKept =
     cls === 'identical'
       ? null
@@ -234,29 +241,42 @@ export function merge(
         ? 'trivial'
         : unusable
           ? 'crossref_unusable'
-          : cls === 'different_person'
-            ? 'other_family'
-            : otherGiven
-              ? 'other_given'
-              : null
+          : null
   const takeName = cls !== 'identical' && nameKept === null
   const [first, ...more] = c.affiliations
   const entry: Entry = {
     name: takeName ? [c.given, c.family].filter(Boolean).join(' ') : a.name,
     givenName: takeName ? c.given || null : a.givenName,
     familyName: takeName ? c.family : a.familyName,
-    suffix: takeName || cls === 'identical' ? c.suffix : a.suffix,
-    orcid: c.orcid ?? a.orcid,
-    orcidAuthenticated: c.orcid ? c.authenticated : a.orcidAuthenticated,
-    affiliation: first ? first.name : a.affiliation,
-    affiliationRor: first ? (first.ror ?? null) : a.affiliationRor,
-    moreAffiliations: first
-      ? more.length
-        ? JSON.stringify(more.map((m) => ({ name: m.name, ...(m.ror ? { ror: m.ror } : {}) })))
-        : null
-      : a.moreAffiliations,
+    suffix: nameKept === 'crossref_unusable' ? a.suffix : c.suffix,
+    orcid: c.orcid ?? (a.orcidVerified ? a.orcid : null),
+    orcidAuthenticated: c.orcid ? c.authenticated : false,
+    affiliation: first?.name ?? null,
+    affiliationRor: first?.ror ?? null,
+    moreAffiliations: more.length
+      ? JSON.stringify(more.map((m) => ({ name: m.name, ...(m.ror ? { ror: m.ror } : {}) })))
+      : null,
   }
-  return { entry, nameKept }
+  return { entry, nameKept, otherFamily: takeName && cls === 'different_person' }
+}
+
+/**
+ * An entry with no Crossref author to take from (its version has no usable Crossref record, or
+ * the two lists don't pair it): its name stays, and what the import guessed goes: the OSF-profile
+ * affiliation, and an ORCID iD not verified here.
+ */
+export function unguessed(a: Ours): Entry {
+  return {
+    name: a.name,
+    givenName: a.givenName,
+    familyName: a.familyName,
+    suffix: a.suffix,
+    orcid: a.orcidVerified ? a.orcid : null,
+    orcidAuthenticated: a.orcidAuthenticated,
+    affiliation: null,
+    affiliationRor: null,
+    moreAffiliations: null,
+  }
 }
 
 /** Whether the entry changes at all. */

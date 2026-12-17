@@ -21,7 +21,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { parseArgs } from 'node:util'
 
 import { isStripped, roleOf, type Json } from '../redeposit/plan'
-import { changed, merge, ours, pair, theirs, type Entry, type Ours } from './rules'
+import { changed, merge, ours, pair, theirs, unguessed, type Entry, type Ours } from './rules'
 
 const OSF_DOI = /^10\.\d{4,9}\/osf\.io\/([a-z0-9]+)(?:_v(\d+))?$/
 const HOLDS = new URL('../redeposit/holds/', import.meta.url)
@@ -63,6 +63,8 @@ export interface ImportPlan {
   updates: EntryUpdate[]
   licenses: LicenseFill[]
   unmatched: { doi: string; versionId: string; side: 'ours' | 'crossref'; name: string }[]
+  /** Entries taking a Crossref name with another family name: name changes, mostly; for a look. */
+  otherFamily: { doi: string; versionId: string; ours: string; crossref: string }[]
   counts: Record<string, number>
 }
 
@@ -157,10 +159,35 @@ export function planImport(
     ).map((l) => [norm(l.url), l.id]),
   )
   const authorsOf = px.prepare(
-    `SELECT position, name, given_name, family_name, orcid, affiliation, affiliation_ror, suffix,
-       orcid_authenticated, more_affiliations
-     FROM version_authors WHERE version_id = ? ORDER BY position`,
+    `SELECT a.position, a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
+       a.affiliation_ror, a.suffix, a.orcid_authenticated, a.more_affiliations,
+       EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
+               WHERE pe.id = a.person_id
+                 AND ((pe.orcid_verified = 1 AND pe.orcid = a.orcid)
+                   OR (u.orcid_verified = 1 AND u.orcid = a.orcid))) AS orcid_verified
+     FROM version_authors a WHERE a.version_id = ? ORDER BY a.position`,
   )
+  const otherFamily: ImportPlan['otherFamily'] = []
+  const write = (
+    versionId: string,
+    a: Ours,
+    entry: Entry,
+    nameKept: EntryUpdate['nameKept'] = null,
+  ) => {
+    if (entry.affiliation === null && a.affiliation !== null) bump('affiliations_removed')
+    if (entry.affiliation !== null && entry.affiliation !== a.affiliation)
+      bump('affiliations_from_crossref')
+    if (entry.orcid === null && a.orcid !== null) bump('orcids_removed_unverified')
+    if (entry.orcid !== null && entry.orcid !== a.orcid) bump('orcids_from_crossref')
+    if (
+      entry.name !== a.name ||
+      entry.givenName !== a.givenName ||
+      entry.familyName !== a.familyName
+    )
+      bump('names_changed')
+    if (!changed(a, entry)) return
+    updates.push({ versionId, position: a.position, before: a, entry, nameKept })
+  }
 
   for (const [id, e] of roles) {
     const p = preprints.get(id)
@@ -168,7 +195,6 @@ export function planImport(
       bump('skipped_no_page', (e.base ? 1 : 0) + e.versions.size)
       continue
     }
-    const n = (latest.get(id) as { n: number | null }).n
     const add = (d: Deposit, kind: 'base' | 'version', version: number, vid: string) => {
       if (taken.get(vid, d.doi, d.id)) {
         bump('skipped_already_in_flow')
@@ -193,24 +219,34 @@ export function planImport(
       }
       add(d, 'version', version, v.id)
     }
+  }
 
-    // Author entries: each version from the record that describes it.
+  // Author entries, for every OSF-era version that is not purged: frozen as Crossref has them,
+  // from the record that describes the version (its own DOI's, or for the latest, the base's).
+  for (const [id, p] of preprints) {
     if (p.purged) continue
+    const e = roles.get(id)
+    const n = (latest.get(id) as { n: number | null }).n
     const versions = px
       .prepare(`SELECT id, version, license_id FROM preprint_versions WHERE preprint_id = ?`)
       .all(id) as { id: string; version: number; license_id: string | null }[]
     for (const v of versions) {
-      const d = e.versions.get(v.version) ?? (v.version === n ? e.base : undefined)
-      if (!d) {
-        bump('versions_without_crossref_record')
+      const mine = (authorsOf.all(v.id) as Record<string, unknown>[]).map(ours)
+      if (!mine.length) {
+        bump('versions_without_own_authors')
         continue
       }
-      if (d.unmapped.length) {
-        bump('versions_lossy_record')
-        continue
-      }
-      if (isStripped(d.input)) {
-        bump('versions_stripped_record')
+      const d = e?.versions.get(v.version) ?? (v.version === n ? e?.base : undefined)
+      const unusable = !d
+        ? 'versions_without_crossref_record'
+        : d.unmapped.length
+          ? 'versions_lossy_record'
+          : isStripped(d.input)
+            ? 'versions_stripped_record'
+            : null
+      if (unusable || !d) {
+        bump(unusable ?? 'versions_without_crossref_record')
+        for (const a of mine) write(v.id, a, unguessed(a))
         continue
       }
       if (!v.license_id) {
@@ -220,16 +256,13 @@ export function planImport(
         if (licenseId) licenses.push({ versionId: v.id, licenseId })
         else if (url) bump('license_unknown_url')
       }
-      const mine = (authorsOf.all(v.id) as Record<string, unknown>[]).map(ours)
-      if (!mine.length) {
-        bump('versions_without_own_authors')
-        continue
-      }
       const t = theirs(d.input)
       const p2 = pair(mine, t.people)
       bump('versions_compared')
-      for (const a of p2.ours)
+      for (const a of p2.ours) {
         unmatched.push({ doi: d.doi, versionId: v.id, side: 'ours', name: a.name })
+        write(v.id, a, unguessed(a))
+      }
       for (const c of p2.theirs)
         unmatched.push({
           doi: d.doi,
@@ -240,14 +273,11 @@ export function planImport(
       for (const [a, c] of p2.pairs) {
         const m = merge(a, c)
         if (m.nameKept) bump(`name_kept_${m.nameKept}`)
-        if (!changed(a, m.entry)) continue
-        updates.push({
-          versionId: v.id,
-          position: a.position,
-          before: a,
-          entry: m.entry,
-          nameKept: m.nameKept,
-        })
+        if (m.otherFamily) {
+          bump('names_other_family')
+          otherFamily.push({ doi: d.doi, versionId: v.id, ours: a.name, crossref: m.entry.name })
+        }
+        write(v.id, a, m.entry, m.nameKept)
       }
     }
   }
@@ -257,7 +287,7 @@ export function planImport(
   bump('entries_changed', updates.length)
   bump('licenses_filled', licenses.length)
   bump('authors_unmatched', unmatched.length)
-  return { rows, updates, licenses, unmatched, counts }
+  return { rows, updates, licenses, unmatched, otherFamily, counts }
 }
 
 const q = (v: string | number | boolean | null) =>
@@ -352,6 +382,15 @@ if (import.meta.main) {
       'doi,version_id,side,name',
       ...plan.unmatched.map((u) =>
         [u.doi, u.versionId, u.side, `"${u.name.replace(/"/g, '""')}"`].join(','),
+      ),
+    ].join('\n') + '\n',
+  )
+  writeFileSync(
+    join(values.out, 'other-family.csv'),
+    [
+      'doi,version_id,psyarxiv_now,crossref',
+      ...plan.otherFamily.map((o) =>
+        [o.doi, o.versionId, o.ours, o.crossref].map((v) => `"${v.replace(/"/g, '""')}"`).join(','),
       ),
     ].join('\n') + '\n',
   )

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
-import { decode, merge, nameClass, ours, pair, theirs, type Theirs } from './rules'
+import { decode, merge, nameClass, ours, pair, theirs, unguessed, type Theirs } from './rules'
 
 const mine = (over: Record<string, unknown> = {}) =>
   ours({
@@ -25,7 +25,7 @@ const crossref = (over: Partial<Theirs> = {}): Theirs => ({
   ...over,
 })
 
-describe('merge', () => {
+describe('merge: frozen as Crossref has it', () => {
   it('takes Crossref’s name, with the degree as the suffix, and its authenticated ORCID', () => {
     const { entry, nameKept } = merge(mine(), crossref())
     expect(nameKept).toBeNull()
@@ -39,8 +39,8 @@ describe('merge', () => {
     })
   })
 
-  it('keeps our affiliation when Crossref has none, and takes Crossref’s with its ROR id', () => {
-    expect(merge(mine(), crossref()).entry.affiliation).toBe('Willamette University')
+  it('takes Crossref’s affiliations with their ROR ids, or none: ours came from OSF profiles', () => {
+    expect(merge(mine(), crossref()).entry.affiliation).toBeNull()
     const { entry } = merge(
       mine(),
       crossref({
@@ -57,48 +57,55 @@ describe('merge', () => {
     })
   })
 
-  it('keeps our ORCID when Crossref has none', () => {
-    const { entry } = merge(mine({ orcid: '0000-0002-1825-0097' }), crossref({ orcid: null }))
-    expect(entry).toMatchObject({ orcid: '0000-0002-1825-0097', orcidAuthenticated: false })
+  it('keeps our ORCID only when verified here', () => {
+    const typed = merge(mine({ orcid: '0000-0002-1825-0097' }), crossref({ orcid: null }))
+    expect(typed.entry.orcid).toBeNull()
+    const verified = merge(
+      mine({ orcid: '0000-0002-1825-0097', orcid_verified: 1 }),
+      crossref({ orcid: null }),
+    )
+    expect(verified.entry.orcid).toBe('0000-0002-1825-0097')
   })
 
-  it('keeps our name where the family name is another one: a name change', () => {
-    const { entry, nameKept } = merge(
+  it('takes the name as published where the family name is another one, and says so', () => {
+    const { entry, otherFamily } = merge(
       mine({ name: 'Naomi Hoffmann', given_name: 'Naomi', family_name: 'Hoffmann' }),
       crossref({ given: 'Naomi', family: 'Kakoschke', suffix: null }),
     )
-    expect(nameKept).toBe('other_family')
-    expect(entry).toMatchObject({ name: 'Naomi Hoffmann', familyName: 'Hoffmann', suffix: null })
+    expect(otherFamily).toBe(true)
+    expect(entry).toMatchObject({ name: 'Naomi Kakoschke', familyName: 'Kakoschke' })
   })
 
-  it('keeps ours for another given initial, an Anonymous, or case alone', () => {
+  it('keeps ours for an Anonymous, a missing family name, or case alone', () => {
     const price = mine({ name: 'Adrian L Price', given_name: 'Adrian L', family_name: 'Price' })
-    expect(merge(price, crossref({ given: 'Stephanie', family: 'Price' })).nameKept).toBe(
-      'other_given',
-    )
     expect(merge(price, crossref({ given: 'Anonymous', family: 'Anonymous' })).nameKept).toBe(
       'crossref_unusable',
     )
+    expect(merge(price, crossref({ given: 'Adrian', family: '' })).entry.name).toBe(
+      'Adrian L Price',
+    )
+    expect(merge(price, crossref({ given: '', family: 'Adrian' })).entry.name).toBe(
+      'Adrian L Price',
+    )
+    expect(merge(price, crossref({ given: '', family: 'Anonymousa' })).nameKept).toBe(
+      'crossref_unusable',
+    )
+    const yang = mine({ name: 'Guochun Yang', given_name: 'Guochun', family_name: 'Yang' })
+    expect(
+      merge(yang, crossref({ given: 'Yang', family: 'Guochun', suffix: null })).entry.name,
+    ).toBe('Guochun Yang')
     const eitam = mine({ name: 'Baruch Eitam', given_name: 'Baruch', family_name: 'Eitam' })
     const kept = merge(eitam, crossref({ given: 'baruch', family: 'eitam', suffix: null }))
     expect(kept.nameKept).toBe('trivial')
     expect(kept.entry.name).toBe('Baruch Eitam')
   })
 
-  it('takes a fuller given name and a cleaner family name', () => {
-    const neon = mine({ name: 'Neon Brooks', given_name: 'Neon', family_name: 'Brooks' })
-    expect(
-      merge(neon, crossref({ given: 'Neon Blue', family: 'Brooks', suffix: null })).entry.name,
-    ).toBe('Neon Blue Brooks')
-    const molleman = mine({
-      name: 'Eric Molleman',
-      given_name: 'Eric',
-      family_name: 'Molleman 19/07/2014',
+  it('an entry with nothing at Crossref keeps its name and loses what the import guessed', () => {
+    expect(unguessed(mine({ orcid: '0000-0002-1825-0097' }))).toMatchObject({
+      name: 'Jeremy K. Miller',
+      affiliation: null,
+      orcid: null,
     })
-    expect(
-      merge(molleman, crossref({ given: 'Eric', family: 'Molleman', suffix: null })).entry
-        .familyName,
-    ).toBe('Molleman')
   })
 })
 
