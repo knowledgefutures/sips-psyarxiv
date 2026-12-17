@@ -23,6 +23,7 @@ import { nameParts } from '~/shared/names'
 import {
   bareOrcid,
   depositInput,
+  xmlSafe,
   loadVersionRecord,
   paragraphs,
   type VersionRecord,
@@ -611,25 +612,7 @@ export async function plan(o: {
   }
 }
 
-/**
- * Every string with only characters XML allows: U+FFFE stood in for a hyphen in some
- * abstracts ("self\uFFFEesteem"), so it becomes one; the rest are dropped.
- */
-export function xmlSafe(v: unknown): unknown {
-  if (typeof v === 'string') {
-    return (
-      v
-        .replace(/\uFFFE/g, '-')
-        // oxlint-disable-next-line no-control-regex -- the characters XML refuses
-        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFF]|\p{Cs}/gu, '')
-    )
-  }
-  if (Array.isArray(v)) return v.map(xmlSafe)
-  if (v && typeof v === 'object') {
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, xmlSafe(x)]))
-  }
-  return v
-}
+export { xmlSafe }
 
 interface Built {
   input: Json

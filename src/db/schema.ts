@@ -418,7 +418,8 @@ export const versionDois = sqliteTable(
     /**
      * Why the sweep must not send it: `crossref_move` (an OSF-era DOI Crossref files under another
      * owner prefix until it is moved), `lossy` (Doily could not import COS's record whole),
-     * `journal_doi` (its journal DOI is one doi.org doesn't know; a corrected one releases it).
+     * `journal_doi` (its journal DOI is one doi.org doesn't know; a corrected one releases it),
+     * `withdrawn` (an OSF-era withdrawn record, waiting for the bulk withdrawal update).
      */
     hold: text('hold'),
     ...timestamps,

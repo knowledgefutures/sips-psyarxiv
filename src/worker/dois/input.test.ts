@@ -191,6 +191,17 @@ describe('depositInput', () => {
   })
 })
 
+describe('characters XML refuses', () => {
+  it('never reach a record: U+FFFE becomes a hyphen, the rest go', () => {
+    const input = depositInput(
+      record({ title: 'Self\uFFFEesteem\u0001 and mood', abstract: 'A\u000Bb' }),
+      'https://x.org',
+    )
+    expect(input.title).toBe('Self-esteem and mood')
+    expect(input.abstract).toBe('Ab')
+  })
+})
+
 describe('a withdrawn version', () => {
   const withdrawn = (reason: string | null, at: string | null = '2026-11-24 09:30:00') =>
     depositInput(

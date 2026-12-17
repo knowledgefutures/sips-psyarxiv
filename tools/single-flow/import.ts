@@ -41,7 +41,7 @@ export interface DoiRow {
   kind: 'base' | 'version'
   doi: string
   depositId: string
-  hold: 'crossref_move' | 'lossy' | 'journal_doi' | null
+  hold: 'crossref_move' | 'lossy' | 'withdrawn' | 'journal_doi' | null
 }
 
 export interface EntryUpdate {
@@ -100,15 +100,20 @@ export function planImport(
   const preprints = new Map(
     (
       px
-        .prepare(`SELECT id, purged_at IS NOT NULL AS purged FROM preprints WHERE source = 'osf'`)
+        .prepare(
+          `SELECT id, purged_at IS NOT NULL AS purged, state = 'withdrawn' AS withdrawn
+           FROM preprints WHERE source = 'osf'`,
+        )
         .all() as {
         id: string
         purged: number
+        withdrawn: number
       }[]
     ).map((p) => [p.id.toLowerCase(), p]),
   )
   const versionId = px.prepare(
-    `SELECT id FROM preprint_versions WHERE preprint_id = ? AND version = ?`,
+    `SELECT id, state = 'withdrawn' AS withdrawn FROM preprint_versions
+     WHERE preprint_id = ? AND version = ?`,
   )
   const latest = px.prepare(`SELECT max(version) AS n FROM preprint_versions WHERE preprint_id = ?`)
   // A DOI or deposit some row already holds is in the site's flow already. A row for the same
@@ -213,7 +218,13 @@ export function planImport(
       bump('skipped_no_page', (e.base ? 1 : 0) + e.versions.size)
       continue
     }
-    const add = (d: Deposit, kind: 'base' | 'version', version: number, vid: string) => {
+    const add = (
+      d: Deposit,
+      kind: 'base' | 'version',
+      version: number,
+      vid: string,
+      withdrawn: boolean,
+    ) => {
       if (taken.get(d.doi, d.id)) {
         bump('skipped_already_in_flow')
         return
@@ -233,23 +244,27 @@ export function planImport(
         kind,
         doi: d.doi,
         depositId: d.id,
+        // Withdrawn records go out together in the bulk withdrawal update (Travis, 2026-12-17),
+        // which clears this hold; until then nothing sends them, a sign-in's ORCID included.
         hold: holds.crossrefMove.has(d.doi)
           ? 'crossref_move'
           : d.unmapped.length
             ? 'lossy'
-            : holds.journal?.has(id)
-              ? 'journal_doi'
-              : null,
+            : withdrawn
+              ? 'withdrawn'
+              : holds.journal?.has(id)
+                ? 'journal_doi'
+                : null,
       })
     }
-    if (e.base) add(e.base, 'base', 0, `base:${id}`)
+    if (e.base) add(e.base, 'base', 0, `base:${id}`, !!p.withdrawn || !!p.purged)
     for (const [version, d] of e.versions) {
-      const v = versionId.get(id, version) as { id: string } | undefined
+      const v = versionId.get(id, version) as { id: string; withdrawn: number } | undefined
       if (!v) {
         bump('skipped_no_version_page')
         continue
       }
-      add(d, 'version', version, v.id)
+      add(d, 'version', version, v.id, !!p.withdrawn || !!p.purged || !!v.withdrawn)
     }
   }
 
@@ -322,6 +337,8 @@ export function planImport(
   bump('rows', rows.length)
   bump('rows_held_crossref_move', rows.filter((r) => r.hold === 'crossref_move').length)
   bump('rows_held_lossy', rows.filter((r) => r.hold === 'lossy').length)
+  bump('rows_held_withdrawn', rows.filter((r) => r.hold === 'withdrawn').length)
+  bump('rows_held_journal_doi', rows.filter((r) => r.hold === 'journal_doi').length)
   bump('entries_changed', updates.length)
   bump('licenses_filled', licenses.length)
   bump('authors_unmatched', unmatched.length)

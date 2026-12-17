@@ -140,7 +140,32 @@ const DOI = /^10\.\d{4,9}\/\S+$/
 const ORCID = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/
 const ROR = /^0[a-z0-9]{6}\d{2}$/
 
+/**
+ * Every string with only characters XML allows: U+FFFE stood in for a hyphen in some
+ * abstracts ("self\uFFFEesteem"), so it becomes one; the rest are dropped. Crossref refuses a
+ * record with any of them.
+ */
+export function xmlSafe(v: unknown): unknown {
+  if (typeof v === 'string') {
+    return (
+      v
+        .replace(/\uFFFE/g, '-')
+        // oxlint-disable-next-line no-control-regex -- the characters XML refuses
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFF]|\p{Cs}/gu, '')
+    )
+  }
+  if (Array.isArray(v)) return v.map(xmlSafe)
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, xmlSafe(x)]))
+  }
+  return v
+}
+
 export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositInput {
+  return xmlSafe(buildInput(r, appUrl)) as PreprintDepositInput
+}
+
+function buildInput(r: VersionRecord, appUrl: string): PreprintDepositInput {
   const base = r.kind === 'base'
   // A base stands for the whole preprint, so it is dated by its first posting (Travis,
   // 2026-12-17); a version by its own.
