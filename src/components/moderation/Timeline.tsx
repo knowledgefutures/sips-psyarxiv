@@ -48,6 +48,8 @@ const LABELS: Record<string, string> = {
   version_published: 'New version published',
   author_reply: 'Author replied',
   publication_doi_changed: 'Changed the journal article DOI',
+  // A verified ORCID iD linked after publication (src/worker/published-orcid.ts)
+  author_orcid_added: "Added an author's verified ORCID iD",
   // Version DOIs (src/worker/dois/)
   doi_requested: 'Version DOI sent to Doily',
   doi_registered: 'Version DOI registered',

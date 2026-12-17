@@ -18,6 +18,7 @@ import type { AppContext, AppEnv, SessionUser } from './env'
 import { HttpError } from './http'
 import { findOrCreateUser, promoteByAccount } from './middleware'
 import { claimOsfRecords, readIdentities, recordIdentities } from './osf-claim'
+import { spreadOrcid } from './published-orcid'
 import { adoptPeople, claimAuthorRows } from './submissions/coauthors'
 
 const SESSION_COOKIE = 'px_session'
@@ -321,6 +322,7 @@ export async function completeLogin(c: AppContext): Promise<Response> {
 
   await claimAtSignIn(c, user, info)
   await adoptAtSignIn(c, user)
+  await spreadAtSignIn(c, user)
   await promoteByAccount(c, user, info).catch((e) => console.error('[auth] promote failed', e))
 
   // Access token is used once for userinfo, then discarded — never stored.
@@ -388,6 +390,28 @@ async function adoptAtSignIn(c: AppContext, session: SessionUser): Promise<void>
     if (rows || people) console.log('[auth] adopted by email', { user: row.id, rows, people })
   } catch (e) {
     console.error('[auth] adopting by email failed', e)
+  }
+}
+
+/**
+ * The account's verified ORCID iD onto its entries on published versions and its author pages
+ * (published-orcid.ts). After the claims, which may have just verified the iD or given the
+ * account the entries. Never stops the sign-in.
+ */
+async function spreadAtSignIn(c: AppContext, session: SessionUser): Promise<void> {
+  try {
+    const { row } = await findOrCreateUser(c, session)
+    const spread = await spreadOrcid(c.env, row.id)
+    if (spread) {
+      console.log('[auth] ORCID spread', {
+        user: row.id,
+        entries: spread.entries.length,
+        preprints: spread.preprints.length,
+        people: spread.people.length,
+      })
+    }
+  } catch (e) {
+    console.error('[auth] spreading the ORCID failed', e)
   }
 }
 

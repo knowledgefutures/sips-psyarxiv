@@ -31,6 +31,7 @@ import { containsPattern } from '../like'
 import { requireRole } from '../middleware'
 import { claimOsfRecords } from '../osf-claim'
 import { listPeople, peopleCsv } from '../people'
+import { spreadOrcid } from '../published-orcid'
 import { files } from '../storage'
 import { allDeclarations, saveDeclarations } from '../submissions/declarations'
 import { startViewAs } from '../view-as'
@@ -410,6 +411,8 @@ export const adminRoutes = new Hono<AppEnv>()
       {},
       { personIds: [body.personId], actorId: c.get('user').id },
     )
+    // The account's verified ORCID iD onto the person's published entries (published-orcid.ts).
+    if (result.people.length) await spreadOrcid(c.env, target.id)
     return c.json(result)
   })
 

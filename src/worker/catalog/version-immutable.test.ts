@@ -46,10 +46,31 @@ const sources = DIRS.flatMap((d) => files(join(ROOT, d))).map((path) => ({
   text: readFileSync(path, 'utf8'),
 }))
 
+/**
+ * Writers allowed to update `version_authors`, and why. A verified ORCID iD linked after
+ * publication fills the account's entries that have none, and nothing else (Travis, 2026-12-16).
+ */
+const ALLOWED_AUTHOR_WRITERS: Record<string, RegExp> = {
+  'src/worker/published-orcid.ts':
+    /UPDATE\s+version_authors\s+AS\s+va\s+SET\s+orcid\s*=\s*\?2\s+WHERE\s+\$\{fillable\}/i,
+}
+
 describe("a version's metadata is never changed in place", () => {
   it('no statement updates its authors or subjects', () => {
-    const found = sources.filter((s) => /UPDATE\s+version_(authors|subjects)\b/i.test(s.text))
+    const found = sources.filter(
+      (s) =>
+        /UPDATE\s+version_subjects\b/i.test(s.text) ||
+        [...s.text.matchAll(/UPDATE\s+version_authors\b[\s\S]{0,80}/gi)].some(
+          (m) => !ALLOWED_AUTHOR_WRITERS[s.path]?.test(m[0]),
+        ),
+    )
     expect(found.map((s) => s.path)).toEqual([])
+  })
+
+  it('the one author writer only fills an ORCID iD where there is none', () => {
+    const text = sources.find((s) => s.path === 'src/worker/published-orcid.ts')?.text ?? ''
+    expect(text).toMatch(ALLOWED_AUTHOR_WRITERS['src/worker/published-orcid.ts']!)
+    expect(text).toMatch(/const fillable = `va\.orcid IS NULL/)
   })
 
   it('updates of a version row change only its state, withdrawal and DOI', () => {
