@@ -567,6 +567,26 @@ describe('a version OSF never registered', () => {
   })
 })
 
+describe("a DOI PsyArXiv registered after Doily's copy", () => {
+  it('is linked to, and not registered again', async () => {
+    preprint('rrrrr', { versions: [1, 2] })
+    sqlite
+      .prepare(
+        `INSERT INTO version_dois (version_id, preprint_id, version, kind, doi, status)
+         VALUES ('rrrrr_v1', 'rrrrr', 1, 'version', ?, 'registered')`,
+      )
+      .run(`${P}/osf.io/rrrrr_v1`)
+    const v2 = deposit(`${P}/osf.io/rrrrr_v2`, 'https://osf.io/rrrrr_v2')
+    const { items } = await run()
+    expect(items.map((i) => i.doi)).not.toContain(`${P}/osf.io/rrrrr_v1`)
+    expect(item(items, v2.doi).input!.relations).toContainEqual({
+      relationshipType: 'isVersionOf',
+      identifierType: 'doi',
+      identifier: `${P}/osf.io/rrrrr_v1`,
+    })
+  })
+})
+
 describe('xmlSafe', () => {
   it('turns U+FFFE back into a hyphen and drops what XML refuses', () => {
     expect(xmlSafe({ a: ['self\uFFFEesteem', 'x\u0001y\u000Bz'], n: 1 })).toEqual({

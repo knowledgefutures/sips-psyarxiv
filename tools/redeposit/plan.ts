@@ -129,6 +129,8 @@ interface Catalog {
   /** DOIs PsyArXiv's own sweep has a row for (sent, or named in a first create), lowercased. */
   pipelineDois: Set<string>
   pipelineVersions: Set<string>
+  /** DOIs PsyArXiv's sweep has registered, which Doily's copy may predate. */
+  pipelineRegistered: { doi: string; preprintId: string; version: number; kind: string }[]
   /** Versions with metadata of their own (`HAS_OWN_RECORD`). */
   ownRecord: Set<string>
 }
@@ -187,13 +189,32 @@ async function loadCatalog(db: D1Database): Promise<Catalog> {
   }
   const pipelineDois = new Set<string>()
   const pipelineVersions = new Set<string>()
+  const pipelineRegistered: Catalog['pipelineRegistered'] = []
   for (const r of (
     await db
-      .prepare('SELECT version_id, doi, mint_request FROM version_dois')
-      .all<{ version_id: string; doi: string | null; mint_request: string | null }>()
+      .prepare(
+        'SELECT version_id, preprint_id, version, kind, doi, status, mint_request FROM version_dois',
+      )
+      .all<{
+        version_id: string
+        preprint_id: string
+        version: number
+        kind: string
+        doi: string | null
+        status: string
+        mint_request: string | null
+      }>()
   ).results) {
     pipelineVersions.add(r.version_id)
     if (r.doi) pipelineDois.add(r.doi.toLowerCase())
+    if (r.doi && r.status === 'registered') {
+      pipelineRegistered.push({
+        doi: r.doi.toLowerCase(),
+        preprintId: r.preprint_id,
+        version: r.version,
+        kind: r.kind,
+      })
+    }
     try {
       const target = (JSON.parse(r.mint_request ?? 'null') as { target?: { doi?: string } } | null)
         ?.target?.doi
@@ -209,7 +230,7 @@ async function loadCatalog(db: D1Database): Promise<Catalog> {
         .all<{ version_id: string }>()
     ).results.map((r) => r.version_id),
   )
-  return { preprints, versions, pipelineDois, pipelineVersions, ownRecord }
+  return { preprints, versions, pipelineDois, pipelineVersions, pipelineRegistered, ownRecord }
 }
 
 /** Each preprint's registered DOIs by the role their URLs give them. */
@@ -282,6 +303,18 @@ export async function plan(o: {
     const role = m ? roleOf(d.url, m[1]!) : null
     if (m && role && (!m[2] || (role.kind === 'version' && role.version === Number(m[2])))) {
       roles.add(m[1]!, d.doi, role)
+    }
+  }
+
+  // Registered by PsyArXiv after Doily's copy was made: they exist, so records may link to them.
+  for (const r of catalog.pipelineRegistered) {
+    if (registered.has(r.doi)) continue
+    registered.add(r.doi)
+    const m = osfDoi(r.doi)
+    if (!m) continue
+    if (r.kind === 'base' && !m[2]) roles.add(m[1]!, r.doi, { kind: 'base' })
+    else if (r.kind === 'version' && Number(m[2]) === r.version) {
+      roles.add(m[1]!, r.doi, { kind: 'version', version: r.version })
     }
   }
 

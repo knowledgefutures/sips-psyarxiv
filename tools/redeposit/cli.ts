@@ -12,7 +12,7 @@
  *       Sends up to --limit records from the plan that have not been sent, writing each outcome
  *       to <dir>/sent.jsonl. --ordinary sends only records with nothing to look at (the test
  *       batch); --dois only those listed; --retry a list of failed ones to send again. Refuses a
- *       plan older than --max-age-hours (36): export and plan again first. Each DOI is looked
+ *       plan whose PsyArXiv export is older than --max-age-hours (36): export and plan again first. Each DOI is looked
  *       up first; one PsyArXiv sent through Doily since the export is listed in
  *       <dir>/changed-since-export.txt, not sent (send.ts).
  *
@@ -102,7 +102,8 @@ async function runPlan() {
   }
   addIndexes(values.psyarxiv)
   const px = new DatabaseSync(values.psyarxiv, { readOnly: true })
-  const exportedAt = newestIn(px)
+  // A deposit changed after either copy is held at send time (send.ts), so Doily's copy can be older.
+  const exportedAt = Math.min(newestIn(px), newestDeposit(values.doily))
   const deposits = readDoily(values.doily, values.prefix!)
   const holds = new Map<string, HoldReason>()
   for (const doi of listFile(new URL('crossref-move.txt', HOLDS))) holds.set(doi, 'crossref_move')
@@ -158,12 +159,8 @@ async function runSend() {
     doily: { modified: string }
   }
   if (!meta.psyarxiv.exportedAt) throw new Error("This plan predates send's checks: plan again.")
-  // As old as the older of the two exports it was made from.
-  const made = Math.min(
-    Date.parse(meta.createdAt),
-    Date.parse(meta.psyarxiv.modified),
-    Date.parse(meta.doily.modified),
-  )
+  // As old as the PsyArXiv export: Doily changes since its copy are held per record.
+  const made = Math.min(Date.parse(meta.createdAt), Date.parse(meta.psyarxiv.modified))
   const age = (Date.now() - made) / 3_600_000
   if (age > Number(values['max-age-hours'])) {
     throw new Error(
@@ -236,6 +233,15 @@ function api(): DoilyApi {
     getDeposit: (id) => client.getDeposit(id) as never,
     findDeposit: (doi) => client.findDeposit(doi as never) as never,
   }
+}
+
+/** The newest change in the Doily copy, in ms. */
+function newestDeposit(file: string): number {
+  const db = new DatabaseSync(file, { readOnly: true })
+  const row = db.prepare('SELECT max(updated_at) AS t FROM deposit').get() as { t: number | null }
+  db.close()
+  if (!row.t) throw new Error('The Doily copy has no deposits to date its export by.')
+  return row.t
 }
 
 /**
