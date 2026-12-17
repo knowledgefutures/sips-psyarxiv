@@ -349,6 +349,7 @@ export async function plan(o: {
     }
   }
   versionDoiFixes.sort((a, b) => (a.doi < b.doi ? -1 : 1))
+  for (const i of items) if (i.input) i.input = xmlSafe(i.input) as Json
   return { items, versionDoiFixes }
 
   async function planOne(d: DoilyRecord): Promise<PlanItem> {
@@ -575,6 +576,26 @@ export async function plan(o: {
       diff: { record: { before, after: input } },
     }
   }
+}
+
+/**
+ * Every string with only characters XML allows: U+FFFE stood in for a hyphen in some
+ * abstracts ("self\uFFFEesteem"), so it becomes one; the rest are dropped.
+ */
+export function xmlSafe(v: unknown): unknown {
+  if (typeof v === 'string') {
+    return (
+      v
+        .replace(/\uFFFE/g, '-')
+        // oxlint-disable-next-line no-control-regex -- the characters XML refuses
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFF]|\p{Cs}/gu, '')
+    )
+  }
+  if (Array.isArray(v)) return v.map(xmlSafe)
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, xmlSafe(x)]))
+  }
+  return v
 }
 
 interface Built {

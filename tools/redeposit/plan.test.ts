@@ -8,6 +8,7 @@ import { createTestD1 } from '~/test/d1-sqlite'
 import {
   isStripped,
   mergeOrcids,
+  xmlSafe,
   plan,
   roleOf,
   type DoilyRecord,
@@ -563,5 +564,14 @@ describe('a version OSF never registered', () => {
     })
     expect(items.map((i) => i.doi)).not.toContain(`${P}/osf.io/wwwww_v1`)
     expect(items.map((i) => i.doi)).not.toContain(`${P}/osf.io/nnnnn_v3`)
+  })
+})
+
+describe('xmlSafe', () => {
+  it('turns U+FFFE back into a hyphen and drops what XML refuses', () => {
+    expect(xmlSafe({ a: ['self\uFFFEesteem', 'x\u0001y\u000Bz'], n: 1 })).toEqual({
+      a: ['self-esteem', 'xyz'],
+      n: 1,
+    })
   })
 })

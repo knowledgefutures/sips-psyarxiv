@@ -109,6 +109,18 @@ describe('sendItems', () => {
     ])
   })
 
+  it('counts a deposit already waiting for the registrar as sent', async () => {
+    const { api } = fakeApi(() => new DoilyError('deposit_queued', 'waiting', 409))
+    const lines: SentEntry[] = []
+    const r = await sendItems(api, [item('a')], {
+      limit: 10,
+      concurrency: 1,
+      record: (e) => lines.push(e),
+    })
+    expect(r).toEqual({ sent: 1, failed: 0, stopped: null })
+    expect(lines).toMatchObject([{ doi: 'a', status: 'queued', depositId: 'dep_a' }])
+  })
+
   it('stops after five failures in a row', async () => {
     const { api } = fakeApi(() => new DoilyError('invalid_input', 'bad', 422))
     const lines: SentEntry[] = []
