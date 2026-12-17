@@ -147,11 +147,13 @@ function problemFor(code: string, message: string | null, at: string | null): Do
  * Who may be sent: every version of a preprint that is up or withdrawn. Of a purged preprint,
  * only a DOI Crossref has, or is about to have, and then only the reduced record a purge leaves
  * (input.ts): its old metadata never goes again, and a DOI it never registered is not made now.
- * `t`: an alias for `version_dois`.
+ * Never a held row (`hold`: an OSF-era DOI Crossref has to move first, or one whose record Doily
+ * could not import whole). `t`: an alias for `version_dois`.
  */
 export function sendable(t = 'version_dois'): string {
-  return `(NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = ${t}.preprint_id AND rp.purged_at IS NOT NULL)
-    OR (${t}.doi IS NOT NULL AND (${t}.status = 'registered' OR ${t}.deposit_status = 'queued')))`
+  return `(${t}.hold IS NULL
+    AND (NOT EXISTS (SELECT 1 FROM preprints rp WHERE rp.id = ${t}.preprint_id AND rp.purged_at IS NOT NULL)
+    OR (${t}.doi IS NOT NULL AND (${t}.status = 'registered' OR ${t}.deposit_status = 'queued'))))`
 }
 
 export interface DoiHealth {

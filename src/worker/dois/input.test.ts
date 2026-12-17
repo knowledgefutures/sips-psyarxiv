@@ -13,6 +13,8 @@ import {
 const record = (over: Partial<VersionRecord> = {}): VersionRecord => ({
   preprintId: 'abc23',
   version: 3,
+  fromOsf: false,
+  firstPostedAt: null,
   title: '  Fear & loathing in labs ',
   abstract: 'First paragraph,\r\nstill first.\r\n\r\n\r\n  Second.  \n',
   postedAt: '2026-11-19 14:03:00',
@@ -290,6 +292,25 @@ describe('a base DOI', () => {
     expect(input.contributors).toHaveLength(3)
   })
 
+  it('is dated by the first posting, a version by its own', () => {
+    const first = { firstPostedAt: '2024-05-01 10:00:00' }
+    expect(base(first).postedDate).toBe('2024-05-01')
+    expect(base(first).license).toEqual({
+      url: 'https://creativecommons.org/licenses/by/4.0/',
+      startDate: '2024-05-01',
+    })
+    expect(depositInput(record(first), 'https://x.org').postedDate).toBe('2026-11-19')
+    // None stored: the version's.
+    expect(base().postedDate).toBe('2026-11-19')
+  })
+
+  it('of an OSF-era preprint keeps the item number COS gave it', () => {
+    expect(base({ fromOsf: true }).itemNumber).toBe('osf.io/abc23')
+    expect(depositInput(record({ fromOsf: true }), 'https://x.org').itemNumber).toBe(
+      'osf.io/abc23_v3',
+    )
+  })
+
   it('lists every version as hasVersion, and names no base or previous version', () => {
     expect(base().relations).toEqual([
       {
@@ -328,6 +349,54 @@ describe('a base DOI', () => {
     expect(purged).not.toHaveProperty('version')
     expect(purged).not.toHaveProperty('contributors')
     expect(purged.relations).toHaveLength(3)
+  })
+})
+
+describe('an OSF-era author as Crossref has them', () => {
+  const author = {
+    name: 'Jeremy K. Miller',
+    givenName: 'Jeremy K.',
+    familyName: 'Miller',
+    orcid: '0000-0003-4409-7660',
+    orcidVerified: true,
+    affiliation: 'Willamette University',
+    affiliationRor: 'https://ror.org/04g9q2h37',
+  }
+
+  it('sends the suffix, and every affiliation in order with its ROR id', () => {
+    const [c] = depositInput(
+      record({
+        authors: [
+          {
+            ...author,
+            suffix: 'PhD',
+            moreAffiliations: [{ name: 'Center for Open Science' }, { name: ' ', ror: null }],
+          },
+        ],
+      }),
+      'https://x.org',
+    ).contributors!
+    expect(c).toEqual({
+      kind: 'person',
+      givenName: 'Jeremy K.',
+      familyName: 'Miller',
+      suffix: 'PhD',
+      orcid: '0000-0003-4409-7660',
+      orcidAuthenticated: true,
+      affiliations: [
+        { name: 'Willamette University', idType: 'ror', id: 'https://ror.org/04g9q2h37' },
+        'Center for Open Science',
+      ],
+      role: 'author',
+    })
+  })
+
+  it('leaves out a suffix Crossref would refuse', () => {
+    const [c] = depositInput(
+      record({ authors: [{ ...author, suffix: 'Professor Emeritus' }] }),
+      'https://x.org',
+    ).contributors!
+    expect(c).not.toHaveProperty('suffix')
   })
 })
 
@@ -457,7 +526,7 @@ describe('an OSF preprint read from the catalog', () => {
       abstract: 'First.',
       language: 'nl',
       license: { url: 'https://creativecommons.org/publicdomain/zero/1.0/' },
-      itemNumber: 'abcde_v1',
+      itemNumber: 'osf.io/abcde_v1',
       version: '1',
     })
     expect(input.contributors).toEqual([
@@ -541,7 +610,7 @@ describe('an OSF preprint read from the catalog', () => {
     expect(input).toMatchObject({
       url: 'https://x.org/preprint/abcde',
       title: 'From OSF, v3',
-      itemNumber: 'abcde',
+      itemNumber: 'osf.io/abcde',
     })
     expect(input).not.toHaveProperty('version')
     // v3 is not registered yet; it is added once it is (sync.ts).

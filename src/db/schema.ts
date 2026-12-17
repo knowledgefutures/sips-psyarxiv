@@ -415,6 +415,11 @@ export const versionDois = sqliteTable(
     depositStatus: text('deposit_status').$type<DepositStatus>(),
     /** When Doily was last asked for the deposit, by the cron or for a reader. */
     checkedAt: text('checked_at'),
+    /**
+     * Why the sweep must not send it: `crossref_move` (an OSF-era DOI Crossref files under another
+     * owner prefix until it is moved), `lossy` (Doily could not import COS's record whole).
+     */
+    hold: text('hold'),
     ...timestamps,
   },
   (t) => [
@@ -493,6 +498,14 @@ export const versionAuthors = sqliteTable(
     affiliation: text('affiliation'),
     /** The affiliation's ROR id (`https://ror.org/…`). */
     affiliationRor: text('affiliation_ror'),
+    /** After the family name, as Crossref has it for OSF-era DOIs ("Jr.", "PhD"); not shown. */
+    suffix: text('suffix'),
+    /** Crossref has the ORCID iD as authenticated (an OSF sign-in with it), so it stays so. */
+    orcidAuthenticated: integer('orcid_authenticated', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    /** JSON `[{ name, ror? }]`: affiliations after the first, as Crossref has them. */
+    moreAffiliations: text('more_affiliations'),
   },
   (t) => [
     primaryKey({ columns: [t.versionId, t.position] }),

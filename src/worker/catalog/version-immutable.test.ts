@@ -20,6 +20,8 @@ const DIRS = ['src/worker', 'tools']
  */
 const ALLOWED_COLUMNS: Record<string, Set<string>> = {
   'src/worker/routes/submissions.ts': new Set(['tags']),
+  // An OSF-era version with no license takes the one its Crossref record has (only IS NULL).
+  'tools/single-flow/import.ts': new Set(['license_id']),
 }
 
 /** Columns of `preprint_versions` that are about the version's life, not what it says. */
@@ -49,10 +51,14 @@ const sources = DIRS.flatMap((d) => files(join(ROOT, d))).map((path) => ({
 /**
  * Writers allowed to update `version_authors`, and why. A verified ORCID iD linked after
  * publication fills the account's entries that have none, and nothing else (Travis, 2026-12-16).
+ * The OSF-era import writes Crossref's names, affiliations and ORCIDs (Travis, 2026-12-17).
  */
 const ALLOWED_AUTHOR_WRITERS: Record<string, RegExp> = {
   'src/worker/published-orcid.ts':
     /UPDATE\s+version_authors\s+AS\s+va\s+SET\s+orcid\s*=\s*\?2\s+WHERE\s+\$\{fillable\}/i,
+  // The one-time import of OSF-era authors as Crossref has them, by the rules in
+  // tools/single-flow/rules.ts (Travis, 2026-12-17; planning: sips/psyarxiv/doi-single-flow.md).
+  'tools/single-flow/import.ts': /UPDATE version_authors SET name = \$\{q\(e\.name\)\}/,
 }
 
 describe("a version's metadata is never changed in place", () => {

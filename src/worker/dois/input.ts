@@ -27,6 +27,8 @@ export interface PreprintContributor {
   kind: 'person'
   givenName?: string
   familyName: string
+  /** Crossref's suffix, at most 10 characters ("Jr.", and the degrees COS put there). */
+  suffix?: string
   orcid?: string
   /** Only for an ORCID from a sign-in with ORCID, never a typed one. */
   orcidAuthenticated?: true
@@ -92,6 +94,10 @@ export interface VersionRecord {
   preprintId: string
   /** The version; for a base, the version whose metadata it carries. */
   version: number
+  /** Came from OSF: its DOIs and item numbers are `osf.io/<id>[_v<n>]`, as COS made them. */
+  fromOsf: boolean
+  /** The preprint's first posting, `YYYY-MM-DD HH:MM:SS` UTC: a base DOI's posted date. */
+  firstPostedAt: string | null
   title: string
   abstract: string | null
   /** `YYYY-MM-DD HH:MM:SS` UTC. */
@@ -105,10 +111,18 @@ export interface VersionRecord {
     givenName: string | null
     familyName: string | null
     orcid: string | null
+    /**
+     * Sent as authenticated: verified here (the author's account or OSF profile signed in with
+     * it), or Crossref had it so for an OSF-era DOI (`version_authors.orcid_authenticated`).
+     */
     orcidVerified: boolean
     affiliation: string | null
     /** `https://ror.org/<id>`, picked or matched on the Authors step. */
     affiliationRor: string | null
+    /** Crossref's suffix for an OSF-era author; null otherwise. */
+    suffix?: string | null
+    /** Affiliations after the first, as Crossref has them for an OSF-era author. */
+    moreAffiliations?: { name: string; ror?: string | null }[]
   }[]
   /**
    * The DOIs the record names (`relatedDois`): real ones, and those Doily took in the mode it
@@ -127,15 +141,23 @@ const ORCID = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/
 const ROR = /^0[a-z0-9]{6}\d{2}$/
 
 export function depositInput(r: VersionRecord, appUrl: string): PreprintDepositInput {
-  const postedDate = (r.postedAt ?? new Date().toISOString()).slice(0, 10)
   const base = r.kind === 'base'
+  // A base stands for the whole preprint, so it is dated by its first posting (Travis,
+  // 2026-12-17); a version by its own.
+  const postedDate = (
+    (base ? r.firstPostedAt : null) ??
+    r.postedAt ??
+    new Date().toISOString()
+  ).slice(0, 10)
   // A version's DOI resolves to that version's page (with the banner, once withdrawn); the base DOI to
   // the preprint's, which goes to the latest version.
   const page = `${appUrl.replace(/\/$/, '')}/preprint/${encodeURIComponent(r.preprintId)}`
   const url = base ? page : `${page}/v${r.version}`
+  // COS numbered OSF's DOIs `osf.io/<id>[_v<n>]`, as their names; kept for every OSF-era preprint.
+  const item = r.fromOsf ? `osf.io/${r.preprintId}` : r.preprintId
   const numbering = base
-    ? { itemNumber: r.preprintId }
-    : { itemNumber: `${r.preprintId}_v${r.version}`, version: String(r.version) }
+    ? { itemNumber: item }
+    : { itemNumber: `${item}_v${r.version}`, version: String(r.version) }
   const versions = base
     ? unique(r.versionDois).map((identifier) => relation('hasVersion', identifier))
     : unique([r.baseDoi, r.previousDoi]).map((identifier) => relation('isVersionOf', identifier))
@@ -201,20 +223,22 @@ function contributor(a: VersionRecord['authors'][number]): PreprintContributor {
   const { givenName: given, familyName: family } = nameParts(a)
   const orcid = bareOrcid(a.orcid)
   const affiliation = a.affiliation?.trim()
-  const ror = rorUri(a.affiliationRor)
+  const affiliations = [
+    ...(affiliation ? [{ name: affiliation, ror: a.affiliationRor }] : []),
+    ...(a.moreAffiliations ?? []),
+  ]
+    .map((x) => ({ name: x.name.trim(), ror: rorUri(x.ror ?? null) }))
+    .filter((x) => x.name)
+    .map((x) => (x.ror ? { name: x.name, idType: 'ror' as const, id: x.ror } : x.name))
+  const suffix = a.suffix?.trim()
   return {
     kind: 'person',
     ...(given ? { givenName: given } : {}),
     familyName: family,
+    ...(suffix && suffix.length <= 10 ? { suffix } : {}),
     ...(orcid ? { orcid } : {}),
     ...(orcid && a.orcidVerified ? { orcidAuthenticated: true as const } : {}),
-    ...(affiliation
-      ? {
-          affiliations: [
-            ror ? { name: affiliation, idType: 'ror' as const, id: ror } : affiliation,
-          ],
-        }
-      : {}),
+    ...(affiliations.length ? { affiliations } : {}),
     role: 'author',
   }
 }
@@ -235,6 +259,21 @@ export function bareOrcid(raw: string | null): string | null {
     .replace(/^https?:\/\/orcid\.org\//i, '')
     .toUpperCase()
   return ORCID.test(v) ? v : null
+}
+
+/** `version_authors.more_affiliations`, read leniently: a malformed value sends none. */
+function moreAffiliations(raw: string): { name: string; ror?: string | null }[] {
+  try {
+    const list = JSON.parse(raw) as unknown
+    return Array.isArray(list)
+      ? list.filter(
+          (x): x is { name: string; ror?: string | null } =>
+            !!x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string',
+        )
+      : []
+  } catch {
+    return []
+  }
 }
 
 /** A malformed ROR id would get the whole deposit refused, so it is dropped instead. */
@@ -261,6 +300,8 @@ interface Loaded {
   title: string
   abstract: string | null
   postedAt: string | null
+  fromOsf: boolean
+  firstPostedAt: string | null
   /**
    * Where the authors are read: the version's own (`version_authors`), a submission's (the
    * moderators' preview), or the preprint's, for a version imported from OSF before versions
@@ -314,6 +355,7 @@ export async function loadVersionRecord(
   const s = await db
     .prepare(
       `SELECT v.preprint_id AS preprintId, v.version, v.posted_at AS postedAt,
+         p.source = 'osf' AS fromOsf, p.first_posted_at AS firstPostedAt,
          p.state AS preprintState, v.state AS versionState,
          coalesce(v.withdrawn_at, p.withdrawn_at) AS withdrawnAt,
          coalesce(v.withdrawal_reason, p.withdrawal_reason) AS withdrawalReason,
@@ -322,7 +364,10 @@ export async function loadVersionRecord(
        WHERE v.id = ?`,
     )
     .bind(versionId)
-    .first<Pick<Loaded, 'preprintId' | 'version' | 'postedAt'> & States & { purgedTitle: string }>()
+    .first<
+      Pick<Loaded, 'preprintId' | 'version' | 'postedAt' | 'firstPostedAt'> &
+        States & { purgedTitle: string; fromOsf: number }
+    >()
   if (!s) return null
   const takedown = takedownOf(s)
   if (takedown?.purged) {
@@ -331,6 +376,8 @@ export async function loadVersionRecord(
       kind: 'version',
       preprintId: s.preprintId,
       version: s.version,
+      fromOsf: !!s.fromOsf,
+      firstPostedAt: s.firstPostedAt,
       title: s.purgedTitle,
       abstract: null,
       postedAt: s.postedAt,
@@ -357,11 +404,15 @@ export async function loadVersionRecord(
        WHERE v.id = ?`,
     )
     .bind(versionId)
-    .first<Omit<Loaded, 'takedown' | 'authorsOf'> & { own: number }>()
+    .first<Omit<Loaded, 'takedown' | 'authorsOf' | 'fromOsf' | 'firstPostedAt'> & { own: number }>()
   if (!v) return null
   const { own, ...rest } = v
   const authorsOf = own ? { versionId } : { preprintId: v.preprintId }
-  return withAuthors(db, { ...rest, authorsOf, takedown }, mode)
+  return withAuthors(
+    db,
+    { ...rest, fromOsf: !!s.fromOsf, firstPostedAt: s.firstPostedAt, authorsOf, takedown },
+    mode,
+  )
 }
 
 /**
@@ -450,7 +501,7 @@ export async function submissionRecord(
     .prepare(
       `SELECT s.preprint_id, s.version, s.title, s.abstract, s.decided_at, s.state, s.language,
          l.url AS license_url, coalesce(s.publication_doi, p.publication_doi) AS publication_doi,
-         p.current_version
+         p.current_version, p.source = 'osf' AS from_osf, p.first_posted_at
        FROM submissions s
        LEFT JOIN preprints p ON p.id = s.preprint_id
        LEFT JOIN licenses l ON l.id = s.license_id
@@ -468,6 +519,8 @@ export async function submissionRecord(
       license_url: string | null
       publication_doi: string | null
       current_version: number | null
+      from_osf: number | null
+      first_posted_at: string | null
     }>()
   if (!s) return null
   return withAuthors(
@@ -478,6 +531,8 @@ export async function submissionRecord(
       title: s.title,
       abstract: s.abstract,
       postedAt: s.state === 'accepted' ? s.decided_at : null,
+      fromOsf: !!s.from_osf,
+      firstPostedAt: s.first_posted_at,
       authorsOf: { submissionId },
       language: s.language,
       licenseUrl: s.license_url,
@@ -503,11 +558,13 @@ async function withAuthors(
       ? db
           .prepare(
             `SELECT a.name, a.given_name, a.family_name, a.orcid, a.affiliation,
-               a.affiliation_ror AS affiliationRor,
-               EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
+               a.affiliation_ror AS affiliationRor, a.suffix,
+               a.more_affiliations AS moreAffiliations,
+               (a.orcid_authenticated = 1
+                 OR EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
                        WHERE pe.id = a.person_id
                          AND ((pe.orcid_verified = 1 AND pe.orcid = a.orcid)
-                           OR (u.orcid_verified = 1 AND u.orcid = a.orcid))) AS verified
+                           OR (u.orcid_verified = 1 AND u.orcid = a.orcid)))) AS verified
              FROM version_authors a WHERE a.version_id = ? ORDER BY a.position`,
           )
           .bind(of.versionId)
@@ -540,6 +597,8 @@ async function withAuthors(
     kind: 'version',
     preprintId: v.preprintId,
     version: v.version,
+    fromOsf: v.fromOsf,
+    firstPostedAt: v.firstPostedAt,
     title: v.title,
     abstract: v.abstract,
     postedAt: v.postedAt,
@@ -554,6 +613,8 @@ async function withAuthors(
         orcid: string | null
         affiliation: string | null
         affiliationRor: string | null
+        suffix?: string | null
+        moreAffiliations?: string | null
         verified: number
       }[]
     ).map((a) => ({
@@ -566,6 +627,8 @@ async function withAuthors(
       orcidVerified: !!a.verified,
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,
+      ...(a.suffix ? { suffix: a.suffix } : {}),
+      ...(a.moreAffiliations ? { moreAffiliations: moreAffiliations(a.moreAffiliations) } : {}),
     })),
     ...relatedFor(related!.results as RelatedRow[], v.version),
     takedown: v.takedown,

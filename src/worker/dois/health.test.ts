@@ -1,6 +1,26 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
-import { appUrlProblem, errorKind, isLocalAppUrl, isPublicHttps } from './health'
+import { createTestD1 } from '../../test/d1-sqlite'
+import { appUrlProblem, errorKind, isLocalAppUrl, isPublicHttps, sendable } from './health'
+
+describe('sendable', () => {
+  it('never a held row: an OSF-era DOI Crossref has to move first', () => {
+    const { sqlite } = createTestD1()
+    sqlite
+      .prepare(
+        `INSERT INTO version_dois (version_id, preprint_id, version, doi, status, mode, stale, hold)
+         VALUES ('a', 'abcde', 1, '10.31234/osf.io/abcde_v1', 'registered', 'live', 1, 'crossref_move'),
+                ('b', 'abcde', 2, '10.31234/osf.io/abcde_v2', 'registered', 'live', 1, NULL)`,
+      )
+      .run()
+    const sendableIds = sqlite
+      .prepare(`SELECT version_id FROM version_dois WHERE ${sendable()} ORDER BY version_id`)
+      .all()
+      .map((r) => (r as { version_id: string }).version_id)
+    expect(sendableIds).toEqual(['b'])
+  })
+})
 
 describe('errorKind', () => {
   it("sorts Doily's codes", () => {

@@ -900,7 +900,7 @@ describe('a base DOI per preprint, and <base>_v<n> per version', () => {
     expect(inputOf('osf-1')).toMatchObject({
       url: 'https://next.psyarxiv.org/preprint/abcde/v1',
       title: 'From OSF',
-      itemNumber: 'abcde_v1',
+      itemNumber: 'osf.io/abcde_v1',
       version: '1',
       postedDate: '2024-05-01',
       contributors: [{ kind: 'person', givenName: 'Grace', familyName: 'Hopper', role: 'author' }],

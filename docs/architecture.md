@@ -20,7 +20,10 @@ contributors, subjects, files, and moderation history (`tools/osf/`, see
 A version's metadata is its own and never changes once public; a change is a new version.
 One exception: a verified ORCID iD an author links after publication is added to their entries
 that have none, on every version, and the DOIs are sent again (`published-orcid.ts`, at
-sign-in; 2026-12-16). Names, order and who is listed stay as accepted. Accept copies it from the submission onto the
+sign-in; 2026-12-16). Names, order and who is listed stay as accepted. Another, once: the
+OSF-era versions take their authors as Crossref has them, by the rules in
+`tools/single-flow/rules.ts` (Travis, 2026-12-17), so every DOI is sent from the site's own
+records. Accept copies it from the submission onto the
 `preprint_versions` row (title, abstract, license, keywords, language, and the COI, data,
 preregistration and materials statements), `version_authors` (the authors as printed, with the
 affiliations and ROR ids given for that version) and `version_subjects`. The submission stays
