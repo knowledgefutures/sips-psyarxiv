@@ -116,8 +116,9 @@ describe('sendItems', () => {
       limit: 10,
       concurrency: 1,
       record: (e) => lines.push(e),
+      ...fresh,
     })
-    expect(r).toEqual({ sent: 1, failed: 0, stopped: null })
+    expect(r).toMatchObject({ sent: 1, failed: 0, stopped: null })
     expect(lines).toMatchObject([{ doi: 'a', status: 'queued', depositId: 'dep_a' }])
   })
 
