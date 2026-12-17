@@ -409,7 +409,9 @@ export const submissionRoutes = new Hono<AppEnv>()
     // OSF people imported since this account signed in (a later import, the sync) become theirs,
     // so their OSF history, rejections included, is listed below without signing in again.
     const claimed = await claimFromAccount(c.env.DB, user.id)
-    if (claimed?.people.length) await spreadOrcid(c.env, user.id)
+    if (claimed?.people.length) {
+      await spreadOrcid(c.env, user.id).catch((e) => console.error('[orcid] spread failed', e))
+    }
     const { results: coauthored } = await c.env.DB.prepare(COAUTHOR_SUBMISSIONS)
       .bind(user.id)
       .all<{ id: string; role: 'edit' | 'view' }>()

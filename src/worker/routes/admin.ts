@@ -412,7 +412,9 @@ export const adminRoutes = new Hono<AppEnv>()
       { personIds: [body.personId], actorId: c.get('user').id },
     )
     // The account's verified ORCID iD onto the person's published entries (published-orcid.ts).
-    if (result.people.length) await spreadOrcid(c.env, target.id)
+    if (result.people.length) {
+      await spreadOrcid(c.env, target.id).catch((e) => console.error('[orcid] spread failed', e))
+    }
     return c.json(result)
   })
 

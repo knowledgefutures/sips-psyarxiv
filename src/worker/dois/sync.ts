@@ -281,6 +281,19 @@ export async function markDoisStale(db: D1Database, preprintId: string): Promise
   return r.meta.changes ?? 0
 }
 
+/**
+ * `markDoisStale` for several preprints as one statement, for a caller's batch: the change and
+ * the resend then commit together, so a failure can't leave a change that is never sent.
+ */
+export function markDoisStaleStatement(db: D1Database, preprintIds: string[]): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE version_dois SET stale = 1, changed_at = ?, updated_at = ?, ${FRESH_MINT}
+       WHERE preprint_id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(new Date().toISOString(), now(), Date.now().toString(36), JSON.stringify(preprintIds))
+}
+
 /** `skipped`: a version with no record of its own, whose row was dropped (`HAS_OWN_RECORD`). */
 export type SendResult = 'sent' | 'waiting' | 'failed' | 'busy' | 'skipped'
 

@@ -834,10 +834,11 @@ export async function loadVersionMetadata(
       .prepare(
         `SELECT a.version_id, a.person_id, a.name, a.given_name, a.family_name, a.orcid,
            a.affiliation, a.affiliation_ror,
-           EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
+           (a.orcid_authenticated = 1
+             OR EXISTS (SELECT 1 FROM people pe LEFT JOIN users u ON u.id = pe.user_id
                    WHERE pe.id = a.person_id
                      AND ((pe.orcid_verified = 1 AND pe.orcid = a.orcid)
-                       OR (u.orcid_verified = 1 AND u.orcid = a.orcid))) AS verified
+                       OR (u.orcid_verified = 1 AND u.orcid = a.orcid)))) AS verified
          FROM version_authors a
          WHERE a.version_id IN (SELECT value FROM json_each(?))
          ORDER BY a.version_id, a.position`,

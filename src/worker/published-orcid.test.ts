@@ -210,6 +210,37 @@ describe('spreadOrcid', () => {
     expect(orcidOf('bbbbb-v1', 0)).toBeNull()
   })
 
+  it('skips a version where the account is listed under two author pages', async () => {
+    user('u-katie', ORCID)
+    person('osf:katie', 'u-katie')
+    person('p-katie', 'u-katie')
+    preprint('aaaaa', 1)
+    author('aaaaa-v1', 0, 'osf:katie')
+    author('aaaaa-v1', 1, 'p-katie')
+
+    const r = await spreadOrcid(env, 'u-katie')
+
+    expect(r?.entries).toEqual([])
+    expect(orcidOf('aaaaa-v1', 0)).toBeNull()
+    expect(orcidOf('aaaaa-v1', 1)).toBeNull()
+  })
+
+  it('sends again a preprint whose versions read the author page', async () => {
+    user('u-katie', ORCID)
+    person('osf:katie', 'u-katie')
+    preprint('aaaaa', 1)
+    sqlite
+      .prepare(
+        `INSERT INTO preprint_authors (preprint_id, person_id, position) VALUES ('aaaaa', 'osf:katie', 0)`,
+      )
+      .run()
+
+    const r = await spreadOrcid(env, 'u-katie')
+
+    expect(r).toMatchObject({ entries: [], preprints: ['aaaaa'], people: ['osf:katie'] })
+    expect(stale('aaaaa')).toEqual([{ version_id: 'aaaaa-v1', stale: 1 }])
+  })
+
   it('leaves the author page when another account’s page holds the iD', async () => {
     user('u-katie', ORCID)
     user('u-other', null)

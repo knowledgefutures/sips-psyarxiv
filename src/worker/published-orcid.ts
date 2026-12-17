@@ -12,7 +12,8 @@
  * matches by name. Safe to run any number of times; only the first run after a change writes.
  */
 import { purge, recordPathsFor } from './cache'
-import { markDoisStale } from './dois/sync'
+import { HAS_OWN_RECORD } from './catalog/own-record'
+import { markDoisStaleStatement } from './dois/sync'
 import type { WorkerEnv } from './env'
 
 export interface SpreadResult {
@@ -45,88 +46,98 @@ export async function spreadOrcid(
   if (!u) return null
   const orcid = u.orcid
 
+  // The account's entries with no iD, on versions where nobody has it yet and where the account
+  // is listed once (counted by account: one person may have two author pages on a version).
   const fillable = `va.orcid IS NULL
     AND va.person_id IN (SELECT id FROM people WHERE user_id = ?1)
     AND NOT EXISTS (SELECT 1 FROM version_authors o
                     WHERE o.version_id = va.version_id AND o.orcid = ?2)
-    AND (SELECT count(*) FROM version_authors d
-         WHERE d.version_id = va.version_id AND d.person_id = va.person_id) = 1`
-
-  // A cheap read first: most sign-ins have nothing to fill.
-  const waitingEntry = await db
-    .prepare(`SELECT 1 FROM version_authors va WHERE ${fillable} LIMIT 1`)
-    .bind(userId, orcid)
-    .first()
+    AND (SELECT count(*) FROM version_authors d JOIN people dp ON dp.id = d.person_id
+         WHERE d.version_id = va.version_id AND dp.user_id = ?1) = 1`
   const pageless = `user_id = ?1 AND orcid IS NULL
     AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2 AND o.user_id IS NOT ?1)`
-  const waitingPage = await db
-    .prepare(`SELECT 1 FROM people WHERE ${pageless} LIMIT 1`)
-    .bind(userId, orcid)
-    .first()
-  if (!waitingEntry && !waitingPage) return null
 
-  const [filled, pages] = await db.batch([
+  // What would change, read first (most sign-ins: nothing).
+  const [entryRows, pageRows] = await db.batch([
     db
       .prepare(
-        `UPDATE version_authors AS va SET orcid = ?2 WHERE ${fillable}
-         RETURNING version_id, position`,
+        `SELECT va.version_id, va.position, pv.preprint_id, pv.version,
+           (SELECT max(x.version) FROM preprint_versions x WHERE x.preprint_id = pv.preprint_id)
+             AS latest
+         FROM version_authors va JOIN preprint_versions pv ON pv.id = va.version_id
+         WHERE ${fillable} ORDER BY pv.preprint_id, pv.version`,
       )
       .bind(userId, orcid),
-    db
-      .prepare(`UPDATE people SET orcid = ?2, orcid_verified = 1 WHERE ${pageless} RETURNING id`)
-      .bind(userId, orcid),
+    db.prepare(`SELECT id FROM people WHERE ${pageless}`).bind(userId, orcid),
   ])
-  const entries = (filled!.results as { version_id: string; position: number }[]) ?? []
-  const people = ((pages!.results as { id: string }[]) ?? []).map((p) => p.id)
+  const entries = (entryRows!.results ?? []) as {
+    version_id: string
+    position: number
+    preprint_id: string
+    version: number
+    latest: number
+  }[]
+  const people = ((pageRows!.results ?? []) as { id: string }[]).map((p) => p.id)
+  if (!entries.length && !people.length) return null
 
-  // Version id → preprint and version number, and each preprint's latest version (for its cache).
+  // Preprints whose records change: those with an entry filled, and those with a version that has
+  // no entries of its own and so reads its authors' pages (an older OSF import).
   const touched = new Map<string, { latest: number; versions: number[] }>()
-  if (entries.length) {
+  for (const e of entries) {
+    const p = touched.get(e.preprint_id) ?? { latest: e.latest, versions: [] }
+    if (!p.versions.includes(e.version)) p.versions.push(e.version)
+    touched.set(e.preprint_id, p)
+  }
+  if (people.length) {
     const { results } = await db
       .prepare(
-        `SELECT pv.preprint_id, pv.version,
-           (SELECT max(v.version) FROM preprint_versions v WHERE v.preprint_id = pv.preprint_id)
+        `SELECT DISTINCT pa.preprint_id,
+           (SELECT max(x.version) FROM preprint_versions x WHERE x.preprint_id = pa.preprint_id)
              AS latest
-         FROM preprint_versions pv WHERE pv.id IN (SELECT value FROM json_each(?))
-         ORDER BY pv.preprint_id, pv.version`,
+         FROM preprint_authors pa
+         WHERE pa.person_id IN (SELECT value FROM json_each(?))
+           AND EXISTS (SELECT 1 FROM preprint_versions pv
+                       WHERE pv.preprint_id = pa.preprint_id AND NOT ${HAS_OWN_RECORD('pv')})`,
       )
-      .bind(JSON.stringify([...new Set(entries.map((e) => e.version_id))]))
-      .all<{ preprint_id: string; version: number; latest: number }>()
-    for (const r of results) {
-      const p = touched.get(r.preprint_id) ?? { latest: r.latest, versions: [] }
-      p.versions.push(r.version)
-      touched.set(r.preprint_id, p)
-    }
-  }
-
-  // Each preprint's history and DOIs: the sweep sends the marked DOIs (dois/sync.ts).
-  for (const [preprintId, { versions }] of touched) {
-    await db
-      .prepare(
-        `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
-         VALUES (?, 'preprint', ?, NULL, 'author_orcid_added', ?)`,
-      )
-      .bind(crypto.randomUUID(), preprintId, JSON.stringify({ userId, orcid, versions }))
-      .run()
-    await markDoisStale(db, preprintId)
+      .bind(JSON.stringify(people))
+      .all<{ preprint_id: string; latest: number }>()
+    for (const r of results)
+      if (!touched.has(r.preprint_id))
+        touched.set(r.preprint_id, { latest: r.latest, versions: [] })
   }
   const preprints = [...touched.keys()]
-  await db
-    .prepare(
-      `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
-       VALUES (?, 'user', ?, NULL, 'orcid.spread', ?)`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      userId,
-      JSON.stringify({
-        orcid,
-        entries: entries.length,
-        preprints,
-        people,
-      }),
-    )
-    .run()
+
+  // One transaction: the iDs, each preprint's event, its DOIs queued to go again (the sweep sends
+  // them, dois/sync.ts), and the account's event.
+  const perPreprint = JSON.stringify(
+    preprints.map((id) => ({ id, versions: touched.get(id)!.versions })),
+  )
+  await db.batch([
+    db.prepare(`UPDATE version_authors AS va SET orcid = ?2 WHERE ${fillable}`).bind(userId, orcid),
+    db
+      .prepare(`UPDATE people SET orcid = ?2, orcid_verified = 1 WHERE ${pageless}`)
+      .bind(userId, orcid),
+    db
+      .prepare(
+        `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
+         SELECT lower(hex(randomblob(16))), 'preprint', json_extract(value, '$.id'), NULL,
+           'author_orcid_added',
+           json_object('userId', ?1, 'orcid', ?2, 'versions', json(json_extract(value, '$.versions')))
+         FROM json_each(?3)`,
+      )
+      .bind(userId, orcid, perPreprint),
+    markDoisStaleStatement(db, preprints),
+    db
+      .prepare(
+        `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
+         VALUES (?, 'user', ?, NULL, 'orcid.spread', ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        userId,
+        JSON.stringify({ orcid, entries: entries.length, preprints, people }),
+      ),
+  ])
 
   // This data center's copies; the others catch up within the record policy's window.
   if (typeof caches !== 'undefined') {
