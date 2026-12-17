@@ -15,6 +15,7 @@ import { purge, recordPathsFor } from './cache'
 import { HAS_OWN_RECORD } from './catalog/own-record'
 import { markDoisStaleStatement } from './dois/sync'
 import type { WorkerEnv } from './env'
+import { sameName } from './submissions/coauthors'
 
 export interface SpreadResult {
   orcid: string
@@ -40,21 +41,37 @@ export async function spreadOrcid(
 ): Promise<SpreadResult | null> {
   const db = env.DB
   const u = await db
-    .prepare(`SELECT orcid FROM users WHERE id = ? AND orcid_verified = 1 AND orcid IS NOT NULL`)
+    .prepare(
+      `SELECT orcid, name FROM users WHERE id = ? AND orcid_verified = 1 AND orcid IS NOT NULL`,
+    )
     .bind(userId)
-    .first<{ orcid: string }>()
+    .first<{ orcid: string; name: string | null }>()
   if (!u) return null
   const orcid = u.orcid
+
+  // The account's author pages that are surely this person: an OSF one (claimed through the OSF
+  // login, a verified ORCID iD, or by an admin), one with the account's name, or one already
+  // carrying this iD. A page adopted by email under another name may be someone else's (a shared
+  // lab inbox, a mistyped address), so it gets no iD, as adoption decided (coauthors.ts).
+  const { results: pages } = await db
+    .prepare(`SELECT id, name, orcid FROM people WHERE user_id = ?`)
+    .bind(userId)
+    .all<{ id: string; name: string; orcid: string | null }>()
+  const sure = JSON.stringify(
+    pages
+      .filter((p) => p.id.startsWith('osf:') || p.orcid === orcid || sameName(p, { name: u.name }))
+      .map((p) => p.id),
+  )
 
   // The account's entries with no iD, on versions where nobody has it yet and where the account
   // is listed once (counted by account: one person may have two author pages on a version).
   const fillable = `va.orcid IS NULL
-    AND va.person_id IN (SELECT id FROM people WHERE user_id = ?1)
+    AND va.person_id IN (SELECT value FROM json_each(?3))
     AND NOT EXISTS (SELECT 1 FROM version_authors o
                     WHERE o.version_id = va.version_id AND o.orcid = ?2)
     AND (SELECT count(*) FROM version_authors d JOIN people dp ON dp.id = d.person_id
          WHERE d.version_id = va.version_id AND dp.user_id = ?1) = 1`
-  const pageless = `user_id = ?1 AND orcid IS NULL
+  const pageless = `user_id = ?1 AND orcid IS NULL AND id IN (SELECT value FROM json_each(?3))
     AND NOT EXISTS (SELECT 1 FROM people o WHERE o.orcid = ?2 AND o.user_id IS NOT ?1)`
 
   // What would change, read first (most sign-ins: nothing).
@@ -67,8 +84,8 @@ export async function spreadOrcid(
          FROM version_authors va JOIN preprint_versions pv ON pv.id = va.version_id
          WHERE ${fillable} ORDER BY pv.preprint_id, pv.version`,
       )
-      .bind(userId, orcid),
-    db.prepare(`SELECT id FROM people WHERE ${pageless}`).bind(userId, orcid),
+      .bind(userId, orcid, sure),
+    db.prepare(`SELECT id FROM people WHERE ${pageless}`).bind(userId, orcid, sure),
   ])
   const entries = (entryRows!.results ?? []) as {
     version_id: string
@@ -113,10 +130,20 @@ export async function spreadOrcid(
     preprints.map((id) => ({ id, versions: touched.get(id)!.versions })),
   )
   await db.batch([
-    db.prepare(`UPDATE version_authors AS va SET orcid = ?2 WHERE ${fillable}`).bind(userId, orcid),
+    // Only the entries and pages read above, so what is queued is exactly what is written.
     db
-      .prepare(`UPDATE people SET orcid = ?2, orcid_verified = 1 WHERE ${pageless}`)
-      .bind(userId, orcid),
+      .prepare(
+        `UPDATE version_authors AS va SET orcid = ?2 WHERE ${fillable}
+           AND (va.version_id, va.position) IN
+             (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?4))`,
+      )
+      .bind(userId, orcid, sure, JSON.stringify(entries.map((e) => [e.version_id, e.position]))),
+    db
+      .prepare(
+        `UPDATE people SET orcid = ?2, orcid_verified = 1
+         WHERE ${pageless} AND id IN (SELECT value FROM json_each(?4))`,
+      )
+      .bind(userId, orcid, sure, JSON.stringify(people)),
     db
       .prepare(
         `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, data)
@@ -143,7 +170,11 @@ export async function spreadOrcid(
   if (typeof caches !== 'undefined') {
     await purge(env, [
       ...[...touched].flatMap(([id, p]) => recordPathsFor(id, p.latest)),
-      ...people.map((id) => `/api/v1/authors/${id}`),
+      // As written and as the site asks for it (`osf%3Aabc`): the cache keys the raw path.
+      ...people.flatMap((id) => [
+        `/api/v1/authors/${id}`,
+        `/api/v1/authors/${encodeURIComponent(id)}`,
+      ]),
     ]).catch((err) => console.error('[orcid] purge failed', err))
   }
 

@@ -23,7 +23,8 @@ function user(id: string, orcid: string | null, verified = true) {
 function person(id: string, userId: string | null, orcid: string | null = null) {
   sqlite
     .prepare('INSERT INTO people (id, name, user_id, orcid) VALUES (?, ?, ?, ?)')
-    .run(id, id, userId, orcid)
+    // Named as the account is (users are named by their id here), so the page is surely theirs.
+    .run(id, userId ?? id, userId, orcid)
 }
 
 function preprint(id: string, versions: number) {
@@ -239,6 +240,19 @@ describe('spreadOrcid', () => {
 
     expect(r).toMatchObject({ entries: [], preprints: ['aaaaa'], people: ['osf:katie'] })
     expect(stale('aaaaa')).toEqual([{ version_id: 'aaaaa-v1', stale: 1 }])
+  })
+
+  it('gives no iD to an author page adopted by email under another name', async () => {
+    user('u-bea', ORCID)
+    sqlite.prepare(`UPDATE users SET name = 'Bea Smith' WHERE id = 'u-bea'`).run()
+    sqlite
+      .prepare('INSERT INTO people (id, name, user_id) VALUES (?, ?, ?)')
+      .run('p-al', 'Al Kay', 'u-bea')
+    preprint('aaaaa', 1)
+    author('aaaaa-v1', 0, 'p-al')
+
+    expect(await spreadOrcid(env, 'u-bea')).toBeNull()
+    expect(orcidOf('aaaaa-v1', 0)).toBeNull()
   })
 
   it('leaves the author page when another account’s page holds the iD', async () => {

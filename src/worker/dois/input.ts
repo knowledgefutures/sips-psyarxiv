@@ -266,10 +266,11 @@ function moreAffiliations(raw: string): { name: string; ror?: string | null }[] 
   try {
     const list = JSON.parse(raw) as unknown
     return Array.isArray(list)
-      ? list.filter(
-          (x): x is { name: string; ror?: string | null } =>
-            !!x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string',
-        )
+      ? list.filter((x): x is { name: string; ror?: string | null } => {
+          if (!x || typeof x !== 'object') return false
+          const { name, ror } = x as { name?: unknown; ror?: unknown }
+          return typeof name === 'string' && (ror == null || typeof ror === 'string')
+        })
       : []
   } catch {
     return []
