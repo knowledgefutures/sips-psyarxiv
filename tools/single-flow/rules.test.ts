@@ -175,6 +175,25 @@ describe('pairing and classes', () => {
     expect(q.pairs).toEqual([])
   })
 
+  it('pairs a fuller given name, and an entry with no given name on a shared word', () => {
+    const p = pair(
+      [
+        { given: 'Melissa', family: 'Larsen' },
+        { given: 'Yinqing', family: 'Zheng' },
+      ],
+      [
+        { given: 'Kit Melissa', family: 'Larsen' },
+        { given: '', family: 'Yinqing' },
+      ],
+    )
+    expect(p.pairs).toHaveLength(2)
+    const q = pair(
+      [{ given: 'Adrian L', family: 'Price' }],
+      [{ given: 'Stephanie', family: 'Price' }],
+    )
+    expect(q.pairs).toEqual([])
+  })
+
   it('does not pair on a particle alone', () => {
     const p = pair(
       [

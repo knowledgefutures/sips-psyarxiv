@@ -136,6 +136,9 @@ export function compare(
   ])
   for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (handled.has(k)) continue
+    // Doily's default: a record without it is a preprint.
+    if (k === 'postedContentType' && (before[k] ?? 'preprint') === (after[k] ?? 'preprint'))
+      continue
     if (JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null))
       add(
         k,

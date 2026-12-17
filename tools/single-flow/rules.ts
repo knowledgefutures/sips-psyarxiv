@@ -194,9 +194,11 @@ export function pair<
   const fits = (a: A, c: C) => {
     const mine = core(a.family)
     const theirsWords = core(c.family)
-    const ia = initial(a.given)
-    const ic = initial(c.given)
-    return mine.length > 0 && theirsWords.some((w) => mine.includes(w)) && (!ia || !ic || ia === ic)
+    return (
+      mine.length > 0 &&
+      theirsWords.some((w) => mine.includes(w)) &&
+      sameGiven(a.given, c.given, true)
+    )
   }
   const pairs: [A, C][] = []
   const takenA = new Set<number>()
@@ -210,23 +212,25 @@ export function pair<
     takenA.add(i)
     takenC.add(j)
   })
-  // Then what is left on both sides, in order, when as many are left on each side and each pair's
-  // given initial agrees: a family name changed, or spelled another way. Anything else stays
-  // unmatched, so one person's name or iD never lands on another's entry.
+  // Then what is left on both sides, in order, when as many are left on each side: each such
+  // pair whose given names agree (a family name changed, or spelled another way), or, where one
+  // side has no given name, whose names share a word. Anything else stays unmatched, so one
+  // person's name or iD never lands on another's entry.
   const restA = ours.map((a, i) => [a, i] as const).filter(([, i]) => !takenA.has(i))
   const restC = theirs.map((c, j) => [c, j] as const).filter(([, j]) => !takenC.has(j))
-  if (
-    restA.length === restC.length &&
-    restA.every(([a], k) => {
-      const ia = initial(a.given)
-      const ic = initial(restC[k]![0].given)
-      return !!ia && ia === ic
-    })
-  ) {
+  if (restA.length === restC.length) {
+    const words = (x: { given: string; family: string }) =>
+      nameWords(`${x.given} ${x.family}`).filter((w) => w.length > 1 && !PARTICLES.has(w))
     restA.forEach(([a, i], k) => {
-      pairs.push([a, restC[k]![0]])
+      const [c, j] = restC[k]!
+      const ok =
+        sameGiven(a.given, c.given, false) ||
+        ((!nameWords(a.given).length || !nameWords(c.given).length) &&
+          words(a).some((w) => words(c).includes(w)))
+      if (!ok) return
+      pairs.push([a, c])
       takenA.add(i)
-      takenC.add(restC[k]![1])
+      takenC.add(j)
     })
   }
   return {
@@ -238,6 +242,19 @@ export function pair<
 
 /** Titles and list numbers some entries carry before the given name ("Dr.", "4."). */
 const TITLES = new Set(['dr', 'mr', 'mrs', 'ms', 'miss', 'prof', 'professor', 'sir'])
+
+/**
+ * Given names that can be one person's: the same first letter (titles and numbering aside), or a
+ * word in common ("Melissa" and "Kit Melissa"). With `lenient`, a missing one agrees with any.
+ */
+export function sameGiven(a: string, b: string, lenient: boolean): boolean {
+  const ia = initial(a)
+  const ib = initial(b)
+  if (!ia || !ib) return lenient
+  if (ia === ib) return true
+  const wa = nameWords(a).filter((w) => w.length > 1 && !TITLES.has(w))
+  return nameWords(b).some((w) => w.length > 1 && wa.includes(w))
+}
 
 /** The given name's first letter, titles and numbering aside. */
 export function initial(given: string): string | undefined {
