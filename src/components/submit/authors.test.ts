@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { foundFields, fromFullName, parseAuthorLines } from './AuthorsStep'
+import { authorProblems, foundFields, fromFullName, parseAuthorLines } from './AuthorsStep'
 import { fromCatalog, fromOrcid, mergeFound } from './FindAuthor'
 
 const names = (text: string) =>
@@ -62,6 +62,18 @@ describe('pasted names', () => {
       affiliation: null,
     })
     expect([a.givenName, a.familyName, a.splitFrom]).toEqual(['Wei', 'Wang', undefined])
+  })
+})
+
+describe('an entry whose fields are all empty', () => {
+  const empty = { name: '', email: null, orcid: null, affiliation: null }
+  const other = { ...empty, familyName: 'Smith' }
+
+  it('is dropped on save, unless it is tied to an account', () => {
+    expect(authorProblems([other, empty])).toEqual([])
+    expect(authorProblems([other, { ...empty, userId: 'u1', emailOnFile: true }])).toEqual([
+      'Author 2 needs a family name.',
+    ])
   })
 })
 

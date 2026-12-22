@@ -87,8 +87,13 @@ export function fromFullName(a: SubmissionAuthor): SubmissionAuthor {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const filled = (v: string | null | undefined) => !!v?.trim()
+/** An entry tied to an account is never blank, even while its names are being retyped. */
 export const isBlankAuthor = (a: SubmissionAuthor) =>
-  !filled(a.givenName) && !filled(a.familyName) && !filled(a.email) && !filled(a.affiliation)
+  !a.userId &&
+  !filled(a.givenName) &&
+  !filled(a.familyName) &&
+  !filled(a.email) &&
+  !filled(a.affiliation)
 export const emailBad = (v: string | null | undefined) => filled(v) && !EMAIL.test(v!.trim())
 
 /**
@@ -641,7 +646,9 @@ export function AuthorsStep({
                   const id = `author-${r.k}-${field}`
                   const started = !isBlankAuthor(a)
                   // An entry tied to an account lists the account's address, which KF verified.
-                  const accountEmail = field === 'email' && !!a.userId
+                  // An older draft may not have it yet; the next save fills it in.
+                  const accountEmail =
+                    field === 'email' && !!a.userId && (a.userId === me || a.emailOnFile !== false)
                   const message = accountEmail
                     ? a.userId === me
                       ? 'Your account’s address. To list another, change your account’s email.'
