@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 
+import { CancelVersion } from '~/components/CancelVersion'
 import { DoiPanel } from '~/components/moderation/DoiPanel'
 import { Badge, Breadcrumb, Panel } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
@@ -78,6 +79,13 @@ interface Detail {
     decidedAt: string | null
     decisionMessage: string | null
   }[]
+  /** A new version an author has open, not with the moderators yet. */
+  openVersion: {
+    id: string
+    state: string
+    createdAt: string
+    startedBy: string | null
+  } | null
   osfSubmitter: OsfHistory | null
 }
 
@@ -181,6 +189,16 @@ function PreprintModeration() {
               invalidate={['mod-preprint', id]}
             />
           </Panel>
+          {data.openVersion ? (
+            <Panel id="pp-open" title="New version in progress" className="text-sm">
+              <p className="text-ink-soft mb-2">
+                Started by {data.openVersion.startedBy ?? 'an author'},{' '}
+                {formatDate(data.openVersion.createdAt)}. No other new version can be started until
+                it is decided or canceled.
+              </p>
+              <CancelVersion submissionId={data.openVersion.id} invalidate={['mod-preprint', id]} />
+            </Panel>
+          ) : null}
           {data.submissions.length ? (
             <Panel id="pp-subs" title="Unpublished submissions">
               <ul className="divide-line divide-y text-sm">

@@ -1,7 +1,7 @@
 /**
  * Manage co-author access to a posted preprint. For one with a version made here: the authors
- * of its latest version, each able to edit or only view; the submitter keeps full access. For one
- * from OSF only: its OSF contributors, whose access its admins change here; admins stay admins.
+ * of its latest version, each able to edit or only view, and its other OSF contributors; the
+ * submitter keeps full access. For one from OSF only: its OSF contributors, whose access its admins change here; admins stay admins.
  * Shown under My preprints only where the user can change someone's access (`managesAccess`).
  */
 import { Users } from 'lucide-react'
@@ -20,10 +20,8 @@ export function PreprintPeople({ preprintId }: { preprintId: string }) {
   const osf = q.data?.source === 'osf'
 
   const status = (p: PreprintPerson) =>
-    osf
-      ? p.signedIn
-        ? 'Has an account here'
-        : 'No account here yet'
+    osf || p.id.startsWith('osf:')
+      ? `${osf ? '' : 'Contributor on OSF · '}${p.signedIn ? 'Has an account here' : 'No account here yet'}`
       : `${p.email ?? 'No email'}${p.submitter ? '' : p.signedIn ? ' · Signed in' : ' · Not signed in yet'}`
 
   return (
@@ -87,7 +85,8 @@ export function PreprintPeople({ preprintId }: { preprintId: string }) {
               <p className="hint mt-2">
                 {osf
                   ? 'These are the preprint’s contributors from OSF. Can edit may update the preprint and request a withdrawal; can view lists it under their preprints. The access reaches each person once they connect their OSF account here.'
-                  : 'A co-author gets this access when they sign in with the email listed here. Can edit may update the preprint and request a withdrawal; can view lists it under their preprints.'}
+                  : 'A co-author gets this access when they sign in with the email listed here. Can edit may update the preprint and request a withdrawal; can view lists it under their preprints.'}{' '}
+                Changing someone to can view cancels any update they have in progress.
               </p>
               {write.error ? <ErrorNote error={write.error} /> : null}
             </>

@@ -15,6 +15,7 @@ import {
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
+import { CancelVersion } from '~/components/CancelVersion'
 import { PreprintKeywords } from '~/components/PreprintKeywords'
 import { SignInRequired } from '~/components/public/states'
 import { PublicationDoi } from '~/components/PublicationDoi'
@@ -327,9 +328,14 @@ function PreprintManage({ p, accepted }: { p: MyPreprintRow; accepted: MySubmiss
         <>
           <div className="flex flex-wrap gap-2">
             {p.openSubmissionId && p.openSubmissionMine === false ? (
-              <span className="text-ink-soft text-sm">
-                Another author has an update in progress.
-              </span>
+              <>
+                <span className="text-ink-soft self-center text-sm">
+                  {p.openSubmissionBy ?? 'Another author'} has an update in progress.
+                </span>
+                {p.role === 'submitter' || p.role === 'admin' ? (
+                  <CancelVersion submissionId={p.openSubmissionId} invalidate={INVALIDATE} />
+                ) : null}
+              </>
             ) : p.openSubmissionId ? (
               <Link to={`/submit/${p.openSubmissionId}`} className="btn btn-secondary btn-sm">
                 <GitBranchPlus className="h-3.5 w-3.5" aria-hidden="true" /> Update in progress

@@ -13,7 +13,8 @@
  *
  * The site reads `preprint_permissions` for rights (src/worker/submissions/access.ts): `admin`
  * and `write` may do what the submitter may; `read` lists the preprint under My preprints.
- * The file replaces the table's imported rows; run it again after a re-import.
+ * The file replaces the table's imported rows; run it again after a re-import. A preprint whose
+ * access someone changed on this site keeps the rows it has.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -45,15 +46,19 @@ for (const f of pages('contributors'))
 const { catalog } = groupWorks(versions.values())
 const rows = permissionRows(catalog, extra)
 
+const CHANGED_HERE =
+  "SELECT entity_id FROM events WHERE entity_type = 'preprint' AND kind = 'access_changed'"
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`
 mkdirSync(OUT, { recursive: true })
 const lines = [
-  "DELETE FROM preprint_permissions WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf');",
+  `DELETE FROM preprint_permissions WHERE preprint_id IN (SELECT id FROM preprints WHERE source = 'osf')
+     AND preprint_id NOT IN (${CHANGED_HERE});`,
 ]
 for (let i = 0; i < rows.length; i += 500) {
   const chunk = rows.slice(i, i + 500)
   lines.push(
-    `INSERT OR REPLACE INTO preprint_permissions (preprint_id, person_id, permission) VALUES ${chunk
+    // The rows a changed preprint kept stay as they are.
+    `INSERT OR IGNORE INTO preprint_permissions (preprint_id, person_id, permission) VALUES ${chunk
       .map((r) => `(${q(r.preprintId)}, ${q(r.personId)}, ${q(r.permission)})`)
       .join(', ')};`,
   )

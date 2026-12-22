@@ -1842,7 +1842,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const id = c.req.param('id')
     const preprint = await getPreprint(c.env, id)
     if (!preprint) throw new HttpError(404, 'No such preprint')
-    const [events, requests, subs, meta] = await c.env.DB.batch([
+    const [events, requests, subs, meta, open] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT e.id, e.kind, e.public_message AS publicMessage, e.private_note AS privateNote,
            e.from_state AS fromState, e.to_state AS toState, e.data, e.created_at AS createdAt,
@@ -1870,6 +1870,13 @@ export const moderationRoutes = new Hono<AppEnv>()
       c.env.DB.prepare(
         `SELECT osf_submitter_id, removed_at, removal_category FROM preprints WHERE id = ?`,
       ).bind(id),
+      // A new version an author has open but not with the moderators: it holds up any other.
+      c.env.DB.prepare(
+        `SELECT s.id, s.state, s.created_at AS createdAt, u.name AS startedBy
+         FROM submissions s LEFT JOIN users u ON u.id = s.submitter_id
+         WHERE s.preprint_id = ? AND s.source = 'native' AND s.state IN ('draft', 'revisions_requested')
+         LIMIT 1`,
+      ).bind(id),
     ])
     const m = meta!.results[0] as
       | {
@@ -1890,6 +1897,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       events: events!.results,
       withdrawalRequests: requests!.results,
       submissions: subs!.results,
+      openVersion: open!.results[0] ?? null,
       osfSubmitter: osfSubmitter ? await osfHistory(c.env, osfSubmitter, 'osf-submitter') : null,
     })
   })

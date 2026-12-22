@@ -118,10 +118,15 @@ describe("co-authors' accounts", () => {
       INSERT INTO submission_authors (id, submission_id, position, name, email, access)
         VALUES ('c3', 's3', 0, 'Cy', 'cy@x.org', 'view');
     `)
-    const people = await setPreprintAccess(db, 'pp001', [
-      { id: 'a3', access: 'edit' },
-      { id: 'a1', access: 'view' },
-    ])
+    const people = await setPreprintAccess(
+      db,
+      'pp001',
+      [
+        { id: 'a3', access: 'edit' },
+        { id: 'a1', access: 'view' },
+      ],
+      'ada',
+    )
     expect(people.map((p) => [p.name, p.access, p.submitter, p.signedIn])).toEqual([
       ['Ada', 'view', true, true],
       ['Bea', 'edit', false, false],
@@ -132,10 +137,10 @@ describe("co-authors' accounts", () => {
     expect(sqlite.prepare("SELECT access FROM submission_authors WHERE id = 'c3'").get()).toEqual({
       access: 'edit',
     })
-    await expect(setPreprintAccess(db, 'pp001', [{ id: 'b2', access: 'edit' }])).rejects.toThrow(
-      /not on the latest version/,
-    )
-    expect((await preprintPeople(db, 'nope'))?.people).toBeUndefined()
+    await expect(
+      setPreprintAccess(db, 'pp001', [{ id: 'b2', access: 'edit' }], 'ada'),
+    ).rejects.toThrow(/not on the latest version/)
+    expect((await preprintPeople(db, 'nope')).people).toEqual([])
   })
   describe('adopting the people publishing made for them', () => {
     const ORCID2 = '0000-0001-5491-3946'
