@@ -277,7 +277,10 @@ async function accessEntries(
   }[]
   const listed = new Set<string>()
   const entries: AccessEntry[] = rows.map((r) => {
-    const held = osf.filter((o) => o.id === r.personId || (r.userId && o.userId === r.userId))
+    // The same account, or while either has none, the same catalog person.
+    const held = osf.filter((o) =>
+      r.userId && o.userId ? o.userId === r.userId : o.id === r.personId,
+    )
     for (const o of held) listed.add(o.id)
     return {
       person: {

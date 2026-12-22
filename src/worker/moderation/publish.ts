@@ -221,7 +221,9 @@ async function resolvePeople(
       if (p) [id, own] = [p.id, true]
     }
     if (!id && verified) {
-      const p = await env.DB.prepare('SELECT id FROM people WHERE orcid = ? LIMIT 1')
+      const p = await env.DB.prepare(
+        'SELECT id FROM people WHERE orcid = ? AND orcid_verified = 1 LIMIT 1',
+      )
         .bind(a.orcid)
         .first<{ id: string }>()
       if (p) [id, own] = [p.id, true]

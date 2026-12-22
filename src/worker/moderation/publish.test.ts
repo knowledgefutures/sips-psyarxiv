@@ -98,6 +98,23 @@ describe('publishing', () => {
     ).toEqual({ name: 'Bea Smith', given_name: 'Bea', family_name: 'Smith' })
   })
 
+  it('takes a page by ORCID iD only when the iD on it is verified', async () => {
+    const orcid = '0000-0002-1825-0097'
+    sqlite.exec(`
+      UPDATE users SET orcid = '${orcid}', orcid_verified = 1 WHERE id = 'u-ada';
+      UPDATE submission_authors SET orcid = '${orcid}' WHERE id = 'a';
+      INSERT INTO people (id, name, orcid, orcid_verified) VALUES
+        ('p-typed', 'Someone', '${orcid}', 0), ('p-ada', 'Ada', '${orcid}', 1);
+    `)
+    await publishSubmission(env, 's1')
+    expect(sqlite.prepare("SELECT person_id FROM submission_authors WHERE id = 'a'").get()).toEqual(
+      { person_id: 'p-ada' },
+    )
+    expect(sqlite.prepare("SELECT user_id FROM people WHERE id = 'p-typed'").get()).toEqual({
+      user_id: null,
+    })
+  })
+
   it("renames the submitter's own person from the submission", async () => {
     sqlite.exec(`
       INSERT INTO people (id, name, user_id) VALUES ('pada', 'A. Lovelace', 'u-ada');
