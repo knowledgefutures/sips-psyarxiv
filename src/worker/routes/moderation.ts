@@ -111,6 +111,8 @@ const Decision = z.object({
   privateNote: z.string().trim().optional(),
   checklist: Checklist.default({}),
   templateId: z.string().optional(),
+  /** The review payload's `contentKey`; an accept needs it. */
+  contentKey: z.string().max(64).optional(),
 })
 
 const Bulk = z.object({
@@ -213,7 +215,12 @@ async function decide(
   templateId: string | undefined,
   extra: Record<string, unknown> = {},
   change?: Change,
+  /** What the moderator was shown; an accept publishes nothing else. */
+  contentKey?: string,
 ) {
+  if (action === 'accept' && !contentKey) {
+    throw new HttpError(409, 'This page is out of date. Reload it to accept the submission.')
+  }
   const user = c.get('user')
   const sub = await loadSubmission(c.env, id)
   requireNative(sub)
@@ -266,14 +273,26 @@ async function decide(
   let published: Awaited<ReturnType<typeof publishSubmission>> | null = null
   if (action === 'accept') {
     try {
-      published = await publishSubmission(c.env, id)
+      published = await publishSubmission(c.env, id, contentKey)
     } catch (err) {
       // Put the submission back as it was, so the accept can be tried again.
       await c.env.DB.prepare(
-        `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, updated_at = ?
+        `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = ?,
+           claimed_at = ?, appeal_state = ?, appeal_at = ?, updated_at = ?
          WHERE id = ? AND state = ?`,
       )
-        .bind(sub.state, sub.decided_at, sub.decided_by, now(), id, to)
+        .bind(
+          sub.state,
+          sub.decided_at,
+          sub.decided_by,
+          sub.claimed_by,
+          sub.claimed_at,
+          sub.appeal_state,
+          sub.appeal_at,
+          now(),
+          id,
+          to,
+        )
         .run()
       throw err
     }
@@ -733,6 +752,9 @@ export const moderationRoutes = new Hono<AppEnv>()
       nonEmpty(body.privateNote),
       body.checklist,
       body.templateId,
+      {},
+      undefined,
+      body.contentKey,
     )
     return c.json({ ...result, nextId: await nextPending(c, id) })
   })
@@ -762,6 +784,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       body.templateId,
       {},
       { note: body.note },
+      body.contentKey,
     )
     return c.json(result)
   })
