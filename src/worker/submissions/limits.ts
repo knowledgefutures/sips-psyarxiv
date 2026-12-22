@@ -1,3 +1,4 @@
+import { isModerator } from '~/shared/roles'
 import { msSince } from '~/shared/sql-time'
 
 /**
@@ -98,7 +99,7 @@ export async function startUpload(
        WHERE actor_id = ?3 AND kind IN ('upload_started', 'file_uploaded')
          AND created_at >= datetime('now', '-1 day')) < ?5`,
   )
-    .bind(id, submissionId, user.id, user.role === 'author' ? 0 : 1, DAILY_UPLOADS)
+    .bind(id, submissionId, user.id, isModerator(user.role) ? 1 : 0, DAILY_UPLOADS)
     .run()
   if (!res.meta.changes) {
     throw new HttpError(
