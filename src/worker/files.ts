@@ -4,6 +4,9 @@
  * Imported OSF manuscripts, copied in 2026 to `osf/<OSF version id>/r<revision>`, are
  * served at `/files/osf/<version id>/<revision>/<name>` under the same rules.
  *
+ * A version's PDF has one public address, beside its page: `/preprint/<id>/v<n>.pdf`
+ * (`serveVersionPdf`), where Google Scholar needs it. Its `/files` addresses redirect there.
+ *
  * Who may read one:
  *  - a file of a published or withdrawn version: anyone. Withdrawal changes the metadata (a
  *    banner, a "Withdrawn:" title), not who can read the files;
@@ -14,6 +17,8 @@
 import { isStorageError, parseRange, type ObjectBody } from '@knowledgefutures/sdk/storage'
 import type { Context } from 'hono'
 
+import { documentKind } from '~/shared/documents'
+import { parseVersionSegment, preprintPdfPath } from '~/shared/preprint-urls'
 import { isAdmin, isModerator, type Role } from '~/shared/roles'
 
 import { sha256Hex } from './crypto'
@@ -58,26 +63,47 @@ export async function putFile(
 type PublishedVersion = { preprintId: string; version: number }
 
 /**
+ * To the PDF's address beside its page. Permanent, so search engines move to it; a browser asks
+ * again after a day, since a withdrawal can remove the file. The query stays (`?read=1`).
+ */
+function toVersionPdf(c: Context<AppEnv>, v: PublishedVersion, sub: number | null): Response {
+  return new Response(null, {
+    status: 301,
+    headers: {
+      Location: preprintPdfPath(v.preprintId, v.version, sub) + new URL(c.req.url).search,
+      'Cache-Control': 'public, max-age=86400',
+    },
+  })
+}
+
+/**
  * `public` when anyone may read it (a published version, returned too), `private` for the few
  * who may.
  */
 async function access(
   c: Context<AppEnv>,
   hash: string,
-): Promise<{ who: 'public'; version: PublishedVersion } | { who: 'private' } | null> {
+): Promise<
+  { who: 'public'; version: PublishedVersion; isPdf: boolean } | { who: 'private' } | null
+> {
   const user = c.get('user')
   // CROSS JOIN pins the order: find the version by its file (indexed), then its preprint. Led
   // by `preprints.state` instead, this walked every published preprint (430 ms a download).
   const published = await c.env.DB.prepare(
-    `SELECT v.preprint_id AS preprintId, v.version FROM preprint_versions v
+    `SELECT v.preprint_id AS preprintId, v.version, v.file_name AS fileName,
+       (SELECT mime_type FROM files WHERE hash = v.file_hash) AS mimeType
+     FROM preprint_versions v
      CROSS JOIN preprints p ON p.id = v.preprint_id
      WHERE v.file_hash = ? AND v.state IN ('published', 'withdrawn')
        AND p.state IN ('published', 'withdrawn') AND p.removed_at IS NULL
      ORDER BY v.version DESC LIMIT 1`,
   )
     .bind(hash)
-    .first<PublishedVersion>()
-  if (published) return { who: 'public', version: published }
+    .first<PublishedVersion & { fileName: string | null; mimeType: string | null }>()
+  if (published) {
+    const isPdf = documentKind(published.mimeType, published.fileName) === 'pdf'
+    return { who: 'public', version: published, isPdf }
+  }
   if (!user) return null
   if (isAdmin(user.role)) return { who: 'private' }
   // Removed files are for admins only, the preprint's own submitter included.
@@ -167,6 +193,7 @@ export async function serveFile(c: Context<AppEnv>): Promise<Response> {
   const allowed = await access(c, hash)
   if (!allowed) throw new HttpError(404, 'Not found')
   const who = allowed.who
+  if (allowed.who === 'public' && allowed.isPdf) return toVersionPdf(c, allowed.version, null)
 
   const obj = await read(c, FILE_PREFIX + hash)
   if (!obj) throw new HttpError(404, 'Not found')
@@ -200,6 +227,10 @@ export interface CopyRow {
   preprintState: string
   /** The preprint was withdrawn with its files removed. */
   filesRemoved: number | boolean
+  preprintId: string
+  version: number
+  /** The version's last revision, which is the version's own file. */
+  lastRevision: number | null
 }
 
 /**
@@ -208,7 +239,7 @@ export interface CopyRow {
  * version.
  */
 export function copyAccess(
-  row: CopyRow | null,
+  row: Pick<CopyRow, 'versionState' | 'preprintState' | 'filesRemoved'> | null,
   role: Role | undefined,
 ): 'public' | 'private' | null {
   if (!row) return null
@@ -226,7 +257,8 @@ export async function serveOsfCopy(c: Context<AppEnv>): Promise<Response> {
   }
   const row = await c.env.DB.prepare(
     `SELECT f.r2_key AS r2Key, f.file_name AS fileName, f.content_type AS contentType,
-       v.state AS versionState, p.state AS preprintState, p.removed_at IS NOT NULL AS filesRemoved
+       v.state AS versionState, p.state AS preprintState, p.removed_at IS NOT NULL AS filesRemoved,
+       v.preprint_id AS preprintId, v.version, json_extract(v.file_history, '$[#-1].n') AS lastRevision
      FROM osf_files f
      JOIN preprint_versions v ON v.preprint_id = f.preprint_id AND v.osf_id = f.osf_version_id
      JOIN preprints p ON p.id = v.preprint_id
@@ -236,6 +268,10 @@ export async function serveOsfCopy(c: Context<AppEnv>): Promise<Response> {
     .first<CopyRow>()
   const who = copyAccess(row, c.get('user')?.role)
   if (!row || !who) throw new HttpError(404, 'Not found')
+  if (who === 'public' && documentKind(row.contentType, row.fileName) === 'pdf') {
+    const revision = Number(rev)
+    return toVersionPdf(c, row, revision === row.lastRevision ? null : revision)
+  }
 
   const obj = await read(c, row.r2Key)
   if (!obj) throw new HttpError(404, 'Not found')
@@ -249,6 +285,79 @@ export async function serveOsfCopy(c: Context<AppEnv>): Promise<Response> {
     row.fileName ?? 'manuscript',
     // A revision's bytes never change, but a withdrawal has to stop public reads and these
     // responses aren't purged when it happens: a day, not for good.
+    who === 'public' ? 'public, max-age=86400' : 'private, max-age=300',
+  )
+}
+
+// --- A version's PDF, beside its page ---------------------------------------
+
+/** `/preprint/<id>/v<n>.pdf`, or `/v<n>.<r>.pdf` for an earlier file of an OSF-era version. */
+export const VERSION_PDF_ROUTE = '/preprint/:id/:pdf{v[0-9]+(?:\\.[0-9]+)?\\.pdf}'
+
+interface VersionFileRow {
+  versionState: string
+  preprintState: string
+  filesRemoved: number
+  fileHash: string | null
+  fileName: string | null
+  mimeType: string | null
+  lastRevision: number | null
+  copyKey: string | null
+  copyName: string | null
+  copyType: string | null
+}
+
+/**
+ * The PDF of one version, uploaded here or copied from OSF, under the rules of `copyAccess`.
+ * 404 when the version's file is not a PDF: those are only at `/files`.
+ */
+export async function serveVersionPdf(c: Context<AppEnv>): Promise<Response> {
+  const preprintId = c.req.param('id') ?? ''
+  const at = parseVersionSegment((c.req.param('pdf') ?? '').replace(/\.pdf$/, ''))
+  if (!at) throw new HttpError(404, 'Not found')
+  // The copy is found by primary key (`<OSF version id>/<revision>`); the `+` keeps SQLite off
+  // the status index, which would read every copied file.
+  const row = await c.env.DB.prepare(
+    `SELECT v.state AS versionState, p.state AS preprintState,
+       p.removed_at IS NOT NULL AS filesRemoved,
+       v.file_hash AS fileHash, v.file_name AS fileName, fl.mime_type AS mimeType,
+       json_extract(v.file_history, '$[#-1].n') AS lastRevision,
+       f.r2_key AS copyKey, f.file_name AS copyName, f.content_type AS copyType
+     FROM preprint_versions v
+     JOIN preprints p ON p.id = v.preprint_id
+     LEFT JOIN files fl ON fl.hash = v.file_hash
+     LEFT JOIN osf_files f
+       ON f.id = v.osf_id || '/' || coalesce(?3, json_extract(v.file_history, '$[#-1].n'))
+       AND +f.status = 'done'
+     WHERE v.preprint_id = ?1 AND v.version = ?2`,
+  )
+    // As text: a bound number is a float in SQLite, and joins the id as `1.0`.
+    .bind(preprintId, at.version, at.sub == null ? null : String(at.sub))
+    .first<VersionFileRow>()
+  const who = copyAccess(row, c.get('user')?.role)
+  if (!row || !who) throw new HttpError(404, 'Not found')
+
+  // An upload is one file; only OSF-era versions have earlier ones.
+  const upload = row.fileHash != null
+  if (upload && at.sub != null) throw new HttpError(404, 'Not found')
+  const key = row.fileHash != null ? FILE_PREFIX + row.fileHash : row.copyKey
+  const name = upload ? row.fileName : row.copyName
+  const type = upload ? row.mimeType : row.copyType
+  if (!key || documentKind(type, name) !== 'pdf') throw new HttpError(404, 'Not found')
+  // The last file is the version itself: one address per file, as for pages.
+  if (at.sub != null && at.sub === row.lastRevision) {
+    return toVersionPdf(c, { preprintId, version: at.version }, null)
+  }
+
+  const obj = await read(c, key)
+  if (!obj) throw new HttpError(404, 'Not found')
+  if (obj instanceof Response) return obj
+  if (who === 'public') countFetch(c, { preprintId, version: at.version })
+  return respond(
+    obj,
+    type ?? (obj.contentType || 'application/octet-stream'),
+    name ?? 'manuscript.pdf',
+    // A day, not for good: a withdrawal can remove the file from this address.
     who === 'public' ? 'public, max-age=86400' : 'private, max-age=300',
   )
 }

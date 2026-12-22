@@ -31,7 +31,13 @@ import { doiDeps, sendDoisSoon, sweepDois } from './dois/sync'
 import { receiveDoiEvent } from './dois/webhook'
 import type { AppEnv, WorkerEnv } from './env'
 import { handOverFeedback, RELAY_PATH, receiveRelayedFeedback } from './feedback'
-import { MAX_UPLOAD_BYTES, serveFile, serveOsfCopy } from './files'
+import {
+  MAX_UPLOAD_BYTES,
+  serveFile,
+  serveOsfCopy,
+  serveVersionPdf,
+  VERSION_PDF_ROUTE,
+} from './files'
 import { canonicalRedirect, isReadOnly, readOnlyGuard } from './hosting'
 import { HttpError } from './http'
 import { d1Session, loadUser } from './middleware'
@@ -200,30 +206,28 @@ app.delete('/api/view-as', async (c) => {
  * a PDF in the browser. A wildcard origin never carries cookies, so cross-origin reads see only
  * what a signed-out reader sees. Before loadUser, so a preflight costs no D1 read.
  */
-app.use(
-  '/files/*',
-  cors({
-    origin: '*',
-    allowMethods: ['GET', 'HEAD', 'OPTIONS'],
-    allowHeaders: ['Range'],
-    exposeHeaders: [
-      'Content-Disposition',
-      'Content-Length',
-      'Content-Range',
-      'Accept-Ranges',
-      'ETag',
-    ],
-    maxAge: 86400,
-  }),
-)
-app.use('/files/*', loadUser)
-app.use('/files/*', viewAs)
+const fileCors = cors({
+  origin: '*',
+  allowMethods: ['GET', 'HEAD', 'OPTIONS'],
+  allowHeaders: ['Range'],
+  exposeHeaders: [
+    'Content-Disposition',
+    'Content-Length',
+    'Content-Range',
+    'Accept-Ranges',
+    'ETag',
+  ],
+  maxAge: 86400,
+})
 // A blocked account reads files as a signed-out reader does: only `requireUser` and
 // `requireRole` refuse one, and file routes run neither.
-app.use('/files/*', (c, next) => {
+const blockedReadsAsSignedOut: MiddlewareHandler<AppEnv> = (c, next) => {
   if (c.get('user')?.status === 'blocked') c.set('user', undefined as never)
   return next()
-})
+}
+for (const path of ['/files/*', VERSION_PDF_ROUTE]) {
+  app.use(path, fileCors, loadUser, viewAs, blockedReadsAsSignedOut)
+}
 
 app.get('/api/health', (c) => c.json({ ok: true }))
 /**
@@ -318,6 +322,7 @@ app.get('/assets/*', async (c) => {
 app.get('/files/osf/:version/:rev/:name?', serveOsfCopy)
 app.get('/files/news/:name', serveNewsImage)
 app.get('/files/:hash/:name?', serveFile)
+app.get(VERSION_PDF_ROUTE, serveVersionPdf)
 
 // --- API ---
 

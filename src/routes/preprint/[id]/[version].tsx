@@ -413,7 +413,7 @@ function Manuscript({
  * request counts as reading in the page rather than a download (src/worker/usage.ts).
  */
 function readUrl(url: string): string {
-  return url.startsWith('/files/') ? `${url}${url.includes('?') ? '&' : '?'}read=1` : url
+  return url.startsWith('/') ? `${url}${url.includes('?') ? '&' : '?'}read=1` : url
 }
 
 function fileKindLabel(v: Viewing): string {

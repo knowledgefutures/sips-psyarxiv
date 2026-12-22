@@ -448,12 +448,12 @@ df <- jsonlite::stream_in(gzfile(tmp))`
       "doi": "10.31234/osf.io/pr4u6_v7",
       "postedAt": "2026-05-30 10:40:45",
       "state": "published",
-      "fileUrl": "/files/osf/pr4u6_v7/1/manuscript.pdf",
+      "fileUrl": "/preprint/pr4u6/v7.pdf",
       "fileName": "manuscript.pdf",
       "contentType": "application/pdf",
       "osfFileUrl": "https://osf.io/preprints/psyarxiv/pr4u6_v7/download",
       "fileRevisions": 1,
-      "viewUrl": "/files/osf/pr4u6_v7/1/manuscript.pdf",
+      "viewUrl": "/preprint/pr4u6/v7.pdf",
       "subVersions": [],
       "withdrawalReason": null,
       "abstract": "…",
@@ -479,16 +479,16 @@ df <- jsonlite::stream_in(gzfile(tmp))`
 }`}
           />
           <p>
-            <code>fileUrl</code> is PsyArXiv&apos;s copy of the file, relative to this site;{' '}
-            <code>osfFileUrl</code> is the OSF link it was copied from. A few files OSF would not
-            release have no <code>fileUrl</code>. <code>viewUrl</code> is set for files a browser
-            shows directly (PDF and plain text). A withdrawn version has no file links.{' '}
-            <code>fileRevisions</code> counts the revisions OSF kept of that version&apos;s file
-            (pre-2025 preprints kept earlier manuscripts this way). When there is more than one,{' '}
-            <code>subVersions</code> lists them oldest first as 1.1, 1.2, and so on, each with its
-            date, size, and the same file fields. <code>supplements.status</code> is{' '}
-            <code>public</code>, <code>private</code> (the OSF project is not open), or{' '}
-            <code>deleted</code>.
+            <code>fileUrl</code> is PsyArXiv&apos;s copy of the file, relative to this site (a PDF
+            is at its version&apos;s page address plus <code>.pdf</code>); <code>osfFileUrl</code>{' '}
+            is the OSF link it was copied from. A few files OSF would not release have no{' '}
+            <code>fileUrl</code>. <code>viewUrl</code> is set for files a browser shows directly
+            (PDF and plain text). A withdrawn version has no file links. <code>fileRevisions</code>{' '}
+            counts the revisions OSF kept of that version&apos;s file (pre-2025 preprints kept
+            earlier manuscripts this way). When there is more than one, <code>subVersions</code>{' '}
+            lists them oldest first as 1.1, 1.2, and so on, each with its date, size, and the same
+            file fields. <code>supplements.status</code> is <code>public</code>,{' '}
+            <code>private</code> (the OSF project is not open), or <code>deleted</code>.
           </p>
           <p>
             Each version keeps its own metadata as it was posted: <code>metadata</code> has that

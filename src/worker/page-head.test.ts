@@ -9,7 +9,7 @@ const v1 = {
   title: 'First title',
   doi: '10.31234/abcde_v1',
   postedAt: '2025-03-01 10:00:00',
-  fileUrl: '/files/aaa/paper.pdf',
+  fileUrl: '/preprint/abcde/v2.pdf',
   fileName: 'paper.pdf',
   contentType: 'application/pdf',
 } as PreprintVersion
@@ -61,7 +61,9 @@ describe('versionHead', () => {
       'citation_author',
     ])
     expect(meta(tags, 'citation_publication_date')).toEqual(['2025/03/01'])
-    expect(meta(tags, 'citation_pdf_url')).toEqual(['https://www.psyarxiv.org/files/aaa/paper.pdf'])
+    expect(meta(tags, 'citation_pdf_url')).toEqual([
+      'https://www.psyarxiv.org/preprint/abcde/v2.pdf',
+    ])
     expect(meta(tags, 'citation_keywords')).toEqual(['memory; attention'])
     expect(meta(tags, 'dc.rights')).toEqual(['https://creativecommons.org/licenses/by/4.0/'])
   })

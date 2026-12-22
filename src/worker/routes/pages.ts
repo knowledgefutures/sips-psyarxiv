@@ -201,7 +201,7 @@ async function legacyDownload(c: Context<AppEnv>, raw: string): Promise<Response
   if (!rec) return redirect(c, preprintPath(id, split?.version), 302)
   const v = rec.versions.find((x) => x.version === (split?.version ?? rec.version))
   if (!v) return redirect(c, preprintPath(rec.id), 302)
-  if (rec.filesAvailable && v.fileUrl?.startsWith('/files/')) return redirect(c, v.fileUrl, 302)
+  if (rec.filesAvailable && v.fileUrl?.startsWith('/')) return redirect(c, v.fileUrl, 302)
   return redirect(c, preprintPath(rec.id, v.version), 302)
 }
 

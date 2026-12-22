@@ -121,7 +121,7 @@ describe('preprint redirects', () => {
         filesAvailable: true,
         versions: [
           { version: 1, fileUrl: '/files/osf/7hcjw_v1/1/a.pdf' },
-          { version: 2, fileUrl: '/files/abc123/b.pdf' },
+          { version: 2, fileUrl: '/preprint/7hcjw/v2.pdf' },
         ],
         ...over,
       }) as unknown as PreprintRecord
@@ -129,11 +129,11 @@ describe('preprint redirects', () => {
     it('sends the work, or a version, to its file', async () => {
       getPreprint.mockResolvedValue(rec())
       for (const [from, to] of [
-        ['/7hcjw/download', '/files/abc123/b.pdf'],
-        ['/7hcjw/download/', '/files/abc123/b.pdf'],
-        ['/7HCJW/download', '/files/abc123/b.pdf'],
+        ['/7hcjw/download', '/preprint/7hcjw/v2.pdf'],
+        ['/7hcjw/download/', '/preprint/7hcjw/v2.pdf'],
+        ['/7HCJW/download', '/preprint/7hcjw/v2.pdf'],
         ['/7hcjw_v1/download', '/files/osf/7hcjw_v1/1/a.pdf'],
-        ['/preprints/psyarxiv/7hcjw/download', '/files/abc123/b.pdf'],
+        ['/preprints/psyarxiv/7hcjw/download', '/preprint/7hcjw/v2.pdf'],
         ['/preprints/psyarxiv/7hcjw_v1/download/', '/files/osf/7hcjw_v1/1/a.pdf'],
       ]) {
         const res = await get(from!)

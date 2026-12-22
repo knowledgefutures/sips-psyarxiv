@@ -11,11 +11,14 @@ import { setStorageForTests } from './storage'
 
 const copy = (over: Partial<CopyRow> = {}): CopyRow => ({
   r2Key: 'osf/qup53_v1/r2',
-  fileName: 'Lynott 2023.pdf',
-  contentType: 'application/pdf',
+  fileName: 'Lynott 2023.txt',
+  contentType: 'text/plain',
   versionState: 'published',
   preprintState: 'published',
   filesRemoved: false,
+  preprintId: 'qup53',
+  version: 1,
+  lastRevision: 2,
   ...over,
 })
 
@@ -75,7 +78,7 @@ describe('disposition', () => {
 
 const store = memoryStorage()
 beforeAll(async () => {
-  await store.put('osf/qup53_v1/r2', '%PDF-1.7 hello', { contentType: 'application/pdf' })
+  await store.put('osf/qup53_v1/r2', 'Plain text OK.', { contentType: 'text/plain' })
   await store.put('osf/u3saf_v1/r1', '<script>alert(1)</script>', { contentType: 'text/html' })
   setStorageForTests(store)
 })
@@ -109,34 +112,34 @@ function app(row: CopyRow | null, role?: Role) {
 }
 
 describe('serveOsfCopy', () => {
-  it('serves a published PDF in place, cached publicly', async () => {
+  it('serves a published text file in place, cached publicly', async () => {
     const { fetch, asked } = app(copy())
-    const res = await fetch(osfCopyUrl('qup53_v1', 2, 'Lynott 2023.pdf'))
+    const res = await fetch(osfCopyUrl('qup53_v1', 2, 'Lynott 2023.txt'))
     expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toBe('application/pdf')
-    expect(res.headers.get('content-disposition')).toMatch(/^inline; filename="Lynott 2023.pdf"/)
+    expect(res.headers.get('content-type')).toBe('text/plain')
+    expect(res.headers.get('content-disposition')).toMatch(/^inline; filename="Lynott 2023.txt"/)
     expect(res.headers.get('cache-control')).toMatch(/^public/)
-    expect(await res.text()).toBe('%PDF-1.7 hello')
+    expect(await res.text()).toBe('Plain text OK.')
     expect(asked[0]!.binds).toEqual(['qup53_v1/2'])
   })
 
   it('answers a Range request with 206', async () => {
     const { fetch } = app(copy())
-    const res = await fetch('/files/osf/qup53_v1/2/a.pdf', { headers: { Range: 'bytes=0-3' } })
+    const res = await fetch('/files/osf/qup53_v1/2/a.txt', { headers: { Range: 'bytes=0-3' } })
     expect(res.status).toBe(206)
     expect(res.headers.get('content-range')).toBe('bytes 0-3/14')
-    expect(await res.text()).toBe('%PDF')
+    expect(await res.text()).toBe('Plai')
   })
 
   it('answers a range past the end with 416 and the size', async () => {
     const { fetch } = app(copy())
-    const res = await fetch('/files/osf/qup53_v1/2/a.pdf', { headers: { Range: 'bytes=99-' } })
+    const res = await fetch('/files/osf/qup53_v1/2/a.txt', { headers: { Range: 'bytes=99-' } })
     expect(res.status).toBe(416)
     expect(res.headers.get('content-range')).toBe('bytes */14')
   })
 
   it('sends a quoted ETag', async () => {
-    const res = await app(copy()).fetch('/files/osf/qup53_v1/2/a.pdf')
+    const res = await app(copy()).fetch('/files/osf/qup53_v1/2/a.txt')
     expect(res.headers.get('etag')).toMatch(/^"[^"]+"$/)
   })
 
@@ -153,11 +156,11 @@ describe('serveOsfCopy', () => {
 
   it('serves a withdrawn version to anyone, and removed files to admins only', async () => {
     const withdrawn = copy({ versionState: 'withdrawn', preprintState: 'withdrawn' })
-    expect((await app(withdrawn).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(200)
+    expect((await app(withdrawn).fetch('/files/osf/qup53_v1/2/a.txt')).status).toBe(200)
     const removed = copy({ ...withdrawn, filesRemoved: 1 })
-    expect((await app(removed).fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
-    expect((await app(removed, 'moderator').fetch('/files/osf/qup53_v1/2/a.pdf')).status).toBe(404)
-    const res = await app(removed, 'admin').fetch('/files/osf/qup53_v1/2/a.pdf')
+    expect((await app(removed).fetch('/files/osf/qup53_v1/2/a.txt')).status).toBe(404)
+    expect((await app(removed, 'moderator').fetch('/files/osf/qup53_v1/2/a.txt')).status).toBe(404)
+    const res = await app(removed, 'admin').fetch('/files/osf/qup53_v1/2/a.txt')
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toMatch(/^private/)
   })

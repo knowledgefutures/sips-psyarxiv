@@ -98,6 +98,15 @@ describe('files from another origin', () => {
     expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Range')
   })
 
+  it("answers a preflight for a version's PDF, beside its page", async () => {
+    const res = await call('/preprint/qup53/v2.1.pdf', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://example.org', 'Access-Control-Request-Method': 'GET' },
+    })
+    expect(res.status).toBe(204)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+  })
+
   it('sends the origin header on a file response', async () => {
     const res = await call('/files/not-a-hash/m.pdf', {
       headers: { Origin: 'https://example.org' },

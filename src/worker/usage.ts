@@ -3,7 +3,7 @@
  *
  * Recording. A preprint page reports a `view` once it has rendered (`POST /api/usage`, from the
  * page), so readers moving around inside the site count and crawlers that run no script don't.
- * `/files/*` records a `download`, or a `read` when the page's own viewer asked for the file
+ * A file request (`/preprint/<id>/v<n>.pdf`, `/files/*`) records a `download`, or a `read` when the page's own viewer asked for the file
  * (`?read=1`), once per request that starts at the file's first byte, so a PDF viewer's range
  * requests count once. Each is one `usage_events` row, written after the response.
  *

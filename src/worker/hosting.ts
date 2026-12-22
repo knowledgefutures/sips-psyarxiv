@@ -57,7 +57,7 @@ function isPage(path: string): boolean {
  * APP_URL's host as pages do. The zone's rate limits are on that host; the console's own
  * hostname is in another zone, so the same reads there went uncounted.
  */
-const PUBLIC_READS = /^\/(api\/v1|files|og)\//
+const PUBLIC_READS = /^\/(api\/v1|files|og)\/|^\/preprint\/[^/]+\/v[\d.]+\.pdf$/
 
 export const canonicalRedirect: MiddlewareHandler<AppEnv> = async (c, next) => {
   const read = c.req.method === 'GET' || c.req.method === 'HEAD'

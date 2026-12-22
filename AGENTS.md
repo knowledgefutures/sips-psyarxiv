@@ -63,6 +63,10 @@ Bodies are validated with zod via `readBody`.
 binding: the console refuses `r2_buckets`. Keys: `files/<sha256>`, `osf/<version>/r<n>`,
 `dumps/`, `feedback/`.
 
+**A public PDF's address is beside its page**, `/preprint/<id>/v<n>.pdf` (`preprintPdfPath`): Google
+Scholar ignores a `citation_pdf_url` in another directory. `/files/…` redirects there for PDFs, and
+serves other types and files not public.
+
 **Never `wrangler deploy` or `--remote` migrations.** The console deploys and applies migrations;
 per-environment values live in `kf.project.jsonc`, defaults in `wrangler.jsonc`.
 

@@ -48,8 +48,9 @@ instead, in chunks under D1's statement size limit, one at a time.
 
 **Manuscript copies.** A per-minute Worker job (`mirror.ts`, removed 2026-12-16) copied every
 posted version's file revisions from OSF into the store: 107,763 of 107,769 by 2026-10-21. The
-copies are listed in `osf_files` and served from `/files/osf/<version>/<n>/<name>` to pages, the
-API and `citation_pdf_url`. The few OSF refused have no file here: their versions say the file is
+copies are listed in `osf_files` and served to pages, the API and `citation_pdf_url`: a PDF beside
+its version's page (`/preprint/<id>/v<n>.pdf`, `/v<n>.<r>.pdf` for an earlier file), anything else
+from `/files/osf/<version>/<n>/<name>`. The few OSF refused have no file here: their versions say the file is
 not available. Files are never served from, or linked to, OSF. Staff → OSF migration shows the
 counts.
 

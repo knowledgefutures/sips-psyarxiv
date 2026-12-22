@@ -108,7 +108,7 @@ export interface PreprintVersion {
   postedAt: string | null
   state: 'published' | 'withdrawn'
   withdrawnAt: string | null
-  /** Our copy (`/files/…`); OSF's link only for the few imported files not copied. */
+  /** Our copy (`/preprint/<id>/v<n>.pdf`, or `/files/…` when not a PDF); OSF's link only for the few imported files not copied. */
   fileUrl: string | null
   fileName: string | null
   /** Absent in older cached records. */

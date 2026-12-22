@@ -121,19 +121,30 @@ describe('authorFilter', () => {
 })
 
 describe('fileLinks', () => {
-  it('links and shows our copy of an OSF file', () => {
+  const pdf = '/preprint/abc12/v1.2.pdf'
+
+  it("links and shows our copy of an OSF PDF beside its version's page", () => {
     expect(
-      fileLinks({ file_name: 'm.pdf', content_type: 'application/pdf' }, 'abc12_v1', 2),
+      fileLinks({ file_name: 'm.pdf', content_type: 'application/pdf' }, 'abc12_v1', 2, pdf),
     ).toEqual({
-      fileUrl: '/files/osf/abc12_v1/2/m.pdf',
+      fileUrl: pdf,
       fileName: 'm.pdf',
       contentType: 'application/pdf',
-      viewUrl: '/files/osf/abc12_v1/2/m.pdf',
+      viewUrl: pdf,
+    })
+  })
+
+  it('links any other file under /files', () => {
+    expect(fileLinks({ file_name: 'm.docx', content_type: null }, 'abc12_v1', 2, pdf)).toEqual({
+      fileUrl: '/files/osf/abc12_v1/2/m.docx',
+      fileName: 'm.docx',
+      contentType: null,
+      viewUrl: null,
     })
   })
 
   it('gives no link to a file never copied: nothing is served from OSF', () => {
-    expect(fileLinks(undefined, 'abc12_v1', 2)).toEqual({
+    expect(fileLinks(undefined, 'abc12_v1', 2, pdf)).toEqual({
       fileUrl: null,
       fileName: null,
       contentType: null,

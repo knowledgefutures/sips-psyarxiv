@@ -28,7 +28,7 @@ export interface Viewing {
 
 /** Our own copy of the file, which the page can show or convert, rather than OSF's link. */
 export function isOwnFile(v: Viewing): boolean {
-  return !!v.fileUrl?.startsWith('/files/')
+  return !!v.fileUrl?.startsWith('/')
 }
 
 /** The page can show it: in the browser's viewer, OSF's, or converted from Word or Markdown. */

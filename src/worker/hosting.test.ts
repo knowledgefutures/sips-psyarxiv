@@ -48,6 +48,9 @@ describe('canonical host', () => {
     expect(api.headers.get('access-control-allow-origin')).toBe('*')
     expect((await fetch('https://sips-psyarxiv.kfutures.org/files/abc/x.pdf')).status).toBe(308)
     expect((await fetch('https://sips-psyarxiv.kfutures.org/og/abcde/x.png')).status).toBe(308)
+    const pdf = await fetch('https://sips-psyarxiv.kfutures.org/preprint/abcde/v2.pdf')
+    expect(pdf.status).toBe(308)
+    expect(pdf.headers.get('access-control-allow-origin')).toBe('*')
   })
 
   it('leaves APP_URL, localhost, the rest of the API, sign-in callbacks and robots alone', async () => {

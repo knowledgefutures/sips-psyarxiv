@@ -19,6 +19,15 @@ export function preprintPath(id: string, version?: number | null, sub?: number |
   return sub ? `${base}/v${version}.${sub}` : `${base}/v${version}`
 }
 
+/**
+ * A version's PDF, beside its page: `/preprint/<id>/v2.pdf`, `/v2.1.pdf`. Google Scholar takes
+ * `citation_pdf_url` only when the file is in the same subdirectory as the page it is on;
+ * otherwise it reads the PDF as a separate document, without the page's citation tags.
+ */
+export function preprintPdfPath(id: string, version: number, sub?: number | null): string {
+  return `${preprintPath(id, version, sub)}.pdf`
+}
+
 /** A version segment as written in addresses: `v2`, `v2.1`. */
 export function versionSegment(version: number, sub?: number | null): string {
   return sub ? `v${version}.${sub}` : `v${version}`
