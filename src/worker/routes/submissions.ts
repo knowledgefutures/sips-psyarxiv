@@ -12,7 +12,14 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { MAX_STATEMENTS } from '~/shared/declarations'
-import { isOldDocument, UPLOAD_REFUSED, UPLOAD_TYPES, uploadType } from '~/shared/documents'
+import {
+  isOldDocument,
+  matchesType,
+  UPLOAD_MISMATCH,
+  UPLOAD_REFUSED,
+  UPLOAD_TYPES,
+  uploadType,
+} from '~/shared/documents'
 import { cleanKeywords } from '~/shared/keywords'
 import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
@@ -65,7 +72,13 @@ import { authorLinks } from '../submissions/author-links'
 import { claimAuthorRows, preprintPeople, setPreprintAccess } from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { editable, editBatch, NOT_EDITABLE } from '../submissions/editable'
-import { checkDailyLimit, checkDraftLimit, verifyTurnstile } from '../submissions/limits'
+import {
+  checkDailyLimit,
+  checkDraftLimit,
+  finishUpload,
+  startUpload,
+  verifyTurnstile,
+} from '../submissions/limits'
 import {
   detail,
   lastDecisions,
@@ -919,7 +932,18 @@ export const submissionRoutes = new Hono<AppEnv>()
     return c.json(set)
   })
 
-  .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))
+  // A scan of every name, so each search is kept a while, as ROR's are below.
+  .get('/people', async (c) => {
+    const q = (c.req.query('q') ?? '').trim().replace(/\s+/g, ' ').slice(0, 200)
+    if (q.length < 3) return c.json({ people: [] })
+    const people = await edgeCachedJson(
+      c,
+      POLICIES.record,
+      `${c.env.APP_URL}/__people/search?q=${encodeURIComponent(q)}`,
+      () => searchPeople(c.env.DB, q),
+    )
+    return c.json({ people: people ?? [] })
+  })
 
   // ROR for affiliations: suggestions while typing, and a best match for pasted lists.
   .get('/ror', async (c) => {
@@ -1194,6 +1218,8 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (!mime) throw new HttpError(415, UPLOAD_REFUSED)
 
     const bytes = await file.arrayBuffer()
+    if (!matchesType(mime, new Uint8Array(bytes))) throw new HttpError(415, UPLOAD_MISMATCH)
+    const upload = await startUpload(c.env, user, row.id)
     const { hash, size } = await putFile(c.env, bytes, mime, user.id)
     const name =
       file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${UPLOAD_TYPES[mime]}`
@@ -1204,13 +1230,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       .where(editable(row.id))
       .returning({ id: schema.submissions.id })
     if (!saved.length) throw new HttpError(409, NOT_EDITABLE)
-    await logEvent(d, {
-      entityType: 'submission',
-      entityId: row.id,
-      actorId: user.id,
-      kind: 'file_uploaded',
-      data: { name, size, hash, replaced },
-    })
+    await finishUpload(c.env, upload, { name, size, hash, replaced })
     return respond(c, d, row.id)
   })
 

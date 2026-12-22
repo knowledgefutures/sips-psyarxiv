@@ -52,6 +52,27 @@ export function uploadType(
   return Object.entries(UPLOAD_TYPES).find(([, e]) => e === ext)?.[0] ?? null
 }
 
+export const UPLOAD_MISMATCH =
+  'This file is not what its name says it is. Please export it again as a .docx or PDF file.'
+
+/**
+ * Whether a file's first bytes are what `uploadType` took it for: a PDF's header is within its
+ * first 1024 bytes, a .docx is a ZIP archive, and text is neither, nor an old Office file. Files
+ * are stored once by content with one type, so the type has to be the content's own.
+ */
+export function matchesType(mime: string, bytes: Uint8Array): boolean {
+  const start = String.fromCharCode(...bytes.subarray(0, 1024))
+  const actual = start.includes('%PDF-')
+    ? 'pdf'
+    : start.startsWith('PK\x03\x04')
+      ? 'docx'
+      : start.startsWith('\xd0\xcf\x11\xe0')
+        ? 'doc'
+        : 'text'
+  const claimed = UPLOAD_TYPES[mime]
+  return actual === (claimed === 'pdf' || claimed === 'docx' ? claimed : 'text')
+}
+
 /**
  * An old Word .doc or OpenDocument .odt, by its name, or by its type when the name says nothing
  * we know: what a draft may not be submitted with (a file uploaded before the rule, or carried
