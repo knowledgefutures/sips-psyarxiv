@@ -10,6 +10,7 @@ import type { PreprintPeopleList, PreprintPerson } from '~/shared/submission'
 
 import { HttpError, now } from '../http'
 import { managesPreprint } from './access'
+import { shownEmail } from './author-links'
 
 /** The latest accepted submission made here of the preprint `?1`, as SQL. */
 const LATEST_NATIVE = `(SELECT id FROM submissions
@@ -212,11 +213,13 @@ interface PersonName {
 
 /** A person in the panel, with every place their access is kept. */
 interface AccessEntry {
-  person: PreprintPerson
+  person: Omit<PreprintPerson, 'email'>
   /** Their row on the latest accepted submission; null when only OSF's permissions name them. */
   authorRow: string | null
   /** Their catalog people in `preprint_permissions`. */
   osfPeople: string[]
+  /** The account their author row is tied to. */
+  accountId: string | null
   userIds: string[]
   email: string | null
   personId: string | null
@@ -280,7 +283,6 @@ async function accessEntries(
       person: {
         id: r.id,
         name: r.name,
-        email: r.email,
         access: r.access === 'edit' || held.some((o) => o.permission !== 'read') ? 'edit' : 'view',
         submitter: !!r.userId && (r.userId === sub?.submitterId || r.userId === sub?.ownerId),
         admin: held.some((o) => o.permission === 'admin'),
@@ -288,6 +290,7 @@ async function accessEntries(
       },
       authorRow: r.id,
       osfPeople: held.map((o) => o.id),
+      accountId: r.userId,
       userIds: [r.userId, ...held.map((o) => o.userId)].filter((u): u is string => !!u),
       email: r.email,
       personId: r.personId,
@@ -299,7 +302,6 @@ async function accessEntries(
       person: {
         id: o.id,
         name: o.name,
-        email: null,
         access: o.permission === 'read' ? 'view' : 'edit',
         submitter: !!o.userId && o.userId === sub?.ownerId,
         admin: o.permission === 'admin',
@@ -307,6 +309,7 @@ async function accessEntries(
       },
       authorRow: null,
       osfPeople: [o.id],
+      accountId: o.userId,
       userIds: o.userId ? [o.userId] : [],
       email: null,
       personId: o.id,
@@ -315,13 +318,23 @@ async function accessEntries(
   return { source: sub?.id ? 'native' : 'osf', entries }
 }
 
-/** `native` once a version was made here, `osf` while OSF's permissions are all there is. */
+/**
+ * The people panel as `readerId` sees it: `native` once a version was made here, `osf` while OSF's
+ * permissions are all there is.
+ */
 export async function preprintPeople(
   db: D1Database,
   preprintId: string,
+  readerId: string,
 ): Promise<Pick<PreprintPeopleList, 'source' | 'people'>> {
   const { source, entries } = await accessEntries(db, preprintId)
-  return { source, people: entries.map((e) => e.person) }
+  return {
+    source,
+    people: entries.map((e) => ({
+      ...e.person,
+      ...shownEmail({ email: e.email, userId: e.accountId }, readerId),
+    })),
+  }
 }
 
 /**
@@ -379,7 +392,7 @@ export async function setPreprintAccess(
     if (!(await managesPreprint(db, userId, preprintId)))
       await cancelOpenVersion(db, preprintId, userId, actorId)
   }
-  return (await preprintPeople(db, preprintId)).people
+  return (await preprintPeople(db, preprintId, actorId)).people
 }
 
 const OPEN = `state IN ('draft', 'pending', 'revisions_requested')`

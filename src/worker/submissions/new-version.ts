@@ -7,13 +7,14 @@
  * version's on the preprint row, and the journal article is the work's.
  *
  * A version imported from OSF before versions kept their own has only the preprint row to copy:
- * its authors' names and ORCID iDs, with the submitter's own affiliation and email from their
- * account.
+ * its authors' names and ORCID iDs, with the submitter's own affiliation from their account, and
+ * the address of each author who has one.
  */
 import { HAS_OWN_RECORD } from '../catalog/own-record'
 import type { UserRow, WorkerEnv } from '../env'
 import { putFile } from '../files'
 import { files } from '../storage'
+import { accountEmailsOf } from './orcid'
 
 interface PreviousAuthor {
   name: string
@@ -141,6 +142,11 @@ export async function startNewVersion(
       .bind(preprintId)
       .all<PreviousAuthor>())
   }
+  // An author with an account is reached at its address, as when the Authors step saves the list.
+  const accountEmails = await accountEmailsOf(
+    db,
+    authors.map((a) => a.user_id).filter((u): u is string => !!u),
+  )
   authors.forEach((a, i) => {
     const isMe = a.user_id === user.id
     // The submitter's own entry fills what it lacks from their account.
@@ -164,7 +170,7 @@ export async function startNewVersion(
           a.name,
           parts.given,
           parts.family,
-          a.email ?? (isMe ? user.email : null),
+          a.email ?? (a.user_id ? (accountEmails.get(a.user_id) ?? null) : null),
           a.orcid ?? (isMe ? user.orcid : null),
           affiliation,
           a.affiliation ? a.affiliation_ror : null,

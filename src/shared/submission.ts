@@ -183,7 +183,10 @@ export interface SubmissionAuthor {
   familyName?: string | null
   /** The full name the parts were split from, when the author has not given them yet. */
   splitFrom?: string | null
+  /** Null for a co-author with an account, whose address only they and staff see. */
   email: string | null
+  /** The co-author's own address is kept, though `email` is null here. */
+  emailOnFile?: boolean
   orcid: string | null
   affiliation: string | null
   /** The affiliation's ROR id, when picked from ROR or matched. */
@@ -368,7 +371,9 @@ export interface PreprintAuthorView {
 export interface PreprintPerson {
   id: string
   name: string
+  /** As in `SubmissionAuthor`: null with `emailOnFile` for someone else's account. */
   email: string | null
+  emailOnFile?: boolean
   access: 'edit' | 'view'
   submitter: boolean
   /** An admin of an OSF-era preprint: full access, not changed here. */

@@ -117,6 +117,53 @@ describe('access after a version made here', () => {
   })
 })
 
+describe("co-authors' account addresses", () => {
+  it('are kept on the entry and shown only to their owner and staff', async () => {
+    const { id } = (await startVersion('grace')).json
+    await app.complete('grace', id, 'Version 2')
+    const read = async (user: string) =>
+      (await app.call(user, 'GET', `/api/submissions/${id}`)).json
+    const saved = await authors('grace', id, (await read('grace')).authors)
+    expect(saved.json.missing).toEqual([])
+    expect(
+      saved.json.authors.map((a: { email: string; emailOnFile?: boolean }) => [
+        a.email,
+        a.emailOnFile,
+      ]),
+    ).toEqual([
+      [null, true],
+      ['grace@account.org', undefined],
+      [null, true],
+    ])
+    const kept = app.sqlite
+      .prepare(
+        'SELECT email, user_id FROM submission_authors WHERE submission_id = ? ORDER BY position',
+      )
+      .all(id)
+    expect(kept).toEqual(
+      ['ada', 'grace', 'rob'].map((u) => ({ email: `${u}@account.org`, user_id: u })),
+    )
+
+    expect((await app.submit('grace', id)).status).toBe(200)
+    const seen = await read('rob')
+    expect(seen.authors.map((a: { email: string | null }) => a.email)).toEqual([
+      null,
+      null,
+      'rob@account.org',
+    ])
+    expect((await app.accept(id)).status).toBe(200)
+    expect((await people('grace')).map((p) => p.email)).toEqual([null, 'grace@account.org', null])
+    const review = (await app.call('mod', 'GET', `/api/moderation/submissions/${id}`)).json
+    expect(review.authors[0].email).toBe('ada@account.org')
+  })
+
+  it('leave an address typed for someone with no account as it was typed', async () => {
+    const { id } = (await startVersion('grace')).json
+    const saved = await authors('grace', id, [{ familyName: 'New', email: 'new@lab.org' }])
+    expect(saved.json.authors[0].email).toBe('new@lab.org')
+  })
+})
+
 describe('a new version someone else started', () => {
   it('is canceled when they can no longer update the preprint', async () => {
     const { id } = (await startVersion('grace')).json

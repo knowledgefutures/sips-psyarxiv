@@ -133,6 +133,7 @@ export function useSubmissionWrite(id: string) {
             givenName: a.givenName?.trim() || null,
             familyName: a.familyName?.trim() || null,
             email: a.email || null,
+            userId: a.userId ?? null,
             affiliation: a.affiliation || null,
             affiliationRor: a.affiliationRor || null,
             corresponding: !!a.corresponding,

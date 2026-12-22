@@ -230,7 +230,7 @@ function hasOrcid(user: UserRow) {
 async function respond(c: Context<AppEnv>, d: Db, id: string) {
   const user = c.get('user')
   const { row, role } = await visible(c, d, id)
-  return c.json(await detail(d, row, hasOrcid(user), role))
+  return c.json(await detail(d, row, { id: user.id, hasOrcid: hasOrcid(user) }, role))
 }
 
 /**
@@ -284,7 +284,7 @@ async function transition(
       turnstileToken?: string
       declarations?: unknown
     }
-    const full = await detail(d, row, hasOrcid(user))
+    const full = await detail(d, row, { id: user.id, hasOrcid: hasOrcid(user) })
     if (full.missing.length) {
       const orcid = full.missing.find((m) => m.key === 'orcid')
       throw new HttpError(
@@ -1227,7 +1227,7 @@ async function peopleList(
 ): Promise<PreprintPeopleList> {
   const role = await preprintRole(d1, userId, preprintId)
   if (!role || !MANAGES.includes(role)) throw new HttpError(404, 'No such preprint of yours')
-  const { source, people } = await preprintPeople(d1, preprintId)
+  const { source, people } = await preprintPeople(d1, preprintId, userId)
   return {
     source,
     canChange: source === 'native' || role === 'submitter' || role === 'admin',

@@ -645,7 +645,7 @@ export function AuthorsStep({
                   const message = accountEmail
                     ? a.userId === me
                       ? 'Your account’s address. To list another, change your account’s email.'
-                      : 'Their account’s address.'
+                      : 'On file: they have an account here. Only they and the moderators see it.'
                     : field === 'email' && emailBad(a.email)
                       ? 'This email address is not valid.'
                       : field === 'email' && started && !filled(a.email)
@@ -686,7 +686,7 @@ export function AuthorsStep({
                           className={`input ${accountEmail ? 'bg-paper text-ink-soft' : ''}`}
                           type={field === 'email' ? 'email' : 'text'}
                           value={a[field] ?? ''}
-                          placeholder={ph}
+                          placeholder={accountEmail && a.userId !== me ? 'Address on file' : ph}
                           disabled={!editable}
                           readOnly={accountEmail}
                           required={field === 'familyName' || field === 'email'}

@@ -22,7 +22,7 @@ export function PreprintPeople({ preprintId }: { preprintId: string }) {
   const status = (p: PreprintPerson) =>
     osf || p.id.startsWith('osf:')
       ? `${osf ? '' : 'Contributor on OSF · '}${p.signedIn ? 'Has an account here' : 'No account here yet'}`
-      : `${p.email ?? 'No email'}${p.submitter ? '' : p.signedIn ? ' · Signed in' : ' · Not signed in yet'}`
+      : `${p.email ?? (p.emailOnFile ? 'Address on file' : 'No email')}${p.submitter ? '' : p.signedIn ? ' · Signed in' : ' · Not signed in yet'}`
 
   return (
     <div className="mt-2">

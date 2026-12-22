@@ -66,7 +66,7 @@ describe('rights on a posted preprint', () => {
 
 describe("an OSF-era preprint's contributors", () => {
   it('lists them with their access, admins fixed', async () => {
-    const { source, people } = await preprintPeople(db, 'qup53')
+    const { source, people } = await preprintPeople(db, 'qup53', 'ada')
     expect(source).toBe('osf')
     const by = Object.fromEntries(people.map((p) => [p.id, p]))
     expect(by['osf:hkw4x']).toMatchObject({ admin: true, access: 'edit', signedIn: true })
@@ -87,7 +87,9 @@ describe("an OSF-era preprint's contributors", () => {
     )
     expect(await preprintRole(db, 'grace', 'qup53')).toBe('read')
     expect(await preprintRole(db, 'reader', 'qup53')).toBe('write')
-    const admin = (await preprintPeople(db, 'qup53')).people.find((p) => p.id === 'osf:hkw4x')
+    const admin = (await preprintPeople(db, 'qup53', 'ada')).people.find(
+      (p) => p.id === 'osf:hkw4x',
+    )
     expect(admin?.admin).toBe(true)
   })
 

@@ -22,6 +22,7 @@ import type { Db } from '../db'
 import { fileUrl } from '../files'
 import { HttpError } from '../http'
 import { mayCancelVersion, submissionRole, type SubmissionRole } from './access'
+import { shownEmail } from './author-links'
 
 export type SubmissionRow = typeof schema.submissions.$inferSelect
 
@@ -195,7 +196,7 @@ export async function lastDecisions(
 export async function detail(
   d: Db,
   row: SubmissionRow,
-  submitterHasOrcid: boolean,
+  reader: { id: string; hasOrcid: boolean },
   myRole: SubmissionRole = 'submitter',
 ): Promise<SubmissionDetail> {
   const authors = await d
@@ -238,7 +239,7 @@ export async function detail(
     authorCount: authors.length,
     authorsWithoutEmail: authors.filter((a) => !a.email?.trim()).length,
     subjectCount: subjects.length,
-    submitterHasOrcid,
+    submitterHasOrcid: reader.hasOrcid,
     previousLicenseId: preprint?.licenseId,
   })
 
@@ -279,7 +280,7 @@ export async function detail(
     authors: authors.map((a, i) => ({
       name: a.name,
       ...nameFields(a),
-      email: a.email,
+      ...shownEmail(a, reader.id),
       orcid: a.orcid,
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,

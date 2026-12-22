@@ -140,7 +140,7 @@ describe("co-authors' accounts", () => {
     await expect(
       setPreprintAccess(db, 'pp001', [{ id: 'b2', access: 'edit' }], 'ada'),
     ).rejects.toThrow(/not on the latest version/)
-    expect((await preprintPeople(db, 'nope')).people).toEqual([])
+    expect((await preprintPeople(db, 'nope', 'ada')).people).toEqual([])
   })
   describe('adopting the people publishing made for them', () => {
     const ORCID2 = '0000-0001-5491-3946'
