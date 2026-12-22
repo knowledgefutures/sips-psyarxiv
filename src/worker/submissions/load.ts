@@ -8,6 +8,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 
 import * as schema from '~/db/schema'
 import { splitFullName } from '~/shared/names'
+import type { Role } from '~/shared/roles'
 import {
   correspondingIndex,
   missingRequirements,
@@ -20,7 +21,8 @@ import { readSupplements } from '~/shared/supplements'
 import type { Db } from '../db'
 import { fileUrl } from '../files'
 import { HttpError } from '../http'
-import { submissionRole, type SubmissionRole } from './access'
+import { mayCancelVersion, submissionRole, type SubmissionRole } from './access'
+import { shownEmail } from './author-links'
 
 export type SubmissionRow = typeof schema.submissions.$inferSelect
 
@@ -29,6 +31,22 @@ export async function loadOwned(d: Db, id: string, userId: string): Promise<Subm
   const { row, role } = await loadVisible(d, id, userId)
   if (role === 'view') throw new HttpError(403, 'You can view this submission but not change it.')
   return row
+}
+
+/** A submission this user may cancel: one they may change, or another's new version (access.ts). */
+export async function loadCancelable(
+  d: Db,
+  id: string,
+  user: { id: string; role: Role },
+): Promise<{ row: SubmissionRow; owned: boolean }> {
+  try {
+    return { row: await loadOwned(d, id, user.id), owned: true }
+  } catch (e) {
+    const [row] = await d.select().from(schema.submissions).where(eq(schema.submissions.id, id))
+    if (!row?.preprintId || row.source !== 'native') throw e
+    if (!(await mayCancelVersion(d.$client, user, row.preprintId))) throw e
+    return { row, owned: false }
+  }
 }
 
 /** A submission this user may read, and their role on it. */
@@ -80,6 +98,17 @@ const AUTHOR_KINDS = new Set([
   ...DECISION_KINDS,
 ])
 
+/** Steps only authors take, so by anyone else they were a co-author's, not a moderator's. */
+const AUTHOR_STEPS = new Set([
+  'created',
+  'version_started',
+  'submitted',
+  'resubmitted',
+  'retracted',
+  'canceled',
+  'file_uploaded',
+])
+
 export async function timeline(
   d: Db,
   entityType: schema.EventEntity,
@@ -98,7 +127,12 @@ export async function timeline(
     .map((e) => ({
       kind: e.kind,
       at: e.createdAt,
-      actor: e.actorId == null ? null : e.actorId === authorId ? 'you' : 'a moderator',
+      actor:
+        e.actorId === authorId
+          ? 'you'
+          : e.actorId == null || AUTHOR_STEPS.has(e.kind)
+            ? null
+            : 'a moderator',
       toState: e.toState,
       // The author's own appeal carries their reason (submissions/appeal.ts).
       message:
@@ -162,7 +196,7 @@ export async function lastDecisions(
 export async function detail(
   d: Db,
   row: SubmissionRow,
-  submitterHasOrcid: boolean,
+  reader: { id: string; hasOrcid: boolean },
   myRole: SubmissionRole = 'submitter',
 ): Promise<SubmissionDetail> {
   const authors = await d
@@ -205,7 +239,7 @@ export async function detail(
     authorCount: authors.length,
     authorsWithoutEmail: authors.filter((a) => !a.email?.trim()).length,
     subjectCount: subjects.length,
-    submitterHasOrcid,
+    submitterHasOrcid: reader.hasOrcid,
     previousLicenseId: preprint?.licenseId,
   })
 
@@ -246,7 +280,7 @@ export async function detail(
     authors: authors.map((a, i) => ({
       name: a.name,
       ...nameFields(a),
-      email: a.email,
+      ...shownEmail(a, reader.id),
       orcid: a.orcid,
       affiliation: a.affiliation,
       affiliationRor: a.affiliationRor,

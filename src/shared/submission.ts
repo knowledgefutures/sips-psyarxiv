@@ -183,7 +183,10 @@ export interface SubmissionAuthor {
   familyName?: string | null
   /** The full name the parts were split from, when the author has not given them yet. */
   splitFrom?: string | null
+  /** Null for a co-author with an account, whose address only they and staff see. */
   email: string | null
+  /** The co-author's own address is kept, though `email` is null here. */
+  emailOnFile?: boolean
   orcid: string | null
   affiliation: string | null
   /** The affiliation's ROR id, when picked from ROR or matched. */
@@ -338,6 +341,8 @@ export interface MyPreprintRow {
   /** An open submission for a new version, if any, and whether this user may edit it. */
   openSubmissionId: string | null
   openSubmissionMine?: boolean
+  /** Who started it. */
+  openSubmissionBy?: string | null
   /** The latest withdrawal request; `mine` when this user made it (only they see its thread). */
   withdrawal: { id: string; state: string; createdAt: string; mine?: boolean } | null
   /**
@@ -366,7 +371,9 @@ export interface PreprintAuthorView {
 export interface PreprintPerson {
   id: string
   name: string
+  /** As in `SubmissionAuthor`: null with `emailOnFile` for someone else's account. */
   email: string | null
+  emailOnFile?: boolean
   access: 'edit' | 'view'
   submitter: boolean
   /** An admin of an OSF-era preprint: full access, not changed here. */
@@ -376,7 +383,8 @@ export interface PreprintPerson {
 
 /**
  * Who has access to a posted preprint, for Manage co-author access. `native`: the authors of
- * its latest version made here, by the access the submitter gave them. `osf`: a preprint with no
+ * its latest version made here, by the access the submitter gave them or the better one they had
+ * on OSF, then the other OSF contributors (their catalog person as `id`). `osf`: a preprint with no
  * version made here, by its contributors' OSF permissions, which only its admins change.
  */
 export interface PreprintPeopleList {

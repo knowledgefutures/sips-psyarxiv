@@ -121,6 +121,8 @@ export interface OrcidRecord {
 export interface Review {
   /** `osf` — imported OSF history: read-only, decided on OSF. */
   source: 'native' | 'osf'
+  /** Identifies the content shown; sent back with the decision. */
+  contentKey: string
   osfUrl: string | null
   /** OSF didn't record who submitted it; `submitter` is the first author. */
   submitterInferred: boolean

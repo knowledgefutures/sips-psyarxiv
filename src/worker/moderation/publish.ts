@@ -16,6 +16,7 @@ import { indexPreprint } from '../catalog/fts'
 import { requestBaseDoi, requestDoi } from '../dois/sync'
 import type { WorkerEnv } from '../env'
 import { HttpError, now } from '../http'
+import { contentKey } from './content-key'
 
 /** OSF guids avoid easily confused characters; ours follow suit so ids look alike. */
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -220,7 +221,9 @@ async function resolvePeople(
       if (p) [id, own] = [p.id, true]
     }
     if (!id && verified) {
-      const p = await env.DB.prepare('SELECT id FROM people WHERE orcid = ? LIMIT 1')
+      const p = await env.DB.prepare(
+        'SELECT id FROM people WHERE orcid = ? AND orcid_verified = 1 LIMIT 1',
+      )
         .bind(a.orcid)
         .first<{ id: string }>()
       if (p) [id, own] = [p.id, true]
@@ -284,7 +287,15 @@ async function resolvePeople(
   return { ids, inserts, created }
 }
 
-export async function publishSubmission(env: WorkerEnv, submissionId: string): Promise<Published> {
+export const CONTENT_CHANGED =
+  'The author changed this submission after you opened it. Reload the page to review it as it is now.'
+
+/** `reviewed` is the content key the moderator decided on; other content is not published. */
+export async function publishSubmission(
+  env: WorkerEnv,
+  submissionId: string,
+  reviewed?: string,
+): Promise<Published> {
   const sub = await env.DB.prepare('SELECT * FROM submissions WHERE id = ?')
     .bind(submissionId)
     .first<SubmissionRow>()
@@ -304,6 +315,15 @@ export async function publishSubmission(env: WorkerEnv, submissionId: string): P
   )
     .bind(submissionId)
     .all<{ id: string; name: string }>()
+
+  if (reviewed !== undefined) {
+    const key = await contentKey(
+      sub,
+      authors,
+      subjects.map((s) => s.id),
+    )
+    if (key !== reviewed) throw new HttpError(409, CONTENT_CHANGED)
+  }
 
   const stamp = now()
   let preprintId: string

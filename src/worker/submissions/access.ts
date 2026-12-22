@@ -11,7 +11,9 @@
  * claimed catalog person (`people.user_id`, osf-claim.ts) carries their OSF permission from
  * `preprint_permissions`. `admin` and `write` may add versions, request a withdrawal, set the
  * journal DOI and change co-authors' access; `read` sees it under My preprints with no actions.
+ * The best of these counts, so changing someone's access changes each (`setPreprintAccess`).
  */
+import { isModerator, type Role } from '~/shared/roles'
 import type { PreprintAuthorView } from '~/shared/submission'
 
 export type PreprintRole = 'submitter' | 'admin' | 'write' | 'read'
@@ -67,6 +69,20 @@ export async function managesPreprint(
 ): Promise<boolean> {
   const role = await preprintRole(db, userId, preprintId)
   return !!role && MANAGES.includes(role)
+}
+
+/**
+ * Whether this user may cancel a new version someone else started: only one can be open, so an
+ * unfinished one holds up the rest. The preprint's submitter and OSF admins, and moderators.
+ */
+export async function mayCancelVersion(
+  db: D1Database,
+  user: { id: string; role: Role },
+  preprintId: string,
+): Promise<boolean> {
+  if (isModerator(user.role)) return true
+  const role = await preprintRole(db, user.id, preprintId)
+  return role === 'submitter' || role === 'admin'
 }
 
 /**

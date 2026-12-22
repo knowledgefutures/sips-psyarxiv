@@ -48,7 +48,7 @@ import { Timeline } from '~/components/moderation/Timeline'
 import { TrustPanel } from '~/components/moderation/TrustPanel'
 import type { Review } from '~/components/moderation/types'
 import { ErrorNote, formatDate, Loading, Notice, Page, StateBadge, timeAgo } from '~/components/ui'
-import { apiGet, apiPost } from '~/lib/api-client'
+import { ApiError, apiGet, apiPost } from '~/lib/api-client'
 import { doiUrl } from '~/lib/catalog'
 import { useAppContext } from '~/lib/context'
 import { useDocumentTitle } from '~/lib/title'
@@ -519,11 +519,23 @@ function ReviewScreen() {
   useDocumentTitle(r ? r.submission.title || 'Untitled submission' : null)
 
   const [draft, setDraft] = useState<DecisionDraft>(() => startDraft(null))
+  const [shownKey, setShownKey] = useState<string | null>(null)
+  const [authorChanged, setAuthorChanged] = useState(false)
   const isAdmin = !!useAppContext().data?.capabilities.isAdmin
   const checks = useActiveChecks()
   const [checklist, setChecklist] = useState<Record<string, ChecklistValue>>({})
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
+  // The page refetches after a flag or a note: when that brings other content than the moderator
+  // opened, say so and start the decision over.
+  if (r && r.contentKey !== shownKey) {
+    if (shownKey) {
+      setAuthorChanged(true)
+      setChecklist({})
+      setDraft((prev) => startDraft(null, prev.privateNote))
+    }
+    setShownKey(r.contentKey)
+  }
   const [showKeys, setShowKeys] = useState(false)
   const keysRef = useRef<HTMLSpanElement>(null)
   // The keys popover closes on a click anywhere outside it, or on Escape.
@@ -643,6 +655,7 @@ function ReviewScreen() {
       }>(withSearch(`/api/moderation/submissions/${id}/decision`, listQuery), {
         action: draft.action,
         message: draft.message,
+        contentKey: r.contentKey,
         ...(draft.privateNote.trim() ? { privateNote: draft.privateNote.trim() } : {}),
         checklist,
         ...(draft.templateId ? { templateId: draft.templateId } : {}),
@@ -669,6 +682,8 @@ function ReviewScreen() {
       }
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e))
+      // Something moved while this was open: show the submission as it is now.
+      if (e instanceof ApiError && e.statusCode === 409) void refetch()
     } finally {
       setSending(false)
     }
@@ -681,6 +696,11 @@ function ReviewScreen() {
   return (
     <div className="w-full max-w-[110rem] px-4 py-7 sm:px-6 lg:px-10">
       {result ? <DecisionNotice result={result} className="mb-3" /> : null}
+      {authorChanged ? (
+        <Notice tone="warning" className="mb-3">
+          The author changed this submission since you opened it. This is how it is now.
+        </Notice>
+      ) : null}
 
       {fromOsf ? (
         <>
@@ -886,7 +906,7 @@ function ReviewScreen() {
                 ) : r.change ? (
                   <div className="mt-3">
                     <ChangeDecision
-                      key={s.state}
+                      key={`${s.state}-${r.contentKey}`}
                       r={r}
                       vars={vars}
                       onDone={() => {

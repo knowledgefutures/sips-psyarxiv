@@ -8,6 +8,9 @@
  * to list another address, they change the account's. Otherwise an entry is tied by address: the
  * saver's own, or one an earlier entry with that address was tied to. An account is on one entry
  * at most, and the entries that kept theirs come first.
+ *
+ * Reading the list back, a co-author's account address is not shown (`shownEmail`), so an entry
+ * is saved without it and takes it from here again.
  */
 export function authorLinks(
   sent: { email?: string | null | undefined; userId?: string | null | undefined }[],
@@ -37,4 +40,13 @@ export function authorLinks(
     }
     return { userId: null, email: typed }
   })
+}
+
+/** An entry's address as `readerId` sees it: an account's own is for that person only. */
+export function shownEmail(
+  a: { email: string | null; userId: string | null },
+  readerId: string,
+): { email: string | null; emailOnFile?: boolean } {
+  if (!a.userId || a.userId === readerId) return { email: a.email }
+  return { email: null, emailOnFile: !!a.email?.trim() }
 }

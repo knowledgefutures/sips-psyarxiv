@@ -12,7 +12,14 @@ import { z } from 'zod'
 
 import * as schema from '~/db/schema'
 import { MAX_STATEMENTS } from '~/shared/declarations'
-import { isOldDocument, UPLOAD_REFUSED, UPLOAD_TYPES, uploadType } from '~/shared/documents'
+import {
+  isOldDocument,
+  matchesType,
+  UPLOAD_MISMATCH,
+  UPLOAD_REFUSED,
+  UPLOAD_TYPES,
+  uploadType,
+} from '~/shared/documents'
 import { cleanKeywords } from '~/shared/keywords'
 import { joinName } from '~/shared/names'
 import { normalizeOrcid } from '~/shared/orcid'
@@ -62,19 +69,20 @@ import {
   ruleFor,
 } from '../submissions/appeal'
 import { authorLinks } from '../submissions/author-links'
-import {
-  claimAuthorRows,
-  osfPreprintPeople,
-  preprintPeople,
-  setOsfAccess,
-  setPreprintAccess,
-} from '../submissions/coauthors'
+import { claimAuthorRows, preprintPeople, setPreprintAccess } from '../submissions/coauthors'
 import { checkDeclarations, currentDeclarations } from '../submissions/declarations'
 import { editable, editBatch, NOT_EDITABLE } from '../submissions/editable'
-import { checkDailyLimit, checkDraftLimit, verifyTurnstile } from '../submissions/limits'
+import {
+  checkDailyLimit,
+  checkDraftLimit,
+  finishUpload,
+  startUpload,
+  verifyTurnstile,
+} from '../submissions/limits'
 import {
   detail,
   lastDecisions,
+  loadCancelable,
   loadOwned,
   loadVisible,
   openSubmissionFor,
@@ -235,7 +243,7 @@ function hasOrcid(user: UserRow) {
 async function respond(c: Context<AppEnv>, d: Db, id: string) {
   const user = c.get('user')
   const { row, role } = await visible(c, d, id)
-  return c.json(await detail(d, row, hasOrcid(user), role))
+  return c.json(await detail(d, row, { id: user.id, hasOrcid: hasOrcid(user) }, role))
 }
 
 /**
@@ -270,7 +278,11 @@ async function transition(
 ): Promise<Response> {
   const d = db(c)
   const user = c.get('user')
-  const row = await loadOwned(d, c.req.param('id') ?? '', user.id)
+  const id = c.req.param('id') ?? ''
+  const { row, owned } =
+    action === 'cancel'
+      ? await loadCancelable(d, id, user)
+      : { row: await loadOwned(d, id, user.id), owned: true }
   if (!canTake(action, row.state)) {
     throw new HttpError(
       409,
@@ -285,7 +297,7 @@ async function transition(
       turnstileToken?: string
       declarations?: unknown
     }
-    const full = await detail(d, row, hasOrcid(user))
+    const full = await detail(d, row, { id: user.id, hasOrcid: hasOrcid(user) })
     if (full.missing.length) {
       const orcid = full.missing.find((m) => m.key === 'orcid')
       throw new HttpError(
@@ -307,6 +319,14 @@ async function transition(
       await verifyTurnstile(c.env, body.turnstileToken, c.req.header('CF-Connecting-IP'))
     }
     if (row.preprintId) {
+      // Whoever started it, not whoever presses the button: a co-author with edit access to the
+      // new version may send it for them.
+      if (!(await managesPreprint(c.env.DB, row.submitterId, row.preprintId))) {
+        throw new HttpError(
+          403,
+          'The author who started this version can no longer update the preprint.',
+        )
+      }
       const [p] = await d
         .select()
         .from(schema.preprints)
@@ -355,6 +375,11 @@ async function transition(
     kind,
     fromState: row.state,
     toState: to,
+    ...(owned
+      ? {}
+      : {
+          publicMessage: `This new version was canceled by ${atLeast(user.role, 'moderator') ? 'a moderator' : user.name}.`,
+        }),
     data:
       patch.version || declared
         ? {
@@ -393,7 +418,7 @@ async function transition(
       held,
     )
   }
-  return respond(c, d, row.id)
+  return owned ? respond(c, d, row.id) : c.json({ id: row.id, state: to })
 }
 
 export const submissionRoutes = new Hono<AppEnv>()
@@ -474,6 +499,9 @@ export const submissionRoutes = new Hono<AppEnv>()
               WHERE sa.submission_id = s.id AND sa.user_id = ?1 AND sa.access = 'edit')
             FROM submissions s WHERE s.preprint_id = p.id
             AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionMine,
+         (SELECT u.name FROM submissions s JOIN users u ON u.id = s.submitter_id
+            WHERE s.preprint_id = p.id
+            AND s.state IN ('draft', 'pending', 'revisions_requested') LIMIT 1) AS openSubmissionBy,
          (SELECT json_object('id', w.id, 'state', w.state, 'createdAt', w.created_at,
             'mine', w.requester_id = ?1)
             FROM withdrawal_requests w WHERE w.preprint_id = p.id
@@ -503,7 +531,7 @@ export const submissionRoutes = new Hono<AppEnv>()
         !!r.role &&
         MANAGES.includes(r.role) &&
         (nativeAuthors > 0
-          ? nativeAuthors > 1
+          ? nativeAuthors > 1 || osfPeople > 1
           : (r.role === 'submitter' || r.role === 'admin') && osfPeople > 1)
       return {
         ...r,
@@ -525,8 +553,8 @@ export const submissionRoutes = new Hono<AppEnv>()
   // --- Co-authors' access to a posted preprint ------------------
 
   // Who has access and what each may do. A preprint with a version made here: the authors of its
-  // latest version, which its submitter and co-authors who can edit change. One from OSF only:
-  // its OSF contributors, which only its admins (and a submitter, once claimed) change.
+  // latest version and any other OSF contributors, which its submitter and co-authors who can
+  // edit change. One from OSF only: its OSF contributors, which only its admins (and a submitter, once claimed) change.
   .get('/preprints/:id/people', async (c) => {
     const user = c.get('user')
     return c.json(await peopleList(c.env.DB, user.id, c.req.param('id')))
@@ -539,10 +567,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (!list.canChange)
       throw new HttpError(403, 'Only an admin of this preprint can change access.')
     const { people } = await readBody(c, AccessBody)
-    const after =
-      list.source === 'native'
-        ? await setPreprintAccess(c.env.DB, id, people)
-        : await setOsfAccess(c.env.DB, id, people)
+    const after = await setPreprintAccess(c.env.DB, id, people, user)
     await logEvent(db(c), {
       entityType: 'preprint',
       entityId: id,
@@ -907,7 +932,18 @@ export const submissionRoutes = new Hono<AppEnv>()
     return c.json(set)
   })
 
-  .get('/people', async (c) => c.json({ people: await searchPeople(c.env.DB, c.req.query('q')) }))
+  // A scan of every name, so each search is kept a while, as ROR's are below.
+  .get('/people', async (c) => {
+    const q = (c.req.query('q') ?? '').trim().replace(/\s+/g, ' ').slice(0, 200)
+    if (q.length < 3) return c.json({ people: [] })
+    const people = await edgeCachedJson(
+      c,
+      POLICIES.record,
+      `${c.env.APP_URL}/__people/search?q=${encodeURIComponent(q)}`,
+      () => searchPeople(c.env.DB, q),
+    )
+    return c.json({ people: people ?? [] })
+  })
 
   // ROR for affiliations: suggestions while typing, and a best match for pasted lists.
   .get('/ror', async (c) => {
@@ -1182,6 +1218,8 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (!mime) throw new HttpError(415, UPLOAD_REFUSED)
 
     const bytes = await file.arrayBuffer()
+    if (!matchesType(mime, new Uint8Array(bytes))) throw new HttpError(415, UPLOAD_MISMATCH)
+    const upload = await startUpload(c.env, user, row.id)
     const { hash, size } = await putFile(c.env, bytes, mime, user.id)
     const name =
       file.name.replace(/[/\\]/g, '_').slice(0, 200) || `manuscript.${UPLOAD_TYPES[mime]}`
@@ -1192,13 +1230,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       .where(editable(row.id))
       .returning({ id: schema.submissions.id })
     if (!saved.length) throw new HttpError(409, NOT_EDITABLE)
-    await logEvent(d, {
-      entityType: 'submission',
-      entityId: row.id,
-      actorId: user.id,
-      kind: 'file_uploaded',
-      data: { name, size, hash, replaced },
-    })
+    await finishUpload(c.env, upload, { name, size, hash, replaced })
     return respond(c, d, row.id)
   })
 
@@ -1215,11 +1247,10 @@ async function peopleList(
 ): Promise<PreprintPeopleList> {
   const role = await preprintRole(d1, userId, preprintId)
   if (!role || !MANAGES.includes(role)) throw new HttpError(404, 'No such preprint of yours')
-  const native = await preprintPeople(d1, preprintId)
-  if (native) return { source: 'native', canChange: true, people: native.people }
+  const { source, people } = await preprintPeople(d1, preprintId, userId)
   return {
-    source: 'osf',
-    canChange: role === 'submitter' || role === 'admin',
-    people: await osfPreprintPeople(d1, preprintId),
+    source,
+    canChange: source === 'native' || role === 'submitter' || role === 'admin',
+    people,
   }
 }

@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   created: 'Draft started',
   version_started: 'New version started',
   file_uploaded: 'File uploaded',
+  upload_started: 'Upload not finished',
   withdrawal_requested: 'Withdrawal requested',
   resubmitted: 'Resubmitted',
   accept: 'Accepted',

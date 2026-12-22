@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestD1 } from '../../test/d1-sqlite'
 import { authorView, managesPreprint, MY_PREPRINTS_WHERE, MY_ROLE, preprintRole } from './access'
-import { osfPreprintPeople, setOsfAccess } from './coauthors'
+import { preprintPeople, setPreprintAccess } from './coauthors'
 
 let db: D1Database
 let sqlite: DatabaseSync
@@ -66,7 +66,8 @@ describe('rights on a posted preprint', () => {
 
 describe("an OSF-era preprint's contributors", () => {
   it('lists them with their access, admins fixed', async () => {
-    const people = await osfPreprintPeople(db, 'qup53')
+    const { source, people } = await preprintPeople(db, 'qup53', 'ada')
+    expect(source).toBe('osf')
     const by = Object.fromEntries(people.map((p) => [p.id, p]))
     expect(by['osf:hkw4x']).toMatchObject({ admin: true, access: 'edit', signedIn: true })
     expect(by['osf:ph9rr']).toMatchObject({ admin: false, access: 'edit' })
@@ -74,20 +75,30 @@ describe("an OSF-era preprint's contributors", () => {
   })
 
   it('changes write and read here, leaving admins alone', async () => {
-    await setOsfAccess(db, 'qup53', [
-      { id: 'osf:ph9rr', access: 'view' },
-      { id: 'osf:rd001', access: 'edit' },
-      { id: 'osf:hkw4x', access: 'view' },
-    ])
+    await setPreprintAccess(
+      db,
+      'qup53',
+      [
+        { id: 'osf:ph9rr', access: 'view' },
+        { id: 'osf:rd001', access: 'edit' },
+        { id: 'osf:hkw4x', access: 'view' },
+      ],
+      { id: 'ada', role: 'author' },
+    )
     expect(await preprintRole(db, 'grace', 'qup53')).toBe('read')
     expect(await preprintRole(db, 'reader', 'qup53')).toBe('write')
-    const admin = (await osfPreprintPeople(db, 'qup53')).find((p) => p.id === 'osf:hkw4x')
+    const admin = (await preprintPeople(db, 'qup53', 'ada')).people.find(
+      (p) => p.id === 'osf:hkw4x',
+    )
     expect(admin?.admin).toBe(true)
   })
 
   it('refuses someone who is not a contributor', async () => {
     await expect(
-      setOsfAccess(db, 'qup53', [{ id: 'osf:nobody', access: 'edit' }]),
+      setPreprintAccess(db, 'qup53', [{ id: 'osf:nobody', access: 'edit' }], {
+        id: 'ada',
+        role: 'author',
+      }),
     ).rejects.toThrow()
   })
 })

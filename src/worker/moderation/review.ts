@@ -15,6 +15,7 @@ import { db } from '../db'
 import type { WorkerEnv } from '../env'
 import { HttpError } from '../http'
 import { declarationRecord } from '../submissions/declarations'
+import { contentKey } from './content-key'
 import { orcidRecord, type OrcidRecord } from './orcid'
 import {
   ACTOR_JOINS,
@@ -444,6 +445,12 @@ export async function reviewPayload(
 
   return {
     source: sub.source,
+    /** Sent back with the decision: what this response shows (content-key.ts). */
+    contentKey: await contentKey(
+      sub,
+      authorRows,
+      (subjectsR!.results as { id: string }[]).map((s) => s.id),
+    ),
     /** OSF history whose submitter wasn't recorded: `submitter` is the first author. */
     submitterInferred: sub.source === 'osf' && sub.submitter_id === 'osf:unknown',
     /** For OSF history: the submission on OSF (needs moderator access there). */

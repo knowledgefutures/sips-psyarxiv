@@ -64,6 +64,7 @@ export function ChangeDecision({
         {
           action: draft.action,
           message: draft.message,
+          contentKey: r.contentKey,
           note: reason.trim(),
           ...(draft.privateNote.trim() ? { privateNote: draft.privateNote.trim() } : {}),
           checklist,

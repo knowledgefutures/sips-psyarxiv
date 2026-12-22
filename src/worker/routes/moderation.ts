@@ -93,6 +93,7 @@ import {
   notifyOne,
   notifyPreprintAuthors,
 } from '../notify'
+import { managesPreprint } from '../submissions/access'
 import { appealFor, copyForResubmission } from '../submissions/appeal'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -111,6 +112,8 @@ const Decision = z.object({
   privateNote: z.string().trim().optional(),
   checklist: Checklist.default({}),
   templateId: z.string().optional(),
+  /** The review payload's `contentKey`; an accept needs it. */
+  contentKey: z.string().max(64).optional(),
 })
 
 const Bulk = z.object({
@@ -213,7 +216,12 @@ async function decide(
   templateId: string | undefined,
   extra: Record<string, unknown> = {},
   change?: Change,
+  /** What the moderator was shown; an accept publishes nothing else. */
+  contentKey?: string,
 ) {
+  if (action === 'accept' && !contentKey) {
+    throw new HttpError(409, 'This page is out of date. Reload it to accept the submission.')
+  }
   const user = c.get('user')
   const sub = await loadSubmission(c.env, id)
   requireNative(sub)
@@ -229,6 +237,18 @@ async function decide(
     throw new HttpError(
       409,
       `This submission is ${sub.state.replace('_', ' ')}, so "${ACTIONS[action].label}" is not available. Another moderator may already have decided it.`,
+    )
+  }
+  // As at submit (routes/submissions.ts): their access may have changed since. Asked before the
+  // state changes, since an accepted version gives whoever started it access.
+  if (
+    action === 'accept' &&
+    sub.preprint_id &&
+    !(await managesPreprint(c.env.DB, sub.submitter_id, sub.preprint_id))
+  ) {
+    throw new HttpError(
+      409,
+      'The author who started this version can no longer update the preprint, so it cannot be accepted.',
     )
   }
   const to = ACTIONS[action].to!
@@ -266,14 +286,26 @@ async function decide(
   let published: Awaited<ReturnType<typeof publishSubmission>> | null = null
   if (action === 'accept') {
     try {
-      published = await publishSubmission(c.env, id)
+      published = await publishSubmission(c.env, id, contentKey)
     } catch (err) {
       // Put the submission back as it was, so the accept can be tried again.
       await c.env.DB.prepare(
-        `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, updated_at = ?
+        `UPDATE submissions SET state = ?, decided_at = ?, decided_by = ?, claimed_by = ?,
+           claimed_at = ?, appeal_state = ?, appeal_at = ?, updated_at = ?
          WHERE id = ? AND state = ?`,
       )
-        .bind(sub.state, sub.decided_at, sub.decided_by, now(), id, to)
+        .bind(
+          sub.state,
+          sub.decided_at,
+          sub.decided_by,
+          sub.claimed_by,
+          sub.claimed_at,
+          sub.appeal_state,
+          sub.appeal_at,
+          now(),
+          id,
+          to,
+        )
         .run()
       throw err
     }
@@ -733,6 +765,9 @@ export const moderationRoutes = new Hono<AppEnv>()
       nonEmpty(body.privateNote),
       body.checklist,
       body.templateId,
+      {},
+      undefined,
+      body.contentKey,
     )
     return c.json({ ...result, nextId: await nextPending(c, id) })
   })
@@ -762,6 +797,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       body.templateId,
       {},
       { note: body.note },
+      body.contentKey,
     )
     return c.json(result)
   })
@@ -1819,7 +1855,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const id = c.req.param('id')
     const preprint = await getPreprint(c.env, id)
     if (!preprint) throw new HttpError(404, 'No such preprint')
-    const [events, requests, subs, meta] = await c.env.DB.batch([
+    const [events, requests, subs, meta, open] = await c.env.DB.batch([
       c.env.DB.prepare(
         `SELECT e.id, e.kind, e.public_message AS publicMessage, e.private_note AS privateNote,
            e.from_state AS fromState, e.to_state AS toState, e.data, e.created_at AS createdAt,
@@ -1847,6 +1883,13 @@ export const moderationRoutes = new Hono<AppEnv>()
       c.env.DB.prepare(
         `SELECT osf_submitter_id, removed_at, removal_category FROM preprints WHERE id = ?`,
       ).bind(id),
+      // A new version an author has open but not with the moderators: it holds up any other.
+      c.env.DB.prepare(
+        `SELECT s.id, s.state, s.created_at AS createdAt, u.name AS startedBy
+         FROM submissions s LEFT JOIN users u ON u.id = s.submitter_id
+         WHERE s.preprint_id = ? AND s.source = 'native' AND s.state IN ('draft', 'revisions_requested')
+         LIMIT 1`,
+      ).bind(id),
     ])
     const m = meta!.results[0] as
       | {
@@ -1867,6 +1910,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       events: events!.results,
       withdrawalRequests: requests!.results,
       submissions: subs!.results,
+      openVersion: open!.results[0] ?? null,
       osfSubmitter: osfSubmitter ? await osfHistory(c.env, osfSubmitter, 'osf-submitter') : null,
     })
   })

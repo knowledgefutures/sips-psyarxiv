@@ -6,9 +6,17 @@
  *
  * Only the rows of submissions made here: OSF history has its own people and permissions.
  */
-import type { PreprintPerson } from '~/shared/submission'
+import type { Role } from '~/shared/roles'
+import type { PreprintPeopleList, PreprintPerson } from '~/shared/submission'
 
-import { HttpError } from '../http'
+import { HttpError, now } from '../http'
+import { managesPreprint, mayCancelVersion } from './access'
+import { shownEmail } from './author-links'
+
+/** The latest accepted submission made here of the preprint `?1`, as SQL. */
+const LATEST_NATIVE = `(SELECT id FROM submissions
+  WHERE preprint_id = ?1 AND state = 'accepted' AND source = 'native'
+  ORDER BY version DESC LIMIT 1)`
 
 export interface Claimant {
   id: string
@@ -204,139 +212,239 @@ interface PersonName {
   family_name: string | null
 }
 
-/** The authors of the preprint's latest accepted submission, with their access. */
+/** A person in the panel, with every place their access is kept. */
+interface AccessEntry {
+  person: Omit<PreprintPerson, 'email'>
+  /** Their row on the latest accepted submission; null when only OSF's permissions name them. */
+  authorRow: string | null
+  /** Their catalog people in `preprint_permissions`. */
+  osfPeople: string[]
+  /** The account their author row is tied to. */
+  accountId: string | null
+  userIds: string[]
+  email: string | null
+  personId: string | null
+}
+
+/**
+ * Everyone with access to a posted preprint: the authors of its latest version made here, then
+ * the OSF contributors not on it, in author order. Access is the best each has, as access.ts
+ * reads it, so someone who may edit through OSF never shows as "can view".
+ */
+async function accessEntries(
+  db: D1Database,
+  preprintId: string,
+): Promise<{ source: PreprintPeopleList['source']; entries: AccessEntry[] }> {
+  const [subs, authors, permissions] = await db.batch([
+    db
+      .prepare(
+        `SELECT s.id, s.submitter_id AS submitterId, p.submitter_id AS ownerId
+         FROM preprints p LEFT JOIN submissions s ON s.id = ${LATEST_NATIVE} WHERE p.id = ?1`,
+      )
+      .bind(preprintId),
+    db
+      .prepare(
+        `SELECT id, name, email, access, user_id AS userId, person_id AS personId
+         FROM submission_authors WHERE submission_id = ${LATEST_NATIVE} ORDER BY position`,
+      )
+      .bind(preprintId),
+    db
+      .prepare(
+        `SELECT pe.id, pe.name, pp.permission, pe.user_id AS userId
+         FROM preprint_permissions pp
+         JOIN people pe ON pe.id = pp.person_id
+         LEFT JOIN preprint_authors pa ON pa.preprint_id = pp.preprint_id AND pa.person_id = pe.id
+         WHERE pp.preprint_id = ?
+         ORDER BY pa.position IS NULL, pa.position, pe.name`,
+      )
+      .bind(preprintId),
+  ])
+  const sub = subs!.results[0] as
+    | { id: string | null; submitterId: string | null; ownerId: string | null }
+    | undefined
+  const rows = authors!.results as {
+    id: string
+    name: string
+    email: string | null
+    access: string
+    userId: string | null
+    personId: string | null
+  }[]
+  const osf = permissions!.results as {
+    id: string
+    name: string
+    permission: string
+    userId: string | null
+  }[]
+  const listed = new Set<string>()
+  const entries: AccessEntry[] = rows.map((r) => {
+    // The same account, or while either has none, the same catalog person.
+    const held = osf.filter((o) =>
+      r.userId && o.userId ? o.userId === r.userId : o.id === r.personId,
+    )
+    for (const o of held) listed.add(o.id)
+    return {
+      person: {
+        id: r.id,
+        name: r.name,
+        access: r.access === 'edit' || held.some((o) => o.permission !== 'read') ? 'edit' : 'view',
+        submitter: !!r.userId && (r.userId === sub?.submitterId || r.userId === sub?.ownerId),
+        admin: held.some((o) => o.permission === 'admin'),
+        signedIn: !!r.userId,
+      },
+      authorRow: r.id,
+      osfPeople: held.map((o) => o.id),
+      accountId: r.userId,
+      userIds: [r.userId, ...held.map((o) => o.userId)].filter((u): u is string => !!u),
+      email: r.email,
+      personId: r.personId,
+    }
+  })
+  for (const o of osf) {
+    if (listed.has(o.id)) continue
+    entries.push({
+      person: {
+        id: o.id,
+        name: o.name,
+        access: o.permission === 'read' ? 'view' : 'edit',
+        submitter: !!o.userId && o.userId === sub?.ownerId,
+        admin: o.permission === 'admin',
+        signedIn: !!o.userId,
+      },
+      authorRow: null,
+      osfPeople: [o.id],
+      accountId: o.userId,
+      userIds: o.userId ? [o.userId] : [],
+      email: null,
+      personId: o.id,
+    })
+  }
+  return { source: sub?.id ? 'native' : 'osf', entries }
+}
+
+/**
+ * The people panel as `readerId` sees it: `native` once a version was made here, `osf` while OSF's
+ * permissions are all there is.
+ */
 export async function preprintPeople(
   db: D1Database,
   preprintId: string,
-): Promise<{ submissionId: string; people: PreprintPerson[] } | null> {
-  const sub = await db
-    .prepare(
-      `SELECT id, submitter_id AS submitterId FROM submissions
-       WHERE preprint_id = ? AND state = 'accepted' AND source = 'native'
-       ORDER BY version DESC LIMIT 1`,
-    )
-    .bind(preprintId)
-    .first<{ id: string; submitterId: string }>()
-  if (!sub) return null
-  const { results } = await db
-    .prepare(
-      `SELECT id, name, email, access, user_id AS userId FROM submission_authors
-       WHERE submission_id = ? ORDER BY position`,
-    )
-    .bind(sub.id)
-    .all<{
-      id: string
-      name: string
-      email: string | null
-      access: string
-      userId: string | null
-    }>()
+  readerId: string,
+): Promise<Pick<PreprintPeopleList, 'source' | 'people'>> {
+  const { source, entries } = await accessEntries(db, preprintId)
   return {
-    submissionId: sub.id,
-    people: results.map((r) => ({
-      id: r.id,
-      name: r.name,
-      email: r.email,
-      access: r.access === 'edit' ? 'edit' : 'view',
-      submitter: r.userId === sub.submitterId,
-      signedIn: !!r.userId,
+    source,
+    people: entries.map((e) => ({
+      ...e.person,
+      ...shownEmail({ email: e.email, userId: e.accountId }, readerId),
     })),
   }
 }
 
 /**
- * Change co-authors' access on a posted preprint: on its latest accepted submission, and on an
- * open new version's rows for the same people (by email), so the change outlives that version.
- * The submitter's row isn't changed: they always have full access.
+ * Change people's access to a posted preprint, everywhere it is kept: their row on the latest
+ * accepted submission, their OSF permission (`edit` is OSF's `write`, `view` its `read`), and
+ * their row on an open new version, so the change outlives that version. Someone who can no
+ * longer update the preprint has the new version they started canceled, so while one is open only
+ * they and whoever may cancel it can lower them. Submitters and OSF's admins keep full access.
+ * Until the cutover the OSF sync leaves preprints changed here alone.
  */
 export async function setPreprintAccess(
   db: D1Database,
   preprintId: string,
   changes: { id: string; access: 'edit' | 'view' }[],
+  actor: { id: string; role: Role },
 ): Promise<PreprintPerson[]> {
-  const current = await preprintPeople(db, preprintId)
-  if (!current) throw new HttpError(404, 'This preprint has no co-authors to give access to.')
-  const byId = new Map(current.people.map((p) => [p.id, p]))
+  const { entries } = await accessEntries(db, preprintId)
+  const byId = new Map(entries.map((e) => [e.person.id, e]))
   const stmts: D1PreparedStatement[] = []
-  for (const c of changes) {
-    const person = byId.get(c.id)
-    if (!person) throw new HttpError(422, 'That author is not on the latest version.')
-    if (person.submitter || person.access === c.access) continue
-    stmts.push(
-      db.prepare('UPDATE submission_authors SET access = ? WHERE id = ?').bind(c.access, c.id),
-    )
-    if (person.email) {
+  const lowered: string[] = []
+  for (const { id, access } of changes) {
+    const e = byId.get(id)
+    if (!e) throw new HttpError(422, 'That person is not on the latest version of this preprint.')
+    if (e.person.submitter || e.person.admin || e.person.access === access) continue
+    if (e.authorRow) {
+      stmts.push(
+        db
+          .prepare('UPDATE submission_authors SET access = ? WHERE id = ?')
+          .bind(access, e.authorRow),
+      )
+    }
+    if (access === 'view' || !e.authorRow) {
       stmts.push(
         db
           .prepare(
-            `UPDATE submission_authors SET access = ?1 WHERE email = ?2 AND submission_id IN (
-               SELECT id FROM submissions WHERE preprint_id = ?3
-                 AND state IN ('draft', 'pending', 'revisions_requested'))`,
+            `UPDATE preprint_permissions SET permission = ?
+             WHERE preprint_id = ? AND person_id IN (SELECT value FROM json_each(?))`,
           )
-          .bind(c.access, person.email, preprintId),
+          .bind(access === 'edit' ? 'write' : 'read', preprintId, JSON.stringify(e.osfPeople)),
+      )
+    }
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE submission_authors SET access = ?1
+           WHERE submission_id IN (SELECT id FROM submissions WHERE preprint_id = ?2 AND ${OPEN})
+             AND (user_id IN (SELECT value FROM json_each(?3))
+               OR ((?3 = '[]' OR user_id IS NULL) AND (email = ?4 OR person_id = ?5)))`,
+        )
+        .bind(access, preprintId, JSON.stringify(e.userIds), e.email, e.personId),
+    )
+    if (access === 'view') lowered.push(...e.userIds)
+  }
+  const others = lowered.filter((u) => u !== actor.id)
+  if (others.length && !(await mayCancelVersion(db, actor, preprintId))) {
+    const open = await db
+      .prepare(
+        `SELECT 1 FROM submissions WHERE preprint_id = ? AND ${OPEN}
+           AND submitter_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+      )
+      .bind(preprintId, JSON.stringify(others))
+      .first()
+    if (open) {
+      throw new HttpError(
+        409,
+        'They have an update of this preprint in progress. Its submitter, its OSF admins, or a moderator can cancel that first.',
       )
     }
   }
   if (stmts.length) await db.batch(stmts)
-  return (await preprintPeople(db, preprintId))!.people
-}
-
-/**
- * The contributors of a preprint with no version made here, from OSF's permissions
- * (`preprint_permissions`), in author order: an `admin` has full access, `write` can edit, `read`
- * can view. Keyed by catalog person, so the access reaches whoever claims that OSF account.
- */
-export async function osfPreprintPeople(
-  db: D1Database,
-  preprintId: string,
-): Promise<PreprintPerson[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT pe.id, pe.name, pp.permission, pe.user_id AS userId
-       FROM preprint_permissions pp
-       JOIN people pe ON pe.id = pp.person_id
-       LEFT JOIN preprint_authors pa ON pa.preprint_id = pp.preprint_id AND pa.person_id = pe.id
-       WHERE pp.preprint_id = ?
-       ORDER BY pa.position IS NULL, pa.position, pe.name`,
-    )
-    .bind(preprintId)
-    .all<{ id: string; name: string; permission: string; userId: string | null }>()
-  return results.map((r) => ({
-    id: r.id,
-    name: r.name,
-    email: null,
-    access: r.permission === 'read' ? 'view' : 'edit',
-    submitter: false,
-    admin: r.permission === 'admin',
-    signedIn: !!r.userId,
-  }))
-}
-
-/**
- * Change OSF contributors' access to a preprint with no version made here: `edit` is OSF's
- * `write`, `view` its `read`. Admins stay admins. Until the cutover the OSF sync rewrites these
- * rows whenever OSF changes the preprint.
- */
-export async function setOsfAccess(
-  db: D1Database,
-  preprintId: string,
-  changes: { id: string; access: 'edit' | 'view' }[],
-): Promise<PreprintPerson[]> {
-  const current = await osfPreprintPeople(db, preprintId)
-  const byId = new Map(current.map((p) => [p.id, p]))
-  const stmts: D1PreparedStatement[] = []
-  for (const c of changes) {
-    const person = byId.get(c.id)
-    if (!person) throw new HttpError(422, 'That person is not a contributor to this preprint.')
-    if (person.admin || person.access === c.access) continue
-    stmts.push(
-      db
-        .prepare(
-          'UPDATE preprint_permissions SET permission = ? WHERE preprint_id = ? AND person_id = ?',
-        )
-        .bind(c.access === 'edit' ? 'write' : 'read', preprintId, c.id),
-    )
+  for (const userId of new Set(lowered)) {
+    if (!(await managesPreprint(db, userId, preprintId)))
+      await cancelOpenVersion(db, preprintId, userId, actor.id)
   }
-  if (stmts.length) await db.batch(stmts)
-  return osfPreprintPeople(db, preprintId)
+  return (await preprintPeople(db, preprintId, actor.id)).people
+}
+
+const OPEN = `state IN ('draft', 'pending', 'revisions_requested')`
+
+/** Cancel the open new version `submitterId` started of a preprint, if there is one. */
+async function cancelOpenVersion(
+  db: D1Database,
+  preprintId: string,
+  submitterId: string,
+  actorId: string,
+): Promise<void> {
+  const theirs = `preprint_id = ?1 AND submitter_id = ?2 AND ${OPEN}`
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO events (id, entity_type, entity_id, actor_id, kind, from_state, to_state,
+           public_message)
+         SELECT lower(hex(randomblob(16))), 'submission', id, ?3, 'canceled', state, 'canceled', ?4
+         FROM submissions WHERE ${theirs}`,
+      )
+      .bind(
+        preprintId,
+        submitterId,
+        actorId,
+        'Canceled because your access to this preprint was changed to view only.',
+      ),
+    db
+      .prepare(
+        `UPDATE submissions SET state = 'canceled', claimed_by = NULL, claimed_at = NULL,
+           updated_at = ?3 WHERE ${theirs}`,
+      )
+      .bind(preprintId, submitterId, now()),
+  ])
 }
