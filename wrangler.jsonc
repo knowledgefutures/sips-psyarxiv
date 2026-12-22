@@ -105,7 +105,7 @@
   // Hostnames are the console's: kf.project.jsonc `domains`, not routes here.
 
   // Secrets (.dev.vars locally, each environment's sops file when the console deploys):
-  //   OIDC_CLIENT_SECRET, SESSION_SECRET, TURNSTILE_SECRET_KEY
+  //   OIDC_CLIENT_SECRET, SESSION_SECRET, TURNSTILE_SECRET_KEY, ORCID_READ_TOKEN
   // The console adds KF_STORAGE_URL, KF_GAUGE_URL and Whistle's values itself, and
   // KF_DOILY_URL and KF_DOILY_WEBHOOK_SECRET for kf/doily@1 (docs/dois.md); without the
   // first, version DOIs wait. Locally `memory://doily/?prefixes=10.21428` registers at once.

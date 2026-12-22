@@ -7,8 +7,8 @@ import type { NameParts } from '~/shared/names'
 import type { AuthorSuggestion } from '~/shared/submission'
 
 import { containsPattern } from '../like'
+import { orcidGet, type OrcidEnv } from '../orcid-api'
 
-const API = 'https://pub.orcid.org/v3.0'
 const TTL_SECONDS = 24 * 60 * 60
 
 export interface PersonResponse {
@@ -30,11 +30,8 @@ export interface EmploymentsResponse {
   }[]
 }
 
-async function getJson<T>(url: string, timeoutMs = 6000): Promise<T | null> {
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'PsyArXiv submissions (psyarxiv.org)' },
-    signal: AbortSignal.timeout(timeoutMs),
-  })
+async function getJson<T>(env: OrcidEnv, path: string, timeoutMs: number): Promise<T | null> {
+  const res = await orcidGet(env, path, timeoutMs)
   if (!res.ok) return null
   return (await res.json()) as T
 }
@@ -69,7 +66,11 @@ export function orcidAffiliation(e: EmploymentsResponse | null): string | null {
 }
 
 /** The ORCID record as an author, kept for a day in the colo's cache. */
-export async function orcidAuthor(orcid: string, timeoutMs = 6000): Promise<AuthorSuggestion> {
+export async function orcidAuthor(
+  env: OrcidEnv,
+  orcid: string,
+  timeoutMs = 6000,
+): Promise<AuthorSuggestion> {
   const key = new Request(`https://cache.psyarxiv.internal/orcid-author/v2/${orcid}`)
   const cache =
     typeof caches === 'undefined' ? null : (caches as unknown as { default: Cache }).default
@@ -77,8 +78,8 @@ export async function orcidAuthor(orcid: string, timeoutMs = 6000): Promise<Auth
   if (hit) return (await hit.json()) as AuthorSuggestion
 
   const [person, jobs] = await Promise.all([
-    getJson<PersonResponse>(`${API}/${orcid}/person`, timeoutMs).catch(() => null),
-    getJson<EmploymentsResponse>(`${API}/${orcid}/employments`, timeoutMs).catch(() => null),
+    getJson<PersonResponse>(env, `/${orcid}/person`, timeoutMs).catch(() => null),
+    getJson<EmploymentsResponse>(env, `/${orcid}/employments`, timeoutMs).catch(() => null),
   ])
   const parts = orcidNameParts(
     person?.name?.['given-names']?.value,

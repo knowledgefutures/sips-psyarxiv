@@ -2,7 +2,7 @@
  * Public ORCID records for the trust panel ("does this author have works, and
  * are they in a related field?" — the check moderators make by hand today).
  *
- * Reads the public API (no key), caches each record in `orcid_cache` (refreshed after a day),
+ * Reads the public API (orcid-api.ts), caches each record in `orcid_cache` (refreshed after a day),
  * and never throws: a moderator should see "ORCID didn't answer", not a broken review screen.
  */
 import { eq } from 'drizzle-orm'
@@ -13,10 +13,10 @@ import { msSince } from '~/shared/sql-time'
 
 import type { Db } from '../db'
 import { now } from '../http'
+import { orcidGet, type OrcidEnv } from '../orcid-api'
 
 const TTL_MS = 24 * 60 * 60 * 1000
 const ERROR_TTL_MS = 15 * 60 * 1000
-const API = 'https://pub.orcid.org/v3.0'
 
 export interface OrcidRecord {
   orcid: string
@@ -44,21 +44,18 @@ interface PersonResponse {
   } | null
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'PsyArXiv moderation (psyarxiv.org)' },
-    signal: AbortSignal.timeout(6000),
-  })
+async function fetchJson<T>(env: OrcidEnv, path: string): Promise<T> {
+  const res = await orcidGet(env, path)
   if (res.status === 404) throw new Error('No such ORCID record')
   if (!res.ok) throw new Error(`ORCID answered ${res.status}`)
   return (await res.json()) as T
 }
 
-async function fetchRecord(orcid: string): Promise<Omit<OrcidRecord, 'fetchedAt'>> {
+async function fetchRecord(env: OrcidEnv, orcid: string): Promise<Omit<OrcidRecord, 'fetchedAt'>> {
   try {
     const [works, person] = await Promise.all([
-      fetchJson<WorksResponse>(`${API}/${orcid}/works`),
-      fetchJson<PersonResponse>(`${API}/${orcid}/person`).catch(() => null),
+      fetchJson<WorksResponse>(env, `/${orcid}/works`),
+      fetchJson<PersonResponse>(env, `/${orcid}/person`).catch(() => null),
     ])
     const groups = works.group ?? []
     const list = groups
@@ -94,6 +91,7 @@ async function fetchRecord(orcid: string): Promise<Omit<OrcidRecord, 'fetchedAt'
  * answer costs one timeout every few minutes rather than one per page load.
  */
 export async function orcidRecord(
+  env: OrcidEnv,
   d: Db,
   orcid: string,
   waitUntil?: (p: Promise<unknown>) => void,
@@ -115,15 +113,15 @@ export async function orcidRecord(
     }
     if (age < (cached.error ? ERROR_TTL_MS : TTL_MS)) return fromCache
     if (!cached.error && waitUntil) {
-      waitUntil(refresh(d, orcid).catch(() => {}))
+      waitUntil(refresh(env, d, orcid).catch(() => {}))
       return fromCache
     }
   }
-  return refresh(d, orcid)
+  return refresh(env, d, orcid)
 }
 
-async function refresh(d: Db, orcid: string): Promise<OrcidRecord> {
-  const rec = await fetchRecord(orcid)
+async function refresh(env: OrcidEnv, d: Db, orcid: string): Promise<OrcidRecord> {
+  const rec = await fetchRecord(env, orcid)
   const fetchedAt = now()
   const row = {
     orcid,

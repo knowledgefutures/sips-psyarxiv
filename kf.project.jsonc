@@ -102,6 +102,7 @@
             "OIDC_CLIENT_SECRET": "secret://OIDC_CLIENT_SECRET",
             "SESSION_SECRET": "secret://SESSION_SECRET",
             "TURNSTILE_SECRET_KEY": "secret://TURNSTILE_SECRET_KEY",
+            "ORCID_READ_TOKEN": "secret://ORCID_READ_TOKEN",
           },
           // Both attached by hand in the Cloudflare dashboard (docs/deploying.md). Listed so
           // the console keeps them: it detaches a custom domain this list doesn't name.

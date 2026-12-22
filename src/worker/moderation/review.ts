@@ -352,7 +352,7 @@ export async function reviewPayload(
   const [counts, orcid, osf, accounts] = await Promise.all([
     catalogCounts(),
     submitterOrcid
-      ? orcidRecord(d, submitterOrcid, waitUntil)
+      ? orcidRecord(env, d, submitterOrcid, waitUntil)
       : Promise.resolve<OrcidRecord | null>(null),
     osfFor(),
     accountNames(),

@@ -15,6 +15,12 @@ builds and with which values. Nothing here runs `wrangler deploy`.
 - **Secrets:** `.env.staging.enc` and `.env.production.enc` (sops), set with
   `kf secrets set KEY -e staging`; production's file opens with the console's key only. The
   console adds `KF_STORAGE_URL`, `KF_GAUGE_URL` and Whistle's values itself.
+- **ORCID lookups:** `ORCID_READ_TOKEN` is a `/read-public` token of KF's ORCID client (the one
+  behind ORCID sign-in, in kf/console), so our reads have a daily limit of their own
+  (`src/worker/orcid-api.ts`). It lasts about 20 years; to replace it, POST `client_id`,
+  `client_secret`, `grant_type=client_credentials` and `scope=/read-public` to
+  `https://orcid.org/oauth/token` and set the `access_token`. Production only: without it, as on
+  staging, lookups are anonymous and may answer 429.
 - **Databases and bucket:** the console's own, per environment: D1 `kf-sips-psyarxiv--db` and
   `kf-sips-psyarxiv--staging--db`, bucket `kf-sips-psyarxiv` and `kf-sips-psyarxiv--staging`.
   The tools that reach them from a terminal (`tools/import/load.mjs --remote`,

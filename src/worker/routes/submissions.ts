@@ -886,7 +886,7 @@ export const submissionRoutes = new Hono<AppEnv>()
       const own = user.familyName
         ? { givenName: user.givenName, familyName: user.familyName }
         : user.orcid
-          ? await orcidAuthor(user.orcid, 2500)
+          ? await orcidAuthor(c.env, user.orcid, 2500)
           : null
       await d.insert(schema.submissionAuthors).values({
         submissionId: id,
@@ -914,7 +914,7 @@ export const submissionRoutes = new Hono<AppEnv>()
   // Author lookups for the Authors step: an ORCID record's name and affiliation, and people
   // already in the catalog. Declared before `/:id` so the paths aren't read as ids.
   .get('/orcid', async (c) => {
-    const people = await searchOrcid((c.req.query('q') ?? '').slice(0, 300))
+    const people = await searchOrcid(c.env, (c.req.query('q') ?? '').slice(0, 300))
     if (!people) throw new HttpError(502, 'ORCID is not answering. Type the author in instead.')
     return c.json({ people })
   })
@@ -922,7 +922,7 @@ export const submissionRoutes = new Hono<AppEnv>()
   .get('/orcid/:orcid', async (c) => {
     const orcid = normalizeOrcid(c.req.param('orcid'))
     if (!orcid) throw new HttpError(422, 'That ORCID iD is not valid.')
-    return c.json(await orcidAuthor(orcid))
+    return c.json(await orcidAuthor(c.env, orcid))
   })
 
   // The declarations asked before submitting, in their current wording.

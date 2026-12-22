@@ -2,9 +2,9 @@
 import { isValidOrcid, normalizeOrcid } from '~/shared/orcid'
 import type { OrcidPerson } from '~/shared/submission'
 
+import { orcidGet, type OrcidEnv } from '../orcid-api'
 import { orcidNameParts } from './people'
 
-const API = 'https://pub.orcid.org/v3.0/expanded-search/'
 const TTL_SECONDS = 60 * 60
 const ROWS = 8
 const ORCID_IN_TEXT = /(\d{4}-\d{4}-\d{4}-\d{3}[\dX])/i
@@ -45,10 +45,10 @@ export function orcidPeople(body: { 'expanded-result'?: ExpandedResult[] | null 
 }
 
 /** People in ORCID matching the text; null when ORCID did not answer. */
-export async function searchOrcid(text: string): Promise<OrcidPerson[] | null> {
+export async function searchOrcid(env: OrcidEnv, text: string): Promise<OrcidPerson[] | null> {
   const q = orcidQuery(text)
   if (!q) return []
-  const url = `${API}?${new URLSearchParams({ q, rows: String(ROWS) })}`
+  const path = `/expanded-search/?${new URLSearchParams({ q, rows: String(ROWS) })}`
   const key = new Request(
     `https://cache.psyarxiv.internal/orcid-search/v1?q=${encodeURIComponent(q.toLowerCase())}`,
   )
@@ -59,10 +59,7 @@ export async function searchOrcid(text: string): Promise<OrcidPerson[] | null> {
 
   let people: OrcidPerson[]
   try {
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'PsyArXiv submissions (psyarxiv.org)' },
-      signal: AbortSignal.timeout(5000),
-    })
+    const res = await orcidGet(env, path, 5000)
     if (!res.ok) {
       // Every lookup failed from 2026-12-06 while the same request from elsewhere worked: say what
       // ORCID answered, so a refusal (403/429) and an outage can be told apart.

@@ -29,6 +29,8 @@ export type WorkerEnv = Widen<Env> & {
   /** Cloudflare Turnstile on submit: both set, or neither. */
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
+  /** A `/read-public` token of KF's ORCID client (orcid-api.ts); without it, lookups are anonymous. */
+  ORCID_READ_TOKEN?: string
   /**
    * The feedback relay (feedback.ts). Staging: production's address, where its Feedback button
    * files notes. Production: staging's address, the one place it collects relayed notes from.
