@@ -125,7 +125,7 @@ describe("co-authors' accounts", () => {
         { id: 'a3', access: 'edit' },
         { id: 'a1', access: 'view' },
       ],
-      'ada',
+      { id: 'ada', role: 'author' },
     )
     expect(people.map((p) => [p.name, p.access, p.submitter, p.signedIn])).toEqual([
       ['Ada', 'view', true, true],
@@ -138,7 +138,7 @@ describe("co-authors' accounts", () => {
       access: 'edit',
     })
     await expect(
-      setPreprintAccess(db, 'pp001', [{ id: 'b2', access: 'edit' }], 'ada'),
+      setPreprintAccess(db, 'pp001', [{ id: 'b2', access: 'edit' }], { id: 'ada', role: 'author' }),
     ).rejects.toThrow(/not on the latest version/)
     expect((await preprintPeople(db, 'nope', 'ada')).people).toEqual([])
   })

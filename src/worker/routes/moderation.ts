@@ -93,6 +93,7 @@ import {
   notifyOne,
   notifyPreprintAuthors,
 } from '../notify'
+import { managesPreprint } from '../submissions/access'
 import { appealFor, copyForResubmission } from '../submissions/appeal'
 
 const DECISION_SUBJECT: Record<string, (title: string) => string> = {
@@ -236,6 +237,18 @@ async function decide(
     throw new HttpError(
       409,
       `This submission is ${sub.state.replace('_', ' ')}, so "${ACTIONS[action].label}" is not available. Another moderator may already have decided it.`,
+    )
+  }
+  // As at submit (routes/submissions.ts): their access may have changed since. Asked before the
+  // state changes, since an accepted version gives whoever started it access.
+  if (
+    action === 'accept' &&
+    sub.preprint_id &&
+    !(await managesPreprint(c.env.DB, sub.submitter_id, sub.preprint_id))
+  ) {
+    throw new HttpError(
+      409,
+      'The author who started this version can no longer update the preprint, so it cannot be accepted.',
     )
   }
   const to = ACTIONS[action].to!

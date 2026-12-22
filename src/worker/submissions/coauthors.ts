@@ -6,10 +6,11 @@
  *
  * Only the rows of submissions made here: OSF history has its own people and permissions.
  */
+import type { Role } from '~/shared/roles'
 import type { PreprintPeopleList, PreprintPerson } from '~/shared/submission'
 
 import { HttpError, now } from '../http'
-import { managesPreprint } from './access'
+import { managesPreprint, mayCancelVersion } from './access'
 import { shownEmail } from './author-links'
 
 /** The latest accepted submission made here of the preprint `?1`, as SQL. */
@@ -344,14 +345,15 @@ export async function preprintPeople(
  * Change people's access to a posted preprint, everywhere it is kept: their row on the latest
  * accepted submission, their OSF permission (`edit` is OSF's `write`, `view` its `read`), and
  * their row on an open new version, so the change outlives that version. Someone who can no
- * longer update the preprint has the new version they started canceled. Submitters and OSF's
- * admins keep full access. Until the cutover the OSF sync leaves preprints changed here alone.
+ * longer update the preprint has the new version they started canceled, so while one is open only
+ * they and whoever may cancel it can lower them. Submitters and OSF's admins keep full access.
+ * Until the cutover the OSF sync leaves preprints changed here alone.
  */
 export async function setPreprintAccess(
   db: D1Database,
   preprintId: string,
   changes: { id: string; access: 'edit' | 'view' }[],
-  actorId: string,
+  actor: { id: string; role: Role },
 ): Promise<PreprintPerson[]> {
   const { entries } = await accessEntries(db, preprintId)
   const byId = new Map(entries.map((e) => [e.person.id, e]))
@@ -390,12 +392,28 @@ export async function setPreprintAccess(
     )
     if (access === 'view') lowered.push(...e.userIds)
   }
+  const others = lowered.filter((u) => u !== actor.id)
+  if (others.length && !(await mayCancelVersion(db, actor, preprintId))) {
+    const open = await db
+      .prepare(
+        `SELECT 1 FROM submissions WHERE preprint_id = ? AND ${OPEN}
+           AND submitter_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+      )
+      .bind(preprintId, JSON.stringify(others))
+      .first()
+    if (open) {
+      throw new HttpError(
+        409,
+        'They have an update of this preprint in progress. Its submitter, its OSF admins, or a moderator can cancel that first.',
+      )
+    }
+  }
   if (stmts.length) await db.batch(stmts)
   for (const userId of new Set(lowered)) {
     if (!(await managesPreprint(db, userId, preprintId)))
-      await cancelOpenVersion(db, preprintId, userId, actorId)
+      await cancelOpenVersion(db, preprintId, userId, actor.id)
   }
-  return (await preprintPeople(db, preprintId, actorId)).people
+  return (await preprintPeople(db, preprintId, actor.id)).people
 }
 
 const OPEN = `state IN ('draft', 'pending', 'revisions_requested')`

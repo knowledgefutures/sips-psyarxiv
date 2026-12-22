@@ -567,7 +567,7 @@ export const submissionRoutes = new Hono<AppEnv>()
     if (!list.canChange)
       throw new HttpError(403, 'Only an admin of this preprint can change access.')
     const { people } = await readBody(c, AccessBody)
-    const after = await setPreprintAccess(c.env.DB, id, people, user.id)
+    const after = await setPreprintAccess(c.env.DB, id, people, user)
     await logEvent(db(c), {
       entityType: 'preprint',
       entityId: id,

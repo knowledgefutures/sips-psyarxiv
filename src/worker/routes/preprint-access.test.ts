@@ -175,6 +175,36 @@ describe('a new version someone else started', () => {
     expect(timeline.at(-1)).toMatchObject({ kind: 'canceled', actor: null })
   })
 
+  it('holds their access until someone who may cancel it does', async () => {
+    app.sqlite.exec(
+      `UPDATE preprint_permissions SET permission = 'write' WHERE person_id = 'osf:rob'`,
+    )
+    await acceptVersion(true)
+    const { id } = (await startVersion('grace')).json
+    const person = (await named('Grace')).id
+    expect((await setAccess('rob', person, 'view')).status).toBe(409)
+    expect([state(id), (await named('Grace')).access]).toEqual(['draft', 'edit'])
+    expect((await setAccess('ada', person, 'view')).status).toBe(200)
+    expect(state(id)).toBe('canceled')
+  })
+
+  it('is accepted only while they may update the preprint', async () => {
+    const { id } = (await startVersion('grace')).json
+    await app.complete('grace', id, 'Version 2')
+    const { json } = await app.call('grace', 'GET', `/api/submissions/${id}`)
+    await authors('grace', id, json.authors)
+    expect((await app.submit('grace', id)).status).toBe(200)
+    const permit = (permission: string) =>
+      app.sqlite
+        .prepare(`UPDATE preprint_permissions SET permission = ? WHERE person_id = 'osf:gra'`)
+        .run(permission)
+    permit('read')
+    expect((await app.accept(id)).status).toBe(409)
+    expect(state(id)).toBe('pending')
+    permit('write')
+    expect((await app.accept(id)).status).toBe(200)
+  })
+
   it('goes to the moderators only while they may update the preprint', async () => {
     const { id } = (await startVersion('grace')).json
     await app.complete('grace', id, 'Version 2')

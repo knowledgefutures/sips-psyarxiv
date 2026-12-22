@@ -83,7 +83,7 @@ describe("an OSF-era preprint's contributors", () => {
         { id: 'osf:rd001', access: 'edit' },
         { id: 'osf:hkw4x', access: 'view' },
       ],
-      'ada',
+      { id: 'ada', role: 'author' },
     )
     expect(await preprintRole(db, 'grace', 'qup53')).toBe('read')
     expect(await preprintRole(db, 'reader', 'qup53')).toBe('write')
@@ -95,7 +95,10 @@ describe("an OSF-era preprint's contributors", () => {
 
   it('refuses someone who is not a contributor', async () => {
     await expect(
-      setPreprintAccess(db, 'qup53', [{ id: 'osf:nobody', access: 'edit' }], 'ada'),
+      setPreprintAccess(db, 'qup53', [{ id: 'osf:nobody', access: 'edit' }], {
+        id: 'ada',
+        role: 'author',
+      }),
     ).rejects.toThrow()
   })
 })
