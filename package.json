@@ -40,7 +40,7 @@
     "@tiptap/starter-kit": "^3.35.1",
     "dompurify": "3.5.1",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.23",
+    "hono": "^4.13.26",
     "html-to-image": "1.11.11",
     "lucide-react": "^1.28.0",
     "mammoth": "1.13.0",
