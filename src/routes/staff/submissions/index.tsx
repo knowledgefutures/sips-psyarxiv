@@ -5,21 +5,13 @@
  * submitter has several in the queue at once.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import {
-  ArrowRight,
-  Flag as FlagIcon,
-  Languages,
-  Layers,
-  Lock,
-  UserRound,
-  Users,
-} from 'lucide-react'
+import { ArrowRight, Languages, Layers, Lock, UserRound, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { BulkDecision } from '~/components/moderation/BulkDecision'
 import { DecisionNotice, type DecisionResult } from '~/components/moderation/DecisionNotice'
-import { FLAG_STYLE } from '~/components/moderation/flags'
+import { FlagBadge } from '~/components/moderation/FlagBadge'
 import {
   Badge,
   Field,
@@ -83,10 +75,7 @@ function Row({ r, list }: { r: QueueRow; list: string }) {
               </Badge>
             ) : null}
             {r.flags.map((f) => (
-              <span key={f.id} className={`badge ${FLAG_STYLE[f.kind].tone}`}>
-                <FlagIcon className="h-3 w-3" aria-hidden="true" /> {FLAG_STYLE[f.kind].label}
-                {f.value ? ` · ${f.value.toUpperCase()}` : ''}
-              </span>
+              <FlagBadge key={f.id} flag={f} />
             ))}
           </div>
           <div className="text-ink mt-1 font-serif text-lg leading-snug">
@@ -162,10 +151,7 @@ function QueueTable({ rows, stale, list }: { rows: QueueRow[]; stale: boolean; l
               {r.flags.length ? (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {r.flags.map((f) => (
-                    <span key={f.id} className={`badge ${FLAG_STYLE[f.kind].tone}`}>
-                      <FlagIcon className="h-3 w-3" aria-hidden="true" /> {FLAG_STYLE[f.kind].label}
-                      {f.value ? ` · ${f.value.toUpperCase()}` : ''}
-                    </span>
+                    <FlagBadge key={f.id} flag={f} />
                   ))}
                 </div>
               ) : null}

@@ -72,12 +72,21 @@ export function Segmented<K extends string>({
 }
 
 /** The filter row above a list: every control labeled, all aligned on their bottom edge. */
-export function FilterBar({ children }: { children: ReactNode }) {
+export function FilterBar({
+  children,
+  wide = 'sm:flex sm:flex-wrap',
+}: {
+  children: ReactNode
+  /** The layout past a phone's width, for a bar with more controls than one line holds. */
+  wide?: string
+}) {
   // Two to a row on a phone (the search takes a full row), one line on wider screens.
   return (
     // Selects render a couple of pixels shorter than text inputs; pin both (and any button) to
     // one height so labels and bottom edges line up across the row.
-    <div className="mb-5 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap [&_.btn]:h-[2.625rem] [&_.input]:h-[2.625rem]">
+    <div
+      className={`mb-5 grid grid-cols-2 items-end gap-3 [&_.btn]:h-[2.625rem] [&_.input]:h-[2.625rem] ${wide}`}
+    >
       {children}
     </div>
   )

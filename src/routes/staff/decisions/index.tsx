@@ -1,15 +1,17 @@
 /**
  * The decision history: every accept, reject, revision request and withdrawal — OSF's, imported
  * from 2018 on, and the ones made here — with the moderator, the message sent and the submitter.
- * Filter by outcome, source, year, moderator or text; "Pending on OSF" lists what OSF's moderators haven't
+ * Filter by outcome, source, year, moderator, flag or text; "Pending on OSF" lists what OSF's moderators haven't
  * decided yet. Each row opens the preprint's moderation page or, for a rejection, the
  * submission read-only. Cards or a table, as the moderators prefer.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
+import { Flag as FlagIcon, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
+import { FlagBadge } from '~/components/moderation/FlagBadge'
+import { FLAG_STYLE } from '~/components/moderation/flags'
 import {
   Badge,
   Field,
@@ -27,6 +29,7 @@ import {
 } from '~/components/moderation/frame'
 import { RoleGate } from '~/components/moderation/Gate'
 import { Pager } from '~/components/moderation/Pager'
+import type { Flag } from '~/components/moderation/types'
 import { Empty, ErrorNote, formatDate, Loading, timeAgo } from '~/components/ui'
 import { apiGet } from '~/lib/api-client'
 
@@ -57,6 +60,10 @@ interface DecisionRow {
   replaced?: { at: string; by: string | null; note: string | null } | null
   /** This decision replaced an earlier one. */
   changed?: boolean
+  /** The submission's flags, kept after the decision; resolved ones are left out. */
+  flags?: Flag[]
+  /** The author's appeal of the decision (shared/appeals.ts). */
+  appeal?: 'requested' | 'denied' | 'granted' | null
 }
 
 interface DecisionsResponse {
@@ -65,7 +72,7 @@ interface DecisionsResponse {
   page: number
   perPage: number
   counts: Record<
-    'accepted' | 'rejected' | 'revisions' | 'withdrawn' | 'canceled' | 'pending',
+    'accepted' | 'rejected' | 'declined' | 'revisions' | 'withdrawn' | 'canceled' | 'pending',
     number
   >
   /** Moderators and admins here; OSF decisions count once an OSF account is linked. */
@@ -86,7 +93,14 @@ const OUTCOME: Record<
   pending: { label: 'Pending on OSF', tone: 'warning' },
 }
 
-const YEARS = Array.from({ length: 2026 - 2018 + 1 }, (_, i) => 2026 - i)
+const THIS_YEAR = new Date().getFullYear()
+const YEARS = Array.from({ length: THIS_YEAR - 2018 + 1 }, (_, i) => THIS_YEAR - i)
+
+const APPEAL_LABEL = {
+  requested: 'Appeal requested',
+  denied: 'Appeal denied',
+  granted: 'Appeal granted',
+} as const
 
 function OutcomeBadge({ o, replaced }: { o: Outcome; replaced?: boolean }) {
   return replaced ? (
@@ -112,6 +126,22 @@ function ChangeNote({ r }: { r: DecisionRow }) {
   return null
 }
 
+/** The submission's flags, and an appeal that was only asked for or turned down (no flag). */
+function Flags({ r }: { r: DecisionRow }) {
+  return (
+    <>
+      {r.flags?.map((f) => (
+        <FlagBadge key={f.id} flag={f} />
+      ))}
+      {r.appeal ? (
+        <span className={`badge whitespace-nowrap ${FLAG_STYLE.appeal.tone}`}>
+          <FlagIcon className="h-3 w-3" aria-hidden="true" /> {APPEAL_LABEL[r.appeal]}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
 function SourceBadge({ s }: { s: 'osf' | 'here' }) {
   return s === 'osf' ? <Badge tone="neutral">On OSF</Badge> : <Badge tone="brand">Here</Badge>
 }
@@ -131,6 +161,7 @@ function DecisionCard({ r }: { r: DecisionRow }) {
             <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
             <SourceBadge s={r.source} />
             {r.version && r.version > 1 ? <Badge tone="brand">Version {r.version}</Badge> : null}
+            <Flags r={r} />
           </div>
           <div
             className={`mt-1 font-serif text-lg leading-snug ${r.replaced ? 'text-muted line-through' : 'text-ink'}`}
@@ -191,6 +222,11 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
             {r.version && r.version > 1 ? (
               <span className="text-muted"> · v{r.version}</span>
             ) : null}
+            {r.flags?.length || r.appeal ? (
+              <div className="mt-1 flex flex-wrap gap-1">
+                <Flags r={r} />
+              </div>
+            ) : null}
             <ChangeNote r={r} />
           </Td>
           <Td className="text-ink-soft">
@@ -216,6 +252,13 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
   )
 }
 
+/**
+ * The search on a line of its own above the four menus, or all five on one line where they fit.
+ * The Moderator menu has a set width: left to itself it is as wide as the longest name.
+ */
+const FILTERS_WIDE =
+  'sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:[&>:first-child]:col-span-full xl:grid-cols-[minmax(0,1fr)_auto_auto_11rem_auto] xl:[&>:first-child]:col-span-1'
+
 function DecisionList() {
   const [params, setParams] = useSearchParams()
   const [text, setText] = useState(params.get('q') ?? '')
@@ -236,7 +279,7 @@ function DecisionList() {
   const outcome = params.get('outcome') ?? ''
   const moderatorId = params.get('moderator') ?? ''
   const c = data?.counts
-  const all = c ? c.accepted + c.rejected + c.revisions + c.withdrawn : undefined
+  const all = c ? c.accepted + c.rejected + c.declined + c.revisions + c.withdrawn : undefined
 
   return (
     <ModFrame title="Decisions" actions={<LayoutToggle value={layout} onChange={setLayout} />}>
@@ -248,6 +291,7 @@ function DecisionList() {
           { key: 'all', label: 'All decisions', count: all },
           { key: 'accepted', label: 'Accepted', count: c?.accepted },
           { key: 'rejected', label: 'Rejected', count: c?.rejected },
+          { key: 'declined', label: 'Declined', count: c?.declined },
           { key: 'revisions', label: 'Revisions requested', count: c?.revisions },
           { key: 'withdrawn', label: 'Withdrawn', count: c?.withdrawn },
           { key: 'canceled', label: 'Canceled', count: c?.canceled },
@@ -262,7 +306,7 @@ function DecisionList() {
           set('q', text.trim() || null)
         }}
       >
-        <FilterBar>
+        <FilterBar wide={FILTERS_WIDE}>
           <Field id="hq" label="Search" grow>
             <div className="flex gap-2">
               <input
@@ -321,6 +365,22 @@ function DecisionList() {
               {data?.moderators.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field id="hflag" label="Flag">
+            <select
+              id="hflag"
+              className="input"
+              value={params.get('flag') ?? ''}
+              onChange={(e) => set('flag', e.target.value || null)}
+            >
+              <option value="">Any or none</option>
+              <option value="any">Any flag</option>
+              {(Object.keys(FLAG_STYLE) as Flag['kind'][]).map((k) => (
+                <option key={k} value={k}>
+                  {FLAG_STYLE[k].label}
                 </option>
               ))}
             </select>

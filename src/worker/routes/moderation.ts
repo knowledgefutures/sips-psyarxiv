@@ -49,7 +49,13 @@ import { logEvent } from '../events'
 import { HttpError, now, readBody } from '../http'
 import { containsPattern, versionPrefixPattern } from '../like'
 import { requireRole } from '../middleware'
-import { ACCOUNT_ACTORS, decisionCounts, decisionSearchId } from '../moderation/decisions'
+import {
+  ACCOUNT_ACTORS,
+  decisionCounts,
+  decisionFlag,
+  decisionSearchId,
+  flaggedSubmissions,
+} from '../moderation/decisions'
 import { ACTOR_JOINS, ACTOR_NAME, osfHistory } from '../moderation/osf'
 import {
   osfHistoryEnds,
@@ -1281,7 +1287,8 @@ export const moderationRoutes = new Hono<AppEnv>()
   .get('/decisions', async (c) => {
     const OUTCOMES: Record<string, string[]> = {
       accepted: ['accepted'],
-      rejected: ['rejected', 'declined'],
+      rejected: ['rejected'],
+      declined: ['declined'],
       revisions: ['revisions_requested'],
       withdrawn: ['withdrawn'],
     }
@@ -1296,6 +1303,7 @@ export const moderationRoutes = new Hono<AppEnv>()
     const perPage = 50
     const db = c.env.DB
     const moderator = c.req.query('moderator') || null
+    const flag = decisionFlag(c.req.query('flag'))
 
     const [countsOut, moderators] = await Promise.all([
       decisionCounts(
@@ -1304,6 +1312,7 @@ export const moderationRoutes = new Hono<AppEnv>()
         Number.isInteger(year) && year > 2000 ? year : null,
         source === 'osf' || source === 'here' ? source : undefined,
         moderator,
+        flag,
       ),
       db
         .prepare(
@@ -1323,7 +1332,7 @@ export const moderationRoutes = new Hono<AppEnv>()
           `SELECT s.id, s.title, s.version, s.submitted_at AS at, pe.name AS submitterName,
              pe.osf_created_at AS submitterSince
            FROM submissions s LEFT JOIN people pe ON pe.id = s.submitter_id
-           WHERE s.source = 'osf' AND s.state = 'pending'
+           WHERE s.source = 'osf' AND s.state = 'pending' ${flag ? 'AND 0' : ''}
              ${text ? 'AND (s.title LIKE ? OR pe.name LIKE ? OR s.osf_id = ? OR s.osf_id LIKE ?)' : ''}
            ORDER BY s.submitted_at DESC LIMIT ? OFFSET ?`,
         )
@@ -1389,6 +1398,11 @@ export const moderationRoutes = new Hono<AppEnv>()
       where.push(`e.actor_id IN (${ACCOUNT_ACTORS})`)
       binds.push(moderator, moderator, moderator)
     }
+    if (flag) {
+      const flagged = flaggedSubmissions(flag)
+      where.push(`e.entity_type = 'submission' AND e.entity_id IN (${flagged.sql})`)
+      binds.push(...flagged.binds)
+    }
     const joins = `
       LEFT JOIN preprints p ON e.entity_type = 'preprint' AND p.id = e.entity_id
       LEFT JOIN submissions s ON e.entity_type = 'submission' AND s.id = e.entity_id
@@ -1429,7 +1443,12 @@ export const moderationRoutes = new Hono<AppEnv>()
     const whereSql = where.join(' AND ')
     // A moderator's decisions are a few thousand at most: read them by actor (~40 ms for 10,000),
     // or SQLite walks the entity index across the whole log.
-    const fromEvents = moderator ? 'events e INDEXED BY events_actor_idx' : 'events e'
+    // The flagged submissions are fewer still, so a flag goes by the entity index instead.
+    const fromEvents = flag
+      ? 'events e INDEXED BY events_entity_idx'
+      : moderator
+        ? 'events e INDEXED BY events_actor_idx'
+        : 'events e'
     // Without a text filter, choose the page of events first (an index range read) and join only
     // those 50 to their preprints and people; joining all ~32,000 decisions before sorting read
     // 188,000 rows for the first page. A text filter needs the joins to match on.
@@ -1439,7 +1458,7 @@ export const moderationRoutes = new Hono<AppEnv>()
       ? `${idEvents} e ${joins}`
       : byText
         ? `${fromEvents} ${joins}`
-        : `(SELECT * FROM ${moderator ? fromEvents : `events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}`}
+        : `(SELECT * FROM ${flag || moderator ? fromEvents : `events e ${states.length > 1 ? 'INDEXED BY events_created_idx' : ''}`}
           WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?) e ${joins}`
     const outerTail = text
       ? `WHERE ${whereSql} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`
@@ -1480,6 +1499,9 @@ export const moderationRoutes = new Hono<AppEnv>()
              coalesce(u.name, pe.name) AS moderatorName,
              e.actor_id = coalesce(s.submitter_id, p.osf_submitter_id, p.submitter_id) AS byAuthor,
              json_extract(e.data, '$.changeOf') IS NOT NULL AS isChange,
+             s.appeal_state AS appealState,
+             (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'value', f.value))
+                FROM submission_flags f WHERE f.submission_id = s.id AND f.resolved_at IS NULL) AS flags,
              ch.created_at AS changedAt, ch.private_note AS changeNote, chu.name AS changedByName
            FROM ${source_}
            LEFT JOIN users u ON u.id = e.actor_id LEFT JOIN people pe ON pe.id = e.actor_id
@@ -1520,6 +1542,8 @@ export const moderationRoutes = new Hono<AppEnv>()
       moderatorName: string | null
       byAuthor: number | null
       isChange: number | null
+      appealState: schema.AppealState | null
+      flags: string
       changedAt: string | null
       changeNote: string | null
       changedByName: string | null
@@ -1546,6 +1570,8 @@ export const moderationRoutes = new Hono<AppEnv>()
         // Replaced by a later decision: who changed it, when, and why.
         replaced: r.changedAt ? { at: r.changedAt, by: r.changedByName, note: r.changeNote } : null,
         changed: !!r.isChange,
+        flags: JSON.parse(r.flags),
+        appeal: r.appealState,
         message: r.message,
         submitterName: r.submitterName,
         submitterSince: r.submitterSince,
