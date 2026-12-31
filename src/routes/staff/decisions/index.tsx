@@ -10,7 +10,6 @@ import { Flag as FlagIcon, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { FlagBadge } from '~/components/moderation/FlagBadge'
 import { FLAG_STYLE } from '~/components/moderation/flags'
 import {
   Badge,
@@ -126,19 +125,24 @@ function ChangeNote({ r }: { r: DecisionRow }) {
   return null
 }
 
-/** The submission's flags, and an appeal that was only asked for or turned down (no flag). */
-function Flags({ r }: { r: DecisionRow }) {
+/**
+ * The submission's flags, and an appeal that was only asked for or turned down (no flag), as one
+ * quiet line of text: on this page a colored badge is the outcome.
+ */
+function Flags({ r, className = '' }: { r: DecisionRow; className?: string }) {
+  const labels = (r.flags ?? []).map(
+    (f) => FLAG_STYLE[f.kind].label + (f.value ? ` (${f.value.toUpperCase()})` : ''),
+  )
+  if (r.appeal) labels.push(APPEAL_LABEL[r.appeal])
+  if (!labels.length) return null
   return (
-    <>
-      {r.flags?.map((f) => (
-        <FlagBadge key={f.id} flag={f} />
-      ))}
-      {r.appeal ? (
-        <span className={`badge whitespace-nowrap ${FLAG_STYLE.appeal.tone}`}>
-          <FlagIcon className="h-3 w-3" aria-hidden="true" /> {APPEAL_LABEL[r.appeal]}
-        </span>
-      ) : null}
-    </>
+    <div className={`text-ink-soft flex items-start gap-1.5 ${className}`}>
+      <FlagIcon className="text-muted mt-[0.2em] h-[1em] w-[1em] shrink-0" aria-hidden="true" />
+      <span>
+        <span className="sr-only">Flags: </span>
+        {labels.join(', ')}
+      </span>
+    </div>
   )
 }
 
@@ -161,13 +165,13 @@ function DecisionCard({ r }: { r: DecisionRow }) {
             <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
             <SourceBadge s={r.source} />
             {r.version && r.version > 1 ? <Badge tone="brand">Version {r.version}</Badge> : null}
-            <Flags r={r} />
           </div>
           <div
             className={`mt-1 font-serif text-lg leading-snug ${r.replaced ? 'text-muted line-through' : 'text-ink'}`}
           >
             {r.title || '(untitled)'}
           </div>
+          <Flags r={r} className="mt-1 text-sm" />
           <ChangeNote r={r} />
           {r.submitterName ? (
             <div className="text-ink-soft mt-0.5 text-sm">
@@ -222,11 +226,7 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
             {r.version && r.version > 1 ? (
               <span className="text-muted"> · v{r.version}</span>
             ) : null}
-            {r.flags?.length || r.appeal ? (
-              <div className="mt-1 flex flex-wrap gap-1">
-                <Flags r={r} />
-              </div>
-            ) : null}
+            <Flags r={r} className="mt-1 text-xs" />
             <ChangeNote r={r} />
           </Td>
           <Td className="text-ink-soft">

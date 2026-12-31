@@ -1,4 +1,4 @@
-/** A triage flag as a badge, the same in the queue and in Decisions. */
+/** A triage flag as a badge, in the queue's cards and table. */
 import { Flag as FlagIcon } from 'lucide-react'
 
 import { FLAG_STYLE } from './flags'
