@@ -164,7 +164,6 @@ function List() {
                           ? 'Pending on OSF'
                           : LABEL[w.state]}
                       </Badge>
-                      {w.source === 'osf' ? <Badge tone="brand">On OSF</Badge> : null}
                     </span>
                     <div className="text-ink mt-1 font-serif text-lg">
                       {w.title ?? w.preprintId}

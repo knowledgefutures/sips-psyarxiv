@@ -146,10 +146,6 @@ function Flags({ r, className = '' }: { r: DecisionRow; className?: string }) {
   )
 }
 
-function SourceBadge({ s }: { s: 'osf' | 'here' }) {
-  return s === 'osf' ? <Badge tone="neutral">On OSF</Badge> : <Badge tone="brand">Here</Badge>
-}
-
 function who(r: DecisionRow): string {
   if (r.byAuthor) return r.outcome === 'withdrawn' ? "At the author's request" : 'The author'
   return r.moderatorName ?? (r.source === 'osf' ? 'An OSF moderator' : 'A moderator')
@@ -163,7 +159,6 @@ function DecisionCard({ r }: { r: DecisionRow }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
-            <SourceBadge s={r.source} />
             {r.version && r.version > 1 ? <Badge tone="brand">Version {r.version}</Badge> : null}
           </div>
           <div
@@ -191,9 +186,12 @@ function DecisionCard({ r }: { r: DecisionRow }) {
         <RowMeta>
           <div>
             {r.outcome === 'pending' ? 'Submitted' : 'Decided'} {formatDate(r.at)}
+            {osf ? ' on OSF' : ''}
           </div>
           {r.outcome !== 'pending' ? (
-            <div className="mt-0.5">{r.byAuthor ? who(r) : `by ${who(r)}`}</div>
+            <div className="mt-0.5">
+              {r.byAuthor ? who(r) : `by ${who(r).replace(/^An? /, (a) => a.toLowerCase())}`}
+            </div>
           ) : null}
         </RowMeta>
       </div>
@@ -211,10 +209,7 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
       {rows.map((r) => (
         <ModTableRow key={r.id} to={r.link}>
           <Td nowrap>
-            <div className="flex flex-col items-start gap-1">
-              <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
-              <SourceBadge s={r.source} />
-            </div>
+            <OutcomeBadge o={r.outcome} replaced={!!r.replaced} />
           </Td>
           <Td className="min-w-[18rem]">
             <Link
@@ -238,6 +233,7 @@ function DecisionTable({ rows, stale }: { rows: DecisionRow[]; stale: boolean })
           <Td className="text-ink-soft">{r.outcome === 'pending' ? '–' : who(r)}</Td>
           <Td nowrap className="text-ink-soft tabular-nums">
             {formatDate(r.at)}
+            {r.source === 'osf' ? <div className="text-muted text-xs">on OSF</div> : null}
           </Td>
           <Td className="text-ink-soft max-w-[22rem]">
             {r.message ? (
